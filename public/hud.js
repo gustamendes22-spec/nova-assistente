@@ -1,0 +1,232 @@
+/* NOVA · HUD (v1.2): legendas, painéis de clima e avisos, cartões e cursor das mãos.
+   Usa as funções globais do index.html (cfg, addMsg, speak, reply, sysCall, openUrl, geocode, splitState, WMO, state, DESK). */
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  /* ---------------- registro em gaveta ---------------- */
+  const drawer = $('drawer');
+  $('btnLog').onclick = () => drawer.classList.toggle('open');
+  $('btnLogClose').onclick = () => drawer.classList.remove('open');
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { drawer.classList.remove('open'); closeSpot(); }
+    // começar a digitar abre a gaveta com o campo de texto
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ' && !window.NovaLocked && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.querySelector('.modal.open')) {
+      drawer.classList.add('open'); $('textInput').focus();
+    }
+  });
+  $('textForm').addEventListener('submit', () => setTimeout(() => drawer.classList.remove('open'), 50));
+
+  /* ---------------- legendas + avisos a partir do registro ---------------- */
+  const capEl = $('caption'), heard = $('heard'), log = $('log');
+  let capTimer = null, lastBot = null, lastUser = null;
+  const feed = [];
+  function setCaption(text) {
+    text = String(text || '').replace(/\s+/g, ' ').trim();
+    if (text.length > 230) text = '…' + text.slice(-228);
+    capEl.textContent = text; capEl.classList.remove('fade');
+    clearTimeout(capTimer);
+    const hide = () => { if (typeof state !== 'undefined' && state === 'speaking') capTimer = setTimeout(hide, 1500); else capEl.classList.add('fade'); };
+    capTimer = setTimeout(hide, Math.max(5000, text.length * 70));
+  }
+  function addFeed(text, kind) {
+    text = String(text || '').trim(); if (!text) return;
+    feed.unshift({ text, kind, at: new Date() });
+    if (feed.length > 30) feed.pop();
+    renderFeed();
+  }
+  let reminders = [];
+  function renderFeed() {
+    const items = [...reminders.map(r => ({ text: r.texto, kind: '⏰ ' + r.quando })), ...feed.map(f => ({ text: f.text, kind: f.kind + ' · ' + f.at.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) }))];
+    $('feedCount').textContent = items.length;
+    $('feedTitle').textContent = items.length ? `${items.length} ${items.length === 1 ? 'aviso' : 'avisos'}` : 'Nenhum aviso';
+    $('feedList').innerHTML = items.slice(0, 6).map(i => `<div class="fitem"><small>${esc(i.kind)}</small>${esc(i.text.length > 90 ? i.text.slice(0, 88) + '…' : i.text)}</div>`).join('');
+  }
+  new MutationObserver(muts => {
+    for (const m of muts) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1 || !n.classList.contains('msg')) continue;
+        if (n.classList.contains('sys')) addFeed(n.textContent, 'SISTEMA');
+      }
+    }
+    const bots = log.querySelectorAll('.msg.bot'), users = log.querySelectorAll('.msg.user');
+    const b = bots[bots.length - 1], u = users[users.length - 1];
+    if (b && (b !== lastBot || b.dataset.capText !== b.firstChild?.textContent)) {
+      lastBot = b; const tx = (b.firstChild && b.firstChild.nodeType === 3 ? b.firstChild.textContent : b.textContent);
+      b.dataset.capText = tx; if (tx.trim()) setCaption(tx);
+    }
+    if (u && (u !== lastUser || u.dataset.capText !== u.textContent)) {
+      lastUser = u; u.dataset.capText = u.textContent;
+      if (u.textContent.trim()) heard.innerHTML = '“<em>' + esc(u.textContent.trim()) + '</em>”';
+    }
+  }).observe(log, { childList: true, subtree: true, characterData: true });
+
+  async function pollReminders() {
+    if (!DESK || window.NovaLocked) return;
+    try { reminders = ((await sysCall('listar_lembretes', {})).lembretes || []).slice(0, 4); renderFeed(); } catch (_) {}
+  }
+  setTimeout(pollReminders, 2500); setInterval(pollReminders, 60000);
+
+  /* ---------------- linha de status do sistema ---------------- */
+  function sysLine() {
+    const parts = ['ONLINE'];
+    if (window.Live && Live.on) parts.push('AO VIVO');
+    if (window.currentProfile) parts.push((window.currentProfile.apelido || window.currentProfile.nome || '').toUpperCase());
+    if (window.NOVA_DESKTOP && NOVA_DESKTOP.version) parts.push('v' + NOVA_DESKTOP.version);
+    $('sysLine').textContent = parts.filter(Boolean).join(' · ');
+  }
+  sysLine(); setInterval(sysLine, 2000);
+
+  /* ---------------- painel do clima ---------------- */
+  const ICON = c => c === 0 ? '☀' : c <= 2 ? '🌤' : c === 3 ? '☁' : c <= 48 ? '🌫' : c <= 67 || (c >= 80 && c <= 82) ? '🌧' : c <= 77 ? '❄' : '⛈';
+  let wCityLoaded = '';
+  async function refreshWeather(force) {
+    const city = cfg.city || 'São Paulo';
+    if (!force && city === wCityLoaded) return;
+    try {
+      const { name, state: st } = splitState(city);
+      const p = await geocode(name, st);
+      if (!p) { $('wDesc').textContent = 'cidade não encontrada'; return; }
+      const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,apparent_temperature,weather_code,relative_humidity_2m,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`)).json();
+      const c = w.current, d = w.daily;
+      wCityLoaded = city;
+      $('wCity').textContent = p.name.toUpperCase();
+      $('wTemp').textContent = `${ICON(c.weather_code)} ${Math.round(c.temperature_2m)}°`;
+      $('wDesc').textContent = WMO[c.weather_code] || '';
+      $('wRow').innerHTML = `<span>MÁX <i>${Math.round(d.temperature_2m_max[0])}°</i></span><span>MÍN <i>${Math.round(d.temperature_2m_min[0])}°</i></span>` +
+        `<span>CHUVA <i>${d.precipitation_probability_max[0] ?? 0}%</i></span><span>UMID <i>${c.relative_humidity_2m}%</i></span><span>VENTO <i>${Math.round(c.wind_speed_10m)} km/h</i></span>`;
+    } catch (_) { $('wDesc').textContent = 'sem conexão'; }
+  }
+  refreshWeather(true); setInterval(() => refreshWeather(true), 15 * 60 * 1000); setInterval(() => refreshWeather(false), 3000);
+
+  /* ---------------- cartões (atalhos fixados) ---------------- */
+  const DEFAULT_CARDS = [
+    { titulo: 'YouTube', tipo: 'site', alvo: 'https://www.youtube.com', descricao: 'Vídeos e música.' },
+    { titulo: 'WhatsApp', tipo: 'site', alvo: 'https://web.whatsapp.com', descricao: 'Suas conversas no WhatsApp Web.' },
+    { titulo: 'Spotify', tipo: 'site', alvo: 'https://open.spotify.com', descricao: 'Suas playlists.' },
+    { titulo: 'Gmail', tipo: 'site', alvo: 'https://mail.google.com', descricao: 'Seus e-mails.' },
+    { titulo: 'Downloads', tipo: 'pasta', alvo: 'Downloads', descricao: 'Sua pasta de downloads.' },
+    { titulo: 'Documentos', tipo: 'pasta', alvo: 'Documentos', descricao: 'Sua pasta de documentos.' },
+  ];
+  let cards;
+  try { cards = JSON.parse(localStorage.getItem('nova.cards') || 'null') || DEFAULT_CARDS.slice(); } catch (_) { cards = DEFAULT_CARDS.slice(); }
+  const saveCards = () => { try { localStorage.setItem('nova.cards', JSON.stringify(cards)); } catch (_) {} };
+  const hash = s => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const domainOf = u => { try { return new URL(/^https?:/.test(u) ? u : 'https://' + u).hostname; } catch (_) { return ''; } };
+  function artHTML(c) {
+    const h = 190 + hash(c.titulo) % 90;
+    const bg = `background:radial-gradient(circle at 30% 20%,hsl(${h},90%,55%),hsl(${h + 20},85%,28%) 55%,hsl(${h + 30},90%,12%))`;
+    let ic = '';
+    if (c.imagem) return `<div class="art" style="${bg}"><img class="bg" src="${esc(c.imagem)}" alt=""></div>`;
+    if (c.tipo === 'site') ic = `<img class="ic" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(domainOf(c.alvo))}&sz=128" alt="" onerror="this.outerHTML='<span style=&quot;font-size:38px;position:relative&quot;>🌐</span>'">`;
+    else ic = `<span style="font-size:38px;position:relative">${c.tipo === 'pasta' ? '📁' : c.tipo === 'arquivo' ? '📄' : '🚀'}</span>`;
+    return `<div class="art" style="${bg}">${ic}</div>`;
+  }
+  const deck = $('deck');
+  let sel = -1;
+  function renderDeck() {
+    deck.innerHTML = cards.map((c, i) => `<div class="citem${i === sel ? ' sel' : ''}" data-i="${i}" title="${esc(c.descricao || c.alvo)}">${artHTML(c)}<div class="cap">${esc(c.titulo)}<small>${esc(c.tipo)}</small></div></div>`).join('') +
+      `<div class="citem add" data-add="1"><b>+</b>Diga “fixa …”<br>para criar um cartão</div>`;
+  }
+  deck.addEventListener('click', e => {
+    const it = e.target.closest('.citem'); if (!it) return;
+    if (it.dataset.add) return say('Para fixar um cartão, é só pedir. Por exemplo: fixa o site do Netflix, ou fixa a pasta Imagens.');
+    const i = +it.dataset.i;
+    if (sel === i && $('spot').classList.contains('on')) return openCard(i);
+    showSpot(i, true);
+  });
+  function deckMove(dir) {
+    if (!cards.length) return;
+    sel = sel < 0 ? (dir > 0 ? 0 : cards.length - 1) : (sel + dir + cards.length) % cards.length;
+    renderDeck();
+    const el = deck.querySelector(`.citem[data-i="${sel}"]`); el && el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    if ($('spot').classList.contains('on')) showSpot(sel, false);
+  }
+  $('deckPrev').onclick = () => deckMove(-1);
+  $('deckNext').onclick = () => deckMove(1);
+
+  const spot = $('spot');
+  function showSpot(i, talk) {
+    const c = cards[i]; if (!c) return;
+    sel = i; renderDeck();
+    spot.innerHTML = `${artHTML(c)}<div class="body"><h4>${esc(c.titulo.toUpperCase())}</h4><p>${esc(c.descricao || c.alvo)}</p>
+      <div class="row"><button class="primary" id="spotOpen">↗ Abrir</button><button id="spotRemove">Desafixar</button><button id="spotClose">Fechar</button></div></div>`;
+    spot.classList.add('on'); $('orbbox').classList.add('spotlit');
+    $('spotOpen').onclick = () => openCard(i);
+    $('spotClose').onclick = closeSpot;
+    $('spotRemove').onclick = () => { removeCard(c.titulo); closeSpot(); };
+    if (talk) say(`${c.titulo}. ${c.descricao || ''} Quer abrir?`, true);
+  }
+  function closeSpot() { spot.classList.remove('on'); $('orbbox').classList.remove('spotlit'); }
+  function say(text, quiet) { if (window.Live && Live.on) { setCaption(text); return; } quiet ? (setCaption(text), speak(text)) : reply(text); }
+
+  async function openCard(i) {
+    const c = cards[i]; if (!c) return;
+    closeSpot();
+    try {
+      if (c.tipo === 'site') return openUrl(c.titulo, /^https?:/.test(c.alvo) ? c.alvo : 'https://' + c.alvo);
+      if (!DESK) return reply('Abrir pastas e programas só funciona no app NOVA para Windows.');
+      if (c.tipo === 'programa') { await sysCall('abrir_programa', { nome: c.alvo }); return reply(`Abrindo ${c.titulo}.`); }
+      await sysCall('abrir', { caminho: c.alvo }); return reply(`Abrindo ${c.titulo}.`);
+    } catch (e) { return reply('Não consegui abrir: ' + e.message); }
+  }
+  function findCard(t) { const n = norm(t || ''); return cards.findIndex(c => norm(c.titulo) === n) >= 0 ? cards.findIndex(c => norm(c.titulo) === n) : cards.findIndex(c => norm(c.titulo).includes(n) || n.includes(norm(c.titulo))); }
+  function removeCard(t) { const i = findCard(t); if (i < 0) return false; cards.splice(i, 1); sel = -1; saveCards(); renderDeck(); return true; }
+  renderDeck();
+
+  /* ---------------- ferramentas para a IA (texto e Live) ---------------- */
+  TOOL_DECLS.push(
+    { name: 'fixar_cartao', description: 'Fixa um cartão de atalho na faixa de cartões da tela (site, pasta, programa ou arquivo). Use quando o usuário pedir para fixar/salvar um atalho ou projeto na tela.',
+      parameters: { type: 'OBJECT', properties: {
+        titulo: { type: 'STRING', description: 'Nome curto do cartão' },
+        tipo: { type: 'STRING', enum: ['site', 'pasta', 'programa', 'arquivo'] },
+        alvo: { type: 'STRING', description: 'URL do site, caminho da pasta/arquivo, ou nome do programa' },
+        descricao: { type: 'STRING', description: 'Uma frase curta descrevendo o cartão' },
+        imagem: { type: 'STRING', description: 'URL de imagem de capa (opcional)' } }, required: ['titulo', 'tipo', 'alvo'] } },
+    { name: 'remover_cartao', description: 'Remove (desafixa) um cartão da faixa de cartões.', parameters: { type: 'OBJECT', properties: { titulo: { type: 'STRING' } }, required: ['titulo'] } },
+    { name: 'mostrar_cartao', description: 'Destaca um cartão em tela cheia no centro (apresentação) e opcionalmente o abre.',
+      parameters: { type: 'OBJECT', properties: { titulo: { type: 'STRING' }, abrir: { type: 'BOOLEAN', description: 'true para abrir o site/pasta/programa do cartão' } }, required: ['titulo'] } },
+    { name: 'passar_cartoes', description: 'Passa para o próximo ou anterior cartão da faixa, ou fecha o destaque.',
+      parameters: { type: 'OBJECT', properties: { direcao: { type: 'STRING', enum: ['proximo', 'anterior', 'fechar'] } }, required: ['direcao'] } },
+    { name: 'listar_cartoes', description: 'Lista os cartões fixados na tela.', parameters: { type: 'OBJECT', properties: {} } },
+  );
+  Object.assign(LOCAL_TOOLS, {
+    fixar_cartao: async a => {
+      const c = { titulo: String(a.titulo || 'Atalho').slice(0, 40), tipo: ['site', 'pasta', 'programa', 'arquivo'].includes(a.tipo) ? a.tipo : 'site', alvo: String(a.alvo || ''), descricao: a.descricao || '', imagem: a.imagem || '' };
+      if (!c.alvo) throw new Error('Falta o alvo do cartão.');
+      const i = findCard(c.titulo); if (i >= 0) cards[i] = c; else cards.push(c);
+      saveCards(); sel = i >= 0 ? i : cards.length - 1; renderDeck();
+      setTimeout(() => deckMove(0), 50);
+      return { fixado: c.titulo, total_cartoes: cards.length };
+    },
+    remover_cartao: async a => ({ removido: removeCard(a.titulo), total_cartoes: cards.length }),
+    mostrar_cartao: async a => {
+      const i = findCard(a.titulo); if (i < 0) return { erro: 'Cartão não encontrado', cartoes: cards.map(c => c.titulo) };
+      if (a.abrir) { setTimeout(() => openCard(i), 300); return { abrindo: cards[i].titulo }; }
+      showSpot(i, false); return { destacado: cards[i].titulo, descricao: cards[i].descricao };
+    },
+    passar_cartoes: async a => { if (a.direcao === 'fechar') { closeSpot(); return { fechado: true }; } deckMove(a.direcao === 'anterior' ? -1 : 1); showSpot(sel, false); return { atual: cards[sel]?.titulo }; },
+    listar_cartoes: async () => ({ cartoes: cards.map(c => ({ titulo: c.titulo, tipo: c.tipo, alvo: c.alvo })) }),
+  });
+  Object.assign(ACTION_LABEL, { fixar_cartao: 'Fixando cartão', remover_cartao: 'Removendo cartão', mostrar_cartao: 'Destacando cartão', passar_cartoes: 'Passando cartões', listar_cartoes: 'Vendo cartões' });
+
+  /* ---------------- cursor das mãos ---------------- */
+  const cur = $('hcursor');
+  let hoverEl = null;
+  const clickable = el => el && el.closest && el.closest('button, .citem, a, input, select, .msg a');
+  function cursor(x, y, press) {
+    if (x == null) { cur.classList.remove('on', 'press'); if (hoverEl) hoverEl.classList.remove('hover'); hoverEl = null; return; }
+    cur.style.left = x + 'px'; cur.style.top = y + 'px';
+    cur.classList.add('on'); cur.classList.toggle('press', !!press);
+    const el = clickable(document.elementFromPoint(x, y));
+    if (el !== hoverEl) { if (hoverEl) hoverEl.classList.remove('hover'); hoverEl = el; if (el) el.classList.add('hover'); }
+  }
+  function clickAt(x, y) {
+    const el = clickable(document.elementFromPoint(x, y));
+    if (el) { el.click(); if (el.focus) el.focus(); return true; }
+    if (document.elementFromPoint(x, y) === $('orb')) { $('orb').click(); return true; }
+    return false;
+  }
+
+  window.HUD = { cursor, clickAt, deckMove, showSpot, closeSpot, setCaption, addFeed, cards: () => cards, refreshWeather };
+})();

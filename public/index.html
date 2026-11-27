@@ -98,6 +98,89 @@
   .corner.bl{left:10px;bottom:10px;border-right:none;border-top:none}.corner.br{right:10px;bottom:10px;border-left:none;border-top:none}
   .cam .readout{position:absolute;left:0;right:0;bottom:14px;text-align:center;font-family:Orbitron;font-size:13px;letter-spacing:.2em;color:var(--cyan2);z-index:3;display:none;text-shadow:0 0 8px #000}
   .cam.big .readout{display:block}
+
+  /* =========== HUD (v1.2) =========== */
+  :root{ --hud:#6fe3ff; --hudline:rgba(120,220,255,.55); --glass:rgba(8,30,110,.38); }
+  body{background:radial-gradient(ellipse 80% 70% at 50% 45%,#1e4fe0 0%,#1236b4 30%,#0a1f78 62%,#040b34 100%)}
+  body::before{opacity:.18}
+  body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;
+    background:repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 3px);mix-blend-mode:overlay}
+  .app{display:block}
+  .core{position:relative;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:0 24px 12px;z-index:2}
+  .top{position:relative;top:0;left:0;right:0;width:100%;padding:18px 6px 0;align-items:flex-start}
+  .brand{font-size:17px;letter-spacing:.42em;color:#fff;text-shadow:0 0 12px rgba(111,227,255,.8)}
+  .brand small{letter-spacing:.28em;font-size:9px;color:var(--hud);opacity:.8;margin-top:6px}
+  .topright{display:flex;gap:22px;align-items:flex-start}
+  .sysline{font-family:Orbitron;font-size:10px;letter-spacing:.25em;color:var(--hud);opacity:.8;padding-top:6px}
+  .sysline span::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok);margin-right:8px;vertical-align:1px}
+  .clock{color:rgba(200,235,255,.75);font-size:10px}
+  .clock b{font-size:24px;color:#fff;text-shadow:0 0 10px rgba(111,227,255,.7)}
+
+  .panel{position:absolute;top:92px;width:min(270px,24vw);padding:14px 16px;background:var(--glass);border:1px solid var(--hudline);border-radius:10px;
+    box-shadow:0 0 18px rgba(111,227,255,.25),inset 0 0 22px rgba(111,227,255,.08);backdrop-filter:blur(6px);z-index:3;font-size:12px}
+  .panel::before,.panel::after{content:"";position:absolute;width:14px;height:14px;border:2px solid var(--hud);filter:drop-shadow(0 0 4px var(--hud))}
+  .panel::before{left:-1px;top:-1px;border-right:none;border-bottom:none;border-top-left-radius:10px}
+  .panel::after{right:-1px;bottom:-1px;border-left:none;border-top:none;border-bottom-right-radius:10px}
+  .pleft{left:28px}.pright{right:28px}
+  .ph{display:flex;justify-content:space-between;font-family:Orbitron;font-size:9px;letter-spacing:.22em;color:var(--hud);margin-bottom:8px}
+  .wbig b{font-family:Orbitron;font-size:38px;font-weight:500;color:#fff;text-shadow:0 0 14px rgba(111,227,255,.8);display:block;line-height:1.1}
+  .wbig span{color:rgba(220,240,255,.85);text-transform:capitalize}
+  .wrow{display:flex;gap:10px;margin-top:10px;color:rgba(200,230,255,.75);font-size:11px;flex-wrap:wrap}
+  .wrow i{font-style:normal;color:#fff}
+  .ftitle{font-family:Orbitron;font-size:13px;color:#fff;margin-bottom:8px;text-shadow:0 0 8px rgba(111,227,255,.6)}
+  .flist{display:flex;flex-direction:column;gap:7px;max-height:34vh;overflow:hidden}
+  .fitem{border-left:2px solid var(--hud);padding:2px 0 2px 9px;color:rgba(225,242,255,.9);line-height:1.35;animation:in .3s ease}
+  .fitem small{display:block;color:var(--hud);opacity:.75;font-size:9px;letter-spacing:.15em;font-family:Orbitron}
+  @media(max-width:1000px){.panel{display:none}}
+
+  .orbbox{position:relative;flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+  canvas#orb{width:min(48vh,440px);height:min(48vh,440px)}
+  .status{margin-top:0;color:var(--hud);font-size:10px;text-shadow:0 0 8px rgba(111,227,255,.8)}
+
+  .spot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);width:min(460px,60vw);opacity:0;pointer-events:none;transition:.3s;z-index:7;
+    background:rgba(6,22,80,.85);border:1px solid var(--hud);border-radius:14px;overflow:hidden;box-shadow:0 0 40px rgba(111,227,255,.45)}
+  .spot.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+  .spot .art{height:200px}
+  .spot .body{padding:14px 18px}
+  .spot h4{font-family:Orbitron;letter-spacing:.12em;font-size:15px;color:#fff}
+  .spot p{color:rgba(210,235,255,.85);font-size:13px;margin-top:6px;line-height:1.45}
+  .spot .row{display:flex;gap:8px;margin-top:12px}
+  .orbbox.spotlit canvas#orb{opacity:.25;filter:blur(2px)}
+
+  .deckwrap{display:flex;align-items:center;gap:10px;margin-top:10px;max-width:100%}
+  .deck{display:flex;gap:14px;overflow:hidden;scroll-behavior:smooth;max-width:min(900px,78vw);padding:12px 8px}
+  .deck-nav{border:none;background:none;color:var(--hud);font-family:Orbitron;font-size:20px;letter-spacing:-.1em;padding:6px;text-shadow:0 0 10px var(--hud)}
+  .deck-nav:hover{background:none;transform:scale(1.15)}
+  .citem{flex:0 0 170px;height:118px;border-radius:9px;overflow:hidden;border:1px solid var(--hudline);background:rgba(6,22,80,.6);cursor:pointer;
+    box-shadow:0 0 12px rgba(111,227,255,.2);transition:.2s;position:relative}
+  .citem:hover,.citem.hover,.citem.sel{transform:translateY(-4px) scale(1.04);border-color:#fff;box-shadow:0 0 22px rgba(111,227,255,.7)}
+  .art{position:relative;height:78px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .art img.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .art img.ic{width:42px;height:42px;border-radius:10px;filter:drop-shadow(0 0 10px rgba(0,0,0,.5));position:relative}
+  .spot .art img.ic{width:84px;height:84px;border-radius:18px}
+  .citem .cap{padding:6px 9px;font-size:11px;color:#fff;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .citem .cap small{display:block;font-weight:400;color:var(--hud);font-size:9px;letter-spacing:.12em;text-transform:uppercase}
+  .citem.add{display:flex;align-items:center;justify-content:center;color:var(--hud);font-size:12px;text-align:center;flex-direction:column;gap:4px;border-style:dashed}
+  .citem.add b{font-size:26px;font-weight:300}
+
+  .caption{width:100%;text-align:center;margin-top:8px;min-height:52px}
+  .heard{margin:0 auto;font-size:12px;min-height:18px;color:rgba(190,225,255,.7)}
+  .say{margin:4px auto 0;max-width:820px;font-size:17px;font-weight:600;color:#fff;line-height:1.4;text-shadow:0 2px 8px rgba(0,0,0,.6),0 0 14px rgba(111,227,255,.35);
+    transition:opacity .4s;min-height:24px}
+  .say.fade{opacity:0}
+  .dock{margin-top:8px;gap:6px}
+  .dock button{padding:6px 12px;font-size:11px;background:rgba(8,30,110,.45);border-color:var(--hudline)}
+  .dock button.primary{background:linear-gradient(135deg,#19b4ff,#5b6cff)}
+
+  .side{position:fixed;top:0;right:0;bottom:0;width:min(400px,92vw);z-index:9;transform:translateX(102%);transition:transform .3s ease;background:rgba(5,18,70,.92)}
+  .side.open{transform:none}
+
+  .hcursor{position:fixed;width:34px;height:34px;margin:-17px 0 0 -17px;border:2px solid #fff;border-radius:50%;pointer-events:none;z-index:30;display:none;
+    box-shadow:0 0 14px var(--hud),inset 0 0 10px var(--hud);transition:width .12s,height .12s,margin .12s}
+  .hcursor::after{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff}
+  .hcursor.on{display:block}
+  .hcursor.press{width:22px;height:22px;margin:-11px 0 0 -11px;background:rgba(111,227,255,.35)}
+  button.hover{background:rgba(111,227,255,.3);border-color:#fff}
 </style>
 </head>
 <body>
@@ -105,31 +188,57 @@
   <section class="core">
     <div class="top">
       <div class="brand" id="brandName">NOVA<small>ASSISTENTE PESSOAL</small></div>
-      <div class="clock"><b id="clockTime">--:--</b><span id="clockDate"></span></div>
+      <div class="topright">
+        <div class="sysline"><span id="sysLine">ONLINE</span></div>
+        <div class="clock"><b id="clockTime">--:--</b><span id="clockDate"></span></div>
+      </div>
     </div>
 
-    <canvas id="orb" width="840" height="840" title="Clique para falar"></canvas>
-    <div class="status" id="status">Offline</div>
-    <div class="heard" id="heard">Clique no núcleo ou aperte <kbd>Espaço</kbd> para falar.</div>
+    <div class="panel pleft" id="pWeather">
+      <div class="ph"><span>CLIMA</span><span id="wCity">—</span></div>
+      <div class="wbig"><b id="wTemp">--°</b><span id="wDesc">carregando…</span></div>
+      <div class="wrow" id="wRow"></div>
+    </div>
+    <div class="panel pright" id="pFeed">
+      <div class="ph"><span>CENTRAL DE AVISOS</span><span id="feedCount">0</span></div>
+      <div class="ftitle" id="feedTitle">Nenhum aviso</div>
+      <div class="flist" id="feedList"></div>
+    </div>
 
-    <div class="controls">
+    <div class="orbbox" id="orbbox">
+      <canvas id="orb" width="840" height="840" title="Clique para falar"></canvas>
+      <div class="spot" id="spot"></div>
+    </div>
+    <div class="status" id="status">Offline</div>
+
+    <div class="deckwrap" id="deckwrap">
+      <button class="deck-nav" id="deckPrev" title="Anterior">‹‹‹</button>
+      <div class="deck" id="deck"></div>
+      <button class="deck-nav" id="deckNext" title="Próximo">›››</button>
+    </div>
+
+    <div class="caption">
+      <div class="heard" id="heard">Clique no núcleo ou aperte <kbd>Espaço</kbd> para falar.</div>
+      <div class="say" id="caption"></div>
+    </div>
+
+    <div class="controls dock">
       <button class="primary" id="btnTalk">🎙 Falar</button>
-      <button id="btnContinuous" title="Fica ouvindo e responde quando você diz o nome dele">Modo contínuo: off</button>
-      <button id="btnStop">⏹ Parar voz</button>
-      <button id="btnScan">🧑 Escanear rosto</button>
-      <button id="btnPowers">✋ Poderes: off</button>
       <button id="btnLive" title="Conversa ao vivo com o Gemini Live">⚡ Live: off</button>
+      <button id="btnContinuous" title="Fica ouvindo e responde quando você diz o nome dele">Modo contínuo: off</button>
+      <button id="btnPowers">✋ Poderes: off</button>
+      <button id="btnScan">🧑 Escanear rosto</button>
+      <button id="btnStop">⏹ Parar voz</button>
+      <button id="btnLog">☰ Registro</button>
       <button id="btnSettings">⚙ Configurar</button>
     </div>
-
-    <div class="hint">Experimente: “que horas são” · “abre o YouTube” · “toca lo-fi no YouTube” · “pesquisa receita de bolo” ·
-      “timer de 5 minutos” · “previsão do tempo para amanhã” · “quanto é 12 vezes 8” · “escaneia meu rosto” · “ativar poderes” · <span id="deskHints"></span>ou só converse.</div>
+    <span id="deskHints" hidden></span>
   </section>
 
-  <aside class="side">
+  <aside class="side" id="drawer">
     <header>
       <h2>REGISTRO</h2>
-      <button class="iconbtn" id="btnClear">Limpar</button>
+      <span><button class="iconbtn" id="btnClear">Limpar</button> <button class="iconbtn" id="btnLogClose">✕</button></span>
     </header>
     <div class="timers" id="timers"></div>
     <div class="log" id="log"></div>
@@ -141,6 +250,7 @@
 </div>
 
 <canvas id="fx"></canvas>
+<div class="hcursor" id="hcursor"></div>
 <div class="cam" id="cam">
   <video id="camVideo" playsinline muted></video>
   <canvas id="camCanvas"></canvas>
@@ -218,7 +328,7 @@ const logEl = $('log'), statusEl = $('status'), heardEl = $('heard');
 /* =========================================================
    UI helpers
    ========================================================= */
-function setBrand(){ $('brandName').innerHTML = cfg.name.toUpperCase() + '<small>ASSISTENTE PESSOAL' + (DESK ? ' · DESKTOP' : '') + '</small>'; document.title = cfg.name + ' — Assistente de voz'; }
+function setBrand(){ $('brandName').innerHTML = escapeHtml(cfg.name.toUpperCase().split('').join('.')) + '<small>ASSISTENTE PESSOAL' + (DESK ? ' · SISTEMA ONLINE' : '') + '</small>'; document.title = cfg.name + ' — Assistente de voz'; }
 setBrand();
 
 function addMsg(text, who='bot', extra){
@@ -255,58 +365,87 @@ tickClock(); setInterval(tickClock, 1000);
    ========================================================= */
 const cv = $('orb'), cx = cv.getContext('2d');
 let t = 0, level = 0, targetLevel = 0;
+// esfera de plasma: filamentos em círculos máximos com ruído, girando em 3D
+const FIL = Array.from({length: 30}, (_, i) => {
+  const u = Math.random()*2-1, th = Math.random()*Math.PI*2, r = Math.sqrt(1-u*u);
+  const n = [r*Math.cos(th), r*Math.sin(th), u];                       // eixo
+  const tmp = Math.abs(n[0]) < .9 ? [1,0,0] : [0,1,0];
+  const cr = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const nl = v => { const l = Math.hypot(...v); return v.map(x => x/l); };
+  const e1 = nl(cr(n,tmp)), e2 = cr(n,e1);
+  return { e1, e2, k: 2 + Math.floor(Math.random()*4), w: .6 + Math.random()*1.6, ph: Math.random()*6.28, amp: .04 + Math.random()*.08, hueOff: Math.random()*30 - 15 };
+});
+const SEG = 72;
 function drawOrb(){
   const W = cv.width, H = cv.height, C = W/2;
   t += 0.016;
   const fx = window.orbFx || {charge:0,boost:0};
-  const want0 = {idle:.08, listening:.55 + Math.sin(t*9)*.15, thinking:.35, speaking:.7 + Math.sin(t*13)*.25}[state];
-  const want = Math.min(1.2, want0 + fx.boost*.5 + fx.charge*.6 + (fx.charge>0 ? Math.sin(t*30)*fx.charge*.15 : 0));
+  const want0 = {idle:.12, listening:.55 + Math.sin(t*9)*.15, thinking:.4 + Math.sin(t*4)*.1, speaking:.7 + Math.sin(t*13)*.25}[state];
+  const want = Math.min(1.3, want0 + fx.boost*.5 + fx.charge*.6 + (fx.charge>0 ? Math.sin(t*30)*fx.charge*.15 : 0));
   targetLevel = want; level += (targetLevel - level)*0.08;
   cx.clearRect(0,0,W,H);
 
-  const hue0 = state==='thinking' ? 255 : state==='listening' ? 160 : 195;
+  const hue0 = state==='thinking' ? 215 : state==='listening' ? 175 : 192;
   const hue = hue0 - (hue0 + 10) * fx.charge;
+  const R = 150 + level*22;
 
-  // glow
-  const g = cx.createRadialGradient(C,C,20,C,C,W*.48);
-  g.addColorStop(0,`hsla(${hue},100%,65%,${.25+level*.3})`);
-  g.addColorStop(.5,`hsla(${hue},100%,50%,${.06+level*.08})`);
+  // halo
+  const g = cx.createRadialGradient(C,C,R*.2,C,C,W*.5);
+  g.addColorStop(0,`hsla(${hue},100%,70%,${.30+level*.25})`);
+  g.addColorStop(.35,`hsla(${hue},100%,55%,${.10+level*.08})`);
   g.addColorStop(1,'transparent');
   cx.fillStyle=g; cx.fillRect(0,0,W,H);
 
-  // rotating rings
-  cx.lineWidth = 2;
-  for (let r=0;r<3;r++){
-    const R = 230 + r*50;
-    const rot = t*(r%2?-.4:.3)*(1+level);
-    cx.strokeStyle = `hsla(${hue},100%,70%,${.35 - r*.08})`;
-    for (let s=0;s<6;s++){
-      const a0 = rot + s*Math.PI/3, len = .5 + .3*Math.sin(t+r+s);
-      cx.beginPath(); cx.arc(C,C,R,a0,a0+len); cx.stroke();
+  // anéis externos finos
+  cx.lineWidth = 1.5;
+  cx.strokeStyle = `hsla(${hue},100%,80%,.22)`; cx.beginPath(); cx.arc(C,C,R*1.75,0,7); cx.stroke();
+  for (let r=0;r<2;r++){
+    const RR = R*1.45 + r*26, rot = t*(r?-.25:.18)*(1+level);
+    cx.strokeStyle = `hsla(${hue},100%,75%,${.35 - r*.12})`;
+    for (let s=0;s<4;s++){ const a0 = rot + s*Math.PI/2; cx.beginPath(); cx.arc(C,C,RR,a0,a0+.7+.25*Math.sin(t+s)); cx.stroke(); }
+  }
+
+  // filamentos de plasma
+  const ry = t*.35, rx = .45 + Math.sin(t*.2)*.15;
+  const cy_ = Math.cos(ry), sy = Math.sin(ry), cxr = Math.cos(rx), sxr = Math.sin(rx);
+  cx.globalCompositeOperation = 'lighter';
+  cx.lineCap = 'round';
+  for (const f of FIL){
+    let px = 0, py = 0, pz = 0;
+    for (let i=0;i<=SEG;i++){
+      const u = i/SEG*Math.PI*2;
+      const wob = 1 + Math.sin(u*f.k + t*f.w*(1+level*2) + f.ph) * f.amp * (1 + level*2.2) + Math.sin(u*7 - t*3 + f.ph)*.02*level;
+      let x = (Math.cos(u)*f.e1[0] + Math.sin(u)*f.e2[0])*wob, y = (Math.cos(u)*f.e1[1] + Math.sin(u)*f.e2[1])*wob, z = (Math.cos(u)*f.e1[2] + Math.sin(u)*f.e2[2])*wob;
+      const x2 = x*cy_ + z*sy, z2 = -x*sy + z*cy_;           // rotY
+      const y3 = y*cxr - z2*sxr, z3 = y*sxr + z2*cxr;        // rotX
+      const X = C + x2*R, Y = C + y3*R;
+      if (i){
+        const depth = (z3 + pz)/2;                           // -1 (fundo) .. 1 (frente)
+        const a = (.10 + .5*(depth+1)/2) * (.6 + level*.6);
+        cx.strokeStyle = `hsla(${hue + f.hueOff},100%,${62 + depth*14}%,${a})`;
+        cx.lineWidth = 1.1 + (depth+1)*.9;
+        cx.beginPath(); cx.moveTo(px,py); cx.lineTo(X,Y); cx.stroke();
+      }
+      px = X; py = Y; pz = z3;
     }
   }
-  // tick marks
-  cx.strokeStyle = `hsla(${hue},100%,70%,.25)`;
-  for (let i=0;i<72;i++){
-    const a = i/72*Math.PI*2 + t*.05, r1 = 205, r2 = i%6===0?190:198;
-    cx.beginPath(); cx.moveTo(C+Math.cos(a)*r1, C+Math.sin(a)*r1); cx.lineTo(C+Math.cos(a)*r2, C+Math.sin(a)*r2); cx.stroke();
+  // raios elétricos quando fala/carrega
+  const arcs = Math.round(level*4 + fx.charge*6);
+  for (let k=0;k<arcs;k++){
+    if (Math.random() < .5) continue;
+    let a = Math.random()*Math.PI*2, r = 0, x = C, y = C;
+    cx.strokeStyle = `hsla(${hue},100%,88%,${.35+Math.random()*.4})`; cx.lineWidth = 1.2;
+    cx.beginPath(); cx.moveTo(x,y);
+    while (r < R*1.02){ r += 12 + Math.random()*16; a += (Math.random()-.5)*.6; x = C + Math.cos(a)*r; y = C + Math.sin(a)*r; cx.lineTo(x,y); }
+    cx.stroke();
   }
-  // wavy core
-  const pts = 120, base = 120 + level*30;
-  cx.beginPath();
-  for (let i=0;i<=pts;i++){
-    const a = i/pts*Math.PI*2;
-    const n = Math.sin(a*3+t*2)*Math.sin(a*5-t*3)*level*38 + Math.sin(a*8+t*4)*level*10;
-    const r = base + n;
-    const x = C+Math.cos(a)*r, y = C+Math.sin(a)*r;
-    i?cx.lineTo(x,y):cx.moveTo(x,y);
-  }
-  const cg = cx.createRadialGradient(C,C,10,C,C,base+40);
-  cg.addColorStop(0,`hsla(${hue},100%,85%,.95)`);
-  cg.addColorStop(.6,`hsla(${hue+20},100%,55%,.55)`);
-  cg.addColorStop(1,`hsla(${hue+40},100%,45%,.1)`);
-  cx.fillStyle = cg; cx.fill();
-  cx.strokeStyle = `hsla(${hue},100%,80%,.8)`; cx.lineWidth = 3; cx.stroke();
+  // núcleo
+  const cg = cx.createRadialGradient(C,C,0,C,C,R*.75);
+  cg.addColorStop(0,`hsla(${hue},100%,97%,${.85+level*.15})`);
+  cg.addColorStop(.25,`hsla(${hue},100%,75%,${.45+level*.2})`);
+  cg.addColorStop(1,'transparent');
+  cx.fillStyle = cg; cx.beginPath(); cx.arc(C,C,R*.75,0,7); cx.fill();
+  cx.globalCompositeOperation = 'source-over';
 
   requestAnimationFrame(drawOrb);
 }
@@ -996,6 +1135,7 @@ function buildSystemPrompt(live){
     (P ? `Perfil do usuário: nome ${P.nome}${P.cidade ? ', mora em ' + P.cidade : ''}.${P.notas ? ' Sobre ele: ' + P.notas : ''} ` : '') +
     `Cidade padrão para clima: ${cfg.city}. Data e hora atuais: ${new Date().toLocaleString('pt-BR')}. ` +
     `Seja proativo: depois de ajudar, ofereça em uma frase o próximo passo útil (ex.: criar um lembrete, salvar em PDF, organizar). Use obter_clima, criar_timer e criar_lembrete quando fizer sentido. ` +
+    `A tela tem uma faixa de cartões de atalho (sites, pastas, programas): use fixar_cartao, mostrar_cartao, passar_cartoes, remover_cartao e listar_cartoes quando o usuário falar de cartões, projetos ou atalhos na tela. ` +
     (DESK ? `Você roda no computador Windows do usuário e TEM ferramentas para navegar e mexer nele: listar e buscar arquivos, abrir arquivos, pastas, programas e sites, criar pastas, mover, copiar, renomear, mandar para a lixeira, ler/escrever arquivos de texto, criar PDFs, instalar e desinstalar programas (winget), lembretes, espaço em disco e atualizações. `+
       `Use as ferramentas sempre que o pedido envolver o computador; não diga que não consegue. Pastas do usuário: ${folders}. `+
       `Use os caminhos exatos devolvidos pelas ferramentas; nunca invente nomes de arquivos. Antes de organizar ou mover, liste a pasta primeiro. Para organizar muitos arquivos, crie as pastas e use mover_varios em uma única chamada. `+
@@ -1068,6 +1208,7 @@ if (!DESK){
   if (!cfg.key) addMsg('Dica: abra ⚙ Configurar e cole sua chave gratuita do Gemini para liberar a conversa livre.','sys');
 }
 </script>
+<script src="hud.js"></script>
 <script src="nova-extra.js"></script>
 <script type="module">
 import { FilesetResolver, FaceLandmarker, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
@@ -1176,11 +1317,13 @@ function gesture(h){
   if (idx && mid && ring && pinky) return 'aberta';
   return 'outro';
 }
-const LABEL = { aberta:'MÃO ABERTA', punho:'PUNHO · CARREGANDO', pinca:'PINÇA · SEGURANDO', paz:'PAZ · OUVIR', joinha:'JOINHA', apontar:'APONTANDO', outro:'' };
+const LABEL = { aberta:'MÃO ABERTA', punho:'PUNHO · CARREGANDO', pinca:'PINÇA · CLIQUE', paz:'PAZ · OUVIR', joinha:'JOINHA', apontar:'APONTANDO', outro:'' };
 
+let curPos = {x:innerWidth/2, y:innerHeight/2}, wasPinch = false, clickCd = 0, swipeHist = [], swipeCd = 0;
+function inDeck(p){ const r = $('deckwrap').getBoundingClientRect(); return p.y > r.top - 40 && p.y < r.bottom + 40; }
 let particles = [], orbPos = {x:0,y:0}, orbScale = 1, charge = 0, lastFistTime = 0, holdG = null, holdSince = 0, cooldown = 0, lastT = -1;
 function screenOf(p){ return { x: (1 - p.x) * innerWidth, y: p.y * innerHeight }; }
-function orbHome(){ const core = orb.parentElement.getBoundingClientRect(); return { x: core.left + orb.offsetLeft + orb.offsetWidth/2, y: core.top + orb.offsetTop + orb.offsetHeight/2 }; }
+function orbHome(){ const b = $('orbbox').getBoundingClientRect(); return { x: b.left + b.width/2, y: b.top + b.height/2 }; }
 function burst(x, y, power){
   const n = 140 + power*260;
   for (let i=0;i<n;i++){ const a = Math.random()*Math.PI*2, v = (2 + Math.random()*10) * (0.6+power); particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:1,h: 10 + Math.random()*40}); }
@@ -1204,7 +1347,7 @@ async function startPowers(){
     $('btnPowers').textContent = 'Poderes: on'; $('btnPowers').classList.add('on');
     fx.width = innerWidth; fx.height = innerHeight;
     const home = orbHome(); orbPos = {...home};
-    reply('Poderes ativados. Mão aberta move a esfera, duas mãos mudam o tamanho, punho fechado carrega energia e, ao abrir, solta a explosão. Sinal de paz me faz ouvir.');
+    reply('Poderes ativados. Aponte o dedo para mover o cursor e faça pinça para clicar. Mão aberta move a esfera, e passando rápido sobre os cartões troca de cartão. Punho fechado carrega energia e, ao abrir, solta a explosão. Sinal de paz me faz ouvir.');
     const loop = () => {
       if (mode !== 'powers') return;
       const now = performance.now();
@@ -1234,13 +1377,31 @@ async function startPowers(){
         target = { x:(palms[0].x+palms[1].x)/2, y:(palms[0].y+palms[1].y)/2 };
         targetScale = Math.max(.4, Math.min(2.6, Math.hypot(palms[0].x-palms[1].x, palms[0].y-palms[1].y) / 380));
       } else if (hs.length){
-        const k = gs.findIndex(g => g === 'aberta' || g === 'pinca' || g === 'punho');
+        const k = gs.findIndex((g, i) => (g === 'aberta' || g === 'punho') && !inDeck(palms[i]));
         if (k >= 0){
           target = palms[k];
-          if (gs[k] === 'pinca'){ const h = hs[k]; targetScale = Math.max(.35, Math.min(1.6, d(h[4],h[8]) / d(h[0],h[9]) * 3 + .4)); }
-          else targetScale = gs[k] === 'punho' ? .7 : .85;
+          targetScale = gs[k] === 'punho' ? .7 : .85;
         }
       }
+
+      // cursor com o dedo indicador · pinça = clique
+      const ci = gs.findIndex(g => g === 'apontar' || g === 'pinca');
+      if (ci >= 0){
+        const h = hs[ci], tip = gs[ci] === 'pinca' ? screenOf({x:(h[4].x+h[8].x)/2, y:(h[4].y+h[8].y)/2}) : screenOf(h[8]);
+        curPos.x += (tip.x - curPos.x) * .45; curPos.y += (tip.y - curPos.y) * .45;
+        const pinching = gs[ci] === 'pinca';
+        window.HUD && HUD.cursor(curPos.x, curPos.y, pinching);
+        if (pinching && !wasPinch && now > clickCd){ clickCd = now + 700; window.HUD && HUD.clickAt(curPos.x, curPos.y); }
+        wasPinch = pinching;
+      } else { window.HUD && HUD.cursor(null); wasPinch = false; }
+
+      // mão aberta passando rápido sobre os cartões = troca de cartão
+      const oi = gs.indexOf('aberta');
+      if (oi >= 0 && inDeck(palms[oi])){
+        swipeHist.push({t: now, x: palms[oi].x}); swipeHist = swipeHist.filter(q => now - q.t < 350);
+        const dx = swipeHist[swipeHist.length-1].x - swipeHist[0].x;
+        if (Math.abs(dx) > innerWidth * .18 && now > swipeCd){ swipeCd = now + 900; swipeHist = []; window.HUD && HUD.deckMove(dx < 0 ? 1 : -1); }
+      } else swipeHist = [];
       const fist = gs.includes('punho');
       if (fist){ charge = Math.min(1, charge + 0.012); lastFistTime = now; }
       else if (charge > 0){
@@ -1292,6 +1453,7 @@ async function startPowers(){
 function stopPowers(silent){
   if (mode === 'powers') mode = null;
   stopCam();
+  window.HUD && HUD.cursor(null);
   orb.style.transform = ''; window.orbFx.charge = 0; window.orbFx.boost = 0; charge = 0; particles = [];
   fctx.clearRect(0,0,fx.width,fx.height);
   $('btnPowers').textContent = 'Poderes: off'; $('btnPowers').classList.remove('on');
