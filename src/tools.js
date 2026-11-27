@@ -1,0 +1,352 @@
+// Ferramentas que a NOVA pode usar no computador.
+// Tudo que mexe em arquivo passa por resolvePath() + checkAllowed().
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const os = require('os');
+const { spawn, execFile } = require('child_process');
+
+let electron = null;
+try { electron = require('electron'); if (typeof electron === 'string') electron = null; } catch (_) { electron = null; }
+const shell = electron && electron.shell;
+const app = electron && electron.app;
+
+const IS_WIN = process.platform === 'win32';
+const HOME = os.homedir();
+
+/* ------------------------------------------------------------------ */
+/* Pastas conhecidas e configuração                                    */
+/* ------------------------------------------------------------------ */
+function getPathSafe(name, fallback) {
+  try { return app ? app.getPath(name) : fallback; } catch (_) { return fallback; }
+}
+function knownFolders() {
+  return {
+    home: HOME,
+    desktop: getPathSafe('desktop', path.join(HOME, 'Desktop')),
+    documentos: getPathSafe('documents', path.join(HOME, 'Documents')),
+    downloads: getPathSafe('downloads', path.join(HOME, 'Downloads')),
+    imagens: getPathSafe('pictures', path.join(HOME, 'Pictures')),
+    musicas: getPathSafe('music', path.join(HOME, 'Music')),
+    videos: getPathSafe('videos', path.join(HOME, 'Videos')),
+  };
+}
+const ALIASES = {
+  'area de trabalho': 'desktop', desktop: 'desktop', 'mesa': 'desktop',
+  documentos: 'documentos', documents: 'documentos', 'meus documentos': 'documentos',
+  downloads: 'downloads', download: 'downloads', baixados: 'downloads',
+  imagens: 'imagens', fotos: 'imagens', pictures: 'imagens', 'minhas imagens': 'imagens',
+  musicas: 'musicas', musica: 'musicas', music: 'musicas',
+  videos: 'videos', video: 'videos',
+  home: 'home', 'pasta pessoal': 'home', usuario: 'home', 'pasta do usuario': 'home', '~': 'home',
+};
+
+// Pastas liberadas (por padrão: a pasta do usuário inteira)
+let config = { allowedRoots: [HOME] };
+let configFile = null;
+function loadConfig(file) {
+  configFile = file;
+  try { config = { ...config, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (_) { saveConfig(); }
+  if (!Array.isArray(config.allowedRoots) || !config.allowedRoots.length) config.allowedRoots = [HOME];
+  return config;
+}
+function saveConfig() {
+  if (!configFile) return;
+  try { fs.mkdirSync(path.dirname(configFile), { recursive: true }); fs.writeFileSync(configFile, JSON.stringify(config, null, 2)); } catch (_) {}
+}
+function addAllowedRoot(dir) {
+  const r = path.resolve(dir);
+  if (!config.allowedRoots.some(x => samePath(x, r))) { config.allowedRoots.push(r); saveConfig(); }
+}
+
+// Partes do sistema que ela nunca toca, mesmo dentro de uma pasta liberada
+const BLOCKED = [/[\\/]AppData([\\/]|$)/i, /[\\/]\.ssh([\\/]|$)/i, /[\\/]\.gnupg([\\/]|$)/i, /[\\/]\.aws([\\/]|$)/i,
+  /[\\/]NTUSER\.DAT/i, /[\\/]\$Recycle\.Bin/i, /^[A-Z]:[\\/]Windows([\\/]|$)/i];
+
+function norm(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+}
+function samePath(a, b) { return IS_WIN ? a.toLowerCase() === b.toLowerCase() : a === b; }
+function isInside(child, parent) {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function resolvePath(input) {
+  if (!input || typeof input !== 'string') throw new Error('Caminho vazio.');
+  let p = input.trim().replace(/^["']|["']$/g, '');
+  const kf = knownFolders();
+  // "~/algo"
+  if (p === '~' || p.startsWith('~/') || p.startsWith('~\\')) p = path.join(HOME, p.slice(1));
+  // "Downloads/algo", "Área de Trabalho\\algo", "pasta downloads"
+  if (!path.isAbsolute(p)) {
+    const parts = p.replace(/^pasta\s+(de\s+|do\s+|da\s+)?/i, '').split(/[\\/]/);
+    const first = norm(parts[0]);
+    if (ALIASES[first]) p = path.join(kf[ALIASES[first]], ...parts.slice(1));
+    else p = path.join(HOME, p);
+  }
+  return path.resolve(p);
+}
+function checkAllowed(p) {
+  if (BLOCKED.some(rx => rx.test(p))) throw new Error('Essa pasta é protegida do sistema e eu não mexo nela.');
+  // tolerância a links do Windows (pastas do OneDrive etc.)
+  let real = p;
+  try { real = fs.realpathSync.native(p); } catch (_) {}
+  const ok = config.allowedRoots.some(r => isInside(p, path.resolve(r)) || isInside(real, path.resolve(r)));
+  if (!ok) throw new Error(`Não tenho permissão para a pasta ${p}. Libere em "Pastas permitidas" no ícone da NOVA na bandeja.`);
+  return p;
+}
+const safe = input => checkAllowed(resolvePath(input));
+
+/* ------------------------------------------------------------------ */
+/* Arquivos                                                             */
+/* ------------------------------------------------------------------ */
+function human(n) {
+  if (n == null) return null;
+  const u = ['B', 'KB', 'MB', 'GB']; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i ? 1 : 0)} ${u[i]}`;
+}
+
+async function listar_pasta({ caminho, mostrar_ocultos = false }) {
+  const dir = safe(caminho || 'home');
+  const entries = await fsp.readdir(dir, { withFileTypes: true });
+  const out = [];
+  for (const e of entries) {
+    if (!mostrar_ocultos && (e.name.startsWith('.') || /^(desktop\.ini|thumbs\.db|ntuser)/i.test(e.name))) continue;
+    const full = path.join(dir, e.name);
+    let st = null; try { st = await fsp.stat(full); } catch (_) {}
+    out.push({
+      nome: e.name,
+      tipo: e.isDirectory() ? 'pasta' : 'arquivo',
+      tamanho: st && !e.isDirectory() ? human(st.size) : undefined,
+      modificado: st ? st.mtime.toISOString().slice(0, 16).replace('T', ' ') : undefined,
+    });
+  }
+  out.sort((a, b) => (a.tipo === b.tipo ? a.nome.localeCompare(b.nome, 'pt') : a.tipo === 'pasta' ? -1 : 1));
+  return { pasta: dir, total: out.length, itens: out.slice(0, 200), cortado: out.length > 200 };
+}
+
+const SKIP_DIRS = /^(node_modules|\.git|AppData|\$Recycle\.Bin|Windows|Program Files.*|ProgramData|\.cache|\.npm|\.vscode|__pycache__|venv|\.venv)$/i;
+async function buscar_arquivos({ termo, pasta, extensao, max = 30 }) {
+  if (!termo && !extensao) throw new Error('Diga o que procurar.');
+  const roots = pasta ? [safe(pasta)] : config.allowedRoots.map(r => path.resolve(r));
+  const words = norm(termo || '').split(/\s+/).filter(Boolean);
+  const ext = extensao ? '.' + norm(extensao).replace(/^\./, '') : null;
+  const results = [];
+  const deadline = Date.now() + 10000;
+  const queue = roots.map(r => [r, 0]);
+  let scanned = 0;
+  while (queue.length && results.length < max && Date.now() < deadline) {
+    const [dir, depth] = queue.shift();
+    let entries; try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch (_) { continue; }
+    for (const e of entries) {
+      if (e.name.startsWith('.')) continue;
+      const full = path.join(dir, e.name);
+      if (BLOCKED.some(rx => rx.test(full))) continue;
+      scanned++;
+      const n = norm(e.name);
+      const match = words.every(w => n.includes(w)) && (!ext || n.endsWith(ext));
+      if (match) results.push({ nome: e.name, caminho: full, tipo: e.isDirectory() ? 'pasta' : 'arquivo' });
+      if (e.isDirectory() && depth < 7 && !SKIP_DIRS.test(e.name)) queue.push([full, depth + 1]);
+      if (results.length >= max) break;
+    }
+  }
+  return { encontrados: results.length, resultados: results, itens_verificados: scanned, tempo_esgotado: Date.now() >= deadline };
+}
+
+async function abrir({ caminho }) {
+  const p = safe(caminho);
+  if (!fs.existsSync(p)) throw new Error(`Não encontrei ${p}.`);
+  if (!shell) throw new Error('Abrir arquivos só funciona dentro do app.');
+  const err = await shell.openPath(p);
+  if (err) throw new Error(err);
+  return { aberto: p };
+}
+
+async function mostrar_no_explorador({ caminho }) {
+  const p = safe(caminho);
+  if (!shell) throw new Error('Só funciona dentro do app.');
+  shell.showItemInFolder(p);
+  return { mostrado: p };
+}
+
+async function criar_pasta({ caminho }) {
+  const p = safe(caminho);
+  await fsp.mkdir(p, { recursive: true });
+  return { criada: p };
+}
+
+async function moveOne(origem, destino, copiar) {
+  const src = safe(origem);
+  let dst = safe(destino);
+  if (!fs.existsSync(src)) throw new Error(`Não encontrei ${src}.`);
+  // se o destino é uma pasta existente, coloca dentro dela
+  try { if ((await fsp.stat(dst)).isDirectory()) dst = path.join(dst, path.basename(src)); } catch (_) {}
+  if (fs.existsSync(dst)) throw new Error(`Já existe ${dst}. Não vou sobrescrever.`);
+  await fsp.mkdir(path.dirname(dst), { recursive: true });
+  if (copiar) await fsp.cp(src, dst, { recursive: true, errorOnExist: true, force: false });
+  else {
+    try { await fsp.rename(src, dst); }
+    catch (e) {
+      if (e.code !== 'EXDEV') throw e;            // outro disco: copia e apaga
+      await fsp.cp(src, dst, { recursive: true, errorOnExist: true, force: false });
+      await fsp.rm(src, { recursive: true });
+    }
+  }
+  return { de: src, para: dst };
+}
+async function mover({ origem, destino }) { return moveOne(origem, destino, false); }
+async function copiar({ origem, destino }) { return moveOne(origem, destino, true); }
+async function mover_varios({ itens }) {
+  if (!Array.isArray(itens) || !itens.length) throw new Error('Lista vazia.');
+  const feitos = [], erros = [];
+  for (const it of itens.slice(0, 500)) {
+    try { feitos.push(await moveOne(it.origem, it.destino, false)); }
+    catch (e) { erros.push({ origem: it.origem, erro: e.message }); }
+  }
+  return { movidos: feitos.length, erros };
+}
+
+async function renomear({ caminho, novo_nome }) {
+  const src = safe(caminho);
+  if (!novo_nome || /[\\/:*?"<>|]/.test(novo_nome)) throw new Error('Nome inválido.');
+  const dst = checkAllowed(path.join(path.dirname(src), novo_nome));
+  if (fs.existsSync(dst)) throw new Error(`Já existe ${dst}.`);
+  await fsp.rename(src, dst);
+  return { de: src, para: dst };
+}
+
+async function enviar_para_lixeira({ caminho }) {
+  const p = safe(caminho);
+  if (!fs.existsSync(p)) throw new Error(`Não encontrei ${p}.`);
+  if (config.allowedRoots.some(r => samePath(path.resolve(r), p)) || Object.values(knownFolders()).some(k => samePath(k, p)))
+    throw new Error('Não vou apagar uma pasta principal do sistema.');
+  if (!shell) throw new Error('Só funciona dentro do app.');
+  await shell.trashItem(p);
+  return { enviado_para_lixeira: p };
+}
+
+const TEXT_EXT = /\.(txt|md|csv|json|log|ini|xml|html?|css|js|ts|py|java|c|cpp|cs|sql|yml|yaml|bat|ps1|srt)$/i;
+async function ler_arquivo_texto({ caminho }) {
+  const p = safe(caminho);
+  if (!TEXT_EXT.test(p)) throw new Error('Só consigo ler arquivos de texto (txt, md, csv, json, código…).');
+  const st = await fsp.stat(p);
+  const buf = Buffer.alloc(Math.min(st.size, 20000));
+  const fh = await fsp.open(p, 'r'); await fh.read(buf, 0, buf.length, 0); await fh.close();
+  return { caminho: p, tamanho: human(st.size), conteudo: buf.toString('utf8'), cortado: st.size > 20000 };
+}
+
+async function escrever_arquivo_texto({ caminho, conteudo, adicionar = false }) {
+  const p = safe(caminho);
+  if (!TEXT_EXT.test(p)) throw new Error('Só escrevo arquivos de texto (txt, md, csv, json…).');
+  await fsp.mkdir(path.dirname(p), { recursive: true });
+  if (adicionar) await fsp.appendFile(p, String(conteudo ?? ''), 'utf8');
+  else await fsp.writeFile(p, String(conteudo ?? ''), 'utf8');
+  return { salvo: p };
+}
+
+/* ------------------------------------------------------------------ */
+/* Programas                                                            */
+/* ------------------------------------------------------------------ */
+const BUILTIN = {
+  'explorador de arquivos': 'explorer.exe', explorador: 'explorer.exe', explorer: 'explorer.exe', 'meu computador': 'explorer.exe',
+  calculadora: 'calc.exe', 'bloco de notas': 'notepad.exe', notepad: 'notepad.exe', paint: 'mspaint.exe',
+  'gerenciador de tarefas': 'taskmgr.exe', cmd: 'cmd.exe', 'prompt de comando': 'cmd.exe', terminal: 'wt.exe', powershell: 'powershell.exe',
+  'painel de controle': 'control.exe', 'ferramenta de captura': 'ms-screenclip:',
+  configuracoes: 'ms-settings:', 'configuracoes do windows': 'ms-settings:', 'wi-fi': 'ms-settings:network-wifi', wifi: 'ms-settings:network-wifi',
+  bluetooth: 'ms-settings:bluetooth', som: 'ms-settings:sound', 'configuracoes de som': 'ms-settings:sound', tela: 'ms-settings:display',
+  'atualizacoes': 'ms-settings:windowsupdate', 'windows update': 'ms-settings:windowsupdate',
+  'lixeira': 'shell:RecycleBinFolder',
+};
+
+let appsCache = { at: 0, list: [] };
+function getStartApps() {
+  if (!IS_WIN) return Promise.resolve([]);
+  if (Date.now() - appsCache.at < 10 * 60 * 1000 && appsCache.list.length) return Promise.resolve(appsCache.list);
+  return new Promise(resolve => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress'],
+      { windowsHide: true, timeout: 15000, maxBuffer: 10 * 1024 * 1024 }, (err, stdout) => {
+        if (err) return resolve(appsCache.list);
+        try {
+          let list = JSON.parse(stdout); if (!Array.isArray(list)) list = [list];
+          appsCache = { at: Date.now(), list: list.filter(a => a && a.Name && a.AppID) };
+        } catch (_) {}
+        resolve(appsCache.list);
+      });
+  });
+}
+function launchDetached(cmd, args = []) {
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: false, shell: false });
+  child.on('error', () => {});
+  child.unref();
+}
+
+async function listar_programas({ filtro } = {}) {
+  const apps = await getStartApps();
+  const f = norm(filtro || '');
+  const names = apps.map(a => a.Name).filter(n => !f || norm(n).includes(f));
+  return { total: names.length, programas: names.slice(0, 150) };
+}
+
+async function abrir_programa({ nome }) {
+  const q = norm(nome).replace(/^(o|a|os|as)\s+/, '').replace(/^(programa|aplicativo|app)\s+/, '');
+  if (!q) throw new Error('Qual programa?');
+  if (BUILTIN[q]) {
+    const target = BUILTIN[q];
+    if (/:/.test(target) && shell) await shell.openExternal(target);
+    else if (IS_WIN) launchDetached(target);
+    return { aberto: nome };
+  }
+  const apps = await getStartApps();
+  const scored = apps.map(a => {
+    const n = norm(a.Name);
+    let s = 0;
+    if (n === q) s = 100; else if (n.startsWith(q)) s = 80; else if (n.split(/\s+/).includes(q)) s = 70; else if (n.includes(q)) s = 50;
+    else if (q.split(/\s+/).every(w => n.includes(w))) s = 40;
+    if (/desinstal|uninstall|readme|leia-me|help|ajuda/.test(n)) s -= 60;
+    return { a, s: s - n.length * 0.05 };
+  }).filter(x => x.s > 0).sort((x, y) => y.s - x.s);
+  if (!scored.length) {
+    const sug = apps.filter(a => q.split(/\s+/).some(w => w.length > 2 && norm(a.Name).includes(w))).slice(0, 5).map(a => a.Name);
+    throw new Error(`Não achei o programa "${nome}" no menu Iniciar.` + (sug.length ? ` Parecidos: ${sug.join(', ')}.` : ''));
+  }
+  const best = scored[0].a;
+  launchDetached('explorer.exe', [`shell:AppsFolder\\${best.AppID}`]);
+  return { aberto: best.Name };
+}
+
+async function abrir_site({ url }) {
+  let u = String(url || '').trim();
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+  const parsed = new URL(u);
+  if (!/^https?:$/.test(parsed.protocol)) throw new Error('Só abro links http/https.');
+  if (!shell) throw new Error('Só funciona dentro do app.');
+  await shell.openExternal(parsed.href);
+  return { aberto: parsed.href };
+}
+
+async function info_sistema() {
+  const kf = knownFolders();
+  return {
+    sistema: `${os.type()} ${os.release()}`, usuario: os.userInfo().username, computador: os.hostname(),
+    memoria_total: human(os.totalmem()), memoria_livre: human(os.freemem()),
+    processador: (os.cpus()[0] || {}).model, nucleos: os.cpus().length,
+    ligado_ha_horas: +(os.uptime() / 3600).toFixed(1),
+    pastas: kf, pastas_permitidas: config.allowedRoots,
+  };
+}
+
+const TOOLS = {
+  listar_pasta, buscar_arquivos, abrir, mostrar_no_explorador, criar_pasta, mover, copiar, mover_varios, renomear,
+  enviar_para_lixeira, ler_arquivo_texto, escrever_arquivo_texto, listar_programas, abrir_programa, abrir_site, info_sistema,
+};
+
+async function runTool(name, args) {
+  const fn = TOOLS[name];
+  if (!fn) throw new Error(`Ferramenta desconhecida: ${name}`);
+  return fn(args || {});
+}
+
+module.exports = { runTool, loadConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS };

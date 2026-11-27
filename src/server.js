@@ -1,0 +1,67 @@
+// Servidor local da NOVA: entrega a interface e recebe os pedidos de ferramentas.
+// Só escuta em 127.0.0.1 e exige um token secreto que muda a cada vez que o app abre,
+// então nenhum site da internet consegue mandar comandos para o seu computador.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const tools = require('./tools');
+
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
+
+function startServer({ port, onLog = () => {}, version = '' }) {
+  const token = crypto.randomBytes(24).toString('hex');
+  const okHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+
+  const server = http.createServer(async (req, res) => {
+    // bloqueia DNS rebinding e acessos de fora
+    if (!okHosts.has(req.headers.host || '')) { res.writeHead(403); return res.end('forbidden'); }
+    const url = new URL(req.url, `http://${req.headers.host}`);
+
+    if (url.pathname === '/api/tool' && req.method === 'POST') {
+      const origin = req.headers.origin;
+      if ((origin && !okHosts.has(origin.replace(/^https?:\/\//, ''))) || req.headers['x-nova-token'] !== token) {
+        res.writeHead(403, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'Acesso negado.' }));
+      }
+      let body = '';
+      req.on('data', c => { body += c; if (body.length > 5e6) req.destroy(); });
+      req.on('end', async () => {
+        let name = '?';
+        try {
+          const j = JSON.parse(body || '{}'); name = j.name;
+          const result = await tools.runTool(j.name, j.args);
+          onLog(`ok ${name}`);
+          res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ result }));
+        } catch (e) {
+          onLog(`erro ${name}: ${e.message}`);
+          res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message }));
+        }
+      });
+      return;
+    }
+
+    // arquivos estáticos (lidos do disco a cada pedido: editar + Ctrl+R já atualiza)
+    let rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    const file = path.normalize(path.join(PUBLIC_DIR, rel));
+    if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end(); }
+    fs.readFile(file, (err, data) => {
+      if (err) { res.writeHead(404); return res.end('not found'); }
+      const ext = path.extname(file).toLowerCase();
+      if (ext === '.html') {
+        const inject = `<script>window.NOVA_TOKEN=${JSON.stringify(token)};window.NOVA_DESKTOP=${JSON.stringify({ version, folders: tools.knownFolders(), platform: process.platform })};</script>`;
+        data = Buffer.from(data.toString('utf8').replace('<head>', '<head>' + inject));
+      }
+      res.writeHead(200, { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      res.end(data);
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => resolve({ server, token, url: `http://127.0.0.1:${port}/` }));
+  });
+}
+
+module.exports = { startServer };
