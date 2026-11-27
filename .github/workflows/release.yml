@@ -1,6 +1,6 @@
 name: Gerar instalador
 
-# Roda quando uma versão nova é marcada (ex.: v1.0.1) ou manualmente pela aba Actions
+# Roda manualmente pela aba Actions (ou quando uma tag v* é enviada)
 on:
   push:
     tags: ['v*']
@@ -19,15 +19,30 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Marcar a versão (tag) se ainda não existir
+
+      # 1) cria UM rascunho da versão (evita versões duplicadas)
+      - name: Criar o rascunho da versão
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           V="v$(node -p "require('./package.json').version")"
-          if ! git ls-remote --exit-code --tags origin "refs/tags/$V" >/dev/null; then
-            git tag "$V"
-            git push origin "$V"
+          echo "V=$V" >> "$GITHUB_ENV"
+          if ! gh release view "$V" >/dev/null 2>&1; then
+            gh release create "$V" --draft --title "$V" --notes "Atualização da NOVA $V" --target "$GITHUB_SHA"
           fi
-      - name: Gerar e publicar o instalador
+
+      # 2) gera o instalador e envia os arquivos para esse rascunho
+      - name: Gerar o instalador
         run: npx electron-builder --win nsis --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # 3) publica a versão (só agora os apps instalados enxergam a atualização)
+      - name: Publicar a versão
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$V" --json assets --jq '.assets[].name'
+          gh release edit "$V" --draft=false --latest

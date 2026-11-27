@@ -1,7 +1,7 @@
 {
   "name": "nova-assistente",
   "productName": "NOVA",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "NOVA — assistente pessoal de voz que navega e organiza o seu computador",
   "main": "src/main.js",
   "author": "gustamendes22-spec",
@@ -44,7 +44,7 @@
         "provider": "github",
         "owner": "gustamendes22-spec",
         "repo": "nova-assistente",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ]
   }
