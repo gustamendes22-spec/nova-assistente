@@ -30,6 +30,19 @@ As atualizações chegam sozinhas: quando sair uma versão nova, o app baixa e p
 | "cria um arquivo lista.txt nos documentos com…" | salva o texto (pede confirmação) |
 | "previsão do tempo para amanhã", "timer de 5 minutos", "toca lo-fi no YouTube" | comandos rápidos |
 | "escaneia meu rosto", "ativar poderes" | câmera |
+| "cria um PDF com a lista de compras: arroz, feijão…" | cria um PDF formatado em Documentos e abre |
+| "instala o VLC" | procura no catálogo oficial do Windows (winget) e instala, com confirmação |
+| "me lembra amanhã às 9h de pagar a conta" | lembrete com notificação, mesmo com a janela fechada |
+| "resumo do dia" | saudação, clima e lembretes de hoje |
+| "bloquear" | bloqueia a NOVA (rosto ou senha mestre para voltar) |
+
+### Modo Live
+
+O botão **⚡ Live** liga uma conversa de voz ao vivo com o Gemini Live: resposta rápida, voz natural (escolha a voz em Configurar) e dá para interromper. Os comandos do computador continuam funcionando; ações arriscadas pedem "sim" falado ou clicado.
+
+### Segurança e perfil
+
+Em **⚙ Configurar → Segurança e perfil**: crie a senha mestre, cadastre seu rosto (e de outras pessoas) e preencha nome, apelido, cidade e notas sobre você. Ao abrir, a NOVA pede o rosto com uma piscada (prova de vida) ou a senha mestre. Bloqueada, ela não executa nada no computador. O reconhecimento facial roda 100% no seu PC; é prático, mas não tem o nível do Windows Hello — a proteção forte é a senha mestre.
 
 ## Segurança
 

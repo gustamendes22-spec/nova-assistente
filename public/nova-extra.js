@@ -1,0 +1,505 @@
+/* =====================================================================
+   NOVA — recursos extras: bloqueio facial/senha, perfis, Modo Live,
+   proatividade (resumo do dia, lembretes, avisos) e atualizações.
+   Usa as funções globais do script principal (addMsg, reply, speak,
+   sysCall, executeTool, askConfirm, TOOL_DECLS, CONFIRM, etc.).
+   ===================================================================== */
+(function () {
+  const $ = id => document.getElementById(id);
+  const today = () => new Date().toISOString().slice(0, 10);
+  const store = {
+    get(k) { try { return localStorage.getItem('nova.' + k); } catch (_) { return null; } },
+    set(k, v) { try { localStorage.setItem('nova.' + k, v); } catch (_) {} },
+  };
+
+  // carrega o módulo de rosto
+  const fm = document.createElement('script'); fm.type = 'module'; fm.src = 'face.js'; document.head.appendChild(fm);
+  const faceReady = new Promise(res => { if (window.FaceAuth) res(); else window.addEventListener('faceauth-ready', res, { once: true }); });
+
+  /* ------------------------------------------------------------------ */
+  /* Estilos                                                             */
+  /* ------------------------------------------------------------------ */
+  const css = document.createElement('style');
+  css.textContent = `
+  .lock{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;
+    background:radial-gradient(ellipse at 50% 35%,#0b2147 0%,#020814 65%)}
+  .lock.on{display:flex}
+  .lockcard{text-align:center;width:min(440px,92vw)}
+  .lockbrand{font-family:Orbitron;letter-spacing:.45em;color:var(--cyan2);font-size:22px;margin-bottom:6px}
+  .locksub{font-size:12px;letter-spacing:.2em;color:var(--muted);margin-bottom:26px}
+  .facering{position:relative;width:260px;height:260px;margin:0 auto;border-radius:50%;overflow:hidden;
+    border:2px solid rgba(56,214,255,.6);box-shadow:0 0 40px rgba(56,214,255,.35),inset 0 0 30px rgba(56,214,255,.2);background:#000}
+  .facering video,.facering canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+  .facering::after{content:"";position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--cyan),transparent);
+    box-shadow:0 0 14px var(--cyan);animation:scan 2s linear infinite}
+  .facering.ok{border-color:var(--ok);box-shadow:0 0 50px rgba(77,255,176,.5)}
+  .facering.bad{border-color:#ff5a6e;box-shadow:0 0 40px rgba(255,90,110,.45)}
+  #lockMsg{margin:18px 0 16px;min-height:22px;color:var(--text);font-size:15px}
+  .lockrow{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .lockpw{display:none;gap:8px;justify-content:center;margin-top:14px}
+  .lockpw.on{display:flex}
+  .lockpw input,.sec input,.sec textarea{background:rgba(2,8,20,.7);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font:inherit;font-size:14px;outline:none}
+  .lockpw input{width:220px}
+  .sec .face-mini{position:relative;width:160px;height:160px;border-radius:50%;overflow:hidden;margin:12px auto;border:2px solid rgba(56,214,255,.5);background:#000;display:none}
+  .sec .face-mini.on{display:block}
+  .sec .face-mini video,.sec .face-mini canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+  .sec .stat{font-size:13px;color:var(--muted);margin-top:6px;min-height:18px;text-align:center}
+  .sec textarea{width:100%;min-height:70px;resize:vertical}
+  .sec .sect{border-top:1px solid var(--line);margin-top:18px;padding-top:12px}
+  .sec .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .msg.live{opacity:.92}
+  button.live-on{background:rgba(255,181,71,.15);border-color:var(--warn);color:var(--warn)}
+  `;
+  document.head.appendChild(css);
+
+  /* ------------------------------------------------------------------ */
+  /* Perfil                                                              */
+  /* ------------------------------------------------------------------ */
+  window.currentProfile = null;
+  function applyProfile(p) {
+    window.currentProfile = p || null;
+    if (!p) return;
+    cfg.user = p.apelido || p.nome || cfg.user;
+    if (p.cidade) cfg.city = p.cidade;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Tela de bloqueio                                                    */
+  /* ------------------------------------------------------------------ */
+  const lock = document.createElement('div');
+  lock.className = 'lock';
+  lock.innerHTML = `
+    <div class="lockcard">
+      <div class="lockbrand">${cfg.name.toUpperCase()}</div>
+      <div class="locksub">IDENTIFICAÇÃO NECESSÁRIA</div>
+      <div class="facering" id="lockRing"><video id="lockVideo" playsinline muted></video><canvas id="lockCanvas"></canvas></div>
+      <div id="lockMsg">Iniciando…</div>
+      <div class="lockrow">
+        <button id="lockRetry">🧑 Tentar rosto de novo</button>
+        <button id="lockUsePw">🔑 Usar senha mestre</button>
+      </div>
+      <form class="lockpw" id="lockPwForm" autocomplete="off">
+        <input type="password" id="lockPw" placeholder="Senha mestre">
+        <button class="primary" type="submit">Entrar</button>
+      </form>
+    </div>`;
+  document.body.appendChild(lock);
+
+  let scanAbort = null;
+  window.NovaLocked = false;
+
+  async function faceAttempt() {
+    const ring = $('lockRing'); ring.classList.remove('ok', 'bad');
+    if (scanAbort) scanAbort.abort();
+    scanAbort = new AbortController();
+    try {
+      await faceReady;
+      const d = await FaceAuth.scan({ video: $('lockVideo'), canvas: $('lockCanvas'), signal: scanAbort.signal,
+        onStatus: t => { $('lockMsg').textContent = t; } });
+      if (!d) { $('lockMsg').textContent = 'Não consegui ler seu rosto. Tente de novo ou use a senha mestre.'; ring.classList.add('bad'); return; }
+      const r = await sysCall('seg_desbloquear_rosto', { descritor: Array.from(d) });
+      if (r.ok) { ring.classList.add('ok'); $('lockMsg').textContent = `Identidade confirmada: ${r.perfil.nome}.`; setTimeout(() => unlocked(r.perfil, 'rosto'), 700); }
+      else { ring.classList.add('bad'); $('lockMsg').textContent = 'Rosto não reconhecido. Tente de novo ou use a senha mestre.'; }
+    } catch (e) {
+      ring.classList.add('bad');
+      $('lockMsg').textContent = /Permission|NotAllowed/i.test(e.name + e.message) ? 'Sem acesso à câmera. Use a senha mestre.' : e.message;
+    }
+  }
+  $('lockRetry').onclick = faceAttempt;
+  $('lockUsePw').onclick = () => { $('lockPwForm').classList.add('on'); $('lockPw').focus(); };
+  $('lockPwForm').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const r = await sysCall('seg_desbloquear_senha', { senha: $('lockPw').value });
+      $('lockPw').value = '';
+      unlocked(r.perfil, 'senha');
+    } catch (err) { $('lockMsg').textContent = err.message; }
+  };
+
+  function showLock() {
+    window.NovaLocked = true;
+    if (window.Live && Live.on) liveStop();
+    speechSynthesis.cancel();
+    $('lockPwForm').classList.remove('on');
+    lock.classList.add('on');
+    faceAttempt();
+  }
+  window.lockNova = async function () {
+    try { await sysCall('seg_bloquear', {}); } catch (_) {}
+    const st = await sysCall('seg_status', {}).catch(() => null);
+    if (st && st.configurado) showLock();
+    else reply('O bloqueio ainda não está ativado. Abra Configurar, Segurança e perfil, para criar sua senha mestre e cadastrar seu rosto.');
+  };
+  function unlocked(perfil, how) {
+    if (scanAbort) scanAbort.abort();
+    lock.classList.remove('on');
+    window.NovaLocked = false;
+    applyProfile(perfil);
+    startSession(true);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Janela de segurança e perfil                                        */
+  /* ------------------------------------------------------------------ */
+  const sec = document.createElement('div');
+  sec.className = 'modal sec'; sec.id = 'secModal';
+  sec.innerHTML = `<div class="card">
+    <h3>SEGURANÇA E PERFIL</h3>
+    <p class="sub" id="secIntro"></p>
+    <div id="secSetup">
+      <label>Seu nome</label><input id="secName" placeholder="ex.: Gustavo">
+      <label>Crie uma senha mestre (use se o rosto não funcionar)</label><input id="secPw1" type="password">
+      <label>Repita a senha</label><input id="secPw2" type="password">
+      <div class="btns"><button class="primary" id="secActivate">Ativar bloqueio</button></div>
+    </div>
+    <div id="secMain">
+      <label>Nome</label><input id="secPName">
+      <label>Como devo te chamar</label><input id="secPNick" placeholder="ex.: Gu, chefe…">
+      <label>Sua cidade</label><input id="secPCity">
+      <label>Coisas que eu devo saber sobre você (preferências, trabalho, rotina)</label><textarea id="secPNotes"></textarea>
+      <div class="btns"><button class="primary" id="secSaveProfile">Salvar perfil</button></div>
+      <div class="sect">
+        <div id="secFaces" class="stat" style="text-align:left"></div>
+        <div class="btns">
+          <button id="secEnroll">🧑 Cadastrar / recadastrar meu rosto</button>
+          <button id="secAddPerson">➕ Cadastrar outra pessoa</button>
+          <button id="secLockNow">🔒 Bloquear agora</button>
+        </div>
+      </div>
+      <div class="sect">
+        <label>Trocar senha mestre</label>
+        <div class="btns"><input id="secOld" type="password" placeholder="Senha atual"><input id="secNew" type="password" placeholder="Nova senha"><button id="secChangePw">Trocar</button></div>
+        <div class="btns"><button id="secDisable">Desativar bloqueio</button></div>
+      </div>
+    </div>
+    <div class="face-mini" id="secFace"><video id="secVideo" playsinline muted></video><canvas id="secCanvas"></canvas></div>
+    <div class="stat" id="secStat"></div>
+    <div class="row"><button id="secClose">Fechar</button></div>
+  </div>`;
+  document.body.appendChild(sec);
+
+  async function refreshSec() {
+    const st = await sysCall('seg_status', {});
+    $('secSetup').style.display = st.configurado ? 'none' : '';
+    $('secMain').style.display = st.configurado ? '' : 'none';
+    $('secIntro').textContent = st.configurado
+      ? 'Ao abrir, a NOVA pede seu rosto (com uma piscada) ou a senha mestre. Bloqueada, ela não mexe no computador.'
+      : 'Ative o bloqueio: a NOVA vai reconhecer seu rosto e carregar seu perfil. O reconhecimento facial é prático, mas a proteção forte é a senha mestre.';
+    if (st.configurado) {
+      const p = st.perfil || {};
+      $('secPName').value = p.nome || ''; $('secPNick').value = p.apelido || ''; $('secPCity').value = p.cidade || ''; $('secPNotes').value = p.notas || '';
+      $('secFaces').textContent = 'Pessoas cadastradas: ' + st.perfis.map(x => `${x.nome} (${x.rostos ? 'rosto ok' : 'sem rosto'})`).join(', ');
+    }
+    return st;
+  }
+  async function doEnroll(perfil_id, nome) {
+    $('secFace').classList.add('on');
+    try {
+      await faceReady;
+      const ds = await FaceAuth.enroll({ video: $('secVideo'), canvas: $('secCanvas'), onStatus: t => { $('secStat').textContent = t; } });
+      if (!ds) { $('secStat').textContent = 'Não consegui capturar o rosto. Tente com mais luz.'; return; }
+      const r = await sysCall('seg_cadastrar_rosto', { perfil_id, nome, descritores: ds });
+      $('secStat').textContent = `Rosto de ${r.perfil.nome} cadastrado!`;
+      speak(`Pronto. Agora eu reconheço ${r.perfil.nome}.`);
+    } catch (e) { $('secStat').textContent = e.message; }
+    finally { $('secFace').classList.remove('on'); refreshSec(); }
+  }
+  async function openSec() {
+    $('settings').classList.remove('open');
+    sec.classList.add('open'); $('secStat').textContent = '';
+    try { await refreshSec(); } catch (e) { $('secStat').textContent = e.message; }
+  }
+  $('secClose').onclick = () => { FaceAuth && FaceAuth.stop && FaceAuth.stop(); sec.classList.remove('open'); };
+  $('secActivate').onclick = async () => {
+    if ($('secPw1').value !== $('secPw2').value) return ($('secStat').textContent = 'As senhas não são iguais.');
+    try {
+      const r = await sysCall('seg_definir_senha', { senha: $('secPw1').value, nome: $('secName').value.trim() || 'Usuário' });
+      applyProfile(r.perfil);
+      $('secPw1').value = $('secPw2').value = '';
+      $('secStat').textContent = 'Senha criada! Agora vou cadastrar seu rosto: olhe para a câmera.';
+      await refreshSec();
+      doEnroll(r.perfil.id);
+    } catch (e) { $('secStat').textContent = e.message; }
+  };
+  $('secSaveProfile').onclick = async () => {
+    try {
+      const r = await sysCall('seg_salvar_perfil', { nome: $('secPName').value, apelido: $('secPNick').value, cidade: $('secPCity').value, notas: $('secPNotes').value });
+      applyProfile(r.perfil); setBrand(); $('secStat').textContent = 'Perfil salvo.';
+    } catch (e) { $('secStat').textContent = e.message; }
+  };
+  $('secEnroll').onclick = () => doEnroll(window.currentProfile && window.currentProfile.id);
+  $('secAddPerson').onclick = () => {
+    const n = ($('secPName').value || '').trim();
+    $('secStat').textContent = 'Digite o nome da nova pessoa no campo "Nome" e clique de novo.';
+    if (!sec.dataset.adding) { sec.dataset.adding = '1'; $('secPName').value = ''; $('secPName').focus(); return; }
+    delete sec.dataset.adding;
+    if (!n) return;
+    doEnroll(null, n);
+  };
+  $('secLockNow').onclick = () => { sec.classList.remove('open'); window.lockNova(); };
+  $('secChangePw').onclick = async () => {
+    try { await sysCall('seg_definir_senha', { senha_atual: $('secOld').value, senha: $('secNew').value }); $('secOld').value = $('secNew').value = ''; $('secStat').textContent = 'Senha trocada.'; }
+    catch (e) { $('secStat').textContent = e.message; }
+  };
+  $('secDisable').onclick = async () => {
+    const ok = await askConfirm('Desativar o bloqueio? A NOVA vai abrir sem pedir rosto nem senha. Digite a senha atual no campo "Senha atual" antes de confirmar.', 'Quer mesmo desativar o bloqueio?');
+    if (!ok) return;
+    try { await sysCall('seg_desativar', { senha: $('secOld').value }); $('secOld').value = ''; $('secStat').textContent = 'Bloqueio desativado.'; refreshSec(); }
+    catch (e) { $('secStat').textContent = e.message; }
+  };
+  if ($('cfgSecurity')) $('cfgSecurity').onclick = openSec;
+  if ($('cfgUpdate')) $('cfgUpdate').onclick = async () => {
+    try { const r = await sysCall('verificar_atualizacoes', {}); addMsg(`Versão atual: ${r.versao_atual}. ${r.aviso}`, 'sys'); }
+    catch (e) { addMsg('Erro: ' + e.message, 'sys'); }
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Modo Live (Gemini Live API)                                         */
+  /* ------------------------------------------------------------------ */
+  const Live = window.Live = { on: false, ws: null, reconnects: 0 };
+  const WS_URL = k => `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(k)}`;
+  const LIVE_FALLBACK = 'gemini-2.5-flash-native-audio-preview-12-2025';
+
+  async function liveModelName() {
+    if (cfg.liveModel) return cfg.liveModel;
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cfg.key)}&pageSize=300`);
+      const j = await r.json();
+      const ms = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('bidiGenerateContent')).map(m => m.name.replace(/^models\//, ''));
+      const native = ms.filter(n => /native-audio/.test(n));
+      const pick = (native.length ? native : ms).sort().reverse()[0];
+      return pick || LIVE_FALLBACK;
+    } catch (_) { return LIVE_FALLBACK; }
+  }
+  function b64FromBytes(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+  function bytesFromB64(b) { const s = atob(b); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+
+  function send(o) { if (Live.ws && Live.ws.readyState === 1) Live.ws.send(JSON.stringify(o)); }
+  window.liveSendText = text => send({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } });
+  window.liveAnnounce = text => send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[Aviso do sistema — diga isto ao usuário com suas palavras, de forma breve]: ${text}` }] }], turnComplete: true } });
+
+  async function startMic() {
+    Live.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    Live.micCtx = new AudioContext({ sampleRate: 16000 });
+    const code = `class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('pcm-cap',P);`;
+    await Live.micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+    const src = Live.micCtx.createMediaStreamSource(Live.stream);
+    const node = new AudioWorkletNode(Live.micCtx, 'pcm-cap');
+    const mute = Live.micCtx.createGain(); mute.gain.value = 0;
+    src.connect(node); node.connect(mute); mute.connect(Live.micCtx.destination);
+    let chunks = [], n = 0;
+    node.port.onmessage = e => {
+      chunks.push(e.data); n += e.data.length;
+      if (n < 1600) return;                                  // ~100 ms
+      const pcm = new Int16Array(n); let o = 0;
+      for (const c of chunks) for (let i = 0; i < c.length; i++) { const v = Math.max(-1, Math.min(1, c[i])); pcm[o++] = v < 0 ? v * 0x8000 : v * 0x7fff; }
+      chunks = []; n = 0;
+      send({ realtimeInput: { audio: { data: b64FromBytes(new Uint8Array(pcm.buffer)), mimeType: 'audio/pcm;rate=16000' } } });
+    };
+    Live.playCtx = new AudioContext({ sampleRate: 24000 });
+    Live.nextT = 0; Live.sources = [];
+  }
+  function play(b64) {
+    const ctx = Live.playCtx; if (!ctx) return;
+    const u = bytesFromB64(b64); const i16 = new Int16Array(u.buffer, u.byteOffset, Math.floor(u.length / 2));
+    const buf = ctx.createBuffer(1, i16.length, 24000); const ch = buf.getChannelData(0);
+    for (let i = 0; i < i16.length; i++) ch[i] = i16[i] / 0x8000;
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+    Live.nextT = Math.max(ctx.currentTime + 0.02, Live.nextT);
+    src.start(Live.nextT); Live.nextT += buf.duration;
+    Live.sources.push(src); setState('speaking');
+    src.onended = () => { Live.sources = Live.sources.filter(x => x !== src); if (!Live.sources.length && Live.on) setState('listening', 'Ao vivo'); };
+  }
+  function stopPlayback() { (Live.sources || []).forEach(s => { try { s.stop(); } catch (_) {} }); Live.sources = []; Live.nextT = 0; if (Live.on) setState('listening', 'Ao vivo'); }
+
+  // transcrições na tela
+  let uB = null, bB = null, uT = '', bT = '';
+  function liveUser(t) { uT += t; if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
+    if (pendingConfirm) { const n = norm(uT); if (/\b(sim|pode|confirmo|claro|isso|manda)\b/.test(n)) pendingConfirm(true); else if (/\b(nao|cancela|deixa|para)\b/.test(n)) pendingConfirm(false); } }
+  function liveBot(t) { bT += t; if (!bB) { bB = addMsg('', 'bot'); bB.classList.add('live'); } bB.textContent = bT.trim(); logEl.scrollTop = logEl.scrollHeight; }
+  function liveTurnDone() { uB = bB = null; uT = bT = ''; }
+
+  async function handleToolCalls(calls) {
+    const responses = [];
+    for (const fc of calls) {
+      const { id, name, args = {} } = fc;
+      let response;
+      const conf = CONFIRM[name];
+      if (conf) {
+        const [txt] = conf(args);
+        const ok = await askConfirm(txt + '\n(diga "sim" ou "não", ou clique)');
+        if (!ok) { responses.push({ id, name, response: { cancelado: 'O usuário NÃO autorizou.' } }); continue; }
+      }
+      try { const r = await executeTool(name, args); logAction(name, args, r); response = (r && typeof r === 'object' && !Array.isArray(r)) ? r : { resultado: r }; }
+      catch (e) { response = { erro: e.message }; addMsg('⚠ ' + e.message, 'sys'); }
+      responses.push({ id, name, response });
+    }
+    send({ toolResponse: { functionResponses: responses } });
+  }
+
+  async function onMessage(ev) {
+    let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch (_) { return; }
+    if (m.setupComplete) {
+      Live.reconnects = 0;
+      try { await startMic(); } catch (e) { addMsg('Microfone indisponível: ' + e.message, 'sys'); return liveStop(); }
+      setState('listening', 'Ao vivo'); addMsg('⚡ Modo Live conectado. Pode falar normalmente — dá para me interromper.', 'sys');
+      if (Live.pendingHello) { Live.pendingHello = false; window.liveAnnounce(`Cumprimente ${cfg.user || 'o usuário'} rapidamente e diga que o modo ao vivo está ativo.`); }
+      return;
+    }
+    const sc = m.serverContent;
+    if (sc) {
+      if (sc.interrupted) { stopPlayback(); liveTurnDone(); }
+      if (sc.inputTranscription && sc.inputTranscription.text) liveUser(sc.inputTranscription.text);
+      if (sc.outputTranscription && sc.outputTranscription.text) liveBot(sc.outputTranscription.text);
+      for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) play(p.inlineData.data);
+      if (sc.turnComplete) liveTurnDone();
+    }
+    if (m.toolCall && m.toolCall.functionCalls) handleToolCalls(m.toolCall.functionCalls);
+    if (m.goAway) { addMsg('Renovando a conexão ao vivo…', 'sys'); reconnect(); }
+  }
+  function reconnect() {
+    if (!Live.on) return;
+    try { Live.ws && Live.ws.close(); } catch (_) {}
+  }
+
+  async function liveStart() {
+    if (!cfg.key) return reply('Para o modo ao vivo, cole sua chave do Gemini em Configurar.');
+    if (window.NovaLocked) return;
+    if (continuous) $('btnContinuous').click();
+    speechSynthesis.cancel();
+    Live.on = true; Live.pendingHello = Live.reconnects === 0;
+    $('btnLive').textContent = '⚡ Live: on'; $('btnLive').classList.add('live-on');
+    setState('thinking', 'Conectando ao vivo');
+    const model = await liveModelName();
+    const ws = Live.ws = new WebSocket(WS_URL(cfg.key));
+    ws.onopen = () => send({ setup: {
+      model: 'models/' + model,
+      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.liveVoice || 'Kore' } } } },
+      systemInstruction: { parts: [{ text: buildSystemPrompt(true) }] },
+      tools: [{ functionDeclarations: TOOL_DECLS }],
+      inputAudioTranscription: {}, outputAudioTranscription: {},
+      contextWindowCompression: { slidingWindow: {} },
+    } });
+    ws.onmessage = onMessage;
+    ws.onclose = ev => {
+      cleanupAudio();
+      if (!Live.on) return;
+      const why = ev.reason || '';
+      if (/model|not found|not supported/i.test(why) && cfg.liveModel !== '') { cfg.liveModel = ''; }
+      if (Live.reconnects < 3 && ev.code !== 1008) {
+        Live.reconnects++;
+        setTimeout(() => { if (Live.on) liveStart(); }, 1200);
+      } else {
+        addMsg('O modo ao vivo caiu' + (why ? `: ${why}` : '.') + ' Voltando ao modo normal.', 'sys');
+        liveStop();
+      }
+    };
+    ws.onerror = () => {};
+  }
+  function cleanupAudio() {
+    stopPlayback();
+    try { Live.stream && Live.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+    try { Live.micCtx && Live.micCtx.close(); } catch (_) {}
+    try { Live.playCtx && Live.playCtx.close(); } catch (_) {}
+    Live.stream = Live.micCtx = Live.playCtx = null;
+  }
+  function liveStop() {
+    Live.on = false; Live.reconnects = 0;
+    try { Live.ws && Live.ws.close(); } catch (_) {}
+    cleanupAudio(); liveTurnDone();
+    $('btnLive').textContent = '⚡ Live: off'; $('btnLive').classList.remove('live-on');
+    setState('idle');
+  }
+  window.liveStop = liveStop;
+  $('btnLive').onclick = () => Live.on ? (liveStop(), addMsg('Modo Live desligado.', 'sys')) : liveStart();
+
+  // anuncia algo: no Live, pede para a IA falar; senão, fala com a voz normal
+  window.announce = text => (Live.on ? (addMsg(text, 'sys'), window.liveAnnounce(text)) : reply(text));
+
+  /* ------------------------------------------------------------------ */
+  /* Proatividade                                                        */
+  /* ------------------------------------------------------------------ */
+  function onceToday(key) { const k = 'pro.' + key; if (store.get(k) === today()) return false; store.set(k, today()); return true; }
+  function greetingWord() { const h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; }
+
+  async function briefing(force) {
+    if (!force && (cfg.proactive === false || !onceToday('briefing'))) return false;
+    const parts = [`${greetingWord()}${cfg.user ? ', ' + cfg.user : ''}.`];
+    try { parts.push(await weatherText(cfg.city, 0)); } catch (_) {}
+    if (DESK) {
+      try {
+        const l = (await sysCall('listar_lembretes', {})).lembretes || [];
+        const hoje = new Date().toLocaleDateString('pt-BR');
+        const t = l.filter(x => x.quando.startsWith(hoje));
+        if (t.length) parts.push(`Você tem ${t.length} lembrete${t.length > 1 ? 's' : ''} hoje: ${t.slice(0, 3).map(x => x.texto + ' às ' + x.quando.slice(-8, -3)).join('; ')}.`);
+      } catch (_) {}
+    }
+    parts.push('Em que posso ajudar?');
+    window.announce(parts.join(' '));
+    return true;
+  }
+
+  async function pollEvents() {
+    if (!DESK || window.NovaLocked) return;
+    try {
+      const r = await sysCall('eventos', {});
+      for (const e of r.eventos || []) {
+        if (e.tipo === 'lembrete') { beep(); window.announce(`Lembrete${cfg.user ? ', ' + cfg.user : ''}: ${e.texto}`); }
+        else window.announce(e.texto);
+      }
+    } catch (_) {}
+  }
+
+  async function proactiveChecks() {
+    if (!DESK || window.NovaLocked || cfg.proactive === false) return;
+    try {
+      const d = await sysCall('espaco_em_disco', {});
+      const low = (d.discos || []).find(x => x.livre_pct < 10);
+      if (low && onceToday('disk')) window.announce(`Atenção: o disco ${low.disco} está com só ${low.livre} livres (${low.livre_pct}%). Quer que eu procure arquivos grandes na pasta Downloads?`);
+    } catch (_) {}
+    try {
+      const l = await sysCall('listar_pasta', { caminho: 'Downloads' });
+      if (l.total > 40 && onceToday('downloads')) window.announce(`Sua pasta Downloads está com ${l.total} itens. Quer que eu organize por tipo?`);
+    } catch (_) {}
+    try {
+      if (navigator.getBattery) {
+        const b = await navigator.getBattery();
+        if (!b.charging && b.level < 0.2 && onceToday('bat' + Math.round(b.level * 10))) window.announce(`Bateria em ${Math.round(b.level * 100)}%. Melhor colocar o carregador.`);
+      }
+    } catch (_) {}
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Início da sessão                                                    */
+  /* ------------------------------------------------------------------ */
+  let sessionStarted = false;
+  function startSession(afterUnlock) {
+    if (!sessionStarted) {
+      sessionStarted = true;
+      setInterval(pollEvents, 10000);
+      setTimeout(proactiveChecks, 90 * 1000);
+      setInterval(proactiveChecks, 30 * 60 * 1000);
+    }
+    if (!cfg.key) addMsg('Dica: abra ⚙ Configurar e cole sua chave gratuita do Gemini para liberar a conversa livre e o controle do computador.', 'sys');
+    const p = window.currentProfile;
+    if (afterUnlock && p) addMsg(`Bem-vindo de volta, ${p.apelido || p.nome}.`, 'bot');
+    else addMsg(`Sistemas online. Eu sou ${cfg.name}. Clique no núcleo, aperte Espaço ou digite um comando.`, 'bot');
+    setTimeout(async () => {
+      const did = await briefing(false);
+      if (!did && afterUnlock && p) speak(`Bem-vindo de volta, ${p.apelido || p.nome}.`);
+    }, 600);
+  }
+  window.novaBriefing = () => briefing(true);
+
+  async function boot() {
+    if (!DESK) return;
+    try {
+      const st = await sysCall('seg_status', {});
+      if (st.configurado && st.bloqueado) return showLock();
+      applyProfile(st.perfil);
+      if (!st.configurado && !store.get('secHint')) { store.set('secHint', '1'); setTimeout(() => addMsg('Novo: dá para ativar reconhecimento facial e senha mestre em ⚙ Configurar → Segurança e perfil.', 'sys'), 1500); }
+    } catch (e) { addMsg('Não consegui falar com o app: ' + e.message, 'sys'); }
+    startSession(false);
+  }
+  boot();
+})();

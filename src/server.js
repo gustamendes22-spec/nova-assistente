@@ -6,10 +6,11 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const tools = require('./tools');
+const security = require('./security');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
+  '.png': 'image/png', '.bin': 'application/octet-stream', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 function startServer({ port, onLog = () => {}, version = '' }) {
   const token = crypto.randomBytes(24).toString('hex');
@@ -31,8 +32,11 @@ function startServer({ port, onLog = () => {}, version = '' }) {
         let name = '?';
         try {
           const j = JSON.parse(body || '{}'); name = j.name;
-          const result = await tools.runTool(j.name, j.args);
-          onLog(`ok ${name}`);
+          let result;
+          if (security.isSecurityAction(j.name)) result = await security.actions[j.name](j.args || {});
+          else if (security.isLocked()) { res.writeHead(423, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'A NOVA está bloqueada. Desbloqueie com o rosto ou a senha mestre.' })); }
+          else result = await tools.runTool(j.name, j.args);
+          if (!/^(eventos|seg_status)$/.test(name)) onLog(`ok ${name}`);
           res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ result }));
         } catch (e) {
           onLog(`erro ${name}: ${e.message}`);

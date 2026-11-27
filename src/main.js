@@ -93,8 +93,10 @@ function buildMenu() {
 }
 
 let updaterReady = false;
+let lastManual = false;
 function checkUpdates(manual) {
   if (!app.isPackaged) return;
+  lastManual = !!manual;
   try {
     const { autoUpdater } = require('electron-updater');
     if (!updaterReady) {
@@ -105,8 +107,9 @@ function checkUpdates(manual) {
           title: 'Atualização da NOVA', message: `A versão ${info.version} foi baixada.`, detail: 'Reinicie para usar a versão nova.' })
           .then(r => { if (r.response === 0) { app.isQuitting = true; autoUpdater.quitAndInstall(); } });
       });
-      autoUpdater.on('update-not-available', () => { if (manual) notify('NOVA', 'Você já está na versão mais nova.'); });
-      autoUpdater.on('error', e => { log('updater: ' + e.message); if (manual) notify('NOVA', 'Não consegui verificar atualizações agora.'); });
+      autoUpdater.on('update-available', info => tools.pushEvent('atualizacao', `Baixando a versão ${info.version} da NOVA…`));
+      autoUpdater.on('update-not-available', () => { if (lastManual) { tools.pushEvent('atualizacao_ok', `Você já está na versão mais nova (${app.getVersion()}).`); notify('NOVA', 'Você já está na versão mais nova.'); } });
+      autoUpdater.on('error', e => { log('updater: ' + e.message); if (lastManual) notify('NOVA', 'Não consegui verificar atualizações agora.'); });
     }
     autoUpdater.checkForUpdates();
   } catch (e) { log('updater indisponível: ' + e.message); }
@@ -115,6 +118,9 @@ function checkUpdates(manual) {
 app.whenReady().then(async () => {
   if (!gotLock) return;
   tools.loadConfig(path.join(app.getPath('userData'), 'config.json'));
+  require('./security').init();
+  tools.setHooks({ notify, checkUpdates: m => checkUpdates(m), version: app.getVersion() });
+  tools.startScheduler();
   try {
     srv = await startServer({ port: PORT, onLog: log, version: app.getVersion() });
   } catch (e) {

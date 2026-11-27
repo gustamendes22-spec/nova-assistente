@@ -338,9 +338,223 @@ async function info_sistema() {
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* Eventos para a interface (lembretes, instalações…)                   */
+/* ------------------------------------------------------------------ */
+const events = [];
+let hooks = { notify: () => {}, checkUpdates: null, version: '' };
+function setHooks(h) { hooks = { ...hooks, ...h }; }
+function pushEvent(tipo, texto, extra = {}) {
+  events.push({ tipo, texto, quando: new Date().toISOString(), ...extra });
+  if (events.length > 100) events.splice(0, events.length - 100);
+}
+async function eventos() { return { eventos: events.splice(0) }; }
+
+/* ------------------------------------------------------------------ */
+/* PDF                                                                  */
+/* ------------------------------------------------------------------ */
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function inline(t) {
+  return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*(?!\s)(.+?)\*/g, '$1<i>$2</i>').replace(/`(.+?)`/g, '<code>$1</code>');
+}
+// Markdown simples -> HTML (títulos, listas, checklists, tabelas, negrito)
+function mdToHtml(md) {
+  const lines = String(md || '').replace(/\r/g, '').split('\n');
+  let html = '', list = null, table = null;
+  const closeList = () => { if (list) { html += `</${list}>`; list = null; } };
+  const closeTable = () => {
+    if (!table) return;
+    const [head, ...rows] = table.filter(r => !/^\s*\|?\s*:?-{2,}/.test(r.join('')));
+    html += '<table><thead><tr>' + head.map(c => `<th>${inline(c)}</th>`).join('') + '</tr></thead><tbody>' +
+      rows.map(r => '<tr>' + r.map(c => `<td>${inline(c)}</td>`).join('') + '</tr>').join('') + '</tbody></table>';
+    table = null;
+  };
+  for (const raw of lines) {
+    const l = raw.trimEnd();
+    if (/^\s*\|.*\|\s*$/.test(l)) { closeList(); (table ||= []).push(l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())); continue; }
+    closeTable();
+    let m;
+    if (!l.trim()) { closeList(); continue; }
+    if ((m = l.match(/^(#{1,3})\s+(.*)/))) { closeList(); html += `<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`; continue; }
+    if ((m = l.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)/))) { if (list !== 'ul') { closeList(); html += '<ul class="check">'; list = 'ul'; } html += `<li><span class="box">${m[1].trim() ? '☑' : '☐'}</span> ${inline(m[2])}</li>`; continue; }
+    if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { if (list !== 'ul') { closeList(); html += '<ul>'; list = 'ul'; } html += `<li>${inline(m[1])}</li>`; continue; }
+    if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== 'ol') { closeList(); html += '<ol>'; list = 'ol'; } html += `<li>${inline(m[1])}</li>`; continue; }
+    if (/^---+$/.test(l.trim())) { closeList(); html += '<hr>'; continue; }
+    closeList(); html += `<p>${inline(l)}</p>`;
+  }
+  closeList(); closeTable();
+  return html;
+}
+async function criar_pdf({ caminho, titulo, conteudo, abrir_depois = true }) {
+  let p = safe(caminho);
+  if (!/\.pdf$/i.test(p)) p += '.pdf';
+  if (fs.existsSync(p)) throw new Error(`Já existe ${p}. Escolha outro nome.`);
+  if (!electron || !electron.BrowserWindow) throw new Error('Criar PDF só funciona dentro do app.');
+  const date = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
+  const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    @page{size:A4;margin:18mm 16mm}
+    body{font-family:'Segoe UI',Arial,sans-serif;color:#1d2433;font-size:11pt;line-height:1.5}
+    header{border-bottom:3px solid #1aa8e0;padding-bottom:8px;margin-bottom:18px}
+    header h1{margin:0;font-size:20pt;color:#0b2545}header .d{color:#6b7a90;font-size:9pt;margin-top:2px}
+    h1{font-size:16pt;color:#0b2545}h2{font-size:13.5pt;color:#0b2545;margin-top:18px;border-bottom:1px solid #dde3ec;padding-bottom:3px}h3{font-size:12pt;color:#13315c}
+    ul,ol{padding-left:22px}li{margin:3px 0}ul.check{list-style:none;padding-left:4px}.box{font-size:13pt;margin-right:4px}
+    table{border-collapse:collapse;width:100%;margin:10px 0;font-size:10pt}th{background:#0b2545;color:#fff;text-align:left}
+    th,td{border:1px solid #cfd7e3;padding:6px 8px}tr:nth-child(even) td{background:#f3f6fa}
+    code{background:#eef2f7;padding:1px 4px;border-radius:3px}hr{border:none;border-top:1px solid #dde3ec;margin:16px 0}
+    footer{position:fixed;bottom:0;left:0;right:0;text-align:right;font-size:8pt;color:#9aa7b8}
+  </style></head><body><header><h1>${esc(titulo || path.basename(p, '.pdf'))}</h1><div class="d">${esc(date)}</div></header>
+  ${mdToHtml(conteudo)}<footer>Gerado pela NOVA</footer></body></html>`;
+  const win = new electron.BrowserWindow({ show: false, webPreferences: { javascript: false, offscreen: false } });
+  try {
+    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(doc));
+    const pdf = await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true });
+    await fsp.mkdir(path.dirname(p), { recursive: true });
+    await fsp.writeFile(p, pdf);
+  } finally { win.destroy(); }
+  if (abrir_depois && shell) shell.openPath(p);
+  return { pdf_criado: p };
+}
+
+/* ------------------------------------------------------------------ */
+/* Instalar programas (winget, o instalador oficial do Windows)         */
+/* ------------------------------------------------------------------ */
+function runCapture(cmd, args, timeout = 90000) {
+  return new Promise(resolve => {
+    execFile(cmd, args, { windowsHide: true, timeout, maxBuffer: 20 * 1024 * 1024, encoding: 'utf8' }, (err, stdout, stderr) => {
+      resolve({ code: err ? (err.code ?? 1) : 0, out: String(stdout || ''), err: String(stderr || (err && err.message) || '') });
+    });
+  });
+}
+function parseWingetTable(out) {
+  // o winget desenha uma animação com \r; fica só com o que sobrou em cada linha
+  const lines = out.split('\n').map(l => l.split('\r').pop().replace(/\x08/g, ''));
+  const sep = lines.findIndex(l => /^-{10,}/.test(l.trim()));
+  if (sep < 1) return [];
+  const header = lines[sep - 1];
+  const starts = []; const re = /\S+/g; let m;
+  while ((m = re.exec(header))) starts.push(m.index);
+  const cols = starts.map((st, i) => [st, starts[i + 1] ?? 9999]);
+  return lines.slice(sep + 1).filter(l => l.trim()).map(l => cols.map(([a, b]) => l.slice(a, b).trim()));
+}
+const ID_OK = /^[\w.+\-]{2,120}$/;
+async function procurar_programa_instalavel({ nome }) {
+  if (!IS_WIN) throw new Error('Só funciona no Windows.');
+  if (!nome) throw new Error('Qual programa?');
+  const r = await runCapture('winget', ['search', String(nome), '--accept-source-agreements', '--disable-interactivity']);
+  const rows = parseWingetTable(r.out).filter(c => c[1] && ID_OK.test(c[1]));
+  if (!rows.length) return { encontrados: 0, aviso: 'Nada encontrado no winget. ' + (r.err || '').slice(0, 200) };
+  return { encontrados: rows.length, opcoes: rows.slice(0, 8).map(c => ({ nome: c[0], id: c[1], versao: c[2], origem: c[c.length - 1] })) };
+}
+const jobs = {};
+function wingetJob(kind, id, nome) {
+  const jobId = `${kind}-${Date.now()}`;
+  const args = kind === 'instalar'
+    ? ['install', '--id', id, '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity']
+    : ['uninstall', '--id', id, '-e', '--silent', '--disable-interactivity'];
+  jobs[jobId] = { tipo: kind, id, nome: nome || id, status: 'em andamento', inicio: new Date().toISOString() };
+  const child = spawn('winget', args, { windowsHide: true });
+  let out = '';
+  child.stdout.on('data', d => { out += d; if (out.length > 20000) out = out.slice(-20000); });
+  child.stderr.on('data', d => { out += d; });
+  const done = (ok, msg) => {
+    jobs[jobId].status = ok ? 'concluído' : 'falhou';
+    jobs[jobId].detalhe = msg;
+    const verbo = kind === 'instalar' ? 'instalação' : 'desinstalação';
+    const texto = ok ? `A ${verbo} de ${jobs[jobId].nome} terminou.` : `A ${verbo} de ${jobs[jobId].nome} falhou.`;
+    pushEvent(kind, texto, { ok, id });
+    hooks.notify('NOVA', texto);
+  };
+  child.on('error', e => done(false, e.message));
+  child.on('close', code => done(code === 0, out.split('\n').filter(l => l.trim()).slice(-3).join(' | ')));
+  return jobId;
+}
+async function instalar_programa({ id, nome }) {
+  if (!IS_WIN) throw new Error('Só funciona no Windows.');
+  if (!ID_OK.test(String(id || ''))) throw new Error('Use o ID exato retornado por procurar_programa_instalavel.');
+  const job = wingetJob('instalar', id, nome);
+  return { iniciado: true, job, aviso: 'Instalação em andamento em segundo plano. Pode aparecer uma janela do Windows pedindo permissão. Eu aviso quando terminar.' };
+}
+async function desinstalar_programa({ id, nome }) {
+  if (!IS_WIN) throw new Error('Só funciona no Windows.');
+  if (!ID_OK.test(String(id || ''))) throw new Error('Informe o ID exato do programa (use listar_programas_instalados_winget).');
+  const job = wingetJob('desinstalar', id, nome);
+  return { iniciado: true, job };
+}
+async function status_instalacoes() { return { trabalhos: jobs }; }
+
+/* ------------------------------------------------------------------ */
+/* Lembretes (tocam mesmo com a janela fechada)                         */
+/* ------------------------------------------------------------------ */
+function reminders() { return (config.lembretes ||= []); }
+async function criar_lembrete({ texto, data_hora, em_minutos, repetir }) {
+  if (!texto) throw new Error('O que devo lembrar?');
+  let at;
+  if (em_minutos != null && !isNaN(+em_minutos)) at = Date.now() + (+em_minutos) * 60000;
+  else if (data_hora) { at = new Date(data_hora).getTime(); }
+  if (!at || isNaN(at)) throw new Error('Data/hora inválida. Use em_minutos ou data_hora no formato 2026-11-28T09:00.');
+  if (at < Date.now() - 60000) throw new Error('Essa data/hora já passou.');
+  const r = { id: 'L' + Date.now().toString(36), texto: String(texto), at, repetir: ['diario', 'semanal', 'dias_uteis'].includes(repetir) ? repetir : null };
+  reminders().push(r); saveConfig();
+  return { criado: true, id: r.id, quando: new Date(at).toLocaleString('pt-BR'), repetir: r.repetir };
+}
+async function listar_lembretes() {
+  return { lembretes: reminders().sort((a, b) => a.at - b.at).map(r => ({ id: r.id, texto: r.texto, quando: new Date(r.at).toLocaleString('pt-BR'), repetir: r.repetir })) };
+}
+async function cancelar_lembrete({ id }) {
+  const before = reminders().length;
+  config.lembretes = reminders().filter(r => r.id !== id);
+  saveConfig();
+  if (config.lembretes.length === before) throw new Error('Lembrete não encontrado.');
+  return { cancelado: id };
+}
+function nextOccurrence(r) {
+  const d = new Date(r.at);
+  do {
+    d.setDate(d.getDate() + (r.repetir === 'semanal' ? 7 : 1));
+  } while (r.repetir === 'dias_uteis' && (d.getDay() === 0 || d.getDay() === 6));
+  return d.getTime();
+}
+function startScheduler() {
+  setInterval(() => {
+    const now = Date.now(); let changed = false;
+    for (const r of [...reminders()]) {
+      if (r.at <= now) {
+        pushEvent('lembrete', r.texto, { id: r.id });
+        hooks.notify('Lembrete da NOVA', r.texto);
+        if (r.repetir) r.at = nextOccurrence(r);
+        else config.lembretes = reminders().filter(x => x !== r);
+        changed = true;
+      }
+    }
+    if (changed) saveConfig();
+  }, 15000);
+}
+
+/* ------------------------------------------------------------------ */
+/* Disco e atualizações                                                 */
+/* ------------------------------------------------------------------ */
+async function espaco_em_disco() {
+  const drives = IS_WIN ? 'CDEFGH'.split('').map(l => l + ':\\') : ['/'];
+  const out = [];
+  for (const d of drives) {
+    try {
+      const st = await fsp.statfs(d);
+      const total = st.blocks * st.bsize, livre = st.bavail * st.bsize;
+      if (total > 0) out.push({ disco: d, total: human(total), livre: human(livre), livre_pct: Math.round(livre / total * 100) });
+    } catch (_) {}
+  }
+  return { discos: out };
+}
+async function verificar_atualizacoes() {
+  if (hooks.checkUpdates) hooks.checkUpdates(true);
+  return { versao_atual: hooks.version, verificando: !!hooks.checkUpdates, aviso: hooks.checkUpdates ? 'Se houver versão nova, ela baixa sozinha e pergunta se pode reiniciar.' : 'Atualização automática só funciona na versão instalada.' };
+}
+
 const TOOLS = {
   listar_pasta, buscar_arquivos, abrir, mostrar_no_explorador, criar_pasta, mover, copiar, mover_varios, renomear,
   enviar_para_lixeira, ler_arquivo_texto, escrever_arquivo_texto, listar_programas, abrir_programa, abrir_site, info_sistema,
+  criar_pdf, procurar_programa_instalavel, instalar_programa, desinstalar_programa, status_instalacoes,
+  criar_lembrete, listar_lembretes, cancelar_lembrete, espaco_em_disco, verificar_atualizacoes, eventos,
 };
 
 async function runTool(name, args) {
@@ -349,4 +563,5 @@ async function runTool(name, args) {
   return fn(args || {});
 }
 
-module.exports = { runTool, loadConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS };
+module.exports = { runTool, loadConfig, saveConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
+  setHooks, pushEvent, startScheduler, mdToHtml, parseWingetTable };

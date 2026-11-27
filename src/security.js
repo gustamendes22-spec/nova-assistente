@@ -1,0 +1,114 @@
+// Bloqueio da NOVA: senha mestre + reconhecimento facial com perfis.
+// A comparação do rosto é feita aqui (no app), não na janela, e enquanto estiver
+// bloqueada a NOVA não executa nenhuma ferramenta no computador.
+const crypto = require('crypto');
+const tools = require('./tools');
+
+const FACE_THRESHOLD = 0.47;     // distância máxima entre descritores (menor = mais rígido)
+let locked = false;
+let currentProfileId = null;
+let fails = 0, blockedUntil = 0;
+
+function sec() { const c = tools.getConfig(); return (c.security ||= { profiles: [] }); }
+function isConfigured() { return !!sec().passwordHash; }
+function init() { locked = isConfigured(); }
+function isLocked() { return locked; }
+
+function hash(pw, salt) { return crypto.scryptSync(String(pw), salt, 64).toString('hex'); }
+function checkPw(pw) {
+  const s = sec();
+  if (!s.passwordHash) return false;
+  const a = Buffer.from(hash(pw, s.salt), 'hex'), b = Buffer.from(s.passwordHash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function throttle() {
+  if (Date.now() < blockedUntil) throw new Error(`Muitas tentativas. Aguarde ${Math.ceil((blockedUntil - Date.now()) / 1000)} segundos.`);
+}
+function failed() { fails++; if (fails >= 5) { blockedUntil = Date.now() + 30000 * Math.min(10, fails - 4); } }
+
+function publicProfile(p) {
+  if (!p) return null;
+  return { id: p.id, nome: p.nome, apelido: p.apelido || '', cidade: p.cidade || '', notas: p.notas || '', rostos: (p.descriptors || []).length };
+}
+function profileById(id) { return sec().profiles.find(p => p.id === id); }
+function requireUnlocked() { if (locked) throw new Error('A NOVA está bloqueada.'); }
+
+function dist(a, b) { let s = 0; for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); }
+function validDescriptor(d) { return Array.isArray(d) && d.length === 128 && d.every(x => typeof x === 'number' && isFinite(x)); }
+
+const actions = {
+  seg_status() {
+    return { configurado: isConfigured(), bloqueado: locked, perfil: publicProfile(profileById(currentProfileId)),
+      perfis: sec().profiles.map(p => ({ id: p.id, nome: p.nome, rostos: (p.descriptors || []).length })) };
+  },
+  // primeira configuração (ou troca de senha, se desbloqueada)
+  seg_definir_senha({ senha, senha_atual, nome }) {
+    if (isConfigured()) { requireUnlocked(); if (!checkPw(senha_atual || '')) throw new Error('Senha atual incorreta.'); }
+    if (!senha || String(senha).length < 4) throw new Error('A senha mestre precisa ter pelo menos 4 caracteres.');
+    const s = sec();
+    s.salt = crypto.randomBytes(16).toString('hex');
+    s.passwordHash = hash(senha, s.salt);
+    if (!s.profiles.length) {
+      s.profiles.push({ id: 'P' + Date.now().toString(36), nome: String(nome || 'Usuário'), apelido: '', cidade: '', notas: '', descriptors: [] });
+    }
+    currentProfileId = currentProfileId || s.profiles[0].id;
+    locked = false; tools.saveConfig();
+    return { ok: true, perfil: publicProfile(profileById(currentProfileId)) };
+  },
+  seg_desbloquear_senha({ senha }) {
+    throttle();
+    if (!isConfigured()) return { ok: true };
+    if (!checkPw(senha || '')) { failed(); throw new Error('Senha incorreta.'); }
+    fails = 0; locked = false;
+    currentProfileId = currentProfileId || (sec().profiles[0] || {}).id;
+    return { ok: true, perfil: publicProfile(profileById(currentProfileId)) };
+  },
+  seg_desbloquear_rosto({ descritor }) {
+    throttle();
+    if (!validDescriptor(descritor)) throw new Error('Rosto inválido.');
+    let best = null, bestD = 9;
+    for (const p of sec().profiles) for (const d of (p.descriptors || [])) { const x = dist(descritor, d); if (x < bestD) { bestD = x; best = p; } }
+    if (!best || bestD > FACE_THRESHOLD) { failed(); return { ok: false, distancia: +bestD.toFixed(3) }; }
+    fails = 0; locked = false; currentProfileId = best.id;
+    return { ok: true, perfil: publicProfile(best), distancia: +bestD.toFixed(3) };
+  },
+  seg_cadastrar_rosto({ perfil_id, nome, descritores }) {
+    requireUnlocked();
+    if (!Array.isArray(descritores) || descritores.length < 3 || !descritores.every(validDescriptor)) throw new Error('Preciso de pelo menos 3 capturas do rosto.');
+    const s = sec();
+    let p = perfil_id ? profileById(perfil_id) : null;
+    if (!p) { p = { id: 'P' + Date.now().toString(36), nome: String(nome || 'Pessoa'), apelido: '', cidade: '', notas: '', descriptors: [] }; s.profiles.push(p); }
+    p.descriptors = descritores.slice(0, 10);
+    tools.saveConfig();
+    return { ok: true, perfil: publicProfile(p) };
+  },
+  seg_salvar_perfil({ id, nome, apelido, cidade, notas }) {
+    requireUnlocked();
+    const p = profileById(id || currentProfileId);
+    if (!p) throw new Error('Perfil não encontrado.');
+    if (nome != null) p.nome = String(nome).slice(0, 60);
+    if (apelido != null) p.apelido = String(apelido).slice(0, 60);
+    if (cidade != null) p.cidade = String(cidade).slice(0, 80);
+    if (notas != null) p.notas = String(notas).slice(0, 2000);
+    tools.saveConfig();
+    return { ok: true, perfil: publicProfile(p) };
+  },
+  seg_remover_perfil({ id }) {
+    requireUnlocked();
+    const s = sec();
+    if (s.profiles.length <= 1) throw new Error('Não dá para remover o único perfil.');
+    s.profiles = s.profiles.filter(p => p.id !== id);
+    if (currentProfileId === id) currentProfileId = s.profiles[0].id;
+    tools.saveConfig();
+    return { ok: true };
+  },
+  seg_bloquear() { if (isConfigured()) locked = true; return { bloqueado: locked }; },
+  seg_desativar({ senha }) {
+    requireUnlocked();
+    if (!checkPw(senha || '')) throw new Error('Senha incorreta.');
+    const s = sec(); delete s.passwordHash; delete s.salt; locked = false; tools.saveConfig();
+    return { ok: true };
+  },
+};
+
+module.exports = { init, isLocked, actions, isSecurityAction: n => Object.prototype.hasOwnProperty.call(actions, n) };
