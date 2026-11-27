@@ -429,6 +429,7 @@
 
   async function briefing(force) {
     if (!force && (cfg.proactive === false || !onceToday('briefing'))) return false;
+    if (window.novaDespertar && window.novaDespertar.should()) { window.novaDespertar.run(); return true; }
     const parts = [`${greetingWord()}${cfg.user ? ', ' + cfg.user : ''}.`];
     try { parts.push(await weatherText(cfg.city, 0)); } catch (_) {}
     if (DESK) {

@@ -1,0 +1,281 @@
+/* NOVA v1.5 — recursos no estilo Kobi: entalhe (publica estado / recebe comandos), robozinho, personalidades,
+   modo só executar, Protocolo Despertar, tarefas, notas, textos rápidos, água, modo foco, senha, sorteio, cotação, notícias, PC.
+   Usa as globais do index.html (cfg, saveCfg, state, setState, statusEl, heardEl, level, timers, addTimer, addMsg, reply, speak,
+   sysCall, executeTool, processInput, buildSystemPrompt, TOOL_DECLS, LOCAL_TOOLS, CONFIRM, ACTION_LABEL, DESK, beep, norm, weatherText). */
+(function () {
+  const $ = id => document.getElementById(id);
+  const DEF = { personalidade: 'padrao', soExecutar: false, despertar: true, despertarMusica: 'curtidas', despertarPlaylist: '', aguaLembrete: true, aguaMeta: 8, visual: 'orbe', corRobo: '#38d6ff' };
+  for (const k in DEF) if (cfg[k] === undefined) cfg[k] = DEF[k];
+  const store = { get: k => { try { return JSON.parse(localStorage.getItem('nova.' + k)); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem('nova.' + k, JSON.stringify(v)); } catch (_) {} } };
+  const todayStr = () => new Date().toLocaleDateString('sv');
+
+  /* ---------------- personalidades + modo só executar ---------------- */
+  const PERS = {
+    padrao: { nome: 'Padrão (assistente de filme)', txt: '' },
+    divertido: { nome: 'Divertida', txt: 'Personalidade: divertida e animada, faz piadinhas leves e comentários bem-humorados, sem exagerar.' },
+    fofo: { nome: 'Fofa', txt: 'Personalidade: fofa e carinhosa, usa diminutivos de vez em quando e demonstra cuidado com o usuário (água, pausas, descanso).' },
+    profissional: { nome: 'Profissional', txt: 'Personalidade: profissional, objetiva e formal; zero piadas; vá direto ao ponto.' },
+    sarcastico: { nome: 'Sarcástica', txt: 'Personalidade: sarcástica e irônica no estilo de um robô espertinho, com humor ácido mas nunca ofensivo, e sempre ajudando de verdade.' },
+    zen: { nome: 'Zen', txt: 'Personalidade: calma, serena e tranquilizadora; fala devagar, incentiva respirar e manter o foco sem pressa.' },
+    mordomo: { nome: 'Mordomo', txt: 'Personalidade: mordomo britânico refinado, extremamente educado; trate o usuário por "senhor" ou "senhora" e use frases elegantes.' },
+  };
+  const _bsp = buildSystemPrompt;
+  buildSystemPrompt = function (live) {
+    let s = _bsp(live);
+    const p = PERS[cfg.personalidade];
+    if (p && p.txt) s += ' ' + p.txt;
+    if (cfg.soExecutar) s += ' MODO SÓ EXECUTAR ATIVO: execute os pedidos com as ferramentas e responda no máximo com 1 a 3 palavras (ex.: "Feito.", "Tocando.", "Pronto."); não ofereça próximos passos nem puxe conversa. Só explique se algo der errado.';
+    if (DESK) s += ' Recursos extras: TAREFAS do dia (criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa; "adiciona na minha lista", "o que tenho pra hoje"); use criar_lembrete só quando ele quiser ser avisado numa hora. ' +
+      'NOTAS rápidas (anotar, listar_notas). TEXTOS RÁPIDOS: salvar_texto_rapido e copiar_texto_rapido ("copia meu pix" = copiar_texto_rapido com nome pix; se não existir, peça o texto e salve). ' +
+      'Cotação de moedas (cotacao), notícias (noticias), estado do PC (status_pc: "como está meu PC", "por que está lento"), fechar programa travado (fechar_programa), desligar/reiniciar depois (agendar_desligamento, cancelar_desligamento). ' +
+      'Modo foco/Pomodoro (modo_foco), água (beber_agua), gerar senha forte (gerar_senha: nunca fale a senha em voz alta, ela já vai para a área de transferência), cara ou coroa, dado e sorteios (sortear). ' +
+      'Você tem um rostinho de robô no topo da tela: use expressao para mostrar emoções quando combinar (feliz, rindo, carinho, descolado, surpreso, bravo, chorando, conseguiu).';
+    return s;
+  };
+
+  /* ---------------- expressões do robô ---------------- */
+  let tempExpr = null, tempUntil = 0, lastActivity = Date.now();
+  window.novaExpr = (e, ms = 2500) => { tempExpr = e; tempUntil = Date.now() + ms; };
+  function currentExpr() {
+    if (tempExpr && Date.now() < tempUntil) return tempExpr;
+    const st = typeof state !== 'undefined' ? state : 'idle';
+    if (st !== 'idle') lastActivity = Date.now();
+    if (window.NovaLocked) return 'dormindo';
+    const m = { listening: 'ouvindo', thinking: 'pensando', speaking: 'falando' }[st];
+    if (m) return m;
+    if (Date.now() - lastActivity > 15 * 60e3) return 'dormindo';
+    return cfg.personalidade === 'sarcastico' && Math.floor(Date.now() / 60000) % 7 === 0 ? 'descolado' : 'repouso';
+  }
+
+  /* ---------------- água ---------------- */
+  function agua() { const a = store.get('agua'); return a && a.d === todayStr() ? a : { d: todayStr(), n: 0, ult: 0 }; }
+  function beber(n = 1) {
+    const a = agua(); a.n = Math.max(0, a.n + n); a.ult = Date.now(); store.set('agua', a);
+    window.novaExpr(a.n >= cfg.aguaMeta ? 'conseguiu' : 'feliz', 2500); return a;
+  }
+  setInterval(() => {
+    if (!cfg.aguaLembrete || window.NovaLocked) return;
+    const h = new Date().getHours(); if (h < 8 || h >= 22) return;
+    const a = agua(), last = Math.max(a.ult || 0, store.get('aguaAviso') || 0, performance.timeOrigin);
+    if (a.n < cfg.aguaMeta && Date.now() - last > 2 * 3600e3 && state === 'idle') {
+      store.set('aguaAviso', Date.now()); window.novaExpr('carinho', 5000);
+      window.announce(`Hora de beber água${cfg.user ? ', ' + cfg.user : ''}! Você está com ${a.n} de ${cfg.aguaMeta} copos hoje.`);
+    }
+  }, 5 * 60e3);
+
+  /* ---------------- modo foco (Pomodoro) ---------------- */
+  let focoT = null;
+  function modoFoco(min = 25, pausa = 5, ciclos = 1) {
+    clearTimeout(focoT);
+    let i = 0;
+    const ciclo = () => {
+      i++; addTimer(min * 60, `Foco ${ciclos > 1 ? i + '/' + ciclos : ''}`.trim());
+      focoT = setTimeout(() => {
+        if (pausa > 0) addTimer(pausa * 60, 'Pausa');
+        if (i < ciclos) focoT = setTimeout(ciclo, pausa * 60e3 + 1500);
+      }, min * 60e3 + 1500);
+    };
+    ciclo();
+  }
+
+  /* ---------------- ferramentas locais ---------------- */
+  Object.assign(LOCAL_TOOLS, {
+    expressao: async a => { window.novaExpr(a.tipo, Math.min(8000, (+a.segundos || 3) * 1000)); return { ok: true }; },
+    beber_agua: async a => { const r = beber(+a.copos || 1); return { copos_hoje: r.n, meta: cfg.aguaMeta, faltam: Math.max(0, cfg.aguaMeta - r.n) }; },
+    agua_hoje: async () => { const a = agua(); return { copos_hoje: a.n, meta: cfg.aguaMeta }; },
+    modo_foco: async a => { const m = Math.max(1, Math.min(180, +a.minutos || 25)), p = Math.max(0, Math.min(60, a.pausa === undefined ? 5 : +a.pausa)), c = Math.max(1, Math.min(8, +a.ciclos || 1)); modoFoco(m, p, c); return { foco_iniciado: `${c} ciclo(s) de ${m} min com pausa de ${p} min` }; },
+    parar_foco: async () => { clearTimeout(focoT); timers.filter(t => /^(Foco|Pausa)/.test(t.label) && t.el.isConnected).forEach(t => { clearInterval(t.iv); t.el.remove(); }); return { parado: true }; },
+    gerar_senha: async a => {
+      const n = Math.max(8, Math.min(64, +a.tamanho || 16));
+      const sets = ['abcdefghijkmnopqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789'].concat(a.simbolos === false ? [] : ['!@#$%&*?-_+=']);
+      const all = sets.join(''), rnd = k => { const u = new Uint32Array(1); crypto.getRandomValues(u); return u[0] % k; };
+      let s = sets.map(x => x[rnd(x.length)]); while (s.length < n) s.push(all[rnd(all.length)]);
+      for (let i = s.length - 1; i > 0; i--) { const j = rnd(i + 1); [s[i], s[j]] = [s[j], s[i]]; }
+      const senha = s.join('');
+      let copiada = false; if (DESK) { try { await sysCall('copiar_para_area_de_transferencia', { texto: senha }); copiada = true; } catch (_) {} }
+      addMsg('🔑 Senha gerada: ' + senha, 'sys');
+      return { gerada: true, tamanho: n, copiada_para_area_de_transferencia: copiada, aviso: 'Não fale a senha em voz alta; ela está no registro e na área de transferência.' };
+    },
+    sortear: async a => {
+      const r = k => { const u = new Uint32Array(1); crypto.getRandomValues(u); return u[0] % k; };
+      const tipo = a.tipo || 'moeda';
+      window.novaExpr('surpreso', 1800);
+      if (tipo === 'moeda') return { resultado: r(2) ? 'cara' : 'coroa' };
+      if (tipo === 'dado') { const f = Math.max(2, +a.lados || 6); return { resultado: 1 + r(f), lados: f }; }
+      if (tipo === 'opcoes' && (a.opcoes || []).length) return { resultado: a.opcoes[r(a.opcoes.length)] };
+      const min = Math.floor(+a.minimo || 1), max = Math.floor(+a.maximo || 100);
+      return { resultado: min + r(Math.max(1, max - min + 1)), entre: [min, max] };
+    },
+  });
+
+  /* ---------------- declarações para a IA ---------------- */
+  const O = (props, req) => ({ type: 'OBJECT', properties: props, ...(req ? { required: req } : {}) });
+  TOOL_DECLS.push(
+    { name: 'expressao', description: 'Muda a expressão do rostinho de robô da NOVA por alguns segundos.', parameters: O({ tipo: { type: 'STRING', enum: ['feliz', 'rindo', 'carinho', 'descolado', 'surpreso', 'bravo', 'chorando', 'conseguiu', 'pensando', 'dormindo'] }, segundos: { type: 'NUMBER' } }, ['tipo']) },
+    { name: 'beber_agua', description: 'Registra copos de água que o usuário bebeu hoje ("bebi água").', parameters: O({ copos: { type: 'INTEGER' } }) },
+    { name: 'agua_hoje', description: 'Quantos copos de água o usuário bebeu hoje.', parameters: O({}) },
+    { name: 'modo_foco', description: 'Liga o modo foco / Pomodoro: timer de foco seguido de pausa, em ciclos.', parameters: O({ minutos: { type: 'INTEGER', description: 'padrão 25' }, pausa: { type: 'INTEGER', description: 'minutos de pausa, padrão 5' }, ciclos: { type: 'INTEGER', description: 'padrão 1' } }) },
+    { name: 'parar_foco', description: 'Desliga o modo foco / Pomodoro.', parameters: O({}) },
+    { name: 'gerar_senha', description: 'Gera uma senha forte e copia para a área de transferência.', parameters: O({ tamanho: { type: 'INTEGER' }, simbolos: { type: 'BOOLEAN' } }) },
+    { name: 'sortear', description: 'Cara ou coroa, rolar dado, número aleatório ou escolher entre opções.', parameters: O({ tipo: { type: 'STRING', enum: ['moeda', 'dado', 'numero', 'opcoes'] }, lados: { type: 'INTEGER' }, minimo: { type: 'INTEGER' }, maximo: { type: 'INTEGER' }, opcoes: { type: 'ARRAY', items: { type: 'STRING' } } }, ['tipo']) },
+  );
+  if (DESK) TOOL_DECLS.push(
+    { name: 'criar_tarefa', description: 'Adiciona uma tarefa na lista do dia do usuário (aparece no topo da tela em "Seu dia").', parameters: O({ texto: { type: 'STRING' }, data: { type: 'STRING', description: 'AAAA-MM-DD; padrão hoje' }, hora: { type: 'STRING', description: 'HH:MM opcional' }, prioridade: { type: 'STRING', enum: ['alta', 'normal', 'baixa'] }, avisar: { type: 'BOOLEAN', description: 'true para também criar um lembrete na hora' } }, ['texto']) },
+    { name: 'listar_tarefas', description: 'Lista as tarefas (de hoje por padrão).', parameters: O({ quando: { type: 'STRING', enum: ['hoje', 'todas'] }, incluir_feitas: { type: 'BOOLEAN' } }) },
+    { name: 'concluir_tarefa', description: 'Marca uma tarefa como feita (pelo id ou parte do texto).', parameters: O({ id: { type: 'STRING' }, texto: { type: 'STRING' } }) },
+    { name: 'apagar_tarefa', description: 'Remove uma tarefa da lista.', parameters: O({ id: { type: 'STRING' }, texto: { type: 'STRING' } }) },
+    { name: 'anotar', description: 'Guarda uma nota rápida ("anota aí…").', parameters: O({ texto: { type: 'STRING' } }, ['texto']) },
+    { name: 'listar_notas', description: 'Lista ou procura as notas rápidas.', parameters: O({ termo: { type: 'STRING' } }) },
+    { name: 'apagar_nota', description: 'Apaga uma nota pelo id.', parameters: O({ id: { type: 'STRING' } }, ['id']) },
+    { name: 'salvar_texto_rapido', description: 'Salva um texto que o usuário usa muito (chave pix, e-mail, endereço, assinatura) com um nome.', parameters: O({ nome: { type: 'STRING' }, texto: { type: 'STRING' } }, ['nome', 'texto']) },
+    { name: 'copiar_texto_rapido', description: 'Copia um texto rápido salvo para a área de transferência ("copia meu pix"). Sem nome, lista os salvos.', parameters: O({ nome: { type: 'STRING' } }) },
+    { name: 'copiar_para_area_de_transferencia', description: 'Copia qualquer texto para a área de transferência.', parameters: O({ texto: { type: 'STRING' } }, ['texto']) },
+    { name: 'cotacao', description: 'Cotação atual de moedas (dólar, euro, bitcoin…) em reais.', parameters: O({ moedas: { type: 'STRING', description: 'ex.: USD-BRL,EUR-BRL,BTC-BRL' } }) },
+    { name: 'noticias', description: 'Últimas notícias do g1.', parameters: O({ tema: { type: 'STRING', enum: ['geral', 'tecnologia', 'economia', 'esportes', 'politica', 'mundo'] }, quantidade: { type: 'INTEGER' } }) },
+    { name: 'status_pc', description: 'Estado do computador: uso de CPU e memória, programas que mais pesam, discos e alertas.', parameters: O({}) },
+    { name: 'fechar_programa', description: 'Fecha (força) um programa travado pelo nome do processo.', parameters: O({ nome: { type: 'STRING', description: 'ex.: chrome, spotify, excel' } }, ['nome']) },
+    { name: 'agendar_desligamento', description: 'Desliga ou reinicia o PC daqui a X minutos.', parameters: O({ minutos: { type: 'INTEGER' }, acao: { type: 'STRING', enum: ['desligar', 'reiniciar'] } }, ['minutos']) },
+    { name: 'cancelar_desligamento', description: 'Cancela um desligamento agendado.', parameters: O({}) },
+  );
+  Object.assign(CONFIRM, {
+    fechar_programa: a => [`Fechar o programa “${a.nome}”? Trabalho não salvo nele pode ser perdido.`, `Posso fechar o ${a.nome}?`],
+    agendar_desligamento: a => [`${a.acao === 'reiniciar' ? 'Reiniciar' : 'Desligar'} o computador daqui a ${a.minutos} minuto(s)?`, `Posso ${a.acao === 'reiniciar' ? 'reiniciar' : 'desligar'} o computador em ${a.minutos} minutos?`],
+    apagar_tarefa: a => [`Apagar a tarefa “${a.texto || a.id}”?`, 'Posso apagar essa tarefa?'],
+    apagar_nota: a => [`Apagar a nota ${a.id}?`, 'Posso apagar essa nota?'],
+  });
+  Object.assign(ACTION_LABEL, { expressao: 'Fazendo careta', beber_agua: 'Anotando a água', agua_hoje: 'Vendo a água', modo_foco: 'Ligando o foco', parar_foco: 'Parando o foco', gerar_senha: 'Gerando senha', sortear: 'Sorteando',
+    criar_tarefa: 'Anotando tarefa', listar_tarefas: 'Vendo tarefas', concluir_tarefa: 'Concluindo tarefa', apagar_tarefa: 'Apagando tarefa', anotar: 'Anotando', listar_notas: 'Lendo notas', apagar_nota: 'Apagando nota',
+    salvar_texto_rapido: 'Salvando texto', copiar_texto_rapido: 'Copiando', copiar_para_area_de_transferencia: 'Copiando', cotacao: 'Vendo cotação', noticias: 'Lendo notícias', status_pc: 'Checando o PC',
+    fechar_programa: 'Fechando programa', agendar_desligamento: 'Agendando desligamento', cancelar_desligamento: 'Cancelando desligamento' });
+
+  // reações do robô aos resultados
+  const QUIET = /^(expressao|listar_|agua_hoje|ver_tela|memoria_buscar|memoria_listar|claude_status|spotify_tocando|musica_atual|status_pc|noticias|cotacao)/;
+  const _exec = executeTool;
+  executeTool = async function (name, args) {
+    try {
+      const r = await _exec(name, args);
+      if (!QUIET.test(name) && !(r && (r.aviso || r.erro))) window.novaExpr('conseguiu', 2000);
+      return r;
+    } catch (e) { window.novaExpr('chorando', 3000); throw e; }
+  };
+
+  /* ---------------- Protocolo Despertar ---------------- */
+  async function despertar() {
+    window.novaExpr('feliz', 4000);
+    const h = new Date().getHours(), P = window.currentProfile;
+    const nome = cfg.user || (P && (P.apelido || P.nome)) || '';
+    const parts = [`${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}${nome ? ', ' + nome : ''}! Protocolo Despertar iniciado.`];
+    parts.push(new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }) + '.');
+    try { parts.push(await weatherText(cfg.city, 0)); } catch (_) {}
+    if (DESK) {
+      try { const t = await sysCall('listar_tarefas', { quando: 'hoje' }); parts.push(t.total ? `Você tem ${t.total} tarefa${t.total > 1 ? 's' : ''} hoje: ${t.tarefas.slice(0, 3).map(x => x.texto + (x.hora ? ' às ' + x.hora : '')).join('; ')}.` : 'Sua lista de tarefas de hoje está livre.'); } catch (_) {}
+      try { const l = (await sysCall('listar_lembretes', {})).lembretes || []; const d = new Date().toLocaleDateString('pt-BR'); const t = l.filter(x => x.quando.startsWith(d)); if (t.length) parts.push(`E ${t.length} lembrete${t.length > 1 ? 's' : ''}: ${t.slice(0, 2).map(x => x.texto + ' às ' + x.quando.slice(-8, -3)).join('; ')}.`); } catch (_) {}
+      try { const n = await sysCall('noticias', { tema: 'geral', quantidade: 2 }); if (n.noticias?.length) parts.push('Nas notícias: ' + n.noticias.map(x => x.titulo.replace(/[.!?]+$/, '')).join('. E também: ') + '.'); } catch (_) {}
+    }
+    const music = DESK && cfg.despertarMusica !== 'nenhuma';
+    parts.push(music ? 'Vou colocar uma música para começar o dia.' : 'Tenha um ótimo dia!');
+    const text = parts.join(' ');
+    if (window.Live && Live.on) { window.announce(text); await new Promise(r => setTimeout(r, 20000)); }
+    else { addMsg(text, 'bot'); await speak(text); }
+    if (music) {
+      const pl = cfg.despertarMusica === 'playlist' && cfg.despertarPlaylist;
+      try { const r = await executeTool('spotify_tocar', pl ? { o_que: 'playlist', busca: cfg.despertarPlaylist } : { o_que: 'curtidas' }); if (r && r.aviso) addMsg(r.aviso, 'sys'); } catch (e) { addMsg('Despertar: não consegui tocar a música (' + e.message + ').', 'sys'); }
+    }
+    return true;
+  }
+  window.novaDespertar = { should: () => cfg.despertar !== false && new Date().getHours() >= 5 && new Date().getHours() < 12, run: despertar };
+
+  // atalhos de voz rápidos
+  const _pi = processInput;
+  processInput = async function (raw) {
+    if (window.NovaLocked || (window.Live && Live.on)) return _pi(raw);
+    const n = norm(raw).replace(/[?.!,]+/g, '').replace(new RegExp('^' + norm(cfg.name) + '\\s+'), '').trim();
+    if (/^(bom dia|protocolo despertar|modo despertar|despertar)$/.test(n)) { addMsg(raw, 'user'); return despertar(); }
+    if (/^(bebi (agua|um copo( de agua)?|mais um copo)|tomei (agua|um copo de agua))$/.test(n)) { addMsg(raw, 'user'); const a = beber(1); return reply(`Anotado! ${a.n} de ${cfg.aguaMeta} copos hoje.`); }
+    if (/^(cara ou coroa|joga uma moeda)$/.test(n)) { addMsg(raw, 'user'); window.novaExpr('surpreso', 1500); return reply(crypto.getRandomValues(new Uint8Array(1))[0] % 2 ? 'Deu cara!' : 'Deu coroa!'); }
+    if (/(obrigad|valeu|te amo|voce e demais)/.test(n)) window.novaExpr('carinho', 3500);
+    if (/(kkk|haha|rsrs|piada)/.test(n)) window.novaExpr('rindo', 3000);
+    return _pi(raw);
+  };
+
+  /* ---------------- canal com o entalhe ---------------- */
+  let lastPub = '', lastPubT = 0;
+  async function publish() {
+    if (!DESK) return;
+    const est = {
+      state: typeof state !== 'undefined' ? state : 'idle', rotulo: statusEl ? statusEl.textContent : '', expr: currentExpr(),
+      nivel: Math.round(Math.min(1, Math.max(0, (typeof level === 'number' ? level : 0) - .1)) * 100) / 100,
+      legenda: ($('caption') && !$('caption').classList.contains('fade') ? $('caption').textContent : '').slice(-160),
+      ouvido: heardEl ? heardEl.textContent.slice(-140) : '',
+      timers: timers.filter(t => t.el.isConnected).map(t => ({ rotulo: t.label, fim: t.end })),
+      agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, cor: cfg.corRobo, personalidade: cfg.personalidade,
+    };
+    const j = JSON.stringify(est);
+    if (j === lastPub && Date.now() - lastPubT < 2500) return;
+    lastPub = j; lastPubT = Date.now();
+    try { await sysCall('ui_publicar', { estado: est }); } catch (_) {}
+  }
+  async function pollCmds() {
+    if (!DESK) return;
+    let r; try { r = await sysCall('ui_comandos', {}); } catch (_) { return; }
+    for (const c of r.comandos || []) {
+      if (c.cmd === 'ouvir') { if (window.Live && Live.on) continue; window.focus(); if (state !== 'listening') startListening(); }
+      else if (c.cmd === 'parar') { speechSynthesis.cancel(); setState('idle'); }
+      else if (c.cmd === 'agua') { const a = beber(1); addMsg(`💧 Água: ${a.n} de ${cfg.aguaMeta} copos hoje.`, 'sys'); }
+      else if (c.cmd === 'falar' && c.dados && c.dados.texto) processInput(String(c.dados.texto));
+      else if (c.cmd === 'despertar') despertar();
+    }
+  }
+  if (DESK) { setInterval(publish, 250); setInterval(pollCmds, 600); }
+
+  /* ---------------- robô no modo imersivo (opcional) ---------------- */
+  let bigBot = null;
+  function applyVisual() {
+    const box = $('orbbox'); if (!box || !window.Mascot) return;
+    let c = $('roboHud');
+    if (cfg.visual === 'robo') {
+      if (!c) { c = document.createElement('canvas'); c.id = 'roboHud'; c.width = c.height = 640; c.style.cssText = 'position:absolute;height:min(70%,420px);aspect-ratio:1;pointer-events:none'; box.appendChild(c); bigBot = Mascot.create(c, { cor: cfg.corRobo }); }
+      c.style.display = ''; $('orb').style.opacity = '0'; bigBot.cor(cfg.corRobo);
+    } else if (c) { c.style.display = 'none'; $('orb').style.opacity = ''; }
+  }
+  setInterval(() => { if (bigBot && cfg.visual === 'robo') { bigBot.set(currentExpr()); bigBot.level(Math.min(1, Math.max(0, (level || 0) - .1))); } }, 120);
+  window.addEventListener('load', applyVisual); setTimeout(applyVisual, 500);
+
+  /* ---------------- configurações ---------------- */
+  const box = document.createElement('div');
+  box.innerHTML = `
+    <label>Personalidade</label>
+    <select id="cfgPers">${Object.entries(PERS).map(([k, v]) => `<option value="${k}">${v.nome}</option>`).join('')}</select>
+    <div class="check"><input type="checkbox" id="cfgSoExec"><span>Modo só executar (faz sem conversar, responde só “Feito”)</span></div>
+    <label>Visual da tela principal</label>
+    <select id="cfgVisual"><option value="orbe">Esfera de plasma (HUD)</option><option value="robo">Rostinho de robô</option></select>
+    <label>Cor do robô</label>
+    <input id="cfgCorRobo" type="color" style="height:34px;padding:2px">
+    ${DESK ? `<div class="check"><input type="checkbox" id="cfgEntalhe"><span>Mostrar o entalhe no topo da tela (Ctrl+Alt+H)</span></div>` : ''}
+    <div class="check"><input type="checkbox" id="cfgDespertar"><span>Protocolo Despertar: de manhã (ou ao dizer “bom dia”) dá o resumo do dia e toca música</span></div>
+    <label>Música do Despertar</label>
+    <select id="cfgDespMusica"><option value="curtidas">Minhas músicas curtidas (Spotify)</option><option value="playlist">Uma playlist minha (Spotify)</option><option value="nenhuma">Sem música</option></select>
+    <input id="cfgDespPlaylist" placeholder="Nome da playlist" style="margin-top:6px">
+    <div class="check"><input type="checkbox" id="cfgAgua"><span>Lembrar de beber água (a cada 2 h, das 8h às 22h)</span></div>
+    <label>Meta de copos de água por dia</label>
+    <input id="cfgAguaMeta" type="number" min="1" max="20">`;
+  const anchor = $('claudeBox') || $('cfgMusicApp');
+  if (anchor) anchor.parentNode.insertBefore(box, anchor);
+  function fill() {
+    $('cfgPers').value = cfg.personalidade; $('cfgSoExec').checked = !!cfg.soExecutar; $('cfgVisual').value = cfg.visual; $('cfgCorRobo').value = cfg.corRobo;
+    if ($('cfgEntalhe')) $('cfgEntalhe').checked = cfg.entalhe !== false;
+    $('cfgDespertar').checked = cfg.despertar !== false; $('cfgDespMusica').value = cfg.despertarMusica; $('cfgDespPlaylist').value = cfg.despertarPlaylist || '';
+    $('cfgDespPlaylist').style.display = cfg.despertarMusica === 'playlist' ? '' : 'none';
+    $('cfgAgua').checked = !!cfg.aguaLembrete; $('cfgAguaMeta').value = cfg.aguaMeta;
+  }
+  $('cfgDespMusica').onchange = () => { $('cfgDespPlaylist').style.display = $('cfgDespMusica').value === 'playlist' ? '' : 'none'; };
+  $('btnSettings').addEventListener('click', fill);
+  $('cfgSave').addEventListener('click', () => {
+    cfg.personalidade = $('cfgPers').value; cfg.soExecutar = $('cfgSoExec').checked; cfg.visual = $('cfgVisual').value; cfg.corRobo = $('cfgCorRobo').value;
+    if ($('cfgEntalhe')) { const on = $('cfgEntalhe').checked; if (on !== (cfg.entalhe !== false)) sysCall('entalhe_mostrar', { mostrar: on }).catch(() => {}); cfg.entalhe = on; }
+    cfg.despertar = $('cfgDespertar').checked; cfg.despertarMusica = $('cfgDespMusica').value; cfg.despertarPlaylist = $('cfgDespPlaylist').value.trim();
+    cfg.aguaLembrete = $('cfgAgua').checked; cfg.aguaMeta = Math.max(1, Math.min(20, +$('cfgAguaMeta').value || 8));
+    saveCfg(); applyVisual();
+  });
+  fill();
+})();

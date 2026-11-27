@@ -1,0 +1,176 @@
+// v1.5: entalhe (comunicação NOVA ↔ entalhe), tarefas, notas, textos rápidos, cotação, notícias, estado do PC, desligar.
+const os = require('os');
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+const tools = require('./tools');
+
+let electron = null;
+try { electron = require('electron'); if (typeof electron === 'string') electron = null; } catch (_) { electron = null; }
+const IS_WIN = process.platform === 'win32';
+const cfg = () => tools.getConfig();
+const save = () => tools.saveConfig();
+const id = () => crypto.randomBytes(3).toString('hex');
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+const run = (cmd, args, timeout = 15000) => new Promise((res, rej) => execFile(cmd, args, { windowsHide: true, timeout, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' }, (e, out) => e ? rej(e) : res(out)));
+
+/* ---------------- canal NOVA (janela principal) ↔ entalhe ---------------- */
+let ui = { ts: 0 };
+const cmds = [];
+let hooks = {};
+function setHooks(h) { hooks = { ...hooks, ...h }; }
+async function ui_publicar({ estado }) { ui = { ...ui, ...(estado || {}), ts: Date.now() }; return { ok: true }; }
+async function ui_estado() { return { ...ui, cerebro_ativo: Date.now() - ui.ts < 6000 }; }
+async function ui_comando({ cmd, dados }) {
+  if (cmd === 'abrir_nova') { hooks.openUI && hooks.openUI(); return { ok: true }; }
+  cmds.push({ cmd: String(cmd), dados: dados || null, ts: Date.now() });
+  if (cmds.length > 20) cmds.shift();
+  if (Date.now() - ui.ts > 6000 && hooks.openUI) hooks.openUI(); // NOVA fechada: abre
+  return { ok: true };
+}
+async function ui_comandos() { const out = cmds.filter(c => Date.now() - c.ts < 15000); cmds.length = 0; return { comandos: out }; }
+async function entalhe_mouse({ ignorar }) { hooks.notchMouse && hooks.notchMouse(!!ignorar); return { ok: true }; }
+async function entalhe_tamanho({ aberto }) { hooks.notchSize && hooks.notchSize(!!aberto); return { ok: true }; }
+async function entalhe_mostrar({ mostrar }) { hooks.notchShow && hooks.notchShow(mostrar !== false); return { ok: true }; }
+
+/* ---------------- música tocando (título da janela do Spotify) ---------------- */
+let lastMusic = { t: 0, v: null };
+async function musica_atual() {
+  if (!IS_WIN) return { tocando: null };
+  if (Date.now() - lastMusic.t < 2500) return lastMusic.v;
+  let v = { tocando: null, app_aberto: false };
+  try {
+    const out = await run('tasklist', ['/v', '/fo', 'csv', '/nh', '/fi', 'imagename eq Spotify.exe'], 8000);
+    const titles = out.split(/\r?\n/).map(l => (l.match(/"([^"]*)"\s*$/) || [])[1]).filter(Boolean);
+    v.app_aberto = titles.length > 0;
+    const t = titles.find(x => x.includes(' - ') && !/^N\/A$/i.test(x));
+    if (t) { const i = t.indexOf(' - '); v = { tocando: t.slice(i + 3).trim(), artista: t.slice(0, i).trim(), app_aberto: true }; }
+    else if (titles.some(x => /^spotify/i.test(x))) v.pausado = true;
+  } catch (_) {}
+  lastMusic = { t: Date.now(), v };
+  return v;
+}
+
+/* ---------------- tarefas ---------------- */
+const tasks = () => (cfg().tarefas ||= []);
+const hoje = () => new Date().toISOString().slice(0, 10);
+async function criar_tarefa({ texto, data, hora, prioridade = 'normal', avisar = false }) {
+  texto = String(texto || '').trim(); if (!texto) throw new Error('Diga a tarefa.');
+  const t = { id: id(), texto: texto.slice(0, 200), data: data || hoje(), hora: hora || '', prioridade: ['alta', 'normal', 'baixa'].includes(prioridade) ? prioridade : 'normal', feita: false, criada: new Date().toISOString() };
+  tasks().push(t); save();
+  let lembrete = null;
+  if (avisar && hora && tools.TOOLS.criar_lembrete) {
+    try { lembrete = await tools.TOOLS.criar_lembrete({ texto, data_hora: `${t.data}T${hora.length === 5 ? hora + ':00' : hora}` }); } catch (_) {}
+  }
+  return { criada: t, lembrete: lembrete ? 'criado' : undefined };
+}
+async function listar_tarefas({ quando = 'hoje', incluir_feitas = false } = {}) {
+  let l = tasks().slice();
+  if (quando === 'hoje') l = l.filter(t => t.data <= hoje() && (!t.feita || t.feita_em?.slice(0, 10) === hoje()));
+  if (!incluir_feitas) l = l.filter(t => !t.feita);
+  const pr = { alta: 0, normal: 1, baixa: 2 };
+  l.sort((a, b) => (a.feita - b.feita) || (pr[a.prioridade] - pr[b.prioridade]) || (a.hora || '99').localeCompare(b.hora || '99'));
+  return { total: l.length, tarefas: l.map(t => ({ id: t.id, texto: t.texto, data: t.data, hora: t.hora, prioridade: t.prioridade, feita: t.feita })) };
+}
+function findTask(a) { const l = tasks(); return l.find(t => t.id === a.id) || l.find(t => !t.feita && norm(t.texto).includes(norm(a.texto || '@@'))); }
+async function concluir_tarefa(a) { const t = findTask(a); if (!t) throw new Error('Tarefa não encontrada.'); t.feita = true; t.feita_em = new Date().toISOString(); save(); return { concluida: t.texto }; }
+async function apagar_tarefa(a) { const t = findTask(a); if (!t) throw new Error('Tarefa não encontrada.'); cfg().tarefas = tasks().filter(x => x !== t); save(); return { apagada: t.texto }; }
+
+/* ---------------- notas e textos rápidos ---------------- */
+async function anotar({ texto }) {
+  texto = String(texto || '').trim(); if (!texto) throw new Error('Diga o que anotar.');
+  (cfg().notas ||= []).push({ id: id(), texto: texto.slice(0, 2000), quando: new Date().toISOString() }); save();
+  return { anotado: texto, total: cfg().notas.length };
+}
+async function listar_notas({ termo } = {}) {
+  let l = (cfg().notas || []).slice().reverse();
+  if (termo) l = l.filter(n => norm(n.texto).includes(norm(termo)));
+  return { total: l.length, notas: l.slice(0, 30).map(n => ({ id: n.id, texto: n.texto, data: n.quando.slice(0, 10) })) };
+}
+async function apagar_nota({ id: nid }) { const before = (cfg().notas || []).length; cfg().notas = (cfg().notas || []).filter(n => n.id !== nid); save(); return { apagada: before !== cfg().notas.length }; }
+async function salvar_texto_rapido({ nome, texto }) {
+  if (!nome || !texto) throw new Error('Diga o nome e o texto.');
+  (cfg().textos ||= {})[norm(nome)] = { nome, texto: String(texto).slice(0, 4000) }; save();
+  return { salvo: nome };
+}
+async function copiar_texto_rapido({ nome }) {
+  const all = cfg().textos || {};
+  const k = Object.keys(all).find(k => k === norm(nome)) || Object.keys(all).find(k => k.includes(norm(nome)) || norm(nome).includes(k));
+  if (!k) return { erro: 'Não tenho esse texto salvo.', disponiveis: Object.values(all).map(x => x.nome) };
+  if (!electron || !electron.clipboard) throw new Error('Área de transferência indisponível.');
+  electron.clipboard.writeText(all[k].texto);
+  return { copiado: all[k].nome, aviso: 'Está na área de transferência, é só colar com Ctrl+V.' };
+}
+async function copiar_para_area_de_transferencia({ texto }) {
+  if (!electron || !electron.clipboard) throw new Error('Área de transferência indisponível.');
+  electron.clipboard.writeText(String(texto || '')); return { copiado: true };
+}
+
+/* ---------------- cotação e notícias ---------------- */
+async function cotacao({ moedas = 'USD-BRL' } = {}) {
+  const list = String(moedas).toUpperCase().replace(/\s/g, '').split(',').map(m => m.includes('-') ? m : m + '-BRL').slice(0, 5).join(',');
+  const r = await fetch('https://economia.awesomeapi.com.br/json/last/' + list);
+  if (!r.ok) throw new Error('Não consegui consultar a cotação agora.');
+  const j = await r.json();
+  return { cotacoes: Object.values(j).map(c => ({ moeda: c.name, compra: (+c.bid).toFixed(4), variacao_pct: c.pctChange, atualizado: c.create_date })) };
+}
+const FEEDS = { geral: 'https://g1.globo.com/rss/g1/', tecnologia: 'https://g1.globo.com/rss/g1/tecnologia/', economia: 'https://g1.globo.com/rss/g1/economia/',
+  esportes: 'https://ge.globo.com/rss/ge/', politica: 'https://g1.globo.com/rss/g1/politica/', mundo: 'https://g1.globo.com/rss/g1/mundo/' };
+async function noticias({ tema = 'geral', quantidade = 5 } = {}) {
+  const url = FEEDS[norm(tema)] || FEEDS.geral;
+  const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 NOVA' } });
+  if (!r.ok) throw new Error('Não consegui buscar as notícias agora.');
+  const xml = await r.text();
+  const dec = s => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+  const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, Math.min(10, quantidade | 0 || 5)).map(m => {
+    const g = tag => dec((m[1].match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`)) || [])[1] || '');
+    return { titulo: g('title'), resumo: g('description').slice(0, 220), link: g('link') };
+  });
+  return { tema: FEEDS[norm(tema)] ? tema : 'geral', fonte: 'g1', noticias: items };
+}
+
+/* ---------------- estado do PC ---------------- */
+function cpuSample() { return os.cpus().map(c => c.times); }
+async function status_pc() {
+  const a = cpuSample(); await new Promise(r => setTimeout(r, 600)); const b = cpuSample();
+  let idle = 0, total = 0;
+  b.forEach((t, i) => { const p = a[i]; const d = k => t[k] - p[k]; const tot = d('user') + d('nice') + d('sys') + d('idle') + d('irq'); total += tot; idle += d('idle'); });
+  const cpu = total ? Math.round(100 * (1 - idle / total)) : null;
+  const memTotal = os.totalmem(), memFree = os.freemem();
+  let top = [];
+  if (IS_WIN) {
+    try {
+      const out = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        "Get-Process | Group-Object ProcessName | ForEach-Object { [pscustomobject]@{n=$_.Name; m=[math]::Round(($_.Group | Measure-Object WorkingSet64 -Sum).Sum/1MB); c=[math]::Round(($_.Group | Measure-Object CPU -Sum).Sum)} } | Sort-Object m -Descending | Select-Object -First 8 | ConvertTo-Json -Compress"], 20000);
+      top = JSON.parse(out || '[]').map(p => ({ programa: p.n, memoria_mb: p.m, cpu_segundos: p.c }));
+    } catch (_) {}
+  }
+  let discos = [];
+  try { discos = (await tools.TOOLS.espaco_em_disco()).discos; } catch (_) {}
+  const ram = Math.round(100 * (1 - memFree / memTotal));
+  const alertas = [];
+  if (cpu > 85) alertas.push('processador muito ocupado');
+  if (ram > 85) alertas.push('memória quase cheia');
+  for (const d of discos) if (d.livre_pct < 10) alertas.push(`disco ${d.disco} quase cheio`);
+  return { cpu_pct: cpu, ram_pct: ram, ram_total_gb: +(memTotal / 1073741824).toFixed(1), ligado_ha_horas: +(os.uptime() / 3600).toFixed(1), discos, mais_pesados: top, alertas };
+}
+async function fechar_programa({ nome }) {
+  if (!IS_WIN) throw new Error('Só no Windows.');
+  const n = String(nome || '').replace(/\.exe$/i, '').trim();
+  if (!/^[\w .()+-]{1,60}$/.test(n)) throw new Error('Nome de programa inválido.');
+  if (/^(explorer|svchost|csrss|winlogon|lsass|services|system|smss|wininit|dwm|nova|electron)$/i.test(n)) throw new Error('Esse processo é do sistema; não vou fechar.');
+  try { await run('taskkill', ['/im', n + '.exe', '/t']); } catch (e) { throw new Error(`Não consegui fechar ${n}. Ele está aberto?`); }
+  return { fechado: n };
+}
+async function agendar_desligamento({ minutos, acao = 'desligar' }) {
+  if (!IS_WIN) throw new Error('Só no Windows.');
+  const s = Math.max(0, Math.min(24 * 3600, Math.round((+minutos || 0) * 60)));
+  const flag = acao === 'reiniciar' ? '/r' : '/s';
+  await run('shutdown', [flag, '/t', String(s)]);
+  return { agendado: acao, em_minutos: s / 60, cancelar: 'Diga "cancela o desligamento".' };
+}
+async function cancelar_desligamento() { if (!IS_WIN) throw new Error('Só no Windows.'); try { await run('shutdown', ['/a']); } catch (_) { return { aviso: 'Não havia desligamento agendado.' }; } return { cancelado: true }; }
+
+const TOOLS = { ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
+  criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
+  copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
+module.exports = { TOOLS, setHooks };

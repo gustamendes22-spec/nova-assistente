@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>NOVA · entalhe</title>
+<style>
+  :root { --c:#38d6ff; --bg:#05080c; --line:rgba(56,214,255,.22); --muted:#8aa3b5; }
+  html,body { margin:0; height:100%; background:transparent; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; color:#e8f6ff; user-select:none; }
+  #pill { position:absolute; left:50%; top:0; transform:translateX(-50%); width:330px; height:52px; background:var(--bg); border:1px solid var(--line); border-top:none;
+    border-radius:0 0 26px 26px; display:flex; align-items:center; gap:10px; padding:0 14px 0 8px; box-sizing:border-box; box-shadow:0 6px 24px rgba(0,0,0,.5);
+    transition:width .25s, height .25s, border-radius .25s; overflow:hidden; }
+  #pill canvas#mini { width:46px; height:46px; flex:none; }
+  #pillTxt { flex:1; min-width:0; font-size:13px; line-height:1.25; }
+  #pillTxt b { display:block; font-size:11px; letter-spacing:.18em; color:var(--c); font-weight:600; }
+  #pillTxt span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#cfe9f7; }
+  #pillTime { font-size:15px; font-variant-numeric:tabular-nums; color:#fff; flex:none; }
+  body.big #pill { width:710px; height:462px; border-radius:0 0 30px 30px; align-items:flex-start; padding:0; }
+  body.big #pill > .small { display:none; }
+  #panel { display:none; width:100%; height:100%; padding:14px 16px 16px; box-sizing:border-box; }
+  body.big #panel { display:flex; flex-direction:column; gap:10px; }
+  .top { display:flex; gap:14px; align-items:center; }
+  .top canvas { width:92px; height:92px; flex:none; }
+  .top .who { flex:1; min-width:0; }
+  .who .nm { font-size:12px; letter-spacing:.25em; color:var(--c); }
+  .who .st { font-size:12px; color:var(--muted); margin-top:2px; }
+  .who .cap { font-size:14px; margin-top:6px; max-height:40px; overflow:hidden; color:#e8f6ff; }
+  .btns { display:flex; flex-direction:column; gap:6px; }
+  button { background:rgba(56,214,255,.08); color:#e8f6ff; border:1px solid var(--line); border-radius:10px; padding:7px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
+  button:hover { background:rgba(56,214,255,.2); }
+  button.main { background:var(--c); color:#021018; border-color:var(--c); font-weight:600; }
+  .grid { flex:1; display:grid; grid-template-columns:1.1fr 1fr 1fr; grid-template-rows:1fr 1fr; gap:10px; min-height:0; }
+  .card { background:rgba(255,255,255,.035); border:1px solid rgba(255,255,255,.07); border-radius:14px; padding:10px 12px; overflow:hidden; display:flex; flex-direction:column; min-height:0; }
+  .card h4 { margin:0 0 6px; font-size:10.5px; letter-spacing:.18em; color:var(--muted); font-weight:600; }
+  .big-n { font-size:30px; font-weight:300; font-variant-numeric:tabular-nums; }
+  .sub { font-size:12px; color:var(--muted); }
+  .hours { display:flex; gap:8px; margin-top:auto; }
+  .hours div { flex:1; text-align:center; font-size:11px; color:var(--muted); }
+  .hours div b { display:block; color:#fff; font-size:13px; font-weight:500; }
+  ul { list-style:none; margin:0; padding:0; overflow:auto; font-size:12.5px; }
+  li { display:flex; gap:7px; align-items:flex-start; padding:3px 0; }
+  li input { margin-top:2px; accent-color:var(--c); }
+  li.alta span::before { content:'● '; color:#ff6b6b; }
+  li.feita span { text-decoration:line-through; color:var(--muted); }
+  .music .t { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ctl { display:flex; gap:6px; margin-top:auto; }
+  .ctl button { flex:1; padding:6px 0; }
+  .water { display:flex; gap:3px; margin:6px 0; flex-wrap:wrap; }
+  .water i { width:12px; height:16px; border-radius:2px 2px 5px 5px; border:1px solid var(--c); opacity:.35; }
+  .water i.on { background:var(--c); opacity:1; }
+  .news a { color:#e8f6ff; text-decoration:none; font-size:12.5px; display:block; padding:3px 0; border-bottom:1px solid rgba(255,255,255,.05); }
+  .news a:hover { color:var(--c); }
+  .off { position:absolute; inset:auto 0 10px; text-align:center; font-size:12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div id="pill">
+  <canvas id="mini" width="92" height="92" class="small"></canvas>
+  <div id="pillTxt" class="small"><b id="pillName">NOVA</b><span id="pillSt">Pronta</span></div>
+  <div id="pillTime" class="small">--:--</div>
+  <div id="panel">
+    <div class="top">
+      <canvas id="face" width="184" height="184"></canvas>
+      <div class="who"><div class="nm" id="nm">N.O.V.A</div><div class="st" id="st">Pronta</div><div class="cap" id="cap"></div></div>
+      <div class="btns">
+        <button class="main" id="bTalk">🎙 Falar</button>
+        <button id="bOpen">⬜ Abrir NOVA</button>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="card"><h4>AGORA</h4><div class="big-n" id="clk">--:--</div><div class="sub" id="dt"></div><div class="sub" id="wNow" style="margin-top:4px"></div><div class="hours" id="hours"></div></div>
+      <div class="card" style="grid-row:span 2"><h4>SEU DIA</h4><ul id="tasks"><li class="sub">Carregando…</li></ul></div>
+      <div class="card music"><h4>TOCANDO AGORA</h4><div class="t" id="mT">Nada tocando</div><div class="sub" id="mA"></div>
+        <div class="ctl"><button data-m="anterior">⏮</button><button data-m="tocar_pausar">⏯</button><button data-m="proxima">⏭</button></div></div>
+      <div class="card"><h4>NOTÍCIAS</h4><div class="news" id="news"><span class="sub">Carregando…</span></div></div>
+      <div class="card"><h4 id="tmH">ÁGUA HOJE</h4><div id="timersBox"></div><div class="water" id="water"></div><div class="sub" id="wTxt"></div><div class="ctl"><button id="bWater">💧 +1 copo</button></div></div>
+    </div>
+  </div>
+</div>
+<script src="mascot.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function sys(name, args = {}) {
+  const r = await fetch('/api/tool', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-nova-token': window.NOVA_TOKEN }, body: JSON.stringify({ name, args }) });
+  let j = {}; try { j = await r.json(); } catch (_) {}
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j.result;
+}
+const mini = Mascot.create($('mini')), face = Mascot.create($('face'));
+let S = { cerebro_ativo: false }, big = false, leaveT = null;
+const ST = { idle: 'Pronta', listening: 'Ouvindo…', thinking: 'Pensando…', speaking: 'Falando' };
+
+/* ---- abrir/fechar ao passar o mouse ---- */
+document.body.addEventListener('mouseenter', () => { clearTimeout(leaveT); if (!big) { big = true; sys('entalhe_tamanho', { aberto: true }).catch(() => {}); document.body.classList.add('big'); refreshBig(); } });
+document.body.addEventListener('mouseleave', () => { clearTimeout(leaveT); leaveT = setTimeout(() => { big = false; document.body.classList.remove('big'); sys('entalhe_tamanho', { aberto: false }).catch(() => {}); }, 450); });
+
+$('bTalk').onclick = () => sys('ui_comando', { cmd: 'ouvir' });
+$('bOpen').onclick = () => sys('ui_comando', { cmd: 'abrir_nova' });
+$('bWater').onclick = () => sys('ui_comando', { cmd: 'agua' }).then(() => { S.agua = (S.agua || 0) + 1; drawWater(); });
+document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => sys('controlar_midia', { acao: b.dataset.m }).then(() => setTimeout(pollMusic, 900)).catch(() => {}));
+
+/* ---- estado publicado pela NOVA ---- */
+async function pollState() {
+  try { S = await sys('ui_estado'); } catch (_) { S = { cerebro_ativo: false }; }
+  const on = S.cerebro_ativo;
+  const ex = on ? (S.expr || 'repouso') : 'dormindo';
+  mini.set(ex); face.set(ex); mini.level(S.nivel || 0); face.level(S.nivel || 0);
+  if (S.cor) { mini.cor(S.cor); face.cor(S.cor); document.documentElement.style.setProperty('--c', S.cor); }
+  const nome = (S.nome || 'Nova').toUpperCase();
+  $('pillName').textContent = nome; $('nm').textContent = nome.split('').join('.');
+  const st = on ? (S.rotulo || ST[S.state] || 'Pronta') : 'Dormindo · passe o mouse';
+  const cap = on ? (S.state === 'listening' ? (S.ouvido || '') : (S.legenda || '')) : 'A janela da NOVA está fechada. Clique em Falar ou Abrir NOVA.';
+  $('st').textContent = st; $('cap').textContent = cap;
+  $('pillSt').textContent = on && (S.state === 'speaking' || S.state === 'listening') && cap ? cap : (music && music.tocando && (!on || S.state === 'idle') ? '♪ ' + music.tocando : st);
+  drawWater(); drawTimers();
+}
+setInterval(pollState, 400); pollState();
+
+/* ---- relógio ---- */
+function tick() {
+  const n = new Date(), hm = n.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  $('pillTime').textContent = hm; $('clk').textContent = hm;
+  $('dt').textContent = n.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+setInterval(tick, 1000); tick();
+
+/* ---- música ---- */
+let music = null;
+async function pollMusic() {
+  try { music = await sys('musica_atual'); } catch (_) { music = null; }
+  $('mT').textContent = music && music.tocando ? music.tocando : music && music.app_aberto ? (music.pausado ? 'Spotify pausado' : 'Spotify aberto') : 'Nada tocando';
+  $('mA').textContent = music && music.artista || '';
+}
+setInterval(pollMusic, 5000); pollMusic();
+
+/* ---- tarefas ---- */
+async function loadTasks() {
+  try {
+    const r = await sys('listar_tarefas', { quando: 'hoje', incluir_feitas: true });
+    const ul = $('tasks');
+    if (!r.tarefas.length) { ul.innerHTML = '<li class="sub">Nenhuma tarefa para hoje. Diga “NOVA, adiciona uma tarefa…”.</li>'; return; }
+    ul.innerHTML = r.tarefas.map(t => `<li class="${t.prioridade === 'alta' ? 'alta' : ''} ${t.feita ? 'feita' : ''}"><input type="checkbox" data-id="${esc(t.id)}" ${t.feita ? 'checked disabled' : ''}><span>${t.hora ? '<b>' + esc(t.hora) + '</b> ' : ''}${esc(t.texto)}</span></li>`).join('');
+    ul.querySelectorAll('input:not([disabled])').forEach(c => c.onchange = () => sys('concluir_tarefa', { id: c.dataset.id }).then(loadTasks).catch(() => {}));
+  } catch (e) { $('tasks').innerHTML = `<li class="sub">${/bloquead/i.test(e.message) ? 'NOVA bloqueada.' : 'Não consegui ler as tarefas.'}</li>`; }
+}
+
+/* ---- clima com previsão por hora ---- */
+const WMO = { 0: '☀️', 1: '🌤', 2: '⛅', 3: '☁️', 45: '🌫', 48: '🌫', 51: '🌦', 53: '🌦', 55: '🌧', 61: '🌦', 63: '🌧', 65: '🌧', 80: '🌦', 81: '🌧', 82: '⛈', 95: '⛈', 96: '⛈', 99: '⛈', 71: '🌨', 73: '🌨', 75: '❄️' };
+let wx = { t: 0, city: '' };
+async function loadWeather() {
+  const city = S.cidade || 'São Paulo';
+  if (Date.now() - wx.t < 20 * 60e3 && wx.city === city) return;
+  try {
+    const g = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&name=' + encodeURIComponent(city.split(',')[0]))).json();
+    const p = g.results && g.results[0]; if (!p) return;
+    const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code&forecast_days=2&timezone=auto`)).json();
+    $('wNow').textContent = `${WMO[w.current.weather_code] || ''} ${Math.round(w.current.temperature_2m)}° em ${p.name}`;
+    const nowH = w.current.time.slice(0, 13); let i = w.hourly.time.findIndex(t => t.slice(0, 13) === nowH); if (i < 0) i = 0;
+    $('hours').innerHTML = [1, 2, 3, 4, 5].map(k => { const j = i + k * 2; return `<div>${w.hourly.time[j].slice(11, 13)}h<b>${WMO[w.hourly.weather_code[j]] || ''} ${Math.round(w.hourly.temperature_2m[j])}°</b></div>`; }).join('');
+    wx = { t: Date.now(), city };
+  } catch (_) {}
+}
+
+/* ---- notícias ---- */
+let nwT = 0;
+async function loadNews() {
+  if (Date.now() - nwT < 15 * 60e3) return;
+  try { const r = await sys('noticias', { tema: 'geral', quantidade: 4 }); $('news').innerHTML = (r.noticias || []).map(n => `<a href="#" data-u="${esc(n.link)}">${esc(n.titulo)}</a>`).join('') || '<span class="sub">Sem notícias.</span>'; nwT = Date.now();
+    $('news').querySelectorAll('a').forEach(a => a.onclick = e => { e.preventDefault(); sys('abrir_site', { url: a.dataset.u }).catch(() => {}); });
+  } catch (_) { $('news').innerHTML = '<span class="sub">Sem conexão.</span>'; }
+}
+
+/* ---- água e timers ---- */
+function drawWater() {
+  const n = S.agua || 0, meta = S.aguaMeta || 8;
+  $('water').innerHTML = Array.from({ length: meta }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
+  $('wTxt').textContent = `${n} de ${meta} copos`;
+}
+function drawTimers() {
+  const tm = (S.timers || []).filter(t => t.fim > Date.now());
+  $('tmH').textContent = tm.length ? 'TIMERS · ÁGUA' : 'ÁGUA HOJE';
+  $('timersBox').innerHTML = tm.slice(0, 2).map(t => { const s = Math.round((t.fim - Date.now()) / 1000); return `<div class="sub">⏱ ${esc(t.rotulo)} <b style="color:#fff">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b></div>`; }).join('');
+}
+function refreshBig() { loadTasks(); loadWeather(); loadNews(); pollMusic(); }
+setInterval(() => { if (big) { loadTasks(); loadWeather(); loadNews(); } }, 30000);
+</script>
+</body>
