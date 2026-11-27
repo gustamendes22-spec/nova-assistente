@@ -11,7 +11,9 @@ const PORT = 47811; // fixo: as configurações da interface ficam salvas por en
 const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
 let tray = null, srv = null, fallbackWin = null;
 
-if (!app.requestSingleInstanceLock()) { app.quit(); }
+// Só uma NOVA por vez: se já houver uma aberta, ela traz a janela para a frente e esta sai na hora
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) { app.quit(); process.exit(0); }
 app.on('second-instance', () => openUI());
 
 const logFile = () => path.join(app.getPath('userData'), 'nova.log');
@@ -111,11 +113,21 @@ function checkUpdates(manual) {
 }
 
 app.whenReady().then(async () => {
+  if (!gotLock) return;
   tools.loadConfig(path.join(app.getPath('userData'), 'config.json'));
   try {
     srv = await startServer({ port: PORT, onLog: log, version: app.getVersion() });
   } catch (e) {
-    dialog.showErrorBox('NOVA', `Não consegui iniciar (porta ${PORT} ocupada?).\n\n${e.message}`);
+    if (e.code === 'EADDRINUSE') {
+      // Já existe uma NOVA (talvez de uma versão anterior) rodando: só abre a janela dela
+      const browser = findBrowser();
+      if (browser) {
+        spawn(browser, [`--app=http://127.0.0.1:${PORT}/`, `--user-data-dir=${path.join(app.getPath('userData'), 'janela')}`, '--no-first-run'],
+          { detached: true, stdio: 'ignore' }).unref();
+      }
+      app.quit(); return;
+    }
+    dialog.showErrorBox('NOVA', `Não consegui iniciar.\n\n${e.message}`);
     app.quit(); return;
   }
   log('iniciada em ' + srv.url);
