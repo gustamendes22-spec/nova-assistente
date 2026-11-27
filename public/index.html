@@ -298,6 +298,18 @@
       <option value="Fenrir">Fenrir (masculina, intensa)</option><option value="Orus">Orus (masculina, firme)</option>
     </select>
 
+    <label>Player de música padrão (para “toca …”)</label>
+    <select id="cfgMusicApp"><option value="youtube">YouTube</option><option value="spotify">Spotify</option></select>
+
+    <div id="spBox" style="display:none;margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-family:Orbitron;font-size:12px;letter-spacing:.15em;color:#1ed760">SPOTIFY</b><span id="spStatus" style="font-size:12px;color:var(--muted)"></span></div>
+      <p class="sub" style="margin:8px 0 0;font-size:12px">Para a NOVA dar play sozinha: crie um app grátis em <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>
+        (marque <b>Web API</b>), coloque o Redirect URI <code id="spRedirect" style="user-select:all">http://127.0.0.1:47811/spotify/callback</code>, copie o <b>Client ID</b> e cole aqui. O Spotify só libera esse acesso para contas Premium. Sem Premium, a NOVA abre a música no app e pausar/pular continuam funcionando.</p>
+      <label>Client ID do Spotify</label>
+      <input id="cfgSpClient" placeholder="ex.: 3f9a…">
+      <div class="row" style="margin-top:10px"><button type="button" id="spDisconnect">Desconectar</button><button type="button" class="primary" id="spConnect">🎵 Conectar Spotify</button></div>
+    </div>
+
     <div class="row" style="justify-content:space-between;align-items:center">
       <button id="cfgSecurity" type="button">🔒 Segurança e perfil</button>
       <span style="font-size:12px;color:var(--muted)" id="cfgVersion"></span>
@@ -316,7 +328,7 @@
    Config
    ========================================================= */
 const DESK = !!window.NOVA_TOKEN;
-const DEFAULTS = { name:'Nova', user:'', key:'', model:'gemini-3.8-flash', city:'São Paulo', voice:'', rate:1.05, confirm:false, liveVoice:'Kore', liveModel:'', proactive:true };
+const DEFAULTS = { name:'Nova', user:'', key:'', model:'gemini-3.8-flash', city:'São Paulo', voice:'', rate:1.05, confirm:false, liveVoice:'Kore', liveModel:'', proactive:true, musicApp:'youtube' };
 let cfg = {...DEFAULTS};
 try { cfg = {...DEFAULTS, ...JSON.parse(localStorage.getItem('nova.cfg')||'{}')}; } catch(e){}
 if (/^gemini-(1|2)\./.test(cfg.model)) cfg.model = DEFAULTS.model;
@@ -873,6 +885,23 @@ async function processInput(raw){
     }
   }
 
+  // música: controles rápidos (Spotify ou qualquer player)
+  if (DESK){
+    const mc = /^(pausa|pause|pausar|para a musica|pausa a musica|pausa o spotify)$/.test(n) ? 'pausar'
+      : /^(proxima|pula|pular|passa|proxima musica|pula a musica|passa a musica|proxima faixa)$/.test(n) ? 'proxima'
+      : /^(anterior|volta a musica|musica anterior|volta uma musica|faixa anterior)$/.test(n) ? 'anterior'
+      : /^(continua|continuar|despausa|volta a tocar|solta o som|da play)$/.test(n) ? 'continuar' : null;
+    if (mc){ try{ await sysCall('spotify_controle', {acao: mc}); return reply({pausar:'Pausado.', proxima:'Próxima.', anterior:'Voltando.', continuar:'Tocando.'}[mc]); }catch(e){ return reply('Não consegui: ' + e.message); } }
+    // pedidos de música no Spotify (ou com o Spotify como player padrão) vão para a IA, que usa spotify_tocar
+    const wantsSpotify = /spotify|curtidas|minha playlist|minhas musicas/.test(n) || (cfg.musicApp === 'spotify' && /^(toca|tocar|toque|coloca|coloque|bota|play|reproduz\w*) /.test(n) && !/youtube/.test(n));
+    if (wantsSpotify){
+      if (cfg.key) return askAI(raw);
+      const q = n.replace(/^(toca|tocar|toque|coloca|coloque|bota|play|reproduz\w*)( a musica| a| o| as| os)? /,'').replace(/ no spotify$/,'');
+      const curt = /curtidas/.test(q);
+      try{ const r = await sysCall('spotify_tocar', curt ? {o_que:'curtidas'} : {o_que:'musica', busca:q}); return reply(r.tocando ? `Tocando ${r.tocando}.` : (r.aviso || 'Abri no Spotify.')); }catch(e){ return reply('Não consegui: ' + e.message); }
+    }
+  }
+
   // play on youtube
   m = n.match(/^(toca|tocar|toque|coloca|coloque|bota|play|reproduz\w*)( a musica| a)? (.+?)( no youtube)?$/);
   if (m){
@@ -993,6 +1022,21 @@ const TOOL_DECLS = [
     parameters:{ type:'OBJECT', properties:{ minutos:T('NUMBER','Duração em minutos (pode ter fração)'), rotulo:T('STRING','Nome do timer') }, required:['minutos'] } },
   { name:'bloquear_nova', description:'Bloqueia a NOVA (exige rosto ou senha mestre para voltar).', parameters:{ type:'OBJECT', properties:{} } },
 ];
+if (DESK) TOOL_DECLS.push(
+  { name:'spotify_tocar', description:'Toca música no Spotify do usuário: músicas curtidas, uma playlist dele pelo nome, ou uma música/álbum/artista/playlist pesquisada. Use para qualquer pedido de tocar música no Spotify.',
+    parameters:{ type:'OBJECT', properties:{
+      o_que:{ type:'STRING', enum:['curtidas','playlist','musica','album','artista'], description:'curtidas = Músicas Curtidas do usuário' },
+      busca:{ type:'STRING', description:'Nome da música, playlist, álbum ou artista (vazio para curtidas)' },
+      posicao:{ type:'INTEGER', description:'Qual faixa começar (1 = primeira). Padrão 1.' },
+      aleatorio:{ type:'BOOLEAN', description:'true para modo aleatório' } }, required:['o_que'] } },
+  { name:'spotify_controle', description:'Controla o Spotify: pausar, continuar, próxima, anterior, volume (0-100), aleatório e repetir.',
+    parameters:{ type:'OBJECT', properties:{ acao:{ type:'STRING', enum:['pausar','continuar','proxima','anterior','volume','aleatorio_ligar','aleatorio_desligar','repetir'] }, valor:{ type:'STRING', description:'Volume 0-100, ou para repetir: track/context/off' } }, required:['acao'] } },
+  { name:'spotify_tocando', description:'Diz qual música está tocando no Spotify agora.', parameters:{ type:'OBJECT', properties:{} } },
+  { name:'spotify_minhas_playlists', description:'Lista as playlists do usuário no Spotify.', parameters:{ type:'OBJECT', properties:{} } },
+  { name:'spotify_conectar', description:'Inicia a conexão da conta do Spotify (abre o login no navegador). Use quando o usuário pedir para conectar o Spotify.', parameters:{ type:'OBJECT', properties:{} } },
+  { name:'controlar_midia', description:'Teclas de mídia do Windows (funciona com qualquer player: Spotify, YouTube, etc.): tocar/pausar, próxima, anterior, volume do sistema e mudo.',
+    parameters:{ type:'OBJECT', properties:{ acao:{ type:'STRING', enum:['tocar_pausar','proxima','anterior','volume_mais','volume_menos','mudo'] }, vezes:{ type:'INTEGER', description:'Quantas vezes apertar (volume: cada vez = 2%)' } }, required:['acao'] } },
+);
 // ferramentas que rodam aqui mesmo na janela
 const LOCAL_TOOLS = {
   obter_clima: async a => ({ resumo: await weatherText(a.cidade || cfg.city, a.dia === 'amanha' ? 1 : a.dia === 'semana' ? 'week' : 0) }),
@@ -1019,7 +1063,7 @@ const ACTION_LABEL = { listar_pasta:'Lendo pasta', buscar_arquivos:'Procurando a
   criar_pasta:'Criando pasta', mover:'Movendo', mover_varios:'Organizando', copiar:'Copiando', renomear:'Renomeando', enviar_para_lixeira:'Apagando',
   ler_arquivo_texto:'Lendo arquivo', escrever_arquivo_texto:'Salvando', listar_programas:'Vendo programas', abrir_programa:'Abrindo programa', abrir_site:'Abrindo site', info_sistema:'Verificando sistema',
   criar_pdf:'Criando PDF', procurar_programa_instalavel:'Procurando programa', instalar_programa:'Iniciando instalação', desinstalar_programa:'Desinstalando',
-  criar_lembrete:'Criando lembrete', listar_lembretes:'Vendo lembretes', espaco_em_disco:'Verificando disco', obter_clima:'Vendo o clima', criar_timer:'Criando timer' };
+  criar_lembrete:'Criando lembrete', listar_lembretes:'Vendo lembretes', espaco_em_disco:'Verificando disco', obter_clima:'Vendo o clima', criar_timer:'Criando timer', spotify_tocar:'Tocando no Spotify', spotify_controle:'Controlando o Spotify', spotify_tocando:'Vendo o que toca', spotify_minhas_playlists:'Vendo playlists', spotify_conectar:'Conectando Spotify', controlar_midia:'Controlando mídia' };
 function logAction(name, args, result){
   const a = args || {};
   const what = { listar_pasta:`📂 ${a.caminho}`, buscar_arquivos:`🔎 “${a.termo||a.extensao}” → ${result?.encontrados ?? 0} resultado(s)`, abrir:`↗ ${a.caminho}`,
@@ -1029,7 +1073,9 @@ function logAction(name, args, result){
     criar_pdf:`📄 PDF criado: ${result?.pdf_criado || a.caminho}`, procurar_programa_instalavel:`🔎 programas “${a.nome}”: ${result?.encontrados ?? 0}`,
     instalar_programa:`⬇ instalando ${a.nome || a.id}…`, desinstalar_programa:`🗑 desinstalando ${a.nome || a.id}…`, status_instalacoes:'⬇ instalações',
     criar_lembrete:`⏰ lembrete: ${a.texto} — ${result?.quando || ''}`, listar_lembretes:'⏰ lembretes', cancelar_lembrete:`⏰ cancelado`,
-    espaco_em_disco:'💽 espaço em disco', verificar_atualizacoes:`🔄 versão ${result?.versao_atual || ''}`, obter_clima:`☁ clima ${a.cidade || cfg.city}`, criar_timer:`⏱ timer ${result?.iniciado || ''}`, bloquear_nova:'🔒 bloqueando' }[name];
+    espaco_em_disco:'💽 espaço em disco', verificar_atualizacoes:`🔄 versão ${result?.versao_atual || ''}`, obter_clima:`☁ clima ${a.cidade || cfg.city}`, criar_timer:`⏱ timer ${result?.iniciado || ''}`, bloquear_nova:'🔒 bloqueando',
+    spotify_tocar:`🎵 ${result?.tocando ? 'tocando ' + result.tocando : result?.abriu_no_app ? 'aberto no Spotify: ' + (result.abriu_no_app === true ? (a.busca || a.o_que) : result.abriu_no_app) : 'Spotify'}`,
+    spotify_controle:`🎵 ${a.acao}${a.valor ? ' ' + a.valor : ''}`, spotify_tocando:`🎵 ${result?.tocando || 'nada tocando'}`, controlar_midia:`⏯ ${a.acao}`, spotify_minhas_playlists:'🎵 playlists', spotify_conectar:'🎵 login do Spotify' }[name];
   addMsg(what || name, 'sys');
 }
 
@@ -1135,6 +1181,7 @@ function buildSystemPrompt(live){
     (P ? `Perfil do usuário: nome ${P.nome}${P.cidade ? ', mora em ' + P.cidade : ''}.${P.notas ? ' Sobre ele: ' + P.notas : ''} ` : '') +
     `Cidade padrão para clima: ${cfg.city}. Data e hora atuais: ${new Date().toLocaleString('pt-BR')}. ` +
     `Seja proativo: depois de ajudar, ofereça em uma frase o próximo passo útil (ex.: criar um lembrete, salvar em PDF, organizar). Use obter_clima, criar_timer e criar_lembrete quando fizer sentido. ` +
+    (DESK ? `Música: para tocar no Spotify use spotify_tocar ("minhas curtidas"/"músicas curtidas" = o_que curtidas; "minha playlist X" = o_que playlist). Para pausar, pular, voltar ou volume use spotify_controle. Se o resultado disser que abriu no app sem dar play, explique em uma frase o motivo indicado no aviso. Nunca diga que não consegue controlar o Spotify. ` + (cfg.musicApp === 'spotify' ? 'O player de música padrão do usuário é o Spotify. ' : '') : '') +
     `A tela tem uma faixa de cartões de atalho (sites, pastas, programas): use fixar_cartao, mostrar_cartao, passar_cartoes, remover_cartao e listar_cartoes quando o usuário falar de cartões, projetos ou atalhos na tela. ` +
     (DESK ? `Você roda no computador Windows do usuário e TEM ferramentas para navegar e mexer nele: listar e buscar arquivos, abrir arquivos, pastas, programas e sites, criar pastas, mover, copiar, renomear, mandar para a lixeira, ler/escrever arquivos de texto, criar PDFs, instalar e desinstalar programas (winget), lembretes, espaço em disco e atualizações. `+
       `Use as ferramentas sempre que o pedido envolver o computador; não diga que não consegue. Pastas do usuário: ${folders}. `+
@@ -1180,6 +1227,8 @@ function openSettings(){
   $('cfgConfirm').checked = !!cfg.confirm;
   $('cfgProactive').checked = cfg.proactive !== false;
   $('cfgLiveVoice').value = cfg.liveVoice || 'Kore';
+  $('cfgMusicApp').value = cfg.musicApp || 'youtube';
+  if (DESK){ $('spBox').style.display = ''; refreshSpotify(); }
   $('cfgVersion').textContent = DESK && window.NOVA_DESKTOP ? 'Versão ' + window.NOVA_DESKTOP.version : '';
   $('cfgSecurity').style.display = $('cfgUpdate').style.display = DESK ? '' : 'none';
   loadVoices();
@@ -1195,7 +1244,26 @@ function readSettings(){
   cfg.confirm = $('cfgConfirm').checked;
   cfg.proactive = $('cfgProactive').checked;
   cfg.liveVoice = $('cfgLiveVoice').value;
+  cfg.musicApp = $('cfgMusicApp').value;
 }
+async function refreshSpotify(){
+  try{
+    const st = await sysCall('spotify_status', {});
+    $('spStatus').textContent = st.conectado ? `✅ conectado${st.usuario ? ' · ' + st.usuario : ''}${st.premium === false ? ' · sem Premium' : st.premium ? ' · Premium' : ''}` : st.client_id ? 'não conectado' : 'não configurado';
+    if (st.redirect_uri) $('spRedirect').textContent = st.redirect_uri;
+    $('spDisconnect').style.display = st.conectado ? '' : 'none';
+  }catch(e){ $('spStatus').textContent = ''; }
+}
+$('spConnect').onclick = async () => {
+  const id = $('cfgSpClient').value.trim();
+  try{
+    const r = await sysCall('spotify_conectar', id ? {client_id: id} : {});
+    if (r.precisa_client_id) return addMsg(r.instrucoes, 'sys');
+    $('spStatus').textContent = 'aguardando login no navegador…';
+    let n = 0; const iv = setInterval(async () => { await refreshSpotify(); if (/conectado ✅|✅/.test($('spStatus').textContent) || ++n > 60) clearInterval(iv); }, 3000);
+  }catch(e){ addMsg('Spotify: ' + e.message, 'sys'); }
+};
+$('spDisconnect').onclick = async () => { try{ await sysCall('spotify_desconectar', {}); refreshSpotify(); }catch(e){} };
 $('btnSettings').onclick = openSettings;
 $('cfgTest').onclick = () => { readSettings(); speak(`Olá${greet()}, eu sou ${cfg.name}. Sistemas online.`); };
 $('cfgSave').onclick = () => { readSettings(); saveCfg(); setBrand(); $('settings').classList.remove('open'); setState('idle'); addMsg('Configurações salvas.','sys'); };

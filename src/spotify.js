@@ -1,0 +1,207 @@
+// Spotify na NOVA.
+// - Controle de mídia (play/pause/próxima/volume) pelas teclas de mídia do Windows: funciona sem configurar nada.
+// - Spotify conectado (Web API, login PKCE): tocar curtidas, playlists, músicas, artistas e álbuns pelo nome.
+//   Dar play pela API exige Spotify Premium; sem Premium a NOVA abre a página certa no app do Spotify.
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+const tools = require('./tools');
+
+let electron = null;
+try { electron = require('electron'); if (typeof electron === 'string') electron = null; } catch (_) { electron = null; }
+const shell = electron && electron.shell;
+
+const PORT = 47811;
+const REDIRECT = `http://127.0.0.1:${PORT}/spotify/callback`;
+const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
+const b64url = buf => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+function cfg() { const c = tools.getConfig(); return (c.spotify ||= {}); }
+function save() { tools.saveConfig(); }
+function notify(text) { try { tools.pushEvent('spotify', text); } catch (_) {} }
+
+/* ------------------------------------------------------------------ */
+/* Teclas de mídia (funciona com Spotify, YouTube, qualquer player)    */
+/* ------------------------------------------------------------------ */
+const VK = { tocar_pausar: 0xB3, proxima: 0xB0, anterior: 0xB1, parar: 0xB2, volume_mais: 0xAF, volume_menos: 0xAE, mudo: 0xAD };
+function mediaKey(vk, times = 1) {
+  if (process.platform !== 'win32') return Promise.reject(new Error('Teclas de mídia só no Windows.'));
+  const n = Math.max(1, Math.min(50, times | 0));
+  const ps = `$s='[DllImport("user32.dll")] public static extern void keybd_event(byte b, byte s, uint f, System.UIntPtr e);';` +
+    `Add-Type -MemberDefinition $s -Name K -Namespace NovaW;` +
+    `for($i=0;$i -lt ${n};$i++){[NovaW.K]::keybd_event(${vk},0,1,[System.UIntPtr]::Zero);[NovaW.K]::keybd_event(${vk},0,3,[System.UIntPtr]::Zero);Start-Sleep -Milliseconds 40}`;
+  return new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 15000 }, err => err ? rej(err) : res()));
+}
+async function controlar_midia({ acao, vezes }) {
+  const vk = VK[acao]; if (!vk) throw new Error('Ação de mídia inválida.');
+  const n = vezes || (/volume/.test(acao) ? 5 : 1);
+  await mediaKey(vk, n);
+  return { feito: acao, vezes: n };
+}
+
+/* ------------------------------------------------------------------ */
+/* Login (OAuth PKCE)                                                  */
+/* ------------------------------------------------------------------ */
+let pending = null; // { state, verifier }
+async function spotify_conectar({ client_id } = {}) {
+  const c = cfg();
+  if (client_id) { c.clientId = String(client_id).trim(); save(); }
+  if (!c.clientId) return { precisa_client_id: true, instrucoes: `Crie um app grátis em developer.spotify.com/dashboard, marque "Web API", use o Redirect URI ${REDIRECT} e cole o Client ID em Configurar → Spotify.` };
+  const verifier = b64url(crypto.randomBytes(48));
+  const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+  pending = { state: b64url(crypto.randomBytes(16)), verifier, at: Date.now() };
+  const url = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({ client_id: c.clientId, response_type: 'code', redirect_uri: REDIRECT,
+    code_challenge_method: 'S256', code_challenge: challenge, scope: SCOPES, state: pending.state });
+  if (shell) await shell.openExternal(url);
+  return { abrindo_login: true, aviso: 'Abri a página de login do Spotify no navegador. Depois de autorizar, volte aqui.' };
+}
+async function tokenRequest(params) {
+  const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('Spotify recusou o login: ' + (j.error_description || j.error || r.status));
+  const c = cfg();
+  c.access = j.access_token; c.exp = Date.now() + (j.expires_in - 60) * 1000;
+  if (j.refresh_token) c.refresh = j.refresh_token;
+  save();
+}
+// rota /spotify/callback (chamada pelo server.js)
+async function handleCallback(url, res) {
+  const page = (msg, ok) => { res.writeHead(ok ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><meta charset="utf-8"><title>NOVA · Spotify</title><body style="background:#0a1f78;color:#fff;font:18px system-ui;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h2>${ok ? '✅' : '⚠️'} ${msg}</h2><p>Pode fechar esta aba e voltar para a NOVA.</p></div>`); };
+  try {
+    const code = url.searchParams.get('code'), state = url.searchParams.get('state');
+    if (!pending || state !== pending.state || Date.now() - pending.at > 10 * 60 * 1000) return page('Login expirado. Peça para a NOVA conectar o Spotify de novo.', false);
+    if (!code) return page('Login cancelado.', false);
+    const { verifier } = pending; pending = null;
+    await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: cfg().clientId, code_verifier: verifier });
+    try { const me = await api('GET', '/me'); cfg().user = { id: me.id, nome: me.display_name, premium: me.product ? me.product === 'premium' : null }; save(); } catch (_) {}
+    notify(`Spotify conectado${cfg().user?.nome ? ' como ' + cfg().user.nome : ''}.`);
+    page('Spotify conectado!', true);
+  } catch (e) { page(e.message, false); }
+}
+async function accessToken() {
+  const c = cfg();
+  if (!c.refresh) throw Object.assign(new Error('Spotify não conectado.'), { code: 'NOT_CONNECTED' });
+  if (!c.access || Date.now() > c.exp) await tokenRequest({ grant_type: 'refresh_token', refresh_token: c.refresh, client_id: c.clientId });
+  return c.access;
+}
+async function api(method, path, body, retry = true) {
+  const t = await accessToken();
+  const r = await fetch('https://api.spotify.com/v1' + path, { method, headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401 && retry) { cfg().access = null; return api(method, path, body, false); }
+  if (r.status === 204 || r.status === 202) return {};
+  const txt = await r.text(); let j = {}; try { j = txt ? JSON.parse(txt) : {}; } catch (_) {}
+  if (!r.ok) {
+    const reason = j.error?.reason || '';
+    const msg = j.error?.message || ('HTTP ' + r.status);
+    throw Object.assign(new Error(reason === 'PREMIUM_REQUIRED' ? 'Dar play pela NOVA exige Spotify Premium.' : reason === 'NO_ACTIVE_DEVICE' ? 'Nenhum Spotify aberto.' : 'Spotify: ' + msg), { code: reason || r.status });
+  }
+  return j;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tocar                                                               */
+/* ------------------------------------------------------------------ */
+async function ensureDevice() {
+  let d = (await api('GET', '/me/player/devices')).devices || [];
+  let dev = d.find(x => x.is_active) || d.find(x => x.type === 'Computer') || d[0];
+  if (dev) return dev;
+  if (shell) await shell.openExternal('spotify:');
+  for (let i = 0; i < 15; i++) {
+    await sleep(1000);
+    d = (await api('GET', '/me/player/devices')).devices || [];
+    dev = d.find(x => x.type === 'Computer') || d[0];
+    if (dev) return dev;
+  }
+  throw new Error('Não achei o Spotify aberto. Abra o app do Spotify e tente de novo.');
+}
+async function openUri(uri) { if (!shell) throw new Error('Sem acesso ao sistema.'); await shell.openExternal(uri); }
+
+async function findTarget(o_que, busca) {
+  const q = String(busca || '').trim();
+  if (o_que === 'curtidas') {
+    const j = await api('GET', '/me/tracks?limit=50');
+    return { nome: 'Músicas Curtidas', uris: (j.items || []).map(i => i.track.uri), abrir: 'spotify:collection:tracks' };
+  }
+  if (o_que === 'playlist') {
+    // primeiro nas playlists do usuário
+    let next = '/me/playlists?limit=50', mine = [];
+    for (let i = 0; i < 4 && next; i++) { const j = await api('GET', next); mine.push(...(j.items || []).filter(Boolean)); next = j.next ? j.next.replace('https://api.spotify.com/v1', '') : null; }
+    const nq = norm(q);
+    const hit = mine.find(p => norm(p.name) === nq) || mine.find(p => norm(p.name).includes(nq) || (nq && nq.includes(norm(p.name))));
+    if (hit) return { nome: hit.name, context: hit.uri, abrir: hit.uri };
+  }
+  if (!q) throw new Error('Diga o nome do que quer ouvir.');
+  const type = { musica: 'track', playlist: 'playlist', album: 'album', artista: 'artist' }[o_que] || 'track';
+  const j = await api('GET', `/search?type=${type}&limit=5&q=${encodeURIComponent(q)}`);
+  const item = (j[type + 's']?.items || []).filter(Boolean)[0];
+  if (!item) throw new Error(`Não encontrei "${q}" no Spotify.`);
+  const nome = item.name + (item.artists ? ' — ' + item.artists.map(a => a.name).join(', ') : '');
+  return type === 'track' ? { nome, uris: [item.uri], abrir: item.uri } : { nome, context: item.uri, abrir: item.uri };
+}
+
+async function spotify_tocar({ o_que = 'musica', busca = '', posicao = 1, aleatorio }) {
+  const c = cfg();
+  if (!c.refresh) {
+    // sem conexão: abre o app do Spotify na página certa
+    const uri = o_que === 'curtidas' ? 'spotify:collection:tracks' : 'spotify:search:' + encodeURIComponent(busca || '');
+    await openUri(uri);
+    return { abriu_no_app: true, conectado: false, aviso: 'Abri no app do Spotify, mas não consigo dar play sozinha porque o Spotify não está conectado. Conecte em Configurar → Spotify.' };
+  }
+  const t = await findTarget(o_que, busca);
+  try {
+    const dev = await ensureDevice();
+    if (aleatorio !== undefined) await api('PUT', `/me/player/shuffle?state=${!!aleatorio}&device_id=${dev.id}`).catch(() => {});
+    const pos = Math.max(0, (posicao | 0) - 1);
+    const body = t.context ? { context_uri: t.context, offset: { position: pos } } : { uris: t.uris, offset: { position: Math.min(pos, Math.max(0, t.uris.length - 1)) } };
+    try { await api('PUT', `/me/player/play?device_id=${dev.id}`, body); }
+    catch (e) { if (t.context && pos) { delete body.offset; await api('PUT', `/me/player/play?device_id=${dev.id}`, body); } else throw e; }
+    return { tocando: t.nome, dispositivo: dev.name, posicao: pos + 1 };
+  } catch (e) {
+    if (e.code === 'PREMIUM_REQUIRED') { await openUri(t.abrir); return { abriu_no_app: t.nome, aviso: 'Sem Spotify Premium o Spotify não deixa a NOVA dar play; abri no app, é só apertar o play verde.' }; }
+    throw e;
+  }
+}
+
+async function spotify_controle({ acao, valor }) {
+  const c = cfg();
+  const keyMap = { pausar: 'tocar_pausar', continuar: 'tocar_pausar', proxima: 'proxima', anterior: 'anterior' };
+  if (!c.refresh) {
+    if (keyMap[acao]) return controlar_midia({ acao: keyMap[acao] });
+    throw new Error('Para isso, conecte o Spotify em Configurar → Spotify.');
+  }
+  try {
+    if (acao === 'pausar') await api('PUT', '/me/player/pause');
+    else if (acao === 'continuar') await api('PUT', '/me/player/play');
+    else if (acao === 'proxima') await api('POST', '/me/player/next');
+    else if (acao === 'anterior') await api('POST', '/me/player/previous');
+    else if (acao === 'volume') await api('PUT', `/me/player/volume?volume_percent=${Math.max(0, Math.min(100, +valor || 50))}`);
+    else if (acao === 'aleatorio_ligar' || acao === 'aleatorio_desligar') await api('PUT', `/me/player/shuffle?state=${acao === 'aleatorio_ligar'}`);
+    else if (acao === 'repetir') await api('PUT', `/me/player/repeat?state=${['track', 'context', 'off'].includes(valor) ? valor : 'context'}`);
+    else throw new Error('Ação inválida.');
+    return { feito: acao, valor };
+  } catch (e) {
+    if ((e.code === 'PREMIUM_REQUIRED' || e.code === 'NO_ACTIVE_DEVICE') && keyMap[acao]) return controlar_midia({ acao: keyMap[acao] });
+    throw e;
+  }
+}
+
+async function spotify_tocando() {
+  if (!cfg().refresh) return { conectado: false };
+  const j = await api('GET', '/me/player/currently-playing');
+  if (!j || !j.item) return { tocando: null };
+  return { tocando: j.item.name, artistas: (j.item.artists || []).map(a => a.name).join(', '), album: j.item.album?.name, pausado: !j.is_playing };
+}
+async function spotify_minhas_playlists() {
+  const j = await api('GET', '/me/playlists?limit=50');
+  return { playlists: (j.items || []).filter(Boolean).map(p => p.name), total: j.total };
+}
+async function spotify_status() {
+  const c = cfg();
+  return { client_id: !!c.clientId, conectado: !!c.refresh, usuario: c.user?.nome || null, premium: c.user ? c.user.premium : null, redirect_uri: REDIRECT };
+}
+async function spotify_desconectar() { const c = cfg(); delete c.refresh; delete c.access; delete c.exp; delete c.user; save(); return { desconectado: true }; }
+
+const TOOLS = { controlar_midia, spotify_conectar, spotify_tocar, spotify_controle, spotify_tocando, spotify_minhas_playlists, spotify_status, spotify_desconectar };
+module.exports = { TOOLS, handleCallback, REDIRECT };

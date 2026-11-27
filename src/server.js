@@ -7,6 +7,8 @@ const path = require('path');
 const crypto = require('crypto');
 const tools = require('./tools');
 const security = require('./security');
+const spotify = require('./spotify');
+Object.assign(tools.TOOLS, spotify.TOOLS);
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -45,6 +47,9 @@ function startServer({ port, onLog = () => {}, version = '' }) {
       });
       return;
     }
+
+    // retorno do login do Spotify (aberto no navegador padrão)
+    if (url.pathname === '/spotify/callback' && req.method === 'GET') return spotify.handleCallback(url, res);
 
     // arquivos estáticos (lidos do disco a cada pedido: editar + Ctrl+R já atualiza)
     let rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
