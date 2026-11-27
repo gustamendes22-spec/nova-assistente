@@ -203,5 +203,33 @@ async function spotify_status() {
 }
 async function spotify_desconectar() { const c = cfg(); delete c.refresh; delete c.access; delete c.exp; delete c.user; save(); return { desconectado: true }; }
 
-const TOOLS = { controlar_midia, spotify_conectar, spotify_tocar, spotify_controle, spotify_tocando, spotify_minhas_playlists, spotify_status, spotify_desconectar };
+/* ------------------------------------------------------------------ */
+/* Abrir o app do Spotify instalado (já logado), nunca o site          */
+/* ------------------------------------------------------------------ */
+function webToUri(u) {
+  try {
+    const x = new URL(u);
+    if (!/(^|\.)spotify\.com$/.test(x.hostname)) return null;
+    const parts = x.pathname.split('/').filter(p => p && !/^intl-/.test(p));
+    if (parts[0] === 'search' && parts[1]) return 'spotify:search:' + encodeURIComponent(decodeURIComponent(parts[1]));
+    if (parts[0] === 'collection' && parts[1] === 'tracks') return 'spotify:collection:tracks';
+    if (['track', 'album', 'playlist', 'artist', 'show', 'episode'].includes(parts[0]) && parts[1]) return `spotify:${parts[0]}:${parts[1]}`;
+    return 'spotify:';
+  } catch (_) { return null; }
+}
+async function spotify_abrir({ pagina = 'inicio', busca = '', url } = {}) {
+  let uri = url ? webToUri(url) : pagina === 'curtidas' ? 'spotify:collection:tracks' : pagina === 'busca' && busca ? 'spotify:search:' + encodeURIComponent(busca) : null;
+  if (!uri || uri === 'spotify:') {
+    // abre o aplicativo instalado pelo menu Iniciar; se não achar, pelo protocolo spotify:
+    try { await tools.TOOLS.abrir_programa({ nome: 'Spotify' }); return { aberto: 'Spotify (aplicativo)' }; } catch (_) {}
+    uri = 'spotify:';
+  }
+  await openUri(uri);
+  return { aberto: 'Spotify (aplicativo)', pagina: uri };
+}
+// qualquer link do Spotify pedido como site vai para o aplicativo
+const origAbrirSite = tools.TOOLS.abrir_site;
+tools.TOOLS.abrir_site = async a => (a && a.url && webToUri(String(a.url).match(/^https?:/) ? a.url : 'https://' + a.url)) ? spotify_abrir({ url: /^https?:/.test(a.url) ? a.url : 'https://' + a.url }) : origAbrirSite(a);
+
+const TOOLS = { spotify_abrir, controlar_midia, spotify_conectar, spotify_tocar, spotify_controle, spotify_tocando, spotify_minhas_playlists, spotify_status, spotify_desconectar };
 module.exports = { TOOLS, handleCallback, REDIRECT };

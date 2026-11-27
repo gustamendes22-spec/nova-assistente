@@ -922,6 +922,11 @@ async function processInput(raw){
     return openUrl(`a pesquisa “${q}”`, 'https://www.google.com/search?q='+encodeURIComponent(q), `Pesquisando ${q}.`);
   }
 
+  // abrir o Spotify instalado (não o site)
+  if (DESK && /^(abr\w*|inicia\w*|liga\w*|entr\w* n\w*)( o| no)? spotify( no (pc|computador)| do (pc|computador))?$/.test(n)){
+    try{ await sysCall('spotify_abrir', {}); return reply('Abrindo o Spotify.'); }catch(e){ return reply('Não consegui abrir o Spotify: ' + e.message); }
+  }
+
   // open site
   m = n.match(/^(abr\w*|entr\w* n\w*|vai para|ir para|acessa\w*)( o| a| no| na)? (.+)$/);
   if (m){
@@ -1023,6 +1028,8 @@ const TOOL_DECLS = [
   { name:'bloquear_nova', description:'Bloqueia a NOVA (exige rosto ou senha mestre para voltar).', parameters:{ type:'OBJECT', properties:{} } },
 ];
 if (DESK) TOOL_DECLS.push(
+  { name:'spotify_abrir', description:'Abre o aplicativo do Spotify instalado no computador (já logado), opcionalmente nas Músicas Curtidas ou numa busca. Use sempre isto (não o site) para abrir o Spotify.',
+    parameters:{ type:'OBJECT', properties:{ pagina:{ type:'STRING', enum:['inicio','curtidas','busca'] }, busca:{ type:'STRING' } } } },
   { name:'spotify_tocar', description:'Toca música no Spotify do usuário: músicas curtidas, uma playlist dele pelo nome, ou uma música/álbum/artista/playlist pesquisada. Use para qualquer pedido de tocar música no Spotify.',
     parameters:{ type:'OBJECT', properties:{
       o_que:{ type:'STRING', enum:['curtidas','playlist','musica','album','artista'], description:'curtidas = Músicas Curtidas do usuário' },
@@ -1063,7 +1070,7 @@ const ACTION_LABEL = { listar_pasta:'Lendo pasta', buscar_arquivos:'Procurando a
   criar_pasta:'Criando pasta', mover:'Movendo', mover_varios:'Organizando', copiar:'Copiando', renomear:'Renomeando', enviar_para_lixeira:'Apagando',
   ler_arquivo_texto:'Lendo arquivo', escrever_arquivo_texto:'Salvando', listar_programas:'Vendo programas', abrir_programa:'Abrindo programa', abrir_site:'Abrindo site', info_sistema:'Verificando sistema',
   criar_pdf:'Criando PDF', procurar_programa_instalavel:'Procurando programa', instalar_programa:'Iniciando instalação', desinstalar_programa:'Desinstalando',
-  criar_lembrete:'Criando lembrete', listar_lembretes:'Vendo lembretes', espaco_em_disco:'Verificando disco', obter_clima:'Vendo o clima', criar_timer:'Criando timer', spotify_tocar:'Tocando no Spotify', spotify_controle:'Controlando o Spotify', spotify_tocando:'Vendo o que toca', spotify_minhas_playlists:'Vendo playlists', spotify_conectar:'Conectando Spotify', controlar_midia:'Controlando mídia' };
+  criar_lembrete:'Criando lembrete', listar_lembretes:'Vendo lembretes', espaco_em_disco:'Verificando disco', obter_clima:'Vendo o clima', criar_timer:'Criando timer', spotify_tocar:'Tocando no Spotify', spotify_controle:'Controlando o Spotify', spotify_tocando:'Vendo o que toca', spotify_minhas_playlists:'Vendo playlists', spotify_conectar:'Conectando Spotify', spotify_abrir:'Abrindo o Spotify', controlar_midia:'Controlando mídia' };
 function logAction(name, args, result){
   const a = args || {};
   const what = { listar_pasta:`📂 ${a.caminho}`, buscar_arquivos:`🔎 “${a.termo||a.extensao}” → ${result?.encontrados ?? 0} resultado(s)`, abrir:`↗ ${a.caminho}`,
@@ -1075,7 +1082,7 @@ function logAction(name, args, result){
     criar_lembrete:`⏰ lembrete: ${a.texto} — ${result?.quando || ''}`, listar_lembretes:'⏰ lembretes', cancelar_lembrete:`⏰ cancelado`,
     espaco_em_disco:'💽 espaço em disco', verificar_atualizacoes:`🔄 versão ${result?.versao_atual || ''}`, obter_clima:`☁ clima ${a.cidade || cfg.city}`, criar_timer:`⏱ timer ${result?.iniciado || ''}`, bloquear_nova:'🔒 bloqueando',
     spotify_tocar:`🎵 ${result?.tocando ? 'tocando ' + result.tocando : result?.abriu_no_app ? 'aberto no Spotify: ' + (result.abriu_no_app === true ? (a.busca || a.o_que) : result.abriu_no_app) : 'Spotify'}`,
-    spotify_controle:`🎵 ${a.acao}${a.valor ? ' ' + a.valor : ''}`, spotify_tocando:`🎵 ${result?.tocando || 'nada tocando'}`, controlar_midia:`⏯ ${a.acao}`, spotify_minhas_playlists:'🎵 playlists', spotify_conectar:'🎵 login do Spotify' }[name];
+    spotify_controle:`🎵 ${a.acao}${a.valor ? ' ' + a.valor : ''}`, spotify_tocando:`🎵 ${result?.tocando || 'nada tocando'}`, controlar_midia:`⏯ ${a.acao}`, spotify_minhas_playlists:'🎵 playlists', spotify_conectar:'🎵 login do Spotify', spotify_abrir:'🎵 Spotify (aplicativo)' }[name];
   addMsg(what || name, 'sys');
 }
 
@@ -1181,7 +1188,7 @@ function buildSystemPrompt(live){
     (P ? `Perfil do usuário: nome ${P.nome}${P.cidade ? ', mora em ' + P.cidade : ''}.${P.notas ? ' Sobre ele: ' + P.notas : ''} ` : '') +
     `Cidade padrão para clima: ${cfg.city}. Data e hora atuais: ${new Date().toLocaleString('pt-BR')}. ` +
     `Seja proativo: depois de ajudar, ofereça em uma frase o próximo passo útil (ex.: criar um lembrete, salvar em PDF, organizar). Use obter_clima, criar_timer e criar_lembrete quando fizer sentido. ` +
-    (DESK ? `Música: para tocar no Spotify use spotify_tocar ("minhas curtidas"/"músicas curtidas" = o_que curtidas; "minha playlist X" = o_que playlist). Para pausar, pular, voltar ou volume use spotify_controle. Se o resultado disser que abriu no app sem dar play, explique em uma frase o motivo indicado no aviso. Nunca diga que não consegue controlar o Spotify. ` + (cfg.musicApp === 'spotify' ? 'O player de música padrão do usuário é o Spotify. ' : '') : '') +
+    (DESK ? `Música: o Spotify do usuário é o aplicativo instalado e logado no computador; para abri-lo use spotify_abrir (nunca abrir_site). Para tocar no Spotify use spotify_tocar ("minhas curtidas"/"músicas curtidas" = o_que curtidas; "minha playlist X" = o_que playlist). Para pausar, pular, voltar ou volume use spotify_controle. Se o resultado disser que abriu no app sem dar play, explique em uma frase o motivo indicado no aviso. Nunca diga que não consegue controlar o Spotify. ` + (cfg.musicApp === 'spotify' ? 'O player de música padrão do usuário é o Spotify. ' : '') : '') +
     `A tela tem uma faixa de cartões de atalho (sites, pastas, programas): use fixar_cartao, mostrar_cartao, passar_cartoes, remover_cartao e listar_cartoes quando o usuário falar de cartões, projetos ou atalhos na tela. ` +
     (DESK ? `Você roda no computador Windows do usuário e TEM ferramentas para navegar e mexer nele: listar e buscar arquivos, abrir arquivos, pastas, programas e sites, criar pastas, mover, copiar, renomear, mandar para a lixeira, ler/escrever arquivos de texto, criar PDFs, instalar e desinstalar programas (winget), lembretes, espaço em disco e atualizações. `+
       `Use as ferramentas sempre que o pedido envolver o computador; não diga que não consegue. Pastas do usuário: ${folders}. `+

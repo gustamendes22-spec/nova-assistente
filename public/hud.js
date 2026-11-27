@@ -103,13 +103,14 @@
   const DEFAULT_CARDS = [
     { titulo: 'YouTube', tipo: 'site', alvo: 'https://www.youtube.com', descricao: 'Vídeos e música.' },
     { titulo: 'WhatsApp', tipo: 'site', alvo: 'https://web.whatsapp.com', descricao: 'Suas conversas no WhatsApp Web.' },
-    { titulo: 'Spotify', tipo: 'site', alvo: 'https://open.spotify.com', descricao: 'Suas playlists.' },
+    { titulo: 'Spotify', tipo: 'programa', alvo: 'Spotify', descricao: 'Abre o seu Spotify instalado no computador.' },
     { titulo: 'Gmail', tipo: 'site', alvo: 'https://mail.google.com', descricao: 'Seus e-mails.' },
     { titulo: 'Downloads', tipo: 'pasta', alvo: 'Downloads', descricao: 'Sua pasta de downloads.' },
     { titulo: 'Documentos', tipo: 'pasta', alvo: 'Documentos', descricao: 'Sua pasta de documentos.' },
   ];
   let cards;
   try { cards = JSON.parse(localStorage.getItem('nova.cards') || 'null') || DEFAULT_CARDS.slice(); } catch (_) { cards = DEFAULT_CARDS.slice(); }
+  cards.forEach(c => { if (/^spotify$/i.test(c.titulo) && c.tipo === 'site' && /open\.spotify\.com\/?$/.test(c.alvo)) Object.assign(c, { tipo: 'programa', alvo: 'Spotify', descricao: 'Abre o seu Spotify instalado no computador.' }); });
   const saveCards = () => { try { localStorage.setItem('nova.cards', JSON.stringify(cards)); } catch (_) {} };
   const hash = s => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   const domainOf = u => { try { return new URL(/^https?:/.test(u) ? u : 'https://' + u).hostname; } catch (_) { return ''; } };
@@ -118,7 +119,7 @@
     const bg = `background:radial-gradient(circle at 30% 20%,hsl(${h},90%,55%),hsl(${h + 20},85%,28%) 55%,hsl(${h + 30},90%,12%))`;
     let ic = '';
     if (c.imagem) return `<div class="art" style="${bg}"><img class="bg" src="${esc(c.imagem)}" alt=""></div>`;
-    if (c.tipo === 'site') ic = `<img class="ic" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(domainOf(c.alvo))}&sz=128" alt="" onerror="this.outerHTML='<span style=&quot;font-size:38px;position:relative&quot;>🌐</span>'">`;
+    if (c.tipo === 'site' || /^spotify$/i.test(c.alvo)) ic = `<img class="ic" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(/^spotify$/i.test(c.alvo) ? 'open.spotify.com' : domainOf(c.alvo))}&sz=128" alt="" onerror="this.outerHTML='<span style=&quot;font-size:38px;position:relative&quot;>🌐</span>'">`;
     else ic = `<span style="font-size:38px;position:relative">${c.tipo === 'pasta' ? '📁' : c.tipo === 'arquivo' ? '📄' : '🚀'}</span>`;
     return `<div class="art" style="${bg}">${ic}</div>`;
   }
@@ -164,6 +165,7 @@
     const c = cards[i]; if (!c) return;
     closeSpot();
     try {
+      if (DESK && (/spotify\.com/.test(c.alvo) || (c.tipo === 'programa' && /^spotify$/i.test(c.alvo)))) { await sysCall('spotify_abrir', /spotify\.com/.test(c.alvo) ? { url: /^https?:/.test(c.alvo) ? c.alvo : 'https://' + c.alvo } : {}); return reply('Abrindo o Spotify.'); }
       if (c.tipo === 'site') return openUrl(c.titulo, /^https?:/.test(c.alvo) ? c.alvo : 'https://' + c.alvo);
       if (!DESK) return reply('Abrir pastas e programas só funciona no app NOVA para Windows.');
       if (c.tipo === 'programa') { await sysCall('abrir_programa', { nome: c.alvo }); return reply(`Abrindo ${c.titulo}.`); }
