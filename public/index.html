@@ -169,7 +169,7 @@
     transition:opacity .4s;min-height:24px}
   .say.fade{opacity:0}
   .dock{margin-top:8px;gap:6px}
-  .dock button{padding:6px 12px;font-size:11px;background:rgba(8,30,110,.45);border-color:var(--hudline)}
+  .dock button{padding:6px 11px;font-size:11px;background:rgba(8,30,110,.45);border-color:var(--hudline)}
   .dock button.primary{background:linear-gradient(135deg,#19b4ff,#5b6cff)}
 
   .side{position:fixed;top:0;right:0;bottom:0;width:min(400px,92vw);z-index:9;transform:translateX(102%);transition:transform .3s ease;background:rgba(5,18,70,.92)}
@@ -229,6 +229,8 @@
       <button id="btnPowers">✋ Poderes: off</button>
       <button id="btnScan">🧑 Escanear rosto</button>
       <button id="btnStop">⏹ Parar voz</button>
+      <button id="btnScreen" title="No modo Live, a NOVA acompanha sua tela ao vivo">👁 Tela: off</button>
+      <button id="btnMem" title="Memória de longo prazo">🧠 Memória</button>
       <button id="btnLog">☰ Registro</button>
       <button id="btnSettings">⚙ Configurar</button>
     </div>
@@ -259,6 +261,16 @@
   <div class="tag" id="camTag">CÂMERA</div>
   <div class="gest" id="camGest"></div>
   <div class="readout" id="camReadout"></div>
+</div>
+
+<div class="modal" id="memModal">
+  <div class="card" style="max-width:620px">
+    <h3>🧠 MEMÓRIA DE LONGO PRAZO</h3>
+    <p class="sub">O que a NOVA lembra sobre você e seus projetos. Fica só no seu computador. Diga “lembra que…” para ensinar algo, ou “esquece…” para apagar.</p>
+    <input id="memSearch" placeholder="Procurar…" style="margin-bottom:12px">
+    <div id="memList" style="display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto"></div>
+    <div class="row"><button id="memClose">Fechar</button></div>
+  </div>
 </div>
 
 <div class="modal" id="settings">
@@ -297,6 +309,15 @@
       <option value="Zephyr">Zephyr (feminina, clara)</option><option value="Puck">Puck (masculina, animada)</option><option value="Charon">Charon (masculina, grave)</option>
       <option value="Fenrir">Fenrir (masculina, intensa)</option><option value="Orus">Orus (masculina, firme)</option>
     </select>
+
+    <div id="claudeBox" style="display:none">
+      <label>Claude Code (programação) — o que ele pode fazer sozinho</label>
+      <select id="cfgClaudeMode">
+        <option value="editar_e_testar">Editar arquivos e rodar testes/npm/python (recomendado)</option>
+        <option value="editar">Só editar arquivos</option>
+        <option value="auto">Modo automático do Claude (ele decide com segurança)</option>
+      </select>
+    </div>
 
     <label>Player de música padrão (para “toca …”)</label>
     <select id="cfgMusicApp"><option value="youtube">YouTube</option><option value="spotify">Spotify</option></select>
@@ -1028,6 +1049,16 @@ const TOOL_DECLS = [
   { name:'bloquear_nova', description:'Bloqueia a NOVA (exige rosto ou senha mestre para voltar).', parameters:{ type:'OBJECT', properties:{} } },
 ];
 if (DESK) TOOL_DECLS.push(
+  { name:'ver_tela', description:'Tira um print da tela do computador do usuário para você VER o que está aberto (erros, código, sites, janelas). Use quando o usuário pedir para olhar/ver/analisar a tela ou algo que está aparecendo.',
+    parameters:{ type:'OBJECT', properties:{ monitor:{ type:'INTEGER', description:'Número do monitor (1 = principal)' } } } },
+  { name:'claude_programar', description:'Manda uma tarefa de programação para o Claude Code (IA de programação instalada no PC do usuário): corrigir bugs, criar programas/sistemas, refatorar, explicar código. Roda em segundo plano na pasta do projeto e avisa quando terminar. Escreva a tarefa bem detalhada (inclua mensagens de erro, o que você viu na tela e o que o usuário quer).',
+    parameters:{ type:'OBJECT', properties:{
+      pasta:{ type:'STRING', description:'Pasta do projeto (caminho ou nome conhecido, ex. "Documentos/meu-site")' },
+      tarefa:{ type:'STRING', description:'O que o Claude deve fazer, com todos os detalhes' },
+      continuar:{ type:'BOOLEAN', description:'true para continuar a conversa anterior do Claude nesse projeto (ajustes e correções na mesma tarefa)' },
+      criar_pasta:{ type:'BOOLEAN', description:'true se for um projeto novo e a pasta ainda não existe' } }, required:['pasta','tarefa'] } },
+  { name:'claude_status', description:'Mostra as tarefas do Claude Code (rodando, concluídas, com erro). Passe id para ver a resposta completa de uma tarefa.', parameters:{ type:'OBJECT', properties:{ id:{ type:'STRING' } } } },
+  { name:'claude_cancelar', description:'Cancela a tarefa do Claude Code que está rodando.', parameters:{ type:'OBJECT', properties:{ id:{ type:'STRING' } } } },
   { name:'spotify_abrir', description:'Abre o aplicativo do Spotify instalado no computador (já logado), opcionalmente nas Músicas Curtidas ou numa busca. Use sempre isto (não o site) para abrir o Spotify.',
     parameters:{ type:'OBJECT', properties:{ pagina:{ type:'STRING', enum:['inicio','curtidas','busca'] }, busca:{ type:'STRING' } } } },
   { name:'spotify_tocar', description:'Toca música no Spotify do usuário: músicas curtidas, uma playlist dele pelo nome, ou uma música/álbum/artista/playlist pesquisada. Use para qualquer pedido de tocar música no Spotify.',
@@ -1043,6 +1074,16 @@ if (DESK) TOOL_DECLS.push(
   { name:'spotify_conectar', description:'Inicia a conexão da conta do Spotify (abre o login no navegador). Use quando o usuário pedir para conectar o Spotify.', parameters:{ type:'OBJECT', properties:{} } },
   { name:'controlar_midia', description:'Teclas de mídia do Windows (funciona com qualquer player: Spotify, YouTube, etc.): tocar/pausar, próxima, anterior, volume do sistema e mudo.',
     parameters:{ type:'OBJECT', properties:{ acao:{ type:'STRING', enum:['tocar_pausar','proxima','anterior','volume_mais','volume_menos','mudo'] }, vezes:{ type:'INTEGER', description:'Quantas vezes apertar (volume: cada vez = 2%)' } }, required:['acao'] } },
+);
+if (DESK) TOOL_DECLS.push(
+  { name:'memoria_salvar', description:'Guarda na memória de longo prazo algo importante para lembrar em conversas futuras: decisões técnicas, problemas e como foram resolvidos, tecnologias usadas em cada projeto, preferências do usuário, fatos sobre projetos e sobre ele. Salve sem perguntar quando o usuário disser algo assim.',
+    parameters:{ type:'OBJECT', properties:{ texto:{ type:'STRING', description:'Fato completo e autoexplicativo, ex.: "No projeto loja-online usamos Next.js 15 + Supabase; escolhido por causa do login pronto."' },
+      categoria:{ type:'STRING', enum:['decisao_tecnica','problema_resolvido','tecnologia','preferencia','projeto','pessoal','outro'] },
+      projeto:{ type:'STRING', description:'Nome do projeto (nome da pasta), se for sobre um projeto' } }, required:['texto','categoria'] } },
+  { name:'memoria_buscar', description:'Procura na memória de longo prazo (decisões, problemas anteriores, tecnologias, preferências). Use antes de responder sobre projetos, histórico ou "o que a gente decidiu".',
+    parameters:{ type:'OBJECT', properties:{ termo:{ type:'STRING' }, projeto:{ type:'STRING' } } } },
+  { name:'memoria_listar', description:'Lista as memórias guardadas (opcionalmente por categoria ou projeto).', parameters:{ type:'OBJECT', properties:{ categoria:{ type:'STRING' }, projeto:{ type:'STRING' } } } },
+  { name:'memoria_apagar', description:'Apaga uma memória pelo id (quando o usuário pedir para esquecer algo).', parameters:{ type:'OBJECT', properties:{ id:{ type:'STRING' } }, required:['id'] } },
 );
 // ferramentas que rodam aqui mesmo na janela
 const LOCAL_TOOLS = {
@@ -1064,13 +1105,15 @@ const CONFIRM = {
   enviar_para_lixeira: a => [`Mandar “${a.caminho}” para a Lixeira?`, `Posso mandar ${base(a.caminho)} para a lixeira?`],
   instalar_programa: a => [`Instalar ${a.nome || a.id}? (${a.id})`, `Posso instalar ${a.nome || a.id}?`],
   desinstalar_programa: a => [`Desinstalar ${a.nome || a.id}? (${a.id})`, `Posso desinstalar ${a.nome || a.id}?`],
+  claude_programar: a => [`Mandar esta tarefa para o Claude Code?\nPasta: ${a.pasta}${a.criar_pasta ? ' (nova)' : ''}\nTarefa: ${String(a.tarefa||'').slice(0,400)}${String(a.tarefa||'').length>400?'…':''}\n\nEle vai editar os arquivos dessa pasta.`, 'Posso mandar essa tarefa para o Claude?'],
+  memoria_apagar: a => [`Apagar a memória ${a.id}?`, 'Posso apagar essa memória?'],
   escrever_arquivo_texto: a => [`${a.adicionar ? 'Adicionar texto ao' : 'Salvar o'} arquivo “${a.caminho}”?\n\n${String(a.conteudo||'').slice(0,300)}${String(a.conteudo||'').length>300?'…':''}`, 'Posso salvar o arquivo?'],
 };
 const ACTION_LABEL = { listar_pasta:'Lendo pasta', buscar_arquivos:'Procurando arquivos', abrir:'Abrindo', mostrar_no_explorador:'Abrindo Explorador',
   criar_pasta:'Criando pasta', mover:'Movendo', mover_varios:'Organizando', copiar:'Copiando', renomear:'Renomeando', enviar_para_lixeira:'Apagando',
   ler_arquivo_texto:'Lendo arquivo', escrever_arquivo_texto:'Salvando', listar_programas:'Vendo programas', abrir_programa:'Abrindo programa', abrir_site:'Abrindo site', info_sistema:'Verificando sistema',
   criar_pdf:'Criando PDF', procurar_programa_instalavel:'Procurando programa', instalar_programa:'Iniciando instalação', desinstalar_programa:'Desinstalando',
-  criar_lembrete:'Criando lembrete', listar_lembretes:'Vendo lembretes', espaco_em_disco:'Verificando disco', obter_clima:'Vendo o clima', criar_timer:'Criando timer', spotify_tocar:'Tocando no Spotify', spotify_controle:'Controlando o Spotify', spotify_tocando:'Vendo o que toca', spotify_minhas_playlists:'Vendo playlists', spotify_conectar:'Conectando Spotify', spotify_abrir:'Abrindo o Spotify', controlar_midia:'Controlando mídia' };
+  criar_lembrete:'Criando lembrete', listar_lembretes:'Vendo lembretes', espaco_em_disco:'Verificando disco', obter_clima:'Vendo o clima', criar_timer:'Criando timer', spotify_tocar:'Tocando no Spotify', spotify_controle:'Controlando o Spotify', spotify_tocando:'Vendo o que toca', spotify_minhas_playlists:'Vendo playlists', spotify_conectar:'Conectando Spotify', spotify_abrir:'Abrindo o Spotify', ver_tela:'Olhando a tela', claude_programar:'Enviando ao Claude', claude_status:'Vendo o Claude', claude_cancelar:'Cancelando Claude', memoria_salvar:'Memorizando', memoria_buscar:'Lembrando', memoria_listar:'Lendo memórias', memoria_apagar:'Esquecendo', controlar_midia:'Controlando mídia' };
 function logAction(name, args, result){
   const a = args || {};
   const what = { listar_pasta:`📂 ${a.caminho}`, buscar_arquivos:`🔎 “${a.termo||a.extensao}” → ${result?.encontrados ?? 0} resultado(s)`, abrir:`↗ ${a.caminho}`,
@@ -1082,7 +1125,9 @@ function logAction(name, args, result){
     criar_lembrete:`⏰ lembrete: ${a.texto} — ${result?.quando || ''}`, listar_lembretes:'⏰ lembretes', cancelar_lembrete:`⏰ cancelado`,
     espaco_em_disco:'💽 espaço em disco', verificar_atualizacoes:`🔄 versão ${result?.versao_atual || ''}`, obter_clima:`☁ clima ${a.cidade || cfg.city}`, criar_timer:`⏱ timer ${result?.iniciado || ''}`, bloquear_nova:'🔒 bloqueando',
     spotify_tocar:`🎵 ${result?.tocando ? 'tocando ' + result.tocando : result?.abriu_no_app ? 'aberto no Spotify: ' + (result.abriu_no_app === true ? (a.busca || a.o_que) : result.abriu_no_app) : 'Spotify'}`,
-    spotify_controle:`🎵 ${a.acao}${a.valor ? ' ' + a.valor : ''}`, spotify_tocando:`🎵 ${result?.tocando || 'nada tocando'}`, controlar_midia:`⏯ ${a.acao}`, spotify_minhas_playlists:'🎵 playlists', spotify_conectar:'🎵 login do Spotify', spotify_abrir:'🎵 Spotify (aplicativo)' }[name];
+    spotify_controle:`🎵 ${a.acao}${a.valor ? ' ' + a.valor : ''}`, spotify_tocando:`🎵 ${result?.tocando || 'nada tocando'}`, controlar_midia:`⏯ ${a.acao}`, spotify_minhas_playlists:'🎵 playlists', spotify_conectar:'🎵 login do Spotify', spotify_abrir:'🎵 Spotify (aplicativo)', ver_tela:'👁 olhei a tela', claude_programar:`🤖 Claude Code trabalhando em ${result?.projeto || a.pasta}…`,
+    claude_status:'🤖 tarefas do Claude', claude_cancelar:'🤖 tarefa cancelada', memoria_salvar:`🧠 ${result?.ja_existia ? 'já sabia' : 'memorizado'}: ${String(a.texto||'').slice(0,80)}`, memoria_buscar:`🧠 lembrando “${a.termo || a.projeto || ''}”: ${result?.encontradas ?? 0}`, memoria_listar:'🧠 memórias', memoria_apagar:'🧠 esquecido' }[name];
+  if (name === 'memoria_salvar' || name === 'memoria_apagar') window.refreshMemory && window.refreshMemory();
   addMsg(what || name, 'sys');
 }
 
@@ -1172,7 +1217,10 @@ async function runAgent(sys){
       setState('thinking', ACTION_LABEL[name] || 'Executando');
       try { result = await executeTool(name, args); logAction(name, args, result); }
       catch(e){ result = { erro: e.message }; addMsg('⚠ ' + e.message, 'sys'); }
+      let img = null;
+      if (result && result.__imagem){ img = result.__imagem; result = { ...result, __imagem: undefined, imagem: 'A captura da tela vem anexada logo abaixo; analise-a.' }; }
       responses.push({ functionResponse:{ name, ...(id?{id}:{}), response: (result && typeof result === 'object' && !Array.isArray(result)) ? result : { resultado: result } } });
+      if (img) responses.push({ inlineData:{ mimeType: img.mime, data: img.data } });
     }
     contents.push({ role:'user', parts: responses });
   }
@@ -1188,6 +1236,10 @@ function buildSystemPrompt(live){
     (P ? `Perfil do usuário: nome ${P.nome}${P.cidade ? ', mora em ' + P.cidade : ''}.${P.notas ? ' Sobre ele: ' + P.notas : ''} ` : '') +
     `Cidade padrão para clima: ${cfg.city}. Data e hora atuais: ${new Date().toLocaleString('pt-BR')}. ` +
     `Seja proativo: depois de ajudar, ofereça em uma frase o próximo passo útil (ex.: criar um lembrete, salvar em PDF, organizar). Use obter_clima, criar_timer e criar_lembrete quando fizer sentido. ` +
+    (DESK ? `Você consegue VER a tela do usuário com ver_tela: use quando ele disser "olha minha tela", "o que é isso", "que erro é esse" etc. ` +
+      `Você trabalha junto com o Claude Code (uma IA de programação instalada no PC): para corrigir bugs, criar programas, sistemas ou sites, use claude_programar com a pasta do projeto e uma tarefa detalhada (se o usuário falar de um erro na tela, olhe a tela antes e inclua a mensagem de erro). Diga que o Claude está trabalhando e que você avisa quando terminar; não espere. Para ajustes na mesma tarefa use continuar=true. Para saber o andamento use claude_status. ` +
+      `Memória de longo prazo: você lembra de conversas anteriores pelas memórias abaixo. Sempre que o usuário disser uma decisão técnica, tecnologia de um projeto, problema resolvido, preferência ou fato importante, salve com memoria_salvar sem perguntar. Para detalhes antigos use memoria_buscar. ` +
+      (window.NOVA_MEM ? `\nMEMÓRIAS (mais recentes):\n${window.NOVA_MEM}\n` : '') : '') +
     (DESK ? `Música: o Spotify do usuário é o aplicativo instalado e logado no computador; para abri-lo use spotify_abrir (nunca abrir_site). Para tocar no Spotify use spotify_tocar ("minhas curtidas"/"músicas curtidas" = o_que curtidas; "minha playlist X" = o_que playlist). Para pausar, pular, voltar ou volume use spotify_controle. Se o resultado disser que abriu no app sem dar play, explique em uma frase o motivo indicado no aviso. Nunca diga que não consegue controlar o Spotify. ` + (cfg.musicApp === 'spotify' ? 'O player de música padrão do usuário é o Spotify. ' : '') : '') +
     `A tela tem uma faixa de cartões de atalho (sites, pastas, programas): use fixar_cartao, mostrar_cartao, passar_cartoes, remover_cartao e listar_cartoes quando o usuário falar de cartões, projetos ou atalhos na tela. ` +
     (DESK ? `Você roda no computador Windows do usuário e TEM ferramentas para navegar e mexer nele: listar e buscar arquivos, abrir arquivos, pastas, programas e sites, criar pastas, mover, copiar, renomear, mandar para a lixeira, ler/escrever arquivos de texto, criar PDFs, instalar e desinstalar programas (winget), lembretes, espaço em disco e atualizações. `+

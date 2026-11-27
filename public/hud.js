@@ -232,3 +232,70 @@
 
   window.HUD = { cursor, clickAt, deckMove, showSpot, closeSpot, setCaption, addFeed, cards: () => cards, refreshWeather };
 })();
+
+/* ============ v1.4: memória, tela ao vivo, Claude Code ============ */
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const CAT = { decisao_tecnica: 'DECISÃO TÉCNICA', problema_resolvido: 'PROBLEMA RESOLVIDO', tecnologia: 'TECNOLOGIA', preferencia: 'PREFERÊNCIA', projeto: 'PROJETO', pessoal: 'PESSOAL', outro: 'OUTRO' };
+
+  if (!DESK) { ['btnScreen', 'btnMem'].forEach(id => $(id) && ($(id).style.display = 'none')); return; }
+
+  /* memória no prompt */
+  let memCache = [];
+  window.refreshMemory = async () => {
+    try {
+      const r = await sysCall('memoria_listar', { limite: 60 });
+      memCache = r.memorias || [];
+      window.NOVA_MEM = memCache.slice(0, 40).map(m => `- [${m.categoria}${m.projeto ? ' · ' + m.projeto : ''}] ${m.texto}`).join('\n');
+      if ($('memModal').classList.contains('open')) renderMem();
+    } catch (_) {}
+  };
+  setTimeout(window.refreshMemory, 1500); setInterval(window.refreshMemory, 120000);
+
+  function renderMem() {
+    const q = ($('memSearch').value || '').toLowerCase();
+    const list = memCache.filter(m => !q || (m.texto + ' ' + (m.projeto || '') + ' ' + m.categoria).toLowerCase().includes(q));
+    $('memList').innerHTML = list.length ? list.map(m => `<div class="fitem" style="display:flex;gap:10px;align-items:flex-start;justify-content:space-between">
+        <div><small>${esc(CAT[m.categoria] || m.categoria)}${m.projeto ? ' · ' + esc(m.projeto) : ''} · ${esc(m.data)}</small>${esc(m.texto)}</div>
+        <button class="iconbtn" data-del="${esc(m.id)}" title="Apagar">✕</button></div>`).join('')
+      : '<div class="fitem">Nada guardado ainda. Diga, por exemplo: “lembra que no projeto loja eu uso React e Supabase”.</div>';
+  }
+  $('btnMem').onclick = async () => { $('memModal').classList.add('open'); await window.refreshMemory(); renderMem(); };
+  $('memClose').onclick = () => $('memModal').classList.remove('open');
+  $('memModal').onclick = e => { if (e.target.id === 'memModal') $('memModal').classList.remove('open'); };
+  $('memSearch').oninput = renderMem;
+  $('memList').onclick = async e => {
+    const id = e.target.dataset && e.target.dataset.del; if (!id) return;
+    try { await sysCall('memoria_apagar', { id }); await window.refreshMemory(); renderMem(); } catch (err) { addMsg('Memória: ' + err.message, 'sys'); }
+  };
+
+  /* modo do Claude Code nas configurações */
+  $('claudeBox').style.display = '';
+  $('btnSettings').addEventListener('click', () => { $('cfgClaudeMode').value = cfg.claudeMode || 'editar_e_testar'; });
+  $('cfgSave').addEventListener('click', () => {
+    cfg.claudeMode = $('cfgClaudeMode').value; saveCfg();
+    sysCall('claude_config', { modo: cfg.claudeMode }).catch(() => {});
+  });
+  if (cfg.claudeMode) sysCall('claude_config', { modo: cfg.claudeMode }).catch(() => {});
+
+  /* tela ao vivo (modo Live) */
+  let shareTimer = null;
+  function setShare(on) {
+    clearInterval(shareTimer); shareTimer = null;
+    $('btnScreen').textContent = on ? '👁 Tela: on' : '👁 Tela: off';
+    $('btnScreen').classList.toggle('on', on);
+    if (!on) return;
+    const tick = async () => {
+      if (!(window.Live && Live.on)) return setShare(false);
+      try { const r = await sysCall('ver_tela', { largura: 1280 }); window.liveSendVideo && window.liveSendVideo(r.__imagem.mime, r.__imagem.data); } catch (_) {}
+    };
+    tick(); shareTimer = setInterval(tick, 2000);
+  }
+  $('btnScreen').onclick = () => {
+    if (shareTimer) return setShare(false);
+    if (!(window.Live && Live.on)) return reply('Para eu acompanhar sua tela ao vivo, ligue o modo Live primeiro. Fora do Live, é só pedir: olha minha tela.');
+    setShare(true);
+    window.liveSendText && window.liveSendText('[Sistema: o usuário ligou o compartilhamento de tela. Você agora recebe uma imagem da tela a cada 2 segundos. Confirme em uma frase curta.]');
+  };
+})();

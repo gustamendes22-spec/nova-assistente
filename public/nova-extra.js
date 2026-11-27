@@ -275,6 +275,7 @@
   function bytesFromB64(b) { const s = atob(b); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
 
   function send(o) { if (Live.ws && Live.ws.readyState === 1) Live.ws.send(JSON.stringify(o)); }
+  window.liveSendVideo = (mime, data) => send({ realtimeInput: { video: { mimeType: mime, data } } });
   window.liveSendText = text => send({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } });
   window.liveAnnounce = text => send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[Aviso do sistema — diga isto ao usuário com suas palavras, de forma breve]: ${text}` }] }], turnComplete: true } });
 
@@ -330,7 +331,11 @@
         const ok = await askConfirm(txt + '\n(diga "sim" ou "não", ou clique)');
         if (!ok) { responses.push({ id, name, response: { cancelado: 'O usuário NÃO autorizou.' } }); continue; }
       }
-      try { const r = await executeTool(name, args); logAction(name, args, r); response = (r && typeof r === 'object' && !Array.isArray(r)) ? r : { resultado: r }; }
+      try {
+        let r = await executeTool(name, args); logAction(name, args, r);
+        if (r && r.__imagem) { send({ realtimeInput: { video: { mimeType: r.__imagem.mime, data: r.__imagem.data } } }); r = { ...r, __imagem: undefined, imagem: 'A imagem da tela foi enviada no vídeo agora; analise-a.' }; }
+        response = (r && typeof r === 'object' && !Array.isArray(r)) ? r : { resultado: r };
+      }
       catch (e) { response = { erro: e.message }; addMsg('⚠ ' + e.message, 'sys'); }
       responses.push({ id, name, response });
     }
@@ -445,6 +450,7 @@
       const r = await sysCall('eventos', {});
       for (const e of r.eventos || []) {
         if (e.tipo === 'lembrete') { beep(); window.announce(`Lembrete${cfg.user ? ', ' + cfg.user : ''}: ${e.texto}`); }
+        else if (e.tipo === 'claude') { beep(); window.announce(e.texto + (e.ok ? ' Quer que eu abra a pasta ou peça algum ajuste?' : '')); window.refreshMemory && window.refreshMemory(); }
         else window.announce(e.texto);
       }
     } catch (_) {}

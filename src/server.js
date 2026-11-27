@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const tools = require('./tools');
 const security = require('./security');
 const spotify = require('./spotify');
-Object.assign(tools.TOOLS, spotify.TOOLS);
+Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./claude').TOOLS, require('./screen').TOOLS);
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
