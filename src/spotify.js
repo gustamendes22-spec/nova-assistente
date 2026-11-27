@@ -141,14 +141,91 @@ async function findTarget(o_que, busca) {
   return type === 'track' ? { nome, uris: [item.uri], abrir: item.uri } : { nome, context: item.uri, abrir: item.uri };
 }
 
+/* ------------------------------------------------------------------ */
+/* Tocar no aplicativo SEM conectar a conta: abre a página certa e     */
+/* aperta o botão de play do próprio app (UI Automation do Windows).   */
+/* ------------------------------------------------------------------ */
+const UIA_PS = `
+$ErrorActionPreference='SilentlyContinue'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -Name W -Namespace NovaUia -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h,int c);[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,System.UIntPtr e);'
+$A=[System.Windows.Automation.AutomationElement]
+$match=$env:NOVA_MATCH
+Start-Sleep -Milliseconds ([int]$env:NOVA_WAIT)
+$deadline=(Get-Date).AddSeconds(16)
+while((Get-Date) -lt $deadline){
+  $p = Get-Process Spotify | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+  if($p){
+    [NovaUia.W]::ShowWindow($p.MainWindowHandle,9) | Out-Null
+    [NovaUia.W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+    $root=$A::FromHandle($p.MainWindowHandle)
+    $r=$root.Current.BoundingRectangle
+    $cond=New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+    $all=@($root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond))
+    $main = { param($b) $br=$b.Current.BoundingRectangle; ($br.X -gt ($r.X + $r.Width*0.18)) -and ($br.Y -lt ($r.Y + $r.Height*0.80)) -and -not $b.Current.IsOffscreen }
+    if($match){
+      $playing=@($all | Where-Object { $_.Current.Name -match '^(Pausar|Pause)\b' -and $_.Current.Name -match $match })
+      if($playing.Count -gt 0){ 'JA_TOCANDO'; exit }
+    }
+    $c=@()
+    if($match){ $c=@($all | Where-Object { $_.Current.Name -match '^(Tocar|Play)\b' -and $_.Current.Name -match $match -and -not $_.Current.IsOffscreen }) }
+    if($c.Count -eq 0){ $c=@($all | Where-Object { $_.Current.Name -match '^(Tocar|Play)\b' -and (& $main $_) }) }
+    $c=@($c | Sort-Object { $_.Current.BoundingRectangle.Y }, { $_.Current.BoundingRectangle.X })
+    if($c.Count -gt 0){
+      $b=$c[0]
+      $ok=$false
+      try { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $ok=$true } catch {}
+      if(-not $ok){ $br=$b.Current.BoundingRectangle; [NovaUia.W]::SetCursorPos([int]($br.X+$br.Width/2),[int]($br.Y+$br.Height/2)); [NovaUia.W]::mouse_event(2,0,0,0,[System.UIntPtr]::Zero); [NovaUia.W]::mouse_event(4,0,0,0,[System.UIntPtr]::Zero) }
+      'CLICOU:' + $b.Current.Name; exit
+    }
+  }
+  Start-Sleep -Milliseconds 700
+}
+'NAO_ACHOU'
+`;
+const escRe = s => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function clickPlay(nameHint, waitMs = 1800) {
+  if (process.platform !== 'win32') return Promise.resolve({ ok: false });
+  // procura o botão "Tocar <nome>" (ou "Play <nome>") do que foi aberto
+  const words = String(nameHint || '').split(/\s+—\s+/)[0].trim();
+  const ACC = { a: '[aáàâã]', e: '[eéê]', i: '[ií]', o: '[oóôõ]', u: '[uúü]', c: '[cç]' };
+  const firstWords = words.normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).filter(Boolean).slice(0, 3).join(' ').slice(0, 40);
+  const match = firstWords ? escRe(firstWords).replace(/[aeiouc]/gi, ch => ACC[ch.toLowerCase()] || ch).replace(/ /g, '\\s+') : '';
+  const enc = Buffer.from(UIA_PS, 'utf16le').toString('base64');
+  return new Promise(res => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', enc],
+    { windowsHide: true, timeout: 30000, env: { ...process.env, NOVA_MATCH: match, NOVA_WAIT: String(waitMs) } },
+    (err, out) => { const o = String(out || '').trim().split(/\r?\n/).pop() || ''; res({ ok: /^(CLICOU|JA_TOCANDO)/.test(o), saida: o }); }));
+}
+// acha o link de uma música/álbum/playlist do Spotify por uma busca na web (sem precisar da conta)
+async function webFind(kind, q) {
+  try {
+    const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 7000);
+    const r = await fetch('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(`site:open.spotify.com/${kind} ${q}`), { signal: ctrl.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36' } });
+    clearTimeout(to);
+    const html = await r.text();
+    const m = decodeURIComponent(html).match(new RegExp(`open\\.spotify\\.com/(?:intl-[a-z-]+/)?${kind}/([A-Za-z0-9]{22})`));
+    return m ? `spotify:${kind}:${m[1]}` : null;
+  } catch (_) { return null; }
+}
+async function playInApp(o_que, busca) {
+  const q = String(busca || '').trim();
+  let uri, hint = q;
+  if (o_que === 'curtidas') { uri = 'spotify:collection:tracks'; hint = 'Músicas Curtidas|Liked Songs'; }
+  else {
+    const kind = { musica: 'track', album: 'album', playlist: 'playlist', artista: 'artist' }[o_que] || 'track';
+    uri = (q && await webFind(kind, q)) || 'spotify:search:' + encodeURIComponent(q);
+  }
+  await openUri(uri);
+  const r = await clickPlay(o_que === 'curtidas' ? '' : hint, uri.startsWith('spotify:search') ? 2600 : 1800).catch(() => ({ ok: false }));
+  if (o_que === 'curtidas' && !r.ok) { const r2 = await clickPlay('', 300); if (r2.ok) return { tocando: 'Músicas Curtidas', via: 'aplicativo' }; }
+  if (r.ok) return { tocando: o_que === 'curtidas' ? 'Músicas Curtidas' : q, via: 'aplicativo', detalhe: r.saida };
+  return { abriu_no_app: o_que === 'curtidas' ? 'Músicas Curtidas' : q, aviso: 'Abri no app do Spotify, mas não consegui apertar o play sozinha desta vez; é só apertar o play verde.', detalhe: r.saida };
+}
+
 async function spotify_tocar({ o_que = 'musica', busca = '', posicao = 1, aleatorio }) {
   const c = cfg();
-  if (!c.refresh) {
-    // sem conexão: abre o app do Spotify na página certa
-    const uri = o_que === 'curtidas' ? 'spotify:collection:tracks' : 'spotify:search:' + encodeURIComponent(busca || '');
-    await openUri(uri);
-    return { abriu_no_app: true, conectado: false, aviso: 'Abri no app do Spotify, mas não consigo dar play sozinha porque o Spotify não está conectado. Conecte em Configurar → Spotify.' };
-  }
+  if (!c.refresh) return playInApp(o_que, busca);
   const t = await findTarget(o_que, busca);
   try {
     const dev = await ensureDevice();
@@ -159,7 +236,7 @@ async function spotify_tocar({ o_que = 'musica', busca = '', posicao = 1, aleato
     catch (e) { if (t.context && pos) { delete body.offset; await api('PUT', `/me/player/play?device_id=${dev.id}`, body); } else throw e; }
     return { tocando: t.nome, dispositivo: dev.name, posicao: pos + 1 };
   } catch (e) {
-    if (e.code === 'PREMIUM_REQUIRED') { await openUri(t.abrir); return { abriu_no_app: t.nome, aviso: 'Sem Spotify Premium o Spotify não deixa a NOVA dar play; abri no app, é só apertar o play verde.' }; }
+    if (e.code === 'PREMIUM_REQUIRED' || e.code === 'NO_ACTIVE_DEVICE') { await openUri(t.abrir); const r = await clickPlay(t.nome); return r.ok ? { tocando: t.nome, via: 'aplicativo' } : { abriu_no_app: t.nome, aviso: 'Abri no app do Spotify, mas não consegui apertar o play sozinha; é só apertar o play verde.' }; }
     throw e;
   }
 }
