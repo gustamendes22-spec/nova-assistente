@@ -299,3 +299,30 @@
     window.liveSendText && window.liveSendText('[Sistema: o usuário ligou o compartilhamento de tela. Você agora recebe uma imagem da tela a cada 2 segundos. Confirme em uma frase curta.]');
   };
 })();
+
+/* ============ v1.4.2: clique visual (a NOVA olha a tela e clica) ============ */
+(function () {
+  if (!DESK) return;
+  window.visualClick = async (alvo, duplo) => {
+    if (!cfg.key) return { ok: false, motivo: 'Sem chave do Gemini para enxergar a tela.' };
+    const shot = await sysCall('ver_tela', { largura: 1600 });
+    const sys = 'Você localiza elementos de interface em capturas de tela. Responda SOMENTE com JSON, sem texto extra.';
+    const contents = [{ role: 'user', parts: [
+      { inlineData: { mimeType: shot.__imagem.mime, data: shot.__imagem.data } },
+      { text: `Encontre na imagem: ${alvo}\nResponda {"box_2d":[ymin,xmin,ymax,xmax]} com coordenadas normalizadas de 0 a 1000, ou {"nao_encontrado":"motivo"} se não estiver visível.` } ] }];
+    const parts = await geminiWithFallback(sys, contents, false);
+    const txt = parts.filter(p => p.text && !p.thought).map(p => p.text).join('');
+    let j = null; try { j = JSON.parse((txt.match(/\{[\s\S]*\}/) || ['{}'])[0]); } catch (_) {}
+    const b = j && (j.box_2d || (Array.isArray(j) && j[0] && j[0].box_2d));
+    if (!Array.isArray(b) || b.length !== 4) return { ok: false, motivo: (j && j.nao_encontrado) || 'Não achei na tela.' };
+    const [y0, x0, y1, x1] = b.map(Number);
+    const a = shot.area || { x: 0, y: 0, width: shot.largura, height: shot.altura };
+    const x = a.x + ((x0 + x1) / 2 / 1000) * a.width, y = a.y + ((y0 + y1) / 2 / 1000) * a.height;
+    await sysCall('clicar_tela', { x, y, duplo: !!duplo });
+    return { ok: true, x: Math.round(x), y: Math.round(y) };
+  };
+  LOCAL_TOOLS.clicar_na_tela = async a => {
+    const r = await window.visualClick(String(a.alvo || ''), a.duplo);
+    return r.ok ? { clicou: true, x: r.x, y: r.y } : { clicou: false, motivo: r.motivo };
+  };
+})();

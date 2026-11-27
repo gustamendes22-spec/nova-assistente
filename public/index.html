@@ -919,7 +919,7 @@ async function processInput(raw){
       if (cfg.key) return askAI(raw);
       const q = n.replace(/^(toca|tocar|toque|coloca|coloque|bota|play|reproduz\w*)( a musica| a| o| as| os)? /,'').replace(/ no spotify$/,'');
       const curt = /curtidas/.test(q);
-      try{ const r = await sysCall('spotify_tocar', curt ? {o_que:'curtidas'} : {o_que:'musica', busca:q}); return reply(r.tocando ? `Tocando ${r.tocando}.` : (r.aviso || 'Abri no Spotify.')); }catch(e){ return reply('Não consegui: ' + e.message); }
+      try{ const r = await executeTool('spotify_tocar', curt ? {o_que:'curtidas'} : {o_que:'musica', busca:q}); return reply(r.tocando ? `Tocando ${r.tocando}.` : (r.aviso || 'Abri no Spotify.')); }catch(e){ return reply('Não consegui: ' + e.message); }
     }
   }
 
@@ -1051,6 +1051,8 @@ const TOOL_DECLS = [
 if (DESK) TOOL_DECLS.push(
   { name:'ver_tela', description:'Tira um print da tela do computador do usuário para você VER o que está aberto (erros, código, sites, janelas). Use quando o usuário pedir para olhar/ver/analisar a tela ou algo que está aparecendo.',
     parameters:{ type:'OBJECT', properties:{ monitor:{ type:'INTEGER', description:'Número do monitor (1 = principal)' } } } },
+  { name:'clicar_na_tela', description:'Clica em algo visível na tela do computador (botão, link, ícone), descrito em palavras. A NOVA tira um print, localiza o elemento e clica. Use quando o usuário pedir para clicar em algo ou quando um play/botão não funcionou.',
+    parameters:{ type:'OBJECT', properties:{ alvo:{ type:'STRING', description:'Descrição clara do que clicar, ex. "o botão verde de play do Spotify"' }, duplo:{ type:'BOOLEAN' } }, required:['alvo'] } },
   { name:'claude_programar', description:'Manda uma tarefa de programação para o Claude Code (IA de programação instalada no PC do usuário): corrigir bugs, criar programas/sistemas, refatorar, explicar código. Roda em segundo plano na pasta do projeto e avisa quando terminar. Escreva a tarefa bem detalhada (inclua mensagens de erro, o que você viu na tela e o que o usuário quer).',
     parameters:{ type:'OBJECT', properties:{
       pasta:{ type:'STRING', description:'Pasta do projeto (caminho ou nome conhecido, ex. "Documentos/meu-site")' },
@@ -1094,7 +1096,14 @@ const LOCAL_TOOLS = {
 async function executeTool(name, args){
   if (LOCAL_TOOLS[name]) return LOCAL_TOOLS[name](args || {});
   if (!DESK) throw new Error('Essa ação só funciona no app NOVA para Windows.');
-  return sysCall(name, args);
+  let r = await sysCall(name, args);
+  // Spotify abriu mas o play automático falhou: a NOVA olha a tela e clica no play verde
+  if (name === 'spotify_tocar' && r && r.precisa_clique && window.visualClick){
+    setState('thinking', 'Apertando o play');
+    const v = await window.visualClick('o botão redondo VERDE grande de Tocar/Play (triângulo) no topo da área principal do Spotify, ao lado ou abaixo do título da playlist/música/álbum aberto. NÃO é o botão de play/pause da barra de reprodução na parte de baixo da janela.').catch(e => ({ ok:false, motivo: e.message }));
+    r = v.ok ? { tocando: r.abriu_no_app, via: 'clique na tela' } : { ...r, aviso: 'Abri no app do Spotify, mas não consegui apertar o play sozinha; é só apertar o play verde.', motivo: v.motivo };
+  }
+  return r;
 }
 const base = p => String(p||'').split(/[\\/]/).filter(Boolean).pop() || p;
 const CONFIRM = {
@@ -1106,6 +1115,7 @@ const CONFIRM = {
   instalar_programa: a => [`Instalar ${a.nome || a.id}? (${a.id})`, `Posso instalar ${a.nome || a.id}?`],
   desinstalar_programa: a => [`Desinstalar ${a.nome || a.id}? (${a.id})`, `Posso desinstalar ${a.nome || a.id}?`],
   claude_programar: a => [`Mandar esta tarefa para o Claude Code?\nPasta: ${a.pasta}${a.criar_pasta ? ' (nova)' : ''}\nTarefa: ${String(a.tarefa||'').slice(0,400)}${String(a.tarefa||'').length>400?'…':''}\n\nEle vai editar os arquivos dessa pasta.`, 'Posso mandar essa tarefa para o Claude?'],
+  clicar_na_tela: a => [`Clicar na tela em: ${a.alvo}?`, 'Posso clicar?'],
   memoria_apagar: a => [`Apagar a memória ${a.id}?`, 'Posso apagar essa memória?'],
   escrever_arquivo_texto: a => [`${a.adicionar ? 'Adicionar texto ao' : 'Salvar o'} arquivo “${a.caminho}”?\n\n${String(a.conteudo||'').slice(0,300)}${String(a.conteudo||'').length>300?'…':''}`, 'Posso salvar o arquivo?'],
 };
@@ -1113,7 +1123,7 @@ const ACTION_LABEL = { listar_pasta:'Lendo pasta', buscar_arquivos:'Procurando a
   criar_pasta:'Criando pasta', mover:'Movendo', mover_varios:'Organizando', copiar:'Copiando', renomear:'Renomeando', enviar_para_lixeira:'Apagando',
   ler_arquivo_texto:'Lendo arquivo', escrever_arquivo_texto:'Salvando', listar_programas:'Vendo programas', abrir_programa:'Abrindo programa', abrir_site:'Abrindo site', info_sistema:'Verificando sistema',
   criar_pdf:'Criando PDF', procurar_programa_instalavel:'Procurando programa', instalar_programa:'Iniciando instalação', desinstalar_programa:'Desinstalando',
-  criar_lembrete:'Criando lembrete', listar_lembretes:'Vendo lembretes', espaco_em_disco:'Verificando disco', obter_clima:'Vendo o clima', criar_timer:'Criando timer', spotify_tocar:'Tocando no Spotify', spotify_controle:'Controlando o Spotify', spotify_tocando:'Vendo o que toca', spotify_minhas_playlists:'Vendo playlists', spotify_conectar:'Conectando Spotify', spotify_abrir:'Abrindo o Spotify', ver_tela:'Olhando a tela', claude_programar:'Enviando ao Claude', claude_status:'Vendo o Claude', claude_cancelar:'Cancelando Claude', memoria_salvar:'Memorizando', memoria_buscar:'Lembrando', memoria_listar:'Lendo memórias', memoria_apagar:'Esquecendo', controlar_midia:'Controlando mídia' };
+  criar_lembrete:'Criando lembrete', listar_lembretes:'Vendo lembretes', espaco_em_disco:'Verificando disco', obter_clima:'Vendo o clima', criar_timer:'Criando timer', spotify_tocar:'Tocando no Spotify', spotify_controle:'Controlando o Spotify', spotify_tocando:'Vendo o que toca', spotify_minhas_playlists:'Vendo playlists', spotify_conectar:'Conectando Spotify', spotify_abrir:'Abrindo o Spotify', ver_tela:'Olhando a tela', clicar_na_tela:'Clicando', claude_programar:'Enviando ao Claude', claude_status:'Vendo o Claude', claude_cancelar:'Cancelando Claude', memoria_salvar:'Memorizando', memoria_buscar:'Lembrando', memoria_listar:'Lendo memórias', memoria_apagar:'Esquecendo', controlar_midia:'Controlando mídia' };
 function logAction(name, args, result){
   const a = args || {};
   const what = { listar_pasta:`📂 ${a.caminho}`, buscar_arquivos:`🔎 “${a.termo||a.extensao}” → ${result?.encontrados ?? 0} resultado(s)`, abrir:`↗ ${a.caminho}`,
@@ -1125,7 +1135,7 @@ function logAction(name, args, result){
     criar_lembrete:`⏰ lembrete: ${a.texto} — ${result?.quando || ''}`, listar_lembretes:'⏰ lembretes', cancelar_lembrete:`⏰ cancelado`,
     espaco_em_disco:'💽 espaço em disco', verificar_atualizacoes:`🔄 versão ${result?.versao_atual || ''}`, obter_clima:`☁ clima ${a.cidade || cfg.city}`, criar_timer:`⏱ timer ${result?.iniciado || ''}`, bloquear_nova:'🔒 bloqueando',
     spotify_tocar:`🎵 ${result?.tocando ? 'tocando ' + result.tocando : result?.abriu_no_app ? 'aberto no Spotify: ' + (result.abriu_no_app === true ? (a.busca || a.o_que) : result.abriu_no_app) : 'Spotify'}`,
-    spotify_controle:`🎵 ${a.acao}${a.valor ? ' ' + a.valor : ''}`, spotify_tocando:`🎵 ${result?.tocando || 'nada tocando'}`, controlar_midia:`⏯ ${a.acao}`, spotify_minhas_playlists:'🎵 playlists', spotify_conectar:'🎵 login do Spotify', spotify_abrir:'🎵 Spotify (aplicativo)', ver_tela:'👁 olhei a tela', claude_programar:`🤖 Claude Code trabalhando em ${result?.projeto || a.pasta}…`,
+    spotify_controle:`🎵 ${a.acao}${a.valor ? ' ' + a.valor : ''}`, spotify_tocando:`🎵 ${result?.tocando || 'nada tocando'}`, controlar_midia:`⏯ ${a.acao}`, spotify_minhas_playlists:'🎵 playlists', spotify_conectar:'🎵 login do Spotify', spotify_abrir:'🎵 Spotify (aplicativo)', ver_tela:'👁 olhei a tela', clicar_na_tela:`🖱 ${result?.clicou ? 'cliquei em ' + a.alvo : 'não achei ' + a.alvo}`, claude_programar:`🤖 Claude Code trabalhando em ${result?.projeto || a.pasta}…`,
     claude_status:'🤖 tarefas do Claude', claude_cancelar:'🤖 tarefa cancelada', memoria_salvar:`🧠 ${result?.ja_existia ? 'já sabia' : 'memorizado'}: ${String(a.texto||'').slice(0,80)}`, memoria_buscar:`🧠 lembrando “${a.termo || a.projeto || ''}”: ${result?.encontradas ?? 0}`, memoria_listar:'🧠 memórias', memoria_apagar:'🧠 esquecido' }[name];
   if (name === 'memoria_salvar' || name === 'memoria_apagar') window.refreshMemory && window.refreshMemory();
   addMsg(what || name, 'sys');
@@ -1240,7 +1250,7 @@ function buildSystemPrompt(live){
       `Você trabalha junto com o Claude Code (uma IA de programação instalada no PC): para corrigir bugs, criar programas, sistemas ou sites, use claude_programar com a pasta do projeto e uma tarefa detalhada (se o usuário falar de um erro na tela, olhe a tela antes e inclua a mensagem de erro). Diga que o Claude está trabalhando e que você avisa quando terminar; não espere. Para ajustes na mesma tarefa use continuar=true. Para saber o andamento use claude_status. ` +
       `Memória de longo prazo: você lembra de conversas anteriores pelas memórias abaixo. Sempre que o usuário disser uma decisão técnica, tecnologia de um projeto, problema resolvido, preferência ou fato importante, salve com memoria_salvar sem perguntar. Para detalhes antigos use memoria_buscar. ` +
       (window.NOVA_MEM ? `\nMEMÓRIAS (mais recentes):\n${window.NOVA_MEM}\n` : '') : '') +
-    (DESK ? `Música: o Spotify do usuário é o aplicativo instalado e logado no computador; para abri-lo use spotify_abrir (nunca abrir_site). Para tocar no Spotify use spotify_tocar ("minhas curtidas"/"músicas curtidas" = o_que curtidas; "minha playlist X" = o_que playlist). Para pausar, pular, voltar ou volume use spotify_controle. Se o resultado disser que abriu no app sem dar play, explique em uma frase o motivo indicado no aviso. Nunca diga que não consegue controlar o Spotify. ` + (cfg.musicApp === 'spotify' ? 'O player de música padrão do usuário é o Spotify. ' : '') : '') +
+    (DESK ? `Música: o Spotify do usuário é o aplicativo instalado e logado no computador; para abri-lo use spotify_abrir (nunca abrir_site). Para tocar no Spotify use spotify_tocar ("minhas curtidas"/"músicas curtidas" = o_que curtidas; "minha playlist X" = o_que playlist). Para pausar, pular, voltar ou volume use spotify_controle. Só diga que a música está tocando se o resultado tiver o campo \"tocando\"; se vier \"abriu_no_app\"/\"aviso\", diga exatamente que abriu mas não deu play. Nunca invente que algo funcionou. Nunca diga que não consegue controlar o Spotify. ` + (cfg.musicApp === 'spotify' ? 'O player de música padrão do usuário é o Spotify. ' : '') : '') +
     `A tela tem uma faixa de cartões de atalho (sites, pastas, programas): use fixar_cartao, mostrar_cartao, passar_cartoes, remover_cartao e listar_cartoes quando o usuário falar de cartões, projetos ou atalhos na tela. ` +
     (DESK ? `Você roda no computador Windows do usuário e TEM ferramentas para navegar e mexer nele: listar e buscar arquivos, abrir arquivos, pastas, programas e sites, criar pastas, mover, copiar, renomear, mandar para a lixeira, ler/escrever arquivos de texto, criar PDFs, instalar e desinstalar programas (winget), lembretes, espaço em disco e atualizações. `+
       `Use as ferramentas sempre que o pedido envolver o computador; não diga que não consegue. Pastas do usuário: ${folders}. `+

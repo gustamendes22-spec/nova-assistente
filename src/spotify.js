@@ -182,7 +182,9 @@ while((Get-Date) -lt $deadline){
   }
   Start-Sleep -Milliseconds 700
 }
-'NAO_ACHOU'
+$p = Get-Process Spotify | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+if(-not $p){ 'NAO_ACHOU:sem_janela'; exit }
+'NAO_ACHOU:botoes=' + @($A::FromHandle($p.MainWindowHandle).FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)))).Count
 `;
 const escRe = s => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function clickPlay(nameHint, waitMs = 1800) {
@@ -220,7 +222,7 @@ async function playInApp(o_que, busca) {
   const r = await clickPlay(o_que === 'curtidas' ? '' : hint, uri.startsWith('spotify:search') ? 2600 : 1800).catch(() => ({ ok: false }));
   if (o_que === 'curtidas' && !r.ok) { const r2 = await clickPlay('', 300); if (r2.ok) return { tocando: 'Músicas Curtidas', via: 'aplicativo' }; }
   if (r.ok) return { tocando: o_que === 'curtidas' ? 'Músicas Curtidas' : q, via: 'aplicativo', detalhe: r.saida };
-  return { abriu_no_app: o_que === 'curtidas' ? 'Músicas Curtidas' : q, aviso: 'Abri no app do Spotify, mas não consegui apertar o play sozinha desta vez; é só apertar o play verde.', detalhe: r.saida };
+  return { abriu_no_app: o_que === 'curtidas' ? 'Músicas Curtidas' : q, precisa_clique: true, aviso: 'Abri no app do Spotify, mas ainda não dei play.', detalhe: r.saida };
 }
 
 async function spotify_tocar({ o_que = 'musica', busca = '', posicao = 1, aleatorio }) {
@@ -236,7 +238,7 @@ async function spotify_tocar({ o_que = 'musica', busca = '', posicao = 1, aleato
     catch (e) { if (t.context && pos) { delete body.offset; await api('PUT', `/me/player/play?device_id=${dev.id}`, body); } else throw e; }
     return { tocando: t.nome, dispositivo: dev.name, posicao: pos + 1 };
   } catch (e) {
-    if (e.code === 'PREMIUM_REQUIRED' || e.code === 'NO_ACTIVE_DEVICE') { await openUri(t.abrir); const r = await clickPlay(t.nome); return r.ok ? { tocando: t.nome, via: 'aplicativo' } : { abriu_no_app: t.nome, aviso: 'Abri no app do Spotify, mas não consegui apertar o play sozinha; é só apertar o play verde.' }; }
+    if (e.code === 'PREMIUM_REQUIRED' || e.code === 'NO_ACTIVE_DEVICE') { await openUri(t.abrir); const r = await clickPlay(t.nome); return r.ok ? { tocando: t.nome, via: 'aplicativo' } : { abriu_no_app: t.nome, precisa_clique: true, aviso: 'Abri no app do Spotify, mas ainda não dei play.', detalhe: r.saida }; }
     throw e;
   }
 }
