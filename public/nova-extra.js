@@ -295,6 +295,8 @@
   window.liveSendText = text => send({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } });
   window.liveAnnounce = text => send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[Aviso do sistema — diga isto ao usuário com suas palavras, de forma breve]: ${text}` }] }], turnComplete: true } });
 
+  const filtroNivel = () => ['desligado', 'normal', 'forte'].includes(cfg.liveFiltro) ? cfg.liveFiltro : 'normal';
+  window.novaFiltroNivel = filtroNivel;
   async function startMic() {
     Live.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     Live.micCtx = new AudioContext({ sampleRate: 16000 });
@@ -305,18 +307,65 @@
     const mute = Live.micCtx.createGain(); mute.gain.value = 0;
     src.connect(node); node.connect(mute); mute.connect(Live.micCtx.destination);
     let chunks = [], n = 0;
+    const gate = Live.gate = { piso: 0.004, aberto: false, ate: 0, antes: [] };
+    const envia = pcm => send({ realtimeInput: { audio: { data: b64FromBytes(new Uint8Array(pcm.buffer)), mimeType: 'audio/pcm;rate=16000' } } });
     node.port.onmessage = e => {
       chunks.push(e.data); n += e.data.length;
       if (n < 1600) return;                                  // ~100 ms
-      const pcm = new Int16Array(n); let o = 0;
-      for (const c of chunks) for (let i = 0; i < c.length; i++) { const v = Math.max(-1, Math.min(1, c[i])); pcm[o++] = v < 0 ? v * 0x8000 : v * 0x7fff; }
+      const pcm = new Int16Array(n); let o = 0, soma = 0;
+      for (const c of chunks) for (let i = 0; i < c.length; i++) { const v = Math.max(-1, Math.min(1, c[i])); soma += v * v; pcm[o++] = v < 0 ? v * 0x8000 : v * 0x7fff; }
       chunks = []; n = 0;
-      send({ realtimeInput: { audio: { data: b64FromBytes(new Uint8Array(pcm.buffer)), mimeType: 'audio/pcm;rate=16000' } } });
+      const nivel = filtroNivel();
+      if (nivel === 'desligado') return envia(pcm);
+      // portão de ruído: só passa som bem acima do ruído de fundo (TV, ventilador, teclado); o resto vira silêncio
+      const rms = Math.sqrt(soma / pcm.length), agora = Date.now();
+      const falandoNova = (Live.sources || []).length > 0;
+      const lim = Math.max(gate.piso * (nivel === 'forte' ? 5 : 3.2), nivel === 'forte' ? 0.028 : 0.014);
+      if (rms > lim * 1.6) Live.altoEm = agora;
+      if (falandoNova && !Live.cortado) {   // ela falando: outras vozes não interrompem (só o nome dela / "espera", pelo reconhecedor local)
+        gate.aberto = false; gate.antes.push(pcm); if (gate.antes.length > 3) gate.antes.shift();
+        return envia(new Int16Array(pcm.length));
+      }
+      if (rms > lim) { if (!gate.aberto) { gate.aberto = true; gate.antes.forEach(envia); } gate.ate = agora + (nivel === 'forte' ? 600 : 800); }
+      else if (gate.aberto && agora > gate.ate) gate.aberto = false;
+      // ruído de fundo: acompanha devagar quando ninguém fala
+      if (!gate.aberto) gate.piso = rms < gate.piso ? gate.piso * 0.7 + rms * 0.3 : gate.piso * 0.98 + rms * 0.02;
+      gate.antes.push(pcm); if (gate.antes.length > 3) gate.antes.shift();   // ~300 ms antes, para não cortar o começo da fala
+      Live.nivelMic = rms; Live.portaoAberto = gate.aberto;
+      envia(gate.aberto ? pcm : new Int16Array(pcm.length));
     };
     Live.playCtx = new AudioContext({ sampleRate: 24000 });
-    Live.nextT = 0; Live.sources = [];
+    Live.nextT = 0; Live.sources = []; Live.cortado = false;
+    iniciarInterrupcao();
   }
+  // interromper a NOVA só com o nome dela ou "para/espera/chega" (outras pessoas falando não cortam a explicação)
+  function iniciarInterrupcao() {
+    pararInterrupcao();
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR || filtroNivel() === 'desligado') return;
+    const nome = norm(cfg.name || 'nova');
+    const CORTA = new RegExp(`\\b(${nome}|pare|para ai|espera|espere|chega|silencio|cala a boca|perai|pera ai|stop)\\b`);
+    const r = new SR(); r.lang = 'pt-BR'; r.continuous = true; r.interimResults = true;
+    r.onresult = ev => {
+      if (!(Live.sources || []).length) return;
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        // só o começo da frase (ela mesma falando gera frases longas) e com voz forte perto do microfone
+        const ini = norm(ev.results[i][0].transcript).split(' ').slice(0, 3).join(' ');
+        if (CORTA.test(ini) && Date.now() - (Live.altoEm || 0) < 1500) { interromperNova(); break; }
+      }
+    };
+    r.onend = () => { if (Live.on && Live.interr === r) setTimeout(() => { try { r.start(); } catch (_) {} }, 250); };
+    r.onerror = () => {};
+    Live.interr = r; try { r.start(); } catch (_) {}
+  }
+  function pararInterrupcao() { const r = Live.interr; Live.interr = null; if (r) { r.onend = null; try { r.abort(); } catch (_) {} } }
+  function interromperNova() {
+    Live.cortado = true; stopPlayback();
+    if (Live.gate) { Live.gate.aberto = true; Live.gate.ate = Date.now() + 1500; (Live.gate.antes || []).forEach(p => send({ realtimeInput: { audio: { data: b64FromBytes(new Uint8Array(p.buffer)), mimeType: 'audio/pcm;rate=16000' } } })); }
+  }
+  window.novaInterromper = interromperNova;
   function play(b64) {
+    if (Live.cortado) return;   // foi interrompida: descarta o resto da fala desta vez
     const ctx = Live.playCtx; if (!ctx) return;
     const u = bytesFromB64(b64); const i16 = new Int16Array(u.buffer, u.byteOffset, Math.floor(u.length / 2));
     const buf = ctx.createBuffer(1, i16.length, 24000); const ch = buf.getChannelData(0);
@@ -336,6 +385,8 @@
     if (uT.trim().split(/\s+/).length >= 2 || uT.trim().length >= 8) { Live.waitSince = Date.now(); Live.waitText = uT.trim(); Live.tentativa = 0; } if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
     if (pendingConfirm) { const n = norm(uT); if (/\b(sim|pode|confirmo|claro|isso|manda)\b/.test(n)) pendingConfirm(true); else if (/\b(nao|cancela|deixa|para)\b/.test(n)) pendingConfirm(false); } }
   function liveBot(t) { t = cleanT(t); if (!t.trim() && !bT) return; Live.last = Date.now(); Live.awaiting = false; bT += t; if (!bB) { bB = addMsg('', 'bot'); bB.classList.add('live'); } bB.textContent = bT.trim(); logEl.scrollTop = logEl.scrollHeight; }
+  // no filtro forte a IA pode ficar calada de propósito (conversa com outra pessoa): só cobra se chamaram ela ou se ela tinha perguntado algo
+  function falouComNova(t) { return filtroNivel() !== 'forte' || Live.semProativo || Live.perguntou || norm(t).includes(norm(cfg.name || 'nova')); }
   function liveTurnDone() { Live.last = Date.now(); if (bT) Live.awaiting = false;
     if (Live.auto && uT && /^\s*(tchau|valeu|obrigad[oa]|brigad[oa]|e so isso|é só isso|so isso|pode ir|ate mais|até mais|nada nao|nada não)\b/i.test(uT.trim())) Live.bye = true;
     if (window.novaGuard && uT && bT) window.novaGuard(uT, bT);
@@ -349,7 +400,7 @@
       }, 1200);
     }
     // turno terminou sem a IA dizer nada (acontece no Live): reenvia o pedido em ~1,5 s em vez de deixar o usuário repetindo
-    if (uT && !bT && !Live.turnoComFerramenta && Live.on) {
+    if (uT && !bT && !Live.turnoComFerramenta && Live.on && falouComNova(uT)) {
       const pedido = uT.trim(), marca = Live.saida || 0;
       if (pedido.split(/\s+/).length >= 2 || pedido.length >= 8) setTimeout(() => {
         if (!Live.on || (Live.saida || 0) !== marca || Live.busyTools || pendingConfirm || (Live.sources || []).length || !Live.ws || Live.ws.readyState !== 1) return;
@@ -357,6 +408,7 @@
         send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[O usuário disse: "${pedido}". Você não respondeu. Responda agora.]` }] }], turnComplete: true } });
       }, 1500);
     }
+    if (bT) Live.perguntou = /\?\s*$/.test(bT.trim());
     if (uT) { Live.turnoComFerramenta = false; Live.cobrou = false; }
     uB = bB = null; uT = bT = ''; }
 
@@ -437,6 +489,7 @@
     const sc = m.serverContent;
     if (sc) {
       if (sc.interrupted) { stopPlayback(); liveTurnDone(); }
+      if (sc.interrupted || sc.turnComplete) Live.cortado = false;
       if (sc.inputTranscription && sc.inputTranscription.text) liveUser(sc.inputTranscription.text);
       if (sc.outputTranscription && sc.outputTranscription.text) liveBot(sc.outputTranscription.text);
       for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) play(p.inlineData.data);
@@ -445,6 +498,7 @@
     if (m.toolCall && m.toolCall.functionCalls) handleToolCalls(m.toolCall.functionCalls);
     if (m.goAway) { addMsg('Renovando a conexão ao vivo…', 'sys'); reconnect(); }
   }
+  window.novaLiveReconectar = () => { if (!Live.on) return; const old = Live.ws; if (old) { old.onclose = null; old.onmessage = null; try { old.close(); } catch (_) {} } cleanupAudio(); Live.reconnects = 0; setTimeout(() => { if (Live.on) liveStart(); }, 600); };
   function reconnect() {
     if (!Live.on) return;
     try { Live.ws && Live.ws.close(); } catch (_) {}
@@ -463,9 +517,11 @@
     ws.onopen = () => send({ setup: {
       model: 'models/' + model,
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.liveVoice || 'Kore' } } } },
-      systemInstruction: { parts: [{ text: buildSystemPrompt(true) }] },
+      systemInstruction: { parts: [{ text: buildSystemPrompt(true) + (filtroNivel() === 'forte' ? `\nAMBIENTE COM OUTRAS PESSOAS: só responda quando a fala for claramente com você (chamaram “${cfg.name || 'Nova'}”, é continuação da conversa com você ou responde a algo que você perguntou). Se for outra pessoa conversando com ${cfg.user || 'o usuário'}, TV ou barulho, fique em silêncio.` : '') }] },
       tools: [{ functionDeclarations: TOOL_DECLS }],
       inputAudioTranscription: {}, outputAudioTranscription: {},
+      ...(filtroNivel() === 'forte' && !Live.semProativo ? { proactivity: { proactiveAudio: true } } : {}),   // ignora conversa que não é com ela
+      ...(filtroNivel() !== 'desligado' && !Live.semVadCfg ? { realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', prefixPaddingMs: filtroNivel() === 'forte' ? 400 : 250, silenceDurationMs: 700 } } } : {}),
       contextWindowCompression: { slidingWindow: {} },
     } });
     ws.onmessage = onMessage;
@@ -474,6 +530,8 @@
       if (!Live.on) return;
       const why = ev.reason || '';
       if (/model|not found|not supported/i.test(why) && cfg.liveModel !== '') { cfg.liveModel = ''; }
+      if (/realtime_?input_?config|activity_?detection|sensitivity|padding|silence_?duration/i.test(why)) Live.semVadCfg = true;   // servidor não aceitou o ajuste: segue sem ele
+      if (/proactiv/i.test(why)) Live.semProativo = true;
       if (Live.reconnects < 3 && ev.code !== 1008) {
         Live.reconnects++;
         setTimeout(() => { if (Live.on) liveStart(); }, 1200);
@@ -485,6 +543,7 @@
     ws.onerror = () => {};
   }
   function cleanupAudio() {
+    pararInterrupcao();
     stopPlayback();
     try { Live.stream && Live.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
     try { Live.micCtx && Live.micCtx.close(); } catch (_) {}
@@ -513,7 +572,7 @@
     if (!Live.on || !Live.waitSince || Live.busyTools || pendingConfirm || (Live.sources || []).length) return;
     if (Date.now() - Live.waitSince < 8000) return;
     const t = Live.waitText; Live.waitSince = 0;
-    if (!t) return;
+    if (!t || !falouComNova(t)) return;
     if (!Live.tentativa && Live.ws && Live.ws.readyState === 1) {
       Live.tentativa = 1; Live.waitSince = Date.now(); Live.waitText = t; Live.awaiting = true;
       send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[O usuário disse: "${t}". Você não respondeu. Responda agora.]` }] }], turnComplete: true } });
@@ -652,4 +711,17 @@
     startSession(false);
   }
   boot();
+})();
+
+/* filtro de ruído do Live por voz: "aumenta o filtro de ruído", "desliga o filtro" */
+(function () {
+  if (typeof LOCAL_TOOLS === 'undefined') return;
+  LOCAL_TOOLS.filtro_de_ruido = async a => {
+    const nivel = ['desligado', 'normal', 'forte'].includes(a.nivel) ? a.nivel : 'normal';
+    cfg.liveFiltro = nivel; saveCfg();
+    setTimeout(() => window.novaLiveReconectar && window.novaLiveReconectar(), 6000);   // aplica o ajuste no Google depois que ela confirmar
+    return { nivel, aviso: 'Vale a partir da próxima conexão ao vivo (a NOVA reconecta sozinha em seguida).', reconectar: true };
+  };
+  TOOL_DECLS.push({ name: 'filtro_de_ruido', description: 'Ajusta o filtro de ruído do modo Live (ignorar TV, música, barulho de fundo): "forte" ignora mais sons (fale um pouco mais alto/perto), "normal" é o padrão, "desligado" capta tudo. Use quando o usuário reclamar que a NOVA capta barulho ou não está ouvindo.', parameters: { type: 'OBJECT', properties: { nivel: { type: 'STRING', enum: ['desligado', 'normal', 'forte'] } }, required: ['nivel'] } });
+  ACTION_LABEL.filtro_de_ruido = 'Filtro de ruído';
 })();
