@@ -150,3 +150,21 @@ test('tarefas do agente: salvar, retomar pendente e marcar', async () => {
   await assert.rejects(T.tarefa_agente_salvar({ tarefa: { id: '../x' } }));
   assert.strictEqual((await T.tarefa_agente_listar()).tarefas.length, 3);
 });
+
+test('git_clonar: entende links do GitHub e recusa endereços estranhos', () => {
+  const P = dev._t.parseRepoUrl;
+  assert.deepStrictEqual(P('https://github.com/gustamendes22-spec/gsm1.0'), { url: 'https://github.com/gustamendes22-spec/gsm1.0.git', dono: 'gustamendes22-spec', nome: 'gsm1.0' });
+  assert.strictEqual(P('github.com/a/b.git').url, 'https://github.com/a/b.git');
+  assert.strictEqual(P('a/b').url, 'https://github.com/a/b.git');
+  assert.strictEqual(P('https://github.com/a/b/').nome, 'b');
+  for (const bad of ['https://evil.com/a/b', 'file:///c:/x', 'https://github.com/a/..', '--upload-pack=calc', 'https://github.com/a/b;rm -rf'])
+    assert.throws(() => P(bad), /reconheci/, bad);
+});
+
+test('git_clonar: baixa de verdade, nunca sobrescreve e reaproveita a cópia', { skip: (!temGit || !process.env.NOVA_TESTE_REDE) && 'sem rede (defina NOVA_TESTE_REDE=1)' }, async () => {
+  const dest = path.join(ROOT, 'clones');
+  const r = await dev.TOOLS.git_clonar({ url: 'https://github.com/octocat/Hello-World', pasta: dest });
+  assert.ok(r.baixado && fs.existsSync(path.join(r.pasta, '.git')));
+  const r2 = await dev.TOOLS.git_clonar({ url: 'github.com/octocat/Hello-World', pasta: dest });
+  assert.ok(r2.ja_existia); assert.strictEqual(r2.pasta, r.pasta);
+});

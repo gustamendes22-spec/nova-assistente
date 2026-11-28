@@ -148,6 +148,47 @@ async function projeto_analisar({ pasta, nome }) {
   } catch (_) {}
   return p;
 }
+// baixar (clonar) um repositório do GitHub/GitLab/Bitbucket para o computador
+function parseRepoUrl(u) {
+  let x = String(u || '').trim().replace(/^git\+/, '');
+  if (/^[\w.-]+\/[\w.-]+$/.test(x)) x = 'https://github.com/' + x;            // "usuario/repo"
+  if (!/^https?:\/\//i.test(x)) x = 'https://' + x;
+  const m = x.match(/^https?:\/\/(www\.)?(github\.com|gitlab\.com|bitbucket\.org)\/([\w.-]+)\/([\w.-]+?)(\.git)?\/?(?:[?#].*)?$/i);
+  if (!m || m[4] === '.' || m[4] === '..') throw new Error('Não reconheci esse endereço. Use um link do GitHub, GitLab ou Bitbucket, como https://github.com/usuario/projeto');
+  return { url: `https://${m[2].toLowerCase()}/${m[3]}/${m[4]}.git`, dono: m[3], nome: m[4] };
+}
+async function git_clonar({ url, pasta }) {
+  const r = parseRepoUrl(url);
+  const base = tools.checkAllowed(pasta ? tools.resolvePath(pasta) : path.join(tools.resolvePath('documentos'), 'Projetos'));
+  await fsp.mkdir(base, { recursive: true });
+  let dest = path.join(base, r.nome);
+  if (fs.existsSync(dest)) {
+    const o = await git(dest, ['remote', 'get-url', 'origin']);
+    if (o.code === 0 && o.out.trim().replace(/\.git$/, '').toLowerCase() === r.url.replace(/\.git$/, '').toLowerCase()) {
+      const pr = await projeto_analisar({ pasta: dest }).catch(() => null);
+      return { ja_existia: true, pasta: dest, projeto: pr && pr.nome, dica: 'Esse repositório já estava baixado nessa pasta; usei a cópia existente.' };
+    }
+    let i = 2; while (fs.existsSync(dest + '-' + i)) i++; dest = dest + '-' + i;    // nunca sobrescreve
+  }
+  tools.checkAllowed(dest);
+  const t0 = Date.now();
+  const res = await new Promise(resolve => {
+    execFile('git', ['-c', 'core.quotepath=false', 'clone', '--', r.url, dest], { cwd: base, windowsHide: true, timeout: 10 * 60000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8',
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },   // no Windows o Git Credential Manager abre a janela de login do GitHub se o repositório for privado
+    (err, out, e) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : (err.code || 1)) : 0, err: String(e || (err && err.message) || ''), timeout: !!(err && err.killed) }));
+  });
+  if (res.code === 'ENOENT') throw new Error('O Git não está instalado neste computador. Instale o Git for Windows (https://git-scm.com/download/win) e tente de novo.');
+  if (res.code !== 0) {
+    try { if (fs.existsSync(dest) && !fs.readdirSync(dest).length) fs.rmdirSync(dest); } catch (_) {}
+    if (res.timeout) throw new Error('O download demorou mais de 10 minutos e foi interrompido.');
+    if (/not found|Authentication failed|could not read Username|terminal prompts disabled|403/i.test(res.err))
+      throw new Error('O GitHub não liberou o acesso. Se o repositório for privado, entre na sua conta quando a janela de login do GitHub aparecer (ou rode "git clone" uma vez no terminal para salvar o login) e tente de novo. Confira também se o endereço está certo.');
+    throw new Error('Não consegui baixar: ' + cut(res.err.trim(), 400));
+  }
+  const pr = await projeto_analisar({ pasta: dest }).catch(() => null);
+  return { baixado: true, pasta: dest, url: r.url, segundos: Math.round((Date.now() - t0) / 1000), projeto: pr && pr.nome, perfil: pr || undefined };
+}
+
 async function projeto_listar() {
   const reg = readReg();
   return { projetos: Object.values(reg).sort((a, b) => (b.atualizado || '').localeCompare(a.atualizado || '')).map(x => ({ ...x, existe: fs.existsSync(x.pasta) })) };
@@ -321,6 +362,6 @@ async function dev_agentes() {
   };
 }
 
-const TOOLS = { projeto_analisar, projeto_listar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
+const TOOLS = { git_clonar, projeto_analisar, projeto_listar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
   terminal_executar, projeto_testar, dev_agentes };
-module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand } };
+module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl } };
