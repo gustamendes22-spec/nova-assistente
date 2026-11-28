@@ -165,7 +165,7 @@
   .rel { position:absolute; left:24px; right:452px; margin:0 auto; max-width:1000px; top:6vh; height:84vh; display:flex; flex-direction:column; z-index:8; padding:0; border-radius:18px;
     border:1.5px solid rgba(110,225,255,.75); animation:materializa .7s cubic-bezier(.2,.9,.25,1.05) both; }
   .rel { background:rgba(6,32,100,.84) !important; backdrop-filter:blur(22px) saturate(1.3) !important; }
-  .rel.sai { animation:someH .4s ease forwards; }
+  .rel.sai { animation:someH .22s ease forwards; pointer-events:none; }
   .rel .rh { flex:none; display:flex; align-items:center; gap:12px; padding:14px 18px 12px; border-bottom:1px solid rgba(110,225,255,.3); background:linear-gradient(90deg, rgba(56,214,255,.16), transparent); }
   .rel .rh .ic { width:38px; height:38px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:18px; border:1px solid rgba(110,225,255,.6); background:radial-gradient(circle, rgba(110,225,255,.35), transparent 70%); }
   .rel .rh .tt { flex:1; min-width:0; } .rel .rh .tt b { display:block; font-size:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -191,12 +191,12 @@
   .lembrete .lb { display:flex; gap:10px; justify-content:center; }
   .lembrete .lb span { cursor:pointer; padding:9px 16px; border-radius:20px; border:1px solid rgba(110,225,255,.6); background:rgba(3,12,32,.6); font-size:14px; transition:.15s; }
   .lembrete .lb span:hover { background:rgba(56,214,255,.35); }
-  .lembrete.sai { animation:someH .4s ease forwards; }
+  .lembrete.sai { animation:someH .22s ease forwards; pointer-events:none; }
   @keyframes lemPulso { 50% { box-shadow:0 0 40px rgba(56,214,255,.85); } }
   /* painel de lista (modo trabalho, e-mails, WhatsApp) */
   .lista { position:fixed; top:9vh; left:0; right:0; margin:auto; width:min(680px,46vw); max-height:78vh; display:flex; flex-direction:column; padding:0 !important; z-index:42;
     background:rgba(6,30,96,.9) !important; backdrop-filter:blur(20px) !important; animation:materializa .55s cubic-bezier(.2,.9,.25,1) both; }
-  .lista.sai { animation:someH .4s ease forwards; }
+  .lista.sai { animation:someH .22s ease forwards; pointer-events:none; }
   .lista .lh { display:flex; align-items:center; gap:12px; padding:14px 16px 12px; border-bottom:1px solid rgba(110,225,255,.3); background:linear-gradient(90deg, rgba(56,214,255,.16), transparent); }
   .lista .lh .ic { width:40px; height:40px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:19px; border:1px solid rgba(110,225,255,.6); background:radial-gradient(circle, rgba(110,225,255,.35), transparent 70%); }
   .lista .lh .tt { flex:1; min-width:0; } .lista .lh b { display:block; font-size:18px; } .lista .lh small { font-size:12px; opacity:.72; }
@@ -225,7 +225,7 @@
   /* holograma 3D */
   .holo3d { position:fixed; left:0; right:0; margin:auto; top:7vh; width:min(760px,52vw); height:80vh; padding:0 !important; pointer-events:auto; overflow:hidden;
     background:radial-gradient(ellipse at 50% 80%, rgba(16,70,170,.88), rgba(4,18,58,.93) 62%, rgba(3,12,40,.95)) !important; backdrop-filter:blur(18px) !important; animation:materializa .7s cubic-bezier(.2,.9,.25,1) both; z-index:40; }
-  .holo3d.sai { animation:h3sai .45s ease forwards; }
+  .holo3d.sai { animation:h3sai .25s ease forwards; pointer-events:none; }
   @keyframes h3sai { to { opacity:0; transform:scale(.6) translateY(40px); filter:blur(8px) brightness(2); } }
   .holo3d .h3top { position:absolute; z-index:3; left:16px; right:12px; top:12px; display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
   .holo3d .h3t { display:block; font-size:17px; color:#dff8ff; text-shadow:0 0 12px rgba(95,230,255,.8); margin-top:2px; }
@@ -444,7 +444,7 @@ function md(t) {
   return h;
 }
 let relAtual = null;
-function relFechar() { if (!relAtual) return; const el = relAtual.el; clearTimeout(relAtual.timer); relAtual = null; el.classList.add('sai'); setTimeout(() => { el.remove(); recheca(); }, 420); }
+function relFechar() { if (!relAtual) return; const el = relAtual.el; clearTimeout(relAtual.timer); relAtual = null; el.classList.add('sai'); setTimeout(() => { el.remove(); recheca(); }, 240); }
 function renderRelatorio(it) {
   if (it.tipo === 'relatorio_fechar') { relFechar(); document.querySelectorAll('.rel').forEach(e => e.remove()); recheca(); return; }
   if (it.estado === 'fechar') { if (relAtual && relAtual.id === it.id) relFechar(); return; }
@@ -461,7 +461,7 @@ function renderRelatorio(it) {
 
 // lista clicável: cada item/botão manda um comando para a NOVA (ui_comando → cérebro)
 let listaAtual = null;
-function listaFechar() { const l = listaAtual; if (!l) return; listaAtual = null; clearTimeout(l.timer); l.el.classList.add('sai'); setTimeout(() => { l.el.remove(); recheca(); }, 420); }
+function listaFechar() { const l = listaAtual; if (!l) return; listaAtual = null; clearTimeout(l.timer); l.el.classList.add('sai'); setTimeout(() => { l.el.remove(); recheca(); }, 240); }
 function renderLista(it) {
   if (it.tipo === 'lista_fechar') { if (!it.id || (listaAtual && listaAtual.id === it.id) || it.todas) listaFechar(); return; }
   if (!listaAtual || listaAtual.id !== it.id) { if (listaAtual) { clearTimeout(listaAtual.timer); listaAtual.el.remove(); } const el = document.createElement('div'); el.className = 'card lista'; document.body.appendChild(el); listaAtual = { id: it.id, el }; }
@@ -488,7 +488,7 @@ function renderLembrete(it) {
   el.innerHTML = `${corners}<div class="lbl">⏰ LEMBRETE · ${esc(it.quando || '')}</div><div class="lt">${esc(it.texto)}</div>
     <div class="lb"><span data-a="ok">Ok, entendi</span><span data-a="adiar">Lembrar em 10 min</span></div>`;
   document.body.appendChild(el);
-  const fecha = () => { el.classList.add('sai'); setTimeout(() => { el.remove(); recheca(); }, 420); };
+  const fecha = () => { el.classList.add('sai'); setTimeout(() => { el.remove(); recheca(); }, 240); };
   el.querySelector('[data-a=ok]').addEventListener('click', fecha);
   el.querySelector('[data-a=adiar]').addEventListener('click', () => { call('criar_lembrete', { texto: it.texto, em_minutos: 10 }).catch(() => {}); fecha(); });
   setTimeout(() => { if (el.isConnected && !sobre(ultimo.x, ultimo.y)) fecha(); }, 30 * 60000);
@@ -519,6 +519,17 @@ async function poll() {
   setTimeout(poll, 350);
 }
 poll();
+// fechar responde no instante em que o botão é apertado (antes esperava o clique completo, que às vezes se perdia)
+let fechouEm = 0;
+document.addEventListener('pointerdown', e => {
+  const f = e.target.closest && e.target.closest('.fechar, [data-a="fechar"]');
+  if (!f || e.button !== 0) return;
+  fechouEm = Date.now(); e.preventDefault(); f.click();
+}, true);
+document.addEventListener('click', e => {
+  if (!e.isTrusted || Date.now() - fechouEm > 800) return;
+  if (e.target.closest && e.target.closest('.fechar, [data-a="fechar"]')) { e.stopPropagation(); e.preventDefault(); }   // o clique que vem depois não fecha duas vezes
+}, true);
 window.__hudTest = handle;
 </script>
 </body>
