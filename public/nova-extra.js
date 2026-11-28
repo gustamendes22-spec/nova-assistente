@@ -316,7 +316,8 @@
   // transcrições na tela
   let uB = null, bB = null, uT = '', bT = '';
   const cleanT = t => String(t || '').replace(/<\/?(ctrl\d+|noise|unk|silence|pad|music|laugh\w*|breath\w*|cough)>/gi, '').replace(/\[(noise|music|silence|inaudible)\]/gi, '');
-  function liveUser(t) { t = cleanT(t); if (!t.trim() && !uT) return; Live.last = Date.now(); Live.awaiting = true; uT += t; if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
+  function liveUser(t) { t = cleanT(t); if (!t.trim() && !uT) return; Live.last = Date.now(); Live.awaiting = true; uT += t;
+    if (uT.trim().split(/\s+/).length >= 3) { Live.waitSince = Date.now(); Live.waitText = uT.trim(); } if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
     if (pendingConfirm) { const n = norm(uT); if (/\b(sim|pode|confirmo|claro|isso|manda)\b/.test(n)) pendingConfirm(true); else if (/\b(nao|cancela|deixa|para)\b/.test(n)) pendingConfirm(false); } }
   function liveBot(t) { t = cleanT(t); if (!t.trim() && !bT) return; Live.last = Date.now(); Live.awaiting = false; bT += t; if (!bB) { bB = addMsg('', 'bot'); bB.classList.add('live'); } bB.textContent = bT.trim(); logEl.scrollTop = logEl.scrollHeight; }
   function liveTurnDone() { Live.last = Date.now(); if (bT) Live.awaiting = false;
@@ -346,15 +347,23 @@
       catch (e) { response = { erro: e.message }; addMsg('⚠ ' + e.message, 'sys'); }
       responses.push({ id, name, response });
     }
-    Live.last = Date.now(); send({ toolResponse: { functionResponses: responses } });
+    Live.last = Date.now(); Live.waitSince = Date.now(); send({ toolResponse: { functionResponses: responses } });
   }
 
   async function onMessage(ev) {
     let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch (_) { return; }
+    { const c = m.serverContent; if (m.toolCall || (c && (c.outputTranscription || c.modelTurn || c.turnComplete || c.interrupted))) { Live.waitSince = 0; Live.retried = false; } }
     if (m.setupComplete) {
       Live.reconnects = 0;
       try { await startMic(); } catch (e) { addMsg('Microfone indisponível: ' + e.message, 'sys'); return liveStop(); }
       setState('listening', 'Ao vivo'); Live.last = Date.now();
+      // reconectou porque o Live tinha travado: reenvia o último pedido
+      if (Live.retryText) {
+        const t = Live.retryText; Live.retryText = null; Live.pendingHello = false; Live.firstText = null;
+        send({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } });
+        Live.waitSince = Date.now(); Live.waitText = t; Live.awaiting = true;
+        return;
+      }
       if (Live.auto) {
         if (Live.reconnects === 0 && Live.firstText != null) {
           const t = Live.firstText; Live.firstText = null; Live.pendingHello = false;
@@ -425,14 +434,14 @@
     Live.stream = Live.micCtx = Live.playCtx = null;
   }
   function liveStop() {
-    Live.on = false; Live.reconnects = 0; Live.auto = false; Live.bye = false; Live.firstText = null; Live.awaiting = false; Live.busyTools = false;
+    Live.on = false; Live.reconnects = 0; Live.auto = false; Live.bye = false; Live.firstText = null; Live.awaiting = false; Live.busyTools = false; Live.waitSince = 0; Live.retryText = null;
     try { Live.ws && Live.ws.close(); } catch (_) {}
     cleanupAudio(); liveTurnDone();
     $('btnLive').textContent = '⚡ Live: off'; $('btnLive').classList.remove('live-on');
     setState('idle');
   }
   window.liveStop = liveStop;
-  window.liveSendText = t => { Live.last = Date.now(); Live.awaiting = true; addMsg(t, 'user'); send({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); };
+  window.liveSendText = t => { Live.last = Date.now(); Live.awaiting = true; Live.waitSince = Date.now(); Live.waitText = t; addMsg(t, 'user'); send({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); };
 
   // "Nova, …" → abre o Live só para essa conversa; depois de um tempo em silêncio volta a esperar o nome
   window.novaLiveWake = text => {
@@ -441,6 +450,25 @@
     liveStart();
     return true;
   };
+  // vigia: se o Live ficar mudo depois de um pedido, reconecta e reenvia; se travar de novo, responde pelo modo normal
+  setInterval(() => {
+    if (!Live.on || !Live.waitSince || Live.busyTools || pendingConfirm || (Live.sources || []).length) return;
+    if (Date.now() - Live.waitSince < 15000) return;
+    const t = Live.waitText; Live.waitSince = 0;
+    if (!t) return;
+    if (!Live.retried) {
+      Live.retried = true; Live.retryText = t;
+      addMsg('⚠ O Live não respondeu; reconectando…', 'sys');
+      const old = Live.ws; if (old) { old.onclose = null; old.onmessage = null; try { old.close(); } catch (_) {} }
+      cleanupAudio(); Live.reconnects = 0;
+      setTimeout(() => { if (Live.on) liveStart(); }, 800);
+    } else {
+      const wasAuto = Live.auto;
+      addMsg('⚠ O Live continua sem responder; vou responder pelo modo normal.', 'sys');
+      Live.retried = false; liveStop();
+      setTimeout(() => { processInput(t); if (wasAuto) backToWake(); }, 300);
+    }
+  }, 2000);
   function backToWake() {
     if (typeof rec === 'undefined' || !rec || cfg.ouvirSempre === false || window.NovaLocked) return;
     continuous = true; updateContBtn(); rec.continuous = true; recPaused = false;
