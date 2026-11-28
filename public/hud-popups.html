@@ -193,6 +193,27 @@
   .lembrete .lb span:hover { background:rgba(56,214,255,.35); }
   .lembrete.sai { animation:someH .4s ease forwards; }
   @keyframes lemPulso { 50% { box-shadow:0 0 40px rgba(56,214,255,.85); } }
+  /* painel de lista (modo trabalho, e-mails, WhatsApp) */
+  .lista { position:fixed; top:9vh; left:0; right:0; margin:auto; width:min(680px,46vw); max-height:78vh; display:flex; flex-direction:column; padding:0 !important; z-index:42;
+    background:rgba(6,30,96,.9) !important; backdrop-filter:blur(20px) !important; animation:materializa .55s cubic-bezier(.2,.9,.25,1) both; }
+  .lista.sai { animation:someH .4s ease forwards; }
+  .lista .lh { display:flex; align-items:center; gap:12px; padding:14px 16px 12px; border-bottom:1px solid rgba(110,225,255,.3); background:linear-gradient(90deg, rgba(56,214,255,.16), transparent); }
+  .lista .lh .ic { width:40px; height:40px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:19px; border:1px solid rgba(110,225,255,.6); background:radial-gradient(circle, rgba(110,225,255,.35), transparent 70%); }
+  .lista .lh .tt { flex:1; min-width:0; } .lista .lh b { display:block; font-size:18px; } .lista .lh small { font-size:12px; opacity:.72; }
+  .lista .lh .fechar { position:static; flex:none; }
+  .lista .lb { overflow:auto; padding:10px 12px 12px; display:flex; flex-direction:column; gap:8px; }
+  .lista .it { display:flex; align-items:center; gap:12px; padding:11px 13px; border-radius:12px; border:1px solid rgba(110,225,255,.22); background:rgba(3,14,40,.45); transition:.15s; animation:tile .4s ease both; }
+  .lista .it.cl { cursor:pointer; } .lista .it.cl:hover { border-color:var(--c); background:rgba(56,214,255,.16); transform:translateX(3px); }
+  .lista .it.ativo { border-color:var(--c); box-shadow:0 0 16px rgba(56,214,255,.35) inset; }
+  .lista .it.novo .n { background:var(--c); color:#021; }
+  .lista .it .n { width:30px; height:30px; flex:none; border-radius:50%; display:grid; place-items:center; font-weight:800; font-size:14px; border:1px solid rgba(110,225,255,.5); }
+  .lista .it .tx { flex:1; min-width:0; } .lista .it .tx b { display:block; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lista .it .tx small { display:block; font-size:12.5px; opacity:.75; margin-top:2px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .lista .it .ex { flex:none; font-size:11.5px; opacity:.65; text-align:right; white-space:nowrap; }
+  .lista .bts { display:flex; gap:6px; flex:none; } .lista .bts span, .lista .lf span { cursor:pointer; padding:6px 11px; border-radius:14px; border:1px solid rgba(110,225,255,.5); background:rgba(3,12,32,.6); font-size:12.5px; white-space:nowrap; }
+  .lista .bts span:hover, .lista .lf span:hover { background:rgba(56,214,255,.3); }
+  .lista .lf { display:flex; gap:8px; justify-content:space-between; align-items:center; padding:10px 14px 12px; border-top:1px solid rgba(110,225,255,.2); font-size:12.5px; opacity:.9; }
+  .lista .vazio { padding:18px; text-align:center; opacity:.8; font-size:14px; }
   /* holograma 3D */
   .holo3d { position:fixed; left:0; right:0; margin:auto; top:7vh; width:min(760px,52vw); height:80vh; padding:0 !important; pointer-events:auto; overflow:hidden;
     background:radial-gradient(ellipse at 50% 80%, rgba(16,70,170,.88), rgba(4,18,58,.93) 62%, rgba(3,12,40,.95)) !important; backdrop-filter:blur(18px) !important; animation:materializa .7s cubic-bezier(.2,.9,.25,1) both; z-index:40; }
@@ -351,7 +372,7 @@ function controleImagens(it) {
 // (testa o que está embaixo do ponteiro a cada movimento, em vez de mouseenter/leave, que pisca
 //  quando a janela troca entre "ignorar" e "capturar" o mouse e fazia o clique cair na tela de trás)
 let ultimo = { x: -1, y: -1 };
-function sobre(x, y) { const el = x < 0 ? null : document.elementFromPoint(x, y); return !!(el && el.closest('.card, .holo, .seta, .fita, #galTop, .rel, .holo3d, .lembrete')); }
+function sobre(x, y) { const el = x < 0 ? null : document.elementFromPoint(x, y); return !!(el && el.closest('.card, .holo, .seta, .fita, #galTop, .rel, .holo3d, .lembrete, .lista')); }
 function recheca() { capture(sobre(ultimo.x, ultimo.y)); }
 addEventListener('mousemove', e => { ultimo = { x: e.clientX, y: e.clientY }; recheca(); }, { passive: true });
 // posição do mouse enviada pelo processo principal (no Windows o repasse de mousemove nem sempre chega numa janela transparente)
@@ -421,8 +442,8 @@ function renderRelatorio(it) {
   if (it.estado === 'fechar') { if (relAtual && relAtual.id === it.id) relFechar(); return; }
   if (!relAtual || relAtual.id !== it.id) { if (relAtual) { clearTimeout(relAtual.timer); relAtual.el.remove(); } document.querySelectorAll('.rel').forEach(e => e.remove()); const el = document.createElement('div'); el.className = 'card rel'; document.body.appendChild(el); relAtual = { id: it.id, el }; }
   const el = relAtual.el;
-  el.innerHTML = `${corners}<div class="rh"><div class="ic">🧬</div><div class="tt"><div class="lbl">◈ ANÁLISE DE REPOSITÓRIO · SOMENTE LEITURA</div><b>${esc(it.titulo || '')}</b><small>${esc(it.sub || '')}</small></div>
-    ${it.link ? `<a data-u="${esc(it.link)}">Abrir no GitHub ↗</a>` : ''}<span class="fechar" title="Fechar">✕</span></div>` +
+  el.innerHTML = `${corners}<div class="rh"><div class="ic">${esc(it.icone || '🧬')}</div><div class="tt"><div class="lbl">${esc(it.rotulo || '◈ ANÁLISE DE REPOSITÓRIO · SOMENTE LEITURA')}</div><b>${esc(it.titulo || '')}</b><small>${esc(it.sub || '')}</small></div>
+    ${it.link ? `<a data-u="${esc(it.link)}">${esc(it.rotuloLink || 'Abrir no GitHub')} ↗</a>` : ''}<span class="fechar" title="Fechar">✕</span></div>` +
     (it.carregando ? `<div class="esperando"><div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;${esc(it.sub || 'analisando…')}</div></div><i class="scan"></i>`
       : `<div class="rb">${md(it.texto)}</div>`);
   el.querySelector('.fechar').addEventListener('click', relFechar);
@@ -430,6 +451,29 @@ function renderRelatorio(it) {
   clearTimeout(relAtual.timer); relAtual.timer = setTimeout(() => { if (sobre(ultimo.x, ultimo.y)) return; relFechar(); }, it.carregando ? 240000 : 20 * 60000);
 }
 
+// lista clicável: cada item/botão manda um comando para a NOVA (ui_comando → cérebro)
+let listaAtual = null;
+function listaFechar() { const l = listaAtual; if (!l) return; listaAtual = null; clearTimeout(l.timer); l.el.classList.add('sai'); setTimeout(() => { l.el.remove(); recheca(); }, 420); }
+function renderLista(it) {
+  if (it.tipo === 'lista_fechar') { if (!it.id || (listaAtual && listaAtual.id === it.id) || it.todas) listaFechar(); return; }
+  if (!listaAtual || listaAtual.id !== it.id) { if (listaAtual) { clearTimeout(listaAtual.timer); listaAtual.el.remove(); } const el = document.createElement('div'); el.className = 'card lista'; document.body.appendChild(el); listaAtual = { id: it.id, el }; }
+  const el = listaAtual.el, cmd = (c, d) => c && call('ui_comando', { cmd: c, dados: d || null }).catch(() => {});
+  const itens = it.itens || [];
+  el.innerHTML = `${corners}<div class="lh"><div class="ic">${esc(it.icone || '◈')}</div><div class="tt"><div class="lbl">${esc(it.rotulo || '◈ NOVA')}</div><b>${esc(it.titulo || '')}</b><small>${esc(it.sub || '')}</small></div><span class="fechar" title="Fechar">✕</span></div>
+    <div class="lb">${it.carregando ? `<div class="vazio"><div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;${esc(it.carregando === true ? 'carregando…' : it.carregando)}</div></div>`
+      : itens.length ? itens.map((x, i) => `<div class="it ${x.cmd ? 'cl' : ''} ${x.ativo ? 'ativo' : ''} ${x.novo ? 'novo' : ''}" data-i="${i}" style="animation-delay:${(i * 0.04).toFixed(2)}s">
+        <span class="n">${esc(x.n != null ? x.n : i + 1)}</span><div class="tx"><b>${esc(x.titulo || '')}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</div>
+        ${x.extra ? `<div class="ex">${esc(x.extra)}</div>` : ''}${(x.botoes || []).length ? `<div class="bts">${x.botoes.map((b, k) => `<span data-b="${k}">${esc(b.rotulo)}</span>`).join('')}</div>` : ''}</div>`).join('')
+      : `<div class="vazio">${esc(it.vazio || 'Nada por aqui.')}</div>`}</div>
+    ${it.rodape || (it.botoes || []).length ? `<div class="lf"><span style="cursor:default;border:0;background:none;padding:0;opacity:.75">${esc(it.rodape || '')}</span><div class="bts">${(it.botoes || []).map((b, k) => `<span data-g="${k}">${esc(b.rotulo)}</span>`).join('')}</div></div>` : ''}`;
+  el.querySelector('.fechar').addEventListener('click', () => { listaFechar(); cmd(it.aoFechar); });
+  el.querySelectorAll('.it.cl').forEach(n => n.addEventListener('click', e => { if (e.target.closest('[data-b]')) return; const x = itens[+n.dataset.i]; cmd(x.cmd, x.dados); }));
+  el.querySelectorAll('.it [data-b]').forEach(b => b.addEventListener('click', () => { const x = itens[+b.closest('.it').dataset.i].botoes[+b.dataset.b]; cmd(x.cmd, x.dados); }));
+  el.querySelectorAll('.lf [data-g]').forEach(b => b.addEventListener('click', () => { const x = it.botoes[+b.dataset.g]; cmd(x.cmd, x.dados); }));
+  clearTimeout(listaAtual.timer);
+  const ms = it.carregando ? 120000 : (it.duracao || 10 * 60000);
+  listaAtual.timer = setTimeout(function t() { if (sobre(ultimo.x, ultimo.y)) { listaAtual.timer = setTimeout(t, 5000); return; } listaFechar(); }, ms);
+}
 function renderLembrete(it) {
   const el = document.createElement('div'); el.className = 'card lembrete';
   el.innerHTML = `${corners}<div class="lbl">⏰ LEMBRETE · ${esc(it.quando || '')}</div><div class="lt">${esc(it.texto)}</div>
@@ -454,6 +498,7 @@ function handle(it) {
   if (it.tipo === 'imagens_ctl') return controleImagens(it);
   if (it.tipo === 'brief') return renderBrief(it);
   if (it.tipo === 'lembrete') return renderLembrete(it);
+  if (it.tipo === 'lista' || it.tipo === 'lista_fechar') return renderLista(it);
   if (it.tipo === 'relatorio' || it.tipo === 'relatorio_fechar') return renderRelatorio(it);
   if (it.tipo === 'holo3d' || it.tipo === 'holo_ctl') return renderHolo(it);
   if (it.tipo === 'plano') return renderPlano(it);

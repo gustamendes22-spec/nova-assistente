@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const tools = require('./tools');
 const security = require('./security');
 const spotify = require('./spotify');
-Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./claude').TOOLS, require('./screen').TOOLS, require('./extras').TOOLS, require('./activity').TOOLS, require('./telegram').TOOLS, require('./health').TOOLS, require('./audit').TOOLS, require('./dev').TOOLS, require('./agenttasks').TOOLS, require('./media3d').TOOLS);
+Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./claude').TOOLS, require('./screen').TOOLS, require('./extras').TOOLS, require('./activity').TOOLS, require('./telegram').TOOLS, require('./health').TOOLS, require('./audit').TOOLS, require('./dev').TOOLS, require('./agenttasks').TOOLS, require('./media3d').TOOLS, require('./email').TOOLS, require('./whatsapp').TOOLS);
 const audit = require('./audit');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');

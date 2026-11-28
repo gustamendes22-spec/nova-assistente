@@ -254,7 +254,72 @@ async function git_publicar({ pasta, mensagem, previa = false, autorizacao }) {
 
 async function projeto_listar() {
   const reg = readReg();
-  return { projetos: Object.values(reg).sort((a, b) => (b.atualizado || '').localeCompare(a.atualizado || '')).map(x => ({ ...x, existe: fs.existsSync(x.pasta) })) };
+  // cadastrados (fixos) primeiro, depois os usados mais recentemente
+  return { projetos: Object.values(reg).sort((a, b) => (!!b.fixo - !!a.fixo) || (b.usado || b.atualizado || '').localeCompare(a.usado || a.atualizado || '')).map(x => ({ ...x, existe: !!x.pasta && fs.existsSync(x.pasta) })) };
+}
+/* ---------------- modo trabalho: lista de repositórios cadastrados ---------------- */
+async function remoteDe(dir) { const o = await git(dir, ['remote', 'get-url', 'origin']); return o.code === 0 ? o.out.trim().replace(/^(https?:\/\/)[^@/]+@/, '$1') : ''; }
+// cadastra por link (GitHub/GitLab/Bitbucket) e/ou pasta do PC. Não baixa nada: o download só acontece quando ele escolher trabalhar no projeto.
+async function projeto_cadastrar({ url, pasta, nome, descricao } = {}) {
+  if (!url && !pasta) throw new Error('Me passe o link do repositório (ex.: github.com/usuario/projeto) ou a pasta do projeto no PC.');
+  const antes = readReg();
+  let item = {};
+  if (pasta) {
+    const p = await projeto_analisar({ pasta, nome });
+    item = { ...readReg()[p.nome.toLowerCase()] };
+    if (!url) { const rm = await remoteDe(item.pasta).catch(() => ''); if (rm) { try { item.url = parseRepoUrl(rm).url.replace(/\.git$/, ''); } catch (_) {} } }
+  }
+  if (url) {
+    const r = parseRepoUrl(url); item.url = r.url.replace(/\.git$/, '');
+    if (!item.nome) item.nome = String(nome || r.nome).slice(0, 60);
+    if (!item.pasta) {                                   // já baixado em Documentos\Projetos?
+      const prov = path.join(tools.resolvePath('documentos'), 'Projetos', r.nome);
+      if (fs.existsSync(prov) && (await remoteDe(prov).catch(() => '')).toLowerCase().replace(/\.git$/, '') === r.url.toLowerCase().replace(/\.git$/, '')) item.pasta = prov;
+    }
+  }
+  const atual = readReg();
+  // mesmo link ou mesma pasta já cadastrados: atualiza em vez de duplicar
+  const achar = r => Object.keys(r).find(k => (item.url && r[k].url && r[k].url.toLowerCase() === item.url.toLowerCase()) || (item.pasta && r[k].pasta === item.pasta && r[k].fixo));
+  const igual = achar(antes);
+  const key = Object.keys(atual).find(k => (item.url && atual[k].url && atual[k].url.toLowerCase() === item.url.toLowerCase()) || (item.pasta && atual[k].pasta === item.pasta)) || item.nome.toLowerCase();
+  atual[key] = { ...(atual[key] || {}), ...item, nome: (atual[key] && atual[key].nome) || item.nome, descricao: descricao ? String(descricao).slice(0, 200) : ((atual[key] || {}).descricao || ''), fixo: true, atualizado: (atual[key] || {}).atualizado || new Date().toISOString() };
+  writeReg(atual);
+  return { cadastrado: true, ja_existia: !!igual, projeto: atual[key], total: Object.values(atual).filter(x => x.fixo).length };
+}
+// abre a pasta do projeto no VS Code (se não tiver o VS Code, abre no Explorador)
+async function projeto_abrir_editor({ pasta } = {}) {
+  const dir = projectDir(pasta);
+  const cands = process.platform === 'win32' ? [path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Microsoft VS Code', 'Code.exe'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Microsoft VS Code', 'Code.exe')] : [];
+  const exe = cands.find(f => f && fs.existsSync(f));
+  if (exe) { spawn(exe, [dir], { detached: true, stdio: 'ignore', windowsHide: false }).unref(); return { aberto_no: 'VS Code', pasta: dir }; }
+  const r = await run(process.platform === 'win32' ? 'cmd' : 'code', process.platform === 'win32' ? ['/c', 'code', dir] : [dir], dir, 8000);
+  if (r.code === 0) return { aberto_no: 'VS Code', pasta: dir };
+  try { const { shell } = require('electron'); if (shell) { await shell.openPath(dir); return { aberto_no: 'Explorador (VS Code não encontrado)', pasta: dir }; } } catch (_) {}
+  throw new Error('Não achei o VS Code neste computador.');
+}
+async function projeto_remover({ nome } = {}) {
+  const reg = readReg(), k = String(nome || '').toLowerCase().trim();
+  const key = reg[k] ? k : Object.keys(reg).find(x => x.includes(k) || (reg[x].url || '').toLowerCase().endsWith('/' + k));
+  if (!k || !key) throw new Error('Não achei esse projeto na lista.');
+  const it = reg[key]; delete reg[key]; writeReg(reg);
+  return { removido: it.nome, aviso: 'Só tirei da lista; nenhum arquivo foi apagado.' };
+}
+// escolhe o projeto para trabalhar: garante a cópia no PC (baixa se precisar) e devolve um resumo do estado
+async function projeto_abrir_trabalho({ nome } = {}) {
+  const reg = readReg(), k = String(nome || '').toLowerCase().trim();
+  const key = reg[k] ? k : Object.keys(reg).find(x => x.includes(k) || (reg[x].url || '').toLowerCase().includes(k));
+  if (!k || !key) throw new Error('Não achei esse projeto na lista. Diga "vamos trabalhar" para ver a lista.');
+  let it = reg[key], baixou = false;
+  if (!it.pasta || !fs.existsSync(it.pasta)) {
+    if (!it.url) throw new Error(`A pasta de ${it.nome} não existe mais e não tenho o link para baixar.`);
+    const c = await git_clonar({ url: it.url }); baixou = !c.ja_existia;
+    const r2 = readReg(); r2[key] = { ...r2[key], ...it, pasta: c.pasta }; writeReg(r2); it = r2[key];
+  }
+  const r3 = readReg(); r3[key] = { ...r3[key], usado: new Date().toISOString() }; writeReg(r3);
+  const st = await git_status({ pasta: it.pasta }).catch(() => null);
+  const lg = await git_log({ pasta: it.pasta, quantidade: 3 }).catch(() => null);
+  return { projeto: it.nome, pasta: it.pasta, url: it.url || '', baixou, linguagens: it.linguagens || [], frameworks: it.frameworks || [], comando_teste: it.comando_teste || '',
+    branch: st && st.branch, alterados: st ? st.total_alterados : null, a_enviar: st && st.commits_a_enviar, a_receber: st && st.commits_a_receber, ultimos_commits: lg && (lg.commits || lg.log || lg) };
 }
 function projectDir(pasta) {
   // aceita o nome de um projeto já analisado no lugar da pasta
@@ -537,6 +602,6 @@ async function repositorio_ler({ url, pasta } = {}) {
   }
 }
 
-const TOOLS = { repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
+const TOOLS = { repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
   terminal_executar, projeto_testar, dev_agentes };
 module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl, escolherArquivos, arvoreResumo } };

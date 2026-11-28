@@ -35,7 +35,7 @@
     return o;
   }
   // o plano grátis do Groq aceita poucos tokens por minuto: manda só as ferramentas que combinam com o pedido
-  const CORE = ['planejar_tarefa', 'etapa_concluida', 'abrir_programa', 'abrir_site', 'pesquisar_web', 'pesquisa_em_segundo_plano', 'spotify_tocar', 'controlar_midia', 'escrever_arquivo_texto', 'mostrar_imagens', 'imagens_navegar', 'analisar_repositorio', 'holograma', 'holograma_controle', 'criar_imagem', 'foto_em_3d'];
+  const CORE = ['planejar_tarefa', 'etapa_concluida', 'abrir_programa', 'abrir_site', 'pesquisar_web', 'pesquisa_em_segundo_plano', 'spotify_tocar', 'controlar_midia', 'escrever_arquivo_texto', 'mostrar_imagens', 'imagens_navegar', 'analisar_repositorio', 'holograma', 'holograma_controle', 'criar_imagem', 'foto_em_3d', 'modo_trabalho', 'trabalhar_no_projeto', 'ler_emails', 'ler_email', 'ver_whatsapp'];
   function pickTools(contents) {
     const lastUser = [...contents].reverse().find(c => c.role === 'user' && (c.parts || []).some(p => p.text));
     const t = norm(((lastUser && lastUser.parts) || []).map(p => p.text || '').join(' ') + ' ' + (window.__agentPlan ? window.__agentPlan.etapas.map(e => e.texto).join(' ') : ''));

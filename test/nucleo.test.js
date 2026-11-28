@@ -317,3 +317,70 @@ test('3D e imagens: modelos de exemplo, leitura só de arquivos permitidos e val
   await assert.rejects(media.TOOLS.arquivo_3d_ler({ caminho: path.join(pasta, 'nota.txt') }), /modelos 3D/);
   await assert.rejects(media.TOOLS.arquivo_3d_ler({ caminho: path.join(FORA, 'x.glb') }), /permiss|não|fora/i);
 });
+
+test('modo trabalho: cadastrar, listar, abrir e remover repositórios (sem apagar arquivos)', async () => {
+  const proj = path.join(ROOT, 'proj-trab');
+  fs.mkdirSync(proj, { recursive: true });
+  fs.writeFileSync(path.join(proj, 'package.json'), JSON.stringify({ name: 'trab' }));
+  const g = (...a) => require('child_process').execFileSync('git', a, { cwd: proj, stdio: 'pipe' });
+  g('init', '-q'); g('-c', 'user.email=a@b', '-c', 'user.name=t', 'add', '.'); g('-c', 'user.email=a@b', '-c', 'user.name=t', 'commit', '-qm', 'primeiro commit');
+  g('remote', 'add', 'origin', 'https://github.com/fulano/proj-trab.git');
+  const c = await dev.TOOLS.projeto_cadastrar({ pasta: proj, descricao: 'teste' });
+  assert.equal(c.projeto.url, 'https://github.com/fulano/proj-trab');
+  assert.equal(c.projeto.fixo, true);
+  const c2 = await dev.TOOLS.projeto_cadastrar({ url: 'github.com/fulano/proj-trab' });
+  assert.equal(c2.ja_existia, true, 'mesmo link não duplica');
+  const so = await dev.TOOLS.projeto_cadastrar({ url: 'fulano/outro', descricao: 'só no GitHub' });
+  assert.equal(so.projeto.pasta, undefined);
+  const l = (await dev.TOOLS.projeto_listar()).projetos.filter(p => p.fixo).map(p => p.nome);
+  const nome = c.projeto.nome;
+  assert.ok(l.includes(nome) && l.includes('outro'));
+  const a = await dev.TOOLS.projeto_abrir_trabalho({ nome });
+  assert.equal(a.pasta, proj); assert.equal(a.baixou, false); assert.ok(a.ultimos_commits.some(x => /primeiro commit/.test(x.mensagem)));
+  const r = await dev.TOOLS.projeto_remover({ nome });
+  assert.equal(r.removido, nome); assert.ok(fs.existsSync(path.join(proj, 'package.json')), 'arquivos continuam');
+  await assert.rejects(dev.TOOLS.projeto_abrir_trabalho({ nome: 'nao-existe' }), /Não achei/);
+});
+
+test('e-mail: só leitura, senha criptografada, nunca marca como lido', async () => {
+  const email = require('../src/email');
+  email._t.setCripto({ cifrar: t => 'X' + Buffer.from(t).toString('hex'), decifrar: b => Buffer.from(b.slice(1), 'hex').toString() });
+  const chamadas = [];
+  const raw = Buffer.from('From: Banco <aviso@banco.com>\r\nTo: eu@gmail.com\r\nSubject: Boleto vence amanha\r\nMessage-ID: <abc@banco>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nSeu boleto de R$ 120 vence amanhã.\r\n\r\nEm seg., 1 de jan. Fulano escreveu:\r\n> antigo\r\n');
+  email._t.setConectar((u, s) => ({
+    connect: async () => { if (s !== 'abcdabcdabcdabcd') throw new Error('Invalid credentials'); },
+    logout: async () => {},
+    mailboxOpen: async (cx, o) => { chamadas.push(['open', cx, o]); },
+    search: async q => (q.seen === false ? [7] : [5, 7]),
+    fetch: async function* (uids, q) { chamadas.push(['fetch', q]); for (const uid of uids) yield { uid, envelope: { from: [{ name: 'Banco', address: 'aviso@banco.com' }], subject: 'Boleto ' + uid, date: new Date() }, flags: new Set(uid === 5 ? ['\\Seen'] : []), source: raw }; },
+    fetchOne: async (id, q) => { chamadas.push(['fetchOne', q]); return { uid: +id, envelope: { from: [{ name: 'Banco', address: 'aviso@banco.com' }], to: [{ address: 'eu@gmail.com' }], subject: 'Boleto vence amanha', date: new Date() }, source: raw }; },
+  }));
+  await assert.rejects(email.TOOLS.email_listar({}), /não está conectado/);
+  await assert.rejects(email.TOOLS.email_conectar({ usuario: 'eu@gmail.com', senha: 'errada123' }), /recusou/);
+  const c = await email.TOOLS.email_conectar({ usuario: 'eu@gmail.com', senha: 'abcd abcd abcd abcd' });
+  assert.equal(c.conectado, true);
+  assert.ok(!JSON.stringify(tools.getConfig().gmail).includes('abcdabcd'), 'senha não fica em texto puro');
+  const l = await email.TOOLS.email_listar({ quantidade: 5 });
+  assert.equal(l.emails.length, 2); assert.equal(l.emails[0].id, 7); assert.equal(l.emails[0].lido, false); assert.equal(l.nao_lidos_na_caixa, 1);
+  assert.match(l.emails[0].trecho, /boleto de R\$ 120/);
+  const e = await email.TOOLS.email_ler({ id: 7 });
+  assert.match(e.texto, /vence amanhã/); assert.doesNotMatch(e.texto, /antigo/, 'corta o histórico citado');
+  assert.ok(chamadas.filter(x => x[0] === 'open').every(x => x[2] && x[2].readOnly === true), 'caixa aberta só para leitura');
+  assert.ok(!chamadas.some(x => x[1] && (x[1].markAsSeen || x[1].flags === 'add')), 'nada marcado como lido');
+  await email.TOOLS.email_desconectar();
+  assert.equal(tools.getConfig().gmail, undefined);
+});
+
+test('WhatsApp: lê as notificações do Windows (inclusive as ainda no -wal) e ignora outros apps', async () => {
+  const w = require('../src/whatsapp');
+  const F = path.join(__dirname, 'fixtures');
+  w._t.setLer({ db: fs.readFileSync(path.join(F, 'wpn.db')), wal: fs.readFileSync(path.join(F, 'wpn.db-wal')) });
+  const r = await w.TOOLS.whatsapp_mensagens({ horas: 24 * 365 * 10 });
+  assert.deepEqual(r.mensagens.map(m => m.de).sort(), ['Grupo Trabalho', 'Mae']);
+  assert.ok(r.mensagens.some(m => m.texto === 'Vem jantar & traz pão'));
+  assert.ok(!r.mensagens.some(m => /Outlook/.test(m.de)));
+  const so = await w.TOOLS.whatsapp_mensagens({ horas: 24 * 365 * 10, contato: 'mãe' });
+  assert.equal(so.mensagens.length, 1);
+  w._t.setLer({ db: fs.readFileSync(path.join(F, 'wpn.db')), wal: null });
+  assert.equal((await w.TOOLS.whatsapp_mensagens({ horas: 24 * 365 * 10 })).mensagens.length, 1, 'sem o -wal só vê a antiga');
+});
