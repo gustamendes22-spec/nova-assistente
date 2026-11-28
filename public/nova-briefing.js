@@ -32,7 +32,7 @@
     // próximas horas
     const agora = Date.now(), H = w.hourly || { time: [] };
     const prox = [];
-    for (let i = 0; i < H.time.length && prox.length < 4; i++) { const ts = Date.parse(H.time[i]); if (ts > agora && new Date(ts).getHours() % 3 === 0) prox.push(`${String(new Date(ts).getHours()).padStart(2, '0')}h ${Math.round(H.temperature_2m[i])}° · ${H.precipitation_probability[i] ?? 0}%`); }
+    for (let i = 0; i < H.time.length && prox.length < 3; i++) { const ts = Date.parse(H.time[i]); if (ts > agora && new Date(ts).getHours() % 3 === 0) prox.push(`${String(new Date(ts).getHours()).padStart(2, '0')}h ${Math.round(H.temperature_2m[i])}° · ${H.precipitation_probability[i] ?? 0}%`); }
     const dica = chuva >= 60 ? 'Leve guarda-chuva.' : t >= 30 ? 'Está quente: beba bastante água.' : min <= 12 ? 'Vai esfriar: leve um casaco.' : '';
     return {
       sub: p.name + (estado ? ' · ' + uf(estado) : ''),
@@ -42,8 +42,8 @@
   }
   async function blocoCidade() {
     const { nome, estado } = cidadeCfg();
-    const r = await sysCall('noticias_cidade', { cidade: nome, estado: uf(estado), quantidade: 4, dias: 7 });
-    const n = (r.noticias || []).slice(0, 4);
+    const r = await sysCall('noticias_cidade', { cidade: nome, estado: uf(estado), quantidade: 3, dias: 7 });
+    const n = (r.noticias || []).slice(0, 3);
     if (!n.length) return { sub: nome, conteudo: { vazio: `Nenhuma novidade de ${nome} nos últimos 7 dias.` }, fala: `De ${nome}, nenhuma novidade nos últimos dias.` };
     return {
       sub: `${nome} · últimos 7 dias`,
@@ -52,12 +52,12 @@
     };
   }
   async function blocoMundo() {
-    const r = await sysCall('noticias', { tema: 'mundo', quantidade: 4 });
-    const n = (r.noticias || []).slice(0, 4);
+    const r = await sysCall('noticias', { tema: 'mundo', quantidade: 3 });
+    const n = (r.noticias || []).slice(0, 3);
     if (!n.length) throw new Error('sem notícias');
     return {
       sub: 'g1 · Mundo',
-      conteudo: { linhas: n.map(x => ({ t: curto(x.titulo, 110), s: curto(x.resumo, 90) })) },
+      conteudo: { linhas: n.map(x => ({ t: curto(x.titulo, 110) })) },
       fala: `No mundo: ${semPonto(curto(n[0].titulo, 140))}.` + (n[1] ? ` E ainda: ${semPonto(curto(n[1].titulo, 140))}.` : '')
     };
   }
@@ -65,7 +65,7 @@
     const linhas = [], falas = [];
     try {
       const t = await sysCall('listar_tarefas', { quando: 'hoje' });
-      (t.tarefas || []).slice(0, 3).forEach(x => linhas.push({ t: x.texto, s: x.hora ? 'Tarefa · ' + x.hora : 'Tarefa de hoje' }));
+      (t.tarefas || []).slice(0, 2).forEach(x => linhas.push({ t: x.texto, s: x.hora ? 'Tarefa · ' + x.hora : 'Tarefa de hoje' }));
       if (t.total) falas.push(`Você tem ${t.total} tarefa${t.total > 1 ? 's' : ''} hoje${t.tarefas && t.tarefas[0] ? ', começando por ' + semPonto(t.tarefas[0].texto) : ''}.`);
     } catch (_) {}
     try {
@@ -106,7 +106,7 @@
   async function fecharTudo() { for (const b of BLOCOS) push({ tipo: 'brief', id: b.id, estado: 'fechar' }); }
   async function abertura(manual) {
     if (rodando) return false;
-    rodando = true; abortar = false;
+    rodando = true; abortar = false; document.body.classList.add('briefing');
     ls.set('nova.abertura.ultima', String(Date.now()));
     window.__aberturaFeita = true;
     try {
@@ -141,14 +141,14 @@
           try { await executeTool('spotify_tocar', pl ? { o_que: 'playlist', busca: c.despertarPlaylist } : { o_que: 'curtidas' }); } catch (_) {}
         } else await falar('Em que posso ajudar?');
       }
-    } finally { await fecharTudo(); rodando = false; }
+    } finally { await fecharTudo(); rodando = false; setTimeout(() => { if (!rodando) document.body.classList.remove('briefing'); }, 600); }
     return true;
   }
   window.novaAbertura = abertura;
   window.novaAberturaRodando = () => rodando;
 
   // "Parar voz" ou começar a falar com ela interrompe o resumo
-  const parar = () => { if (!rodando) return; abortar = true; try { speechSynthesis.cancel(); } catch (_) {} fecharTudo(); };
+  const parar = () => { if (!rodando) return; abortar = true; document.body.classList.remove('briefing'); try { speechSynthesis.cancel(); } catch (_) {} fecharTudo(); };
   document.addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('#btnStop')) parar(); }, true);
   if (typeof processInput === 'function') {
     const _pi = processInput;

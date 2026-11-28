@@ -53,6 +53,9 @@
     background:linear-gradient(180deg, transparent, rgba(111,227,255,.10), transparent); animation:jvScan 5s ease-in-out infinite; }
   @keyframes jvScan { from { transform:translateY(-100%); } to { transform:translateY(260%); } }
 
+  /* durante o resumo de abertura os popups dos cantos assumem: esconde o painel do clima e o aviso rápido */
+  #pWeather, #jvToast { transition:opacity .4s; }
+  body.briefing #pWeather, body.briefing #jvToast { opacity:0 !important; pointer-events:none; }
   /* aviso rápido (no lugar da Central de avisos fixa) */
   #jvToast { position:fixed; top:92px; right:28px; width:min(300px,30vw); z-index:25; padding:12px 14px 12px 16px; display:none;
     background:rgba(6,24,96,.72); border:1px solid var(--hudline); border-left:3px solid var(--hud); border-radius:10px; backdrop-filter:blur(8px);
