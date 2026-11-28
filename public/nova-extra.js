@@ -97,9 +97,13 @@
       const d = await FaceAuth.scan({ video: $('lockVideo'), canvas: $('lockCanvas'), signal: scanAbort.signal,
         onStatus: t => { $('lockMsg').textContent = t; } });
       if (!d) { $('lockMsg').textContent = 'Não consegui ler seu rosto. Tente de novo ou use a senha mestre.'; ring.classList.add('bad'); return; }
-      const r = await sysCall('seg_desbloquear_rosto', { descritor: Array.from(d) });
+      const r = await sysCall('seg_desbloquear_rosto', { descritor: Array.from(d), descritores: d.amostras || [] });
       if (r.ok) { ring.classList.add('ok'); $('lockMsg').textContent = `Identidade confirmada: ${r.perfil.nome}.`; setTimeout(() => unlocked(r.perfil, 'rosto'), 700); }
-      else { ring.classList.add('bad'); $('lockMsg').textContent = 'Rosto não reconhecido. Tente de novo ou use a senha mestre.'; }
+      else {
+        ring.classList.add('bad');
+        const sem = Math.max(0, Math.round((1 - r.distancia) * 100)), prec = Math.round((1 - (r.limite || 0.52)) * 100);
+        $('lockMsg').textContent = `Rosto não reconhecido (semelhança ${sem}%, precisa de ${prec}%). ` + (r.distancia < 0.62 ? 'Está perto: melhore a luz no rosto e tente de novo. Depois de entrar com a senha, cadastre o rosto de novo em Segurança.' : 'Tente de novo ou use a senha mestre.');
+      }
     } catch (e) {
       ring.classList.add('bad');
       $('lockMsg').textContent = /Permission|NotAllowed/i.test(e.name + e.message) ? 'Sem acesso à câmera. Use a senha mestre.' : e.message;

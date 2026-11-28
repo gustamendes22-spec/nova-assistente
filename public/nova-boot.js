@@ -159,7 +159,7 @@
     end.querySelector('.s2').textContent = `${saud}${nome ? ', ' + nome : ''}. Como posso ajudar?`;
     el.querySelector('#bootSkip').style.display = 'none';
     beep(520, .12, .03); setTimeout(() => beep(1040, .18, .03), 140);
-    if (cfg.bootTelaCheia && !document.fullscreenElement) {
+    if (cfg.bootTelaCheia && !DESK && !document.fullscreenElement) {
       end.querySelector('.s3').style.display = 'block';
       state = 'await';
       const t0 = Date.now();
@@ -189,6 +189,19 @@
     } catch (_) {}
   }
   window.novaFullscreen = goFull;
+  // tela cheia automática: no app, pede ao Windows um F11 na janela da NOVA (o navegador não deixa entrar sozinho)
+  const isFull = () => !!document.fullscreenElement || (Math.abs(innerWidth - screen.width) <= 2 && Math.abs(innerHeight - screen.height) <= 2);
+  let fullTry = 0;
+  async function ensureFull(n = 0) {
+    if (!cfg.bootTelaCheia || !DESK || isFull()) return;
+    const my = ++fullTry;
+    await new Promise(r => setTimeout(r, n ? 1000 : 1300));
+    if (my !== fullTry || isFull() || document.hidden) { if (document.hidden && n < 4) ensureFull(n + 1); return; }
+    try { await sysCall('ui_janela', { acao: 'telacheia' }); } catch (_) {}
+    await new Promise(r => setTimeout(r, 700));
+    if (!isFull() && n < 3 && my === fullTry) ensureFull(n + 1);
+  }
+  window.novaEnsureFull = ensureFull;
   const bf = document.createElement('button'); bf.id = 'btnFull'; bf.textContent = '⛶ Tela cheia'; bf.title = 'Tela cheia (F11)';
   bf.onclick = () => goFull();
   const bs = $('btnSettings'); if (bs) bs.parentNode.insertBefore(bf, bs);
@@ -197,19 +210,19 @@
 
   /* ---------- comandos vindos do app ---------- */
   window.__novaCmdHandlers = window.__novaCmdHandlers || {};
-  window.__novaCmdHandlers.boot = () => { if (state === 'armed' || shouldPlay()) play(true); };
+  window.__novaCmdHandlers.boot = () => { ensureFull(); if (state === 'armed' || shouldPlay()) play(true); else finish(runId); };
   window.__novaCmdHandlers.preboot = () => arm();
   window.novaBoot = () => play(true);
 
   // ao carregar: escondida → tela preta esperando; aberta direto → toca agora
-  if (FUNDO) arm(); else if (shouldPlay()) play(true);
+  if (FUNDO) arm(); else { ensureFull(); if (shouldPlay()) play(true); }
 
   /* ---------- configurações ---------- */
   const box = document.createElement('div');
   box.innerHTML = `
     <label>Tela de inicialização (ao abrir a janela)</label>
     <select id="cfgBoot"><option value="sempre">Sempre que abrir</option><option value="dia">Só na primeira vez do dia</option><option value="off">Desligada</option></select>
-    <div class="check"><input type="checkbox" id="cfgBootFull"><span>Entrar em tela cheia depois da inicialização (aperte qualquer tecla na tela final)</span></div>
+    <div class="check"><input type="checkbox" id="cfgBootFull"><span>Abrir sempre em tela cheia</span></div>
     <div class="check"><input type="checkbox" id="cfgBootSom"><span>Sons da inicialização</span></div>
     <div class="row" style="margin-top:6px"><button type="button" id="cfgBootTest">▶ Ver a inicialização</button></div>`;
   const anchor = $('claudeBox') || $('cfgMusicApp');

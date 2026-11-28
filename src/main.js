@@ -73,11 +73,12 @@ public class NovaFs { [StructLayout(LayoutKind.Sequential)] public struct R { pu
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
  [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
  [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();
- [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i); }
+ [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n); }
 '@
 while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$false
  if($h -ne [IntPtr]::Zero -and $h -ne [NovaFs]::GetShellWindow() -and $h -ne [NovaFs]::GetDesktopWindow() -and [NovaFs]::GetWindowRect($h,[ref]$r)){
-  $w=[NovaFs]::GetSystemMetrics(0); $hh=[NovaFs]::GetSystemMetrics(1); if($r.L -le 0 -and $r.T -le 0 -and $r.Ri -ge $w -and $r.B -ge $hh){ $fs=$true } }
+  $w=[NovaFs]::GetSystemMetrics(0); $hh=[NovaFs]::GetSystemMetrics(1); if($r.L -le 0 -and $r.T -le 0 -and $r.Ri -ge $w -and $r.B -ge $hh){ $fs=$true; $tt=New-Object System.Text.StringBuilder 256; [void][NovaFs]::GetWindowText($h,$tt,256); if($tt.ToString().Contains('Assistente de voz')){ $fs=$false } } }
  if($fs){'FS'}else{'NO'}; Start-Sleep -Milliseconds 1500 }`;
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
   let buf = '';
@@ -131,12 +132,16 @@ public class NovaW { public delegate bool EP(IntPtr h, IntPtr p);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
  public static List<IntPtr> Find(string t){ var l=new List<IntPtr>(); EnumWindows((h,p)=>{ var s=new StringBuilder(512); GetWindowText(h,s,512); var c=new StringBuilder(256); GetClassName(h,c,256);
    if(s.ToString().Contains(t) && c.ToString().StartsWith("Chrome_WidgetWin")) l.Add(h); return true; }, IntPtr.Zero); return l; } }
 '@
 $l=[NovaW]::Find($env:NOVA_T); $n=0
 foreach($h in $l){ $n++
  if($env:NOVA_A -eq 'hide'){ [void][NovaW]::ShowWindow($h,0) }
+ elseif($env:NOVA_A -eq 'f11'){ [void][NovaW]::ShowWindow($h,5); [NovaW]::keybd_event(0x12,0,0,[UIntPtr]::Zero); [NovaW]::keybd_event(0x12,0,2,[UIntPtr]::Zero); [void][NovaW]::SetForegroundWindow($h); Start-Sleep -Milliseconds 250
+   if([NovaW]::GetForegroundWindow() -eq $h){ [NovaW]::keybd_event(0x7A,0,0,[UIntPtr]::Zero); [NovaW]::keybd_event(0x7A,0,2,[UIntPtr]::Zero); "F11=ok" } else { "F11=sem-foco" } }
  elseif($env:NOVA_A -eq 'show'){ [void][NovaW]::ShowWindow($h,5); [void][NovaW]::ShowWindow($h,9); [void][NovaW]::SetWindowPos($h,[IntPtr]::Zero,[int]$env:NOVA_X,[int]$env:NOVA_Y,[int]$env:NOVA_W,[int]$env:NOVA_H,0x0040); [void][NovaW]::SetForegroundWindow($h) } }
 "N=$n"`;
 function winctl(action) {
@@ -176,6 +181,7 @@ function wakeBrain() {
   if (!srv || extras.brainAlive()) return;
   if (!spawnBrain(true)) openUI();
 }
+async function fullBrain() { return winctl('f11'); }
 async function hideBrain() { try { await extras.TOOLS.ui_comando({ cmd: 'preboot' }); } catch (_) {} return winctl('hide'); }
 async function openUI() {
   if (!srv) return;
@@ -286,7 +292,7 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+N', openUI);
   globalShortcut.register('Control+Alt+Space', () => extras.TOOLS.ui_comando({ cmd: 'ouvir' }));
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
-  extras.setHooks({ openUI, wakeBrain, hideBrain, notchSize, notchShow, hudShow, hudMouse, isFullscreen: () => fsHidden });
+  extras.setHooks({ openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchShow, hudShow, hudMouse, isFullscreen: () => fsHidden });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');
   activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));

@@ -4,7 +4,7 @@
 const crypto = require('crypto');
 const tools = require('./tools');
 
-const FACE_THRESHOLD = 0.47;     // distância máxima entre descritores (menor = mais rígido)
+const FACE_THRESHOLD = 0.52;     // distância máxima entre descritores (menor = mais rígido); o padrão do face-api é 0.6
 let locked = false;
 let currentProfileId = null;
 let fails = 0, blockedUntil = 0;
@@ -63,14 +63,25 @@ const actions = {
     currentProfileId = currentProfileId || (sec().profiles[0] || {}).id;
     return { ok: true, perfil: publicProfile(profileById(currentProfileId)) };
   },
-  seg_desbloquear_rosto({ descritor }) {
+  seg_desbloquear_rosto({ descritor, descritores }) {
     throttle();
-    if (!validDescriptor(descritor)) throw new Error('Rosto inválido.');
-    let best = null, bestD = 9;
-    for (const p of sec().profiles) for (const d of (p.descriptors || [])) { const x = dist(descritor, d); if (x < bestD) { bestD = x; best = p; } }
-    if (!best || bestD > FACE_THRESHOLD) { failed(); return { ok: false, distancia: +bestD.toFixed(3) }; }
+    // várias leituras do mesmo momento (mais estável que uma só) + a média delas
+    const lista = (Array.isArray(descritores) ? descritores : []).filter(validDescriptor).slice(0, 8);
+    if (validDescriptor(descritor)) lista.unshift(descritor);
+    if (!lista.length) throw new Error('Rosto inválido.');
+    const bestFor = q => { let best = null, bestD = 9; for (const p of sec().profiles) for (const d of (p.descriptors || [])) { const x = dist(q, d); if (x < bestD) { bestD = x; best = p; } } return { best, bestD }; };
+    const res = lista.map(bestFor).sort((a, b) => a.bestD - b.bestD);
+    // aceita se a média passar, ou se a maioria das leituras passar para a mesma pessoa
+    const mean = res[0];
+    const okVotes = res.filter(r => r.best && r.bestD <= FACE_THRESHOLD && r.best === mean.best).length;
+    const pass = mean.best && (bestFor(lista[0]).bestD <= FACE_THRESHOLD || okVotes >= Math.ceil(lista.length / 2));
+    const d0 = +bestFor(lista[0]).bestD.toFixed(3);
+    if (!pass) { failed(); return { ok: false, distancia: d0, limite: FACE_THRESHOLD }; }
+    const best = mean.best;
     fails = 0; locked = false; currentProfileId = best.id;
-    return { ok: true, perfil: publicProfile(best), distancia: +bestD.toFixed(3) };
+    // aprende com o acesso: guarda esta leitura (luz/óculos/ângulo de hoje), até 30 por pessoa
+    if (d0 > 0.3 && d0 <= FACE_THRESHOLD) { best.descriptors = [...(best.descriptors || []), lista[0]].slice(-30); try { tools.saveConfig(); } catch (_) {} }
+    return { ok: true, perfil: publicProfile(best), distancia: d0 };
   },
   seg_cadastrar_rosto({ perfil_id, nome, descritores }) {
     requireUnlocked();
@@ -78,7 +89,7 @@ const actions = {
     const s = sec();
     let p = perfil_id ? profileById(perfil_id) : null;
     if (!p) { p = { id: 'P' + Date.now().toString(36), nome: String(nome || 'Pessoa'), apelido: '', cidade: '', notas: '', descriptors: [] }; s.profiles.push(p); }
-    p.descriptors = descritores.slice(0, 10);
+    p.descriptors = [...(p.descriptors || []), ...descritores.slice(0, 12)].slice(-30);   // soma ao cadastro anterior (mais ângulos e luzes)
     tools.saveConfig();
     return { ok: true, perfil: publicProfile(p) };
   },

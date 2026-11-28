@@ -30,6 +30,7 @@ async function ui_comando({ cmd, dados }) {
 }
 async function ui_janela({ acao }) {
   if (acao === 'mostrar') { hooks.openUI && hooks.openUI(); return { ok: true }; }
+  if (acao === 'telacheia') { const n = hooks.fullBrain ? await hooks.fullBrain() : 0; return { ok: n > 0 }; }
   const n = hooks.hideBrain ? await hooks.hideBrain() : 0;
   return { escondida: n > 0 };
 }

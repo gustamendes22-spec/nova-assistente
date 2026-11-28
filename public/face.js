@@ -14,7 +14,7 @@ function load() {
     ]);
   })();
 }
-const opts = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+const opts = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.45 });
 
 // abertura dos olhos (eye aspect ratio) para detectar piscada
 function ear(eye) {
@@ -60,7 +60,24 @@ async function scan({ video, canvas, onStatus, requireBlink = true, timeoutMs = 
         else if (closed && e > baseline * 0.85) blinked = true;
       }
       draw(canvas, video, det, blinked ? 'rgba(77,255,176,.95)' : 'rgba(123,231,255,.9)');
-      if (blinked && e > baseline * 0.85) { last = det.descriptor; break; }
+      if (blinked && e > baseline * 0.85) {
+        // depois da piscada, junta algumas leituras com os olhos abertos e tira a média (bem mais estável que uma foto só)
+        const amostras = [Array.from(det.descriptor)];
+        const t1 = Date.now();
+        while (amostras.length < 5 && Date.now() - t1 < 1800) {
+          onStatus && onStatus('Confirmando identidade…');
+          const d2 = await faceapi.detectSingleFace(video, opts()).withFaceLandmarks().withFaceDescriptor();
+          if (d2) {
+            const e2 = (ear(d2.landmarks.getLeftEye()) + ear(d2.landmarks.getRightEye())) / 2;
+            draw(canvas, video, d2, 'rgba(77,255,176,.95)');
+            if (e2 > baseline * 0.85) amostras.push(Array.from(d2.descriptor));
+          }
+        }
+        const mean = new Float32Array(128);
+        for (const a of amostras) for (let i = 0; i < 128; i++) mean[i] += a[i] / amostras.length;
+        last = mean; last.amostras = amostras;
+        break;
+      }
       onStatus && onStatus('Rosto encontrado. Agora pisque devagar.');
     }
   } finally { closeCam(); }
@@ -68,7 +85,7 @@ async function scan({ video, canvas, onStatus, requireBlink = true, timeoutMs = 
 }
 
 /** Captura várias amostras do rosto para cadastro (sem exigir piscada). */
-async function enroll({ video, canvas, onStatus, samples = 6 }) {
+async function enroll({ video, canvas, onStatus, samples = 10 }) {
   onStatus && onStatus('Carregando reconhecimento facial…');
   await load();
   await openCam(video);
@@ -78,9 +95,9 @@ async function enroll({ video, canvas, onStatus, samples = 6 }) {
     while (out.length < samples && Date.now() - t0 < 40000) {
       const det = await faceapi.detectSingleFace(video, opts()).withFaceLandmarks().withFaceDescriptor();
       draw(canvas, video, det, 'rgba(123,231,255,.9)');
-      if (det) {
+      if (det && det.detection.score >= 0.6) {
         out.push(Array.from(det.descriptor));
-        onStatus && onStatus(`Capturando ${out.length}/${samples}… mexa a cabeça devagar para os lados.`);
+        onStatus && onStatus(`Capturando ${out.length}/${samples}… vire a cabeça devagar para os lados, para cima e para baixo.`);
         await new Promise(r => setTimeout(r, 450));
       } else {
         onStatus && onStatus('Procurando seu rosto… fique de frente, com boa luz.');
