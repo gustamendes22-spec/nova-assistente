@@ -333,7 +333,7 @@
   let uB = null, bB = null, uT = '', bT = '';
   const cleanT = t => String(t || '').replace(/<\/?(ctrl\d+|noise|unk|silence|pad|music|laugh\w*|breath\w*|cough)>/gi, '').replace(/\[(noise|music|silence|inaudible)\]/gi, '');
   function liveUser(t) { t = cleanT(t); if (!t.trim() && !uT) return; clearTimeout(Live.promessaT); Live.last = Date.now(); Live.awaiting = true; uT += t;
-    if (uT.trim().split(/\s+/).length >= 3) { Live.waitSince = Date.now(); Live.waitText = uT.trim(); } if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
+    if (uT.trim().split(/\s+/).length >= 2 || uT.trim().length >= 8) { Live.waitSince = Date.now(); Live.waitText = uT.trim(); Live.tentativa = 0; } if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
     if (pendingConfirm) { const n = norm(uT); if (/\b(sim|pode|confirmo|claro|isso|manda)\b/.test(n)) pendingConfirm(true); else if (/\b(nao|cancela|deixa|para)\b/.test(n)) pendingConfirm(false); } }
   function liveBot(t) { t = cleanT(t); if (!t.trim() && !bT) return; Live.last = Date.now(); Live.awaiting = false; bT += t; if (!bB) { bB = addMsg('', 'bot'); bB.classList.add('live'); } bB.textContent = bT.trim(); logEl.scrollTop = logEl.scrollHeight; }
   function liveTurnDone() { Live.last = Date.now(); if (bT) Live.awaiting = false;
@@ -347,6 +347,15 @@
         Live.cobrou = true; Live.awaiting = true; Live.waitSince = Date.now(); Live.waitText = falado;
         send({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[Sistema: você disse que ia fazer (ou que já fez) isso, mas nenhuma ferramenta foi chamada — nada foi feito de verdade. Chame a ferramenta AGORA, sem perguntar de novo e sem avisar que vai fazer. Se não der, diga que não fez.]' }] }], turnComplete: true } });
       }, 1200);
+    }
+    // turno terminou sem a IA dizer nada (acontece no Live): reenvia o pedido em ~1,5 s em vez de deixar o usuário repetindo
+    if (uT && !bT && !Live.turnoComFerramenta && Live.on) {
+      const pedido = uT.trim(), marca = Live.saida || 0;
+      if (pedido.split(/\s+/).length >= 2 || pedido.length >= 8) setTimeout(() => {
+        if (!Live.on || (Live.saida || 0) !== marca || Live.busyTools || pendingConfirm || (Live.sources || []).length || !Live.ws || Live.ws.readyState !== 1) return;
+        Live.waitSince = Date.now(); Live.waitText = pedido; Live.awaiting = true; Live.tentativa = 1;
+        send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[O usuário disse: "${pedido}". Você não respondeu. Responda agora.]` }] }], turnComplete: true } });
+      }, 1500);
     }
     if (uT) { Live.turnoComFerramenta = false; Live.cobrou = false; }
     uB = bB = null; uT = bT = ''; }
@@ -373,7 +382,22 @@
       const aviso = setTimeout(() => { try { addMsg('⏳ ' + ((typeof ACTION_LABEL !== 'undefined' && ACTION_LABEL[name]) || name) + '…', 'sys'); } catch (_) {} }, 2500);
       try {
         Live.rodando.add(chave);
-        let r = await executeTool(name, args).finally(() => { clearTimeout(aviso); Live.rodando.delete(chave); }); logAction(name, args, r);
+        const exec = executeTool(name, args).finally(() => { clearTimeout(aviso); Live.rodando.delete(chave); });
+        // enquanto uma ação não termina, o Live fica sem responder nada; se demorar, devolve "em andamento" e avisa o resultado depois
+        const DEMORA = Symbol('demora');
+        let r = await Promise.race([exec, new Promise(ok => setTimeout(() => ok(DEMORA), 9000))]);
+        if (r === DEMORA) {
+          const rotulo = (typeof ACTION_LABEL !== 'undefined' && ACTION_LABEL[name]) || name;
+          exec.then(res => {
+            logAction(name, args, res);
+            const txt = JSON.stringify(res && typeof res === 'object' ? { ...res, __imagem: undefined } : { resultado: res }).slice(0, 1800);
+            if (Live.on && window.liveAnnounce) window.liveAnnounce(`A ação "${rotulo}" (${name}) que estava em andamento TERMINOU. Resultado: ${txt}. Conte ao usuário o resultado, curto.`);
+            else addMsg('✅ ' + rotulo + ' terminou.', 'sys');
+          }, e => { addMsg('⚠ ' + e.message, 'sys'); if (Live.on && window.liveAnnounce) window.liveAnnounce(`A ação "${rotulo}" falhou: ${e.message}`); });
+          responses.push({ id, name, response: { em_andamento: true, instrucao: 'A ação ainda está rodando. Diga em UMA frase curta que está fazendo e que avisa quando terminar. NÃO chame de novo nem diga que terminou; o resultado chega depois numa mensagem do sistema.' } });
+          continue;
+        }
+        logAction(name, args, r);
         if (r && r.__imagem) { send({ realtimeInput: { video: { mimeType: r.__imagem.mime, data: r.__imagem.data } } }); r = { ...r, __imagem: undefined, imagem: 'A imagem da tela foi enviada no vídeo agora; analise-a.' }; }
         response = (r && typeof r === 'object' && !Array.isArray(r)) ? r : { resultado: r };
       }
@@ -385,7 +409,8 @@
 
   async function onMessage(ev) {
     let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch (_) { return; }
-    { const c = m.serverContent; if (m.toolCall || (c && (c.outputTranscription || c.modelTurn || c.turnComplete || c.interrupted))) { Live.waitSince = 0; Live.retried = false; } }
+    // só conta como resposta quando a IA realmente falou/escreveu/chamou ferramenta (um turno vazio NÃO conta)
+    { const c = m.serverContent; if (m.toolCall || (c && ((c.outputTranscription && c.outputTranscription.text) || (c.modelTurn && (c.modelTurn.parts || []).length)))) { Live.waitSince = 0; Live.retried = false; Live.tentativa = 0; Live.saida = (Live.saida || 0) + 1; } }
     if (m.setupComplete) {
       Live.reconnects = 0;
       try { await startMic(); } catch (e) { addMsg('Microfone indisponível: ' + e.message, 'sys'); return liveStop(); }
@@ -486,9 +511,14 @@
   // vigia: se o Live ficar mudo depois de um pedido, reconecta e reenvia; se travar de novo, responde pelo modo normal
   setInterval(() => {
     if (!Live.on || !Live.waitSince || Live.busyTools || pendingConfirm || (Live.sources || []).length) return;
-    if (Date.now() - Live.waitSince < 15000) return;
+    if (Date.now() - Live.waitSince < 8000) return;
     const t = Live.waitText; Live.waitSince = 0;
     if (!t) return;
+    if (!Live.tentativa && Live.ws && Live.ws.readyState === 1) {
+      Live.tentativa = 1; Live.waitSince = Date.now(); Live.waitText = t; Live.awaiting = true;
+      send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[O usuário disse: "${t}". Você não respondeu. Responda agora.]` }] }], turnComplete: true } });
+      return;
+    }
     if (!Live.retried) {
       Live.retried = true; Live.retryText = t;
       addMsg('⚠ O Live não respondeu; reconectando…', 'sys');
