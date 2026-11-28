@@ -155,9 +155,30 @@ async function buscar_arquivos({ termo, pasta, extensao, max = 30 }) {
   return { encontrados: results.length, resultados: results, itens_verificados: scanned, tempo_esgotado: Date.now() >= deadline };
 }
 
+// Se o caminho exato não existir, procura o arquivo parecido (ex.: "nome (2).txt" ou o mesmo nome em outra pasta comum).
+function acharParecido(p) {
+  const ext = path.extname(p), base = norm(path.basename(p, ext)).replace(/[_\s]+/g, ' ');
+  const key = n => norm(path.basename(n, path.extname(n))).replace(/\s*\(\d+\)$/, '').replace(/[_\s]+/g, ' ');
+  const home = os.homedir();
+  const dirs = [path.dirname(p), path.join(home, 'Desktop'), path.join(home, 'OneDrive', 'Desktop'), path.join(home, 'OneDrive', 'Área de Trabalho'), path.join(home, 'Documents'), path.join(home, 'Downloads')];
+  const seen = new Set(), found = [];
+  const walk = (d, depth) => {
+    if (seen.has(d) || depth > 2) return; seen.add(d);
+    let es; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
+    for (const e of es) {
+      const full = path.join(d, e.name);
+      if (e.isFile() && key(e.name) === base && (!ext || path.extname(e.name).toLowerCase() === ext.toLowerCase())) found.push(full);
+      else if (e.isDirectory() && !/^(node_modules|\.)/.test(e.name)) walk(full, depth + 1);
+    }
+  };
+  for (const d of dirs) walk(d, 0);
+  found.sort((a, b) => { try { return fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs; } catch (_) { return 0; } });
+  return found[0];
+}
+
 async function abrir({ caminho }) {
-  const p = safe(caminho);
-  if (!fs.existsSync(p)) throw new Error(`Não encontrei ${p}.`);
+  let p = safe(caminho);
+  if (!fs.existsSync(p)) { const alt = acharParecido(p); if (alt) p = safe(alt); else throw new Error(`Não encontrei ${p}.`); }
   if (!shell) throw new Error('Abrir arquivos só funciona dentro do app.');
   const err = await shell.openPath(p);
   if (err) throw new Error(err);
@@ -294,8 +315,10 @@ async function listar_programas({ filtro } = {}) {
   return { total: names.length, programas: names.slice(0, 150) };
 }
 
+const SITE_FALLBACK = { youtube: 'https://www.youtube.com', 'you tube': 'https://www.youtube.com', netflix: 'https://www.netflix.com', gmail: 'https://mail.google.com', 'google drive': 'https://drive.google.com', drive: 'https://drive.google.com', instagram: 'https://www.instagram.com', facebook: 'https://www.facebook.com', twitter: 'https://x.com', x: 'https://x.com', chatgpt: 'https://chatgpt.com', github: 'https://github.com', linkedin: 'https://www.linkedin.com', 'prime video': 'https://www.primevideo.com', twitch: 'https://www.twitch.tv', tiktok: 'https://www.tiktok.com', 'mercado livre': 'https://www.mercadolivre.com.br', 'whatsapp web': 'https://web.whatsapp.com', 'google agenda': 'https://calendar.google.com', 'google tradutor': 'https://translate.google.com' };
 async function abrir_programa({ nome }) {
-  const q = norm(nome).replace(/^(o|a|os|as)\s+/, '').replace(/^(programa|aplicativo|app)\s+/, '');
+  const q = norm(nome).replace(/[.!?,]+$/, '').replace(/\s+(pra|para|pro)\s+(mim|gente|nos)\b.*$/, '').replace(/\s+(por favor|agora|ai|aí|rapidinho)$/g, '').trim()
+    .replace(/^(o|a|os|as)\s+/, '').replace(/^(programa|aplicativo|app)\s+/, '');
   if (!q) throw new Error('Qual programa?');
   if (BUILTIN[q]) {
     const target = BUILTIN[q];
@@ -312,6 +335,10 @@ async function abrir_programa({ nome }) {
     if (/desinstal|uninstall|readme|leia-me|help|ajuda/.test(n)) s -= 60;
     return { a, s: s - n.length * 0.05 };
   }).filter(x => x.s > 0).sort((x, y) => y.s - x.s);
+  if (!scored.length && SITE_FALLBACK[q]) {
+    if (!shell) throw new Error('Só funciona dentro do app.');
+    await shell.openExternal(SITE_FALLBACK[q]); return { aberto: q, site: SITE_FALLBACK[q] };
+  }
   if (!scored.length) {
     const sug = apps.filter(a => q.split(/\s+/).some(w => w.length > 2 && norm(a.Name).includes(w))).slice(0, 5).map(a => a.Name);
     throw new Error(`Não achei o programa "${nome}" no menu Iniciar.` + (sug.length ? ` Parecidos: ${sug.join(', ')}.` : ''));
