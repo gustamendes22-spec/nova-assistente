@@ -231,15 +231,17 @@
 
   /* ---------------- pesquisa na internet (agora ou em segundo plano) ---------------- */
   const JOBS = [];
-  async function grounded(prompt, timeoutMs) {
+  const isQuota = e => e && (e.status === 429 || /quota|exceeded|rate.?limit|resource.?exhausted/i.test(e.message || ''));
+  const ptErr = e => isQuota(e) ? new Error('A cota gratuita da sua chave do Gemini acabou por agora. Ela volta sozinha mais tarde (normalmente no dia seguinte).') : e;
+  let groundingOffUntil = +(store.get('groundOff') || 0);
+  // 1) pesquisa do próprio Google (Gemini com google_search) — 2) se a cota dela acabou, a NOVA busca sozinha (DuckDuckGo/Bing) e a IA só organiza
+  async function grounded(prompt, timeoutMs, consulta) {
     if (!cfg.key) throw new Error('Sem a chave do Gemini nas configurações.');
-    let models = [cfg.model || DEFAULTS.model], last;
-    try { models = models.concat((await listFlashModels()).filter(m => m !== models[0]).slice(0, 3)); } catch (_) {}
-    for (const m of models) {
+    if (Date.now() > groundingOffUntil) {
       for (let i = 0; i < 2; i++) {
         const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), timeoutMs);
         try {
-          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(cfg.key)}`, {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model || DEFAULTS.model)}:generateContent?key=${encodeURIComponent(cfg.key)}`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
             body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: .3, maxOutputTokens: 8192 } }) });
           const j = await r.json();
@@ -250,14 +252,41 @@
           const fontes = (c.groundingMetadata?.groundingChunks || []).map(g => g.web && g.web.title).filter(Boolean);
           return { text, fontes: [...new Set(fontes)].slice(0, 8) };
         } catch (e) {
-          last = e.name === 'AbortError' ? Object.assign(new Error('A pesquisa demorou demais.'), { status: 503 }) : e;
-          if (!isBusy(last) && !isGone(last)) throw last;
-          if (isGone(last)) break;
+          if (isQuota(e) || e.status === 400 || e.status === 403) { groundingOffUntil = Date.now() + 3 * 3600e3; store.set('groundOff', groundingOffUntil); break; }
+          if (!(e.name === 'AbortError' || isBusy(e)) || i === 1) break;
           await sleep(1500);
         } finally { clearTimeout(to); }
       }
     }
-    throw last || new Error('Não consegui pesquisar agora.');
+    if (!DESK) throw new Error('Não consegui pesquisar agora.');
+    return searchItself(prompt, consulta || prompt);
+  }
+  function queriesFrom(t) {
+    let q = norm(t).replace(/\b(nova|por favor|pra mim|para mim)\b/g, ' ')
+      .replace(/\b(pesquis\w*|procur\w*|busc\w*|ve|veja|olha)\b( (na|pela) internet| no google)?/g, ' ')
+      .replace(/\b(e )?(monta|monte|cria|crie|faz|faca|gera|gere|salva|salve|coloca|coloque)\b.*$/, ' ')
+      .replace(/\s+/g, ' ').trim();
+    if (!q) q = norm(t).slice(0, 80);
+    const out = [q];
+    if (/preco|valor|quanto custa|barato|comprar/.test(norm(t))) out.push(q.replace(/\b(os |as )?precos? (de |do |da |dos |das )?/, '') + ' preço kabum pichau terabyte mercado livre');
+    return [...new Set(out)].slice(0, 2);
+  }
+  async function searchItself(prompt, consulta) {
+    const qs = queriesFrom(consulta), seen = new Set(), docs = [];
+    for (const q of qs) {
+      let r; try { r = await sysCall('buscar_na_web', { consulta: q, paginas: 4 }); } catch (e) { if (!docs.length && q === qs[qs.length - 1]) throw e; continue; }
+      for (const x of r.resultados || []) { if (seen.has(x.url)) continue; seen.add(x.url); docs.push(x); }
+    }
+    if (!docs.length) throw new Error('Não achei nada na busca da internet.');
+    const ctx = docs.slice(0, 14).map((d, i) => `[${i + 1}] ${d.titulo}\nURL: ${d.url}\nTrecho: ${d.trecho || '-'}${d.texto ? '\nConteúdo da página: ' + d.texto.slice(0, 2200) : ''}`).join('\n\n');
+    const sys2 = 'Você organiza resultados de busca na internet. Use SOMENTE as informações dos resultados fornecidos; não invente preços, lojas nem links. Se um dado não aparecer, diga que não encontrou. Responda em português do Brasil.';
+    let parts;
+    try { parts = await geminiWithFallback(sys2, [{ role: 'user', parts: [{ text: `${prompt}\n\nRESULTADOS DA BUSCA (${new Date().toLocaleString('pt-BR')}):\n\n${ctx}` }] }], false); }
+    catch (e) { throw ptErr(e); }
+    const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+    if (!text) throw new Error('A IA não conseguiu organizar o resultado.');
+    const fontes = [...new Set(docs.slice(0, 14).map(d => { try { return new URL(d.url).hostname.replace(/^www\./, ''); } catch (_) { return ''; } }).filter(Boolean))].slice(0, 8);
+    return { text, fontes };
   }
   const hojeBR = () => new Date().toLocaleDateString('pt-BR');
   const fileName = s => String(s || 'pesquisa').normalize('NFC').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'pesquisa';
@@ -273,7 +302,7 @@
       const prompt = `Data de hoje: ${hojeBR()}. Usuário no Brasil (${cfg.city}). Pesquise na internet AGORA e faça a tarefa abaixo com informações atuais e reais.\n` +
         `Tarefa: ${a.tarefa}\n\nRegras: se envolver preços, liste produto, preço em R$, loja e link quando houver, e avise que preços mudam. Não invente dados; se não achar algo, diga.\n` +
         `Responda EXATAMENTE neste formato:\nRESUMO: (1 ou 2 frases curtas para falar em voz alta, ex.: o menor preço encontrado)\n---\n(o conteúdo completo em ${fmt}${a.salvar_arquivo ? ', pronto para salvar num arquivo' : ''})`;
-      const r = await grounded(prompt, 120000);
+      const r = await grounded(prompt, 120000, a.tarefa);
       let resumo = '', corpo = r.text;
       const m = r.text.match(/RESUMO:\s*([\s\S]*?)\n-{3,}\s*\n([\s\S]*)/i);
       if (m) { resumo = m[1].trim(); corpo = m[2].trim(); }
@@ -287,14 +316,14 @@
       window.novaExpr('conseguiu', 4000);
       window.announce(`${cfg.user ? cfg.user + ', t' : 'T'}erminei ${job.titulo === 'sua pesquisa' ? 'sua pesquisa' : 'a pesquisa sobre ' + job.titulo}. ${resumo}${salvo ? ' Salvei o arquivo ' + salvo.split(/[\\/]/).pop() + (/\\Desktop\\|Área de Trabalho/i.test(salvo) ? ' na área de trabalho.' : '.') : ''}${salvo ? ' Quer que eu abra?' : ''}`);
     } catch (e) {
-      job.fim = Date.now(); job.ok = false; job.erro = e.message;
+      e = ptErr(e); job.fim = Date.now(); job.ok = false; job.erro = e.message;
       window.novaExpr('chorando', 4000);
       addMsg(`🔎 A pesquisa “${job.titulo}” falhou: ${e.message}`, 'sys');
       window.announce(`Não consegui terminar a pesquisa ${job.titulo}. ${e.message}`);
     }
   }
   Object.assign(LOCAL_TOOLS, {
-    pesquisar_web: async a => { const r = await grounded(`Data de hoje: ${hojeBR()}. Usuário no Brasil (${cfg.city}). Pesquise na internet e responda em português, de forma objetiva e com dados atuais: ${a.pergunta}`, 60000); return { resposta: r.text.slice(0, 6000), fontes: r.fontes }; },
+    pesquisar_web: async a => { let r; try { r = await grounded(`Data de hoje: ${hojeBR()}. Usuário no Brasil (${cfg.city}). Pesquise na internet e responda em português, de forma objetiva e com dados atuais: ${a.pergunta}`, 60000, a.pergunta); } catch (e) { throw ptErr(e); } return { resposta: r.text.slice(0, 6000), fontes: r.fontes }; },
     pesquisa_em_segundo_plano: async a => {
       if (!a.tarefa) throw new Error('Diga o que pesquisar.');
       const job = { id: Date.now().toString(36), titulo: String(a.titulo || a.tarefa).slice(0, 80), inicio: Date.now() };

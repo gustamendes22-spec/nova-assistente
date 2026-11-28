@@ -134,6 +134,63 @@ async function noticias({ tema = 'geral', quantidade = 5 } = {}) {
   return { tema: FEEDS[norm(tema)] ? tema : 'geral', fonte: 'g1', noticias: items };
 }
 
+
+/* ---------------- busca na web (sem depender da cota de pesquisa do Gemini) ---------------- */
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+const ent = s => String(s || '').replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#x27;|&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;|&#160;/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/\s+/g, ' ').trim();
+async function getText(url, ms = 8000, max = 3e6) {
+  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, redirect: 'follow', headers: { 'User-Agent': UA, 'Accept-Language': 'pt-BR,pt;q=0.9', Accept: 'text/html,application/xhtml+xml' } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const t = await r.text(); return t.slice(0, max);
+  } finally { clearTimeout(to); }
+}
+function parseDDG(html) {
+  const out = [];
+  for (const blk of html.split(/(?=<a[^>]+class="result__a")/).slice(1)) {
+    const a = blk.match(/^<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/); if (!a) continue;
+    const sn = blk.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|div)>/);
+    let u = a[1].replace(/&amp;/g, '&');
+    const q = u.match(/[?&]uddg=([^&]+)/); if (q) u = decodeURIComponent(q[1]);
+    if (u.startsWith('//')) u = 'https:' + u;
+    if (!/^https?:\/\//.test(u) || /duckduckgo\.com\/y\.js|bing\.com\/aclick/.test(u)) continue;
+    out.push({ titulo: ent(a[2]), url: u, trecho: ent(sn ? sn[1] : '') });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+function parseBing(html) {
+  const out = [];
+  for (const blk of html.split(/<li class="b_algo"/).slice(1)) {
+    const a = blk.match(/<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/); if (!a) continue;
+    const p = blk.match(/<p[^>]*>([\s\S]*?)<\/p>/);
+    let u = a[1].replace(/&amp;/g, '&');
+    const enc = u.match(/[?&]u=a1([^&]+)/); if (enc) { try { u = Buffer.from(enc[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'); } catch (_) {} }
+    if (!/^https?:\/\//.test(u)) continue;
+    out.push({ titulo: ent(a[2]), url: u, trecho: ent(p ? p[1] : '') });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+function pageText(html) {
+  const title = ent((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '');
+  const metas = [...html.matchAll(/<meta[^>]+(?:name|property)="(?:description|og:description|product:price:amount|og:price:amount)"[^>]+content="([^"]*)"/gi)].map(m => ent(m[1]));
+  const prices = [...new Set((html.match(/"price"\s*:\s*"?\d+[.,]?\d*"?/g) || []).slice(0, 6))];
+  const body = ent(html.replace(/<(script|style|noscript|svg|head|nav|footer)[\s\S]*?<\/\1>/gi, ' '));
+  return [title, metas.join(' | '), prices.length ? 'Dados de preço na página: ' + prices.join(', ') : '', body].filter(Boolean).join('\n').slice(0, 5000);
+}
+async function buscar_na_web({ consulta, paginas = 4 } = {}) {
+  consulta = String(consulta || '').trim(); if (!consulta) throw new Error('Diga o que buscar.');
+  let res = [], fonte = 'duckduckgo';
+  try { res = parseDDG(await getText('https://html.duckduckgo.com/html/?kl=br-pt&q=' + encodeURIComponent(consulta))); } catch (_) {}
+  if (res.length < 3) { try { const b = parseBing(await getText('https://www.bing.com/search?setlang=pt-BR&cc=BR&q=' + encodeURIComponent(consulta))); if (b.length > res.length) { res = b; fonte = 'bing'; } } catch (_) {} }
+  if (!res.length) throw new Error('A busca na internet não respondeu agora (sem conexão ou bloqueada).');
+  const n = Math.max(0, Math.min(6, paginas | 0));
+  await Promise.all(res.slice(0, n).map(async r => { try { r.texto = pageText(await getText(r.url, 8000)); } catch (e) { r.texto = ''; } }));
+  return { consulta, fonte, resultados: res };
+}
+
 /* ---------------- estado do PC ---------------- */
 function cpuSample() { return os.cpus().map(c => c.times); }
 async function status_pc() {
@@ -176,7 +233,7 @@ async function agendar_desligamento({ minutos, acao = 'desligar' }) {
 }
 async function cancelar_desligamento() { if (!IS_WIN) throw new Error('Só no Windows.'); try { await run('shutdown', ['/a']); } catch (_) { return { aviso: 'Não havia desligamento agendado.' }; } return { cancelado: true }; }
 
-const TOOLS = { ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
+const TOOLS = { buscar_na_web, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
-module.exports = { TOOLS, setHooks, brainAlive };
+module.exports = { TOOLS, setHooks, brainAlive, _t: { parseDDG, parseBing, pageText } };
