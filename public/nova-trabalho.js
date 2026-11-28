@@ -15,18 +15,23 @@
   /* ======================= MODO TRABALHO ======================= */
   let ultimaLista = [];
   const atual = () => cfg.projetoAtual || null;
-  async function painelProjetos() {
-    const r = await sysCall('projeto_listar', {});
-    const lista = (r.projetos || []).filter(p => p.fixo || p.url).slice(0, 12);
+  const sigla = n => String(n || '?').replace(/[-_.]+/g, ' ').trim().split(/\s+|(?=[A-Z])/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
+  const cor = n => [...String(n)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  let descobrindo = null;
+  async function painelProjetos(r) {
+    r = r || await sysCall('projeto_listar', {});
+    const lista = (r.projetos || []).filter(p => p.fixo || p.url).slice(0, 16);
+    // em segundo plano: acha repositórios novos (GitHub / pasta Projetos) e as logos, e atualiza o painel
+    if (!r.novos && !descobrindo) descobrindo = sysCall('projeto_descobrir', {}).then(d => { descobrindo = null; if (window.__listaTrabalhoAberta) painelProjetos(d); }, () => { descobrindo = null; });
     ultimaLista = lista; window.__listaTrabalhoAberta = true;
     const a = atual();
     await push({ tipo: 'lista', id: 'trabalho', icone: '🛠', rotulo: '◈ MODO TRABALHO', titulo: 'Em qual projeto vamos mexer?', sub: lista.length ? 'clique num projeto ou diga o número/nome' : '',
       vazio: 'Nenhum repositório cadastrado ainda. Diga “cadastra o repositório github.com/usuario/projeto” ou use Configurar → Repositórios.',
-      itens: lista.map((p, i) => ({ n: i + 1, titulo: p.nome, ativo: a && a.nome === p.nome,
+      grade: lista.length > 3, itens: lista.map((p, i) => ({ n: i + 1, titulo: p.nome, ativo: a && a.nome === p.nome, img: p.logo || '', sigla: p.logo ? '' : sigla(p.nome), cor: cor(p.nome),
         sub: [p.descricao, (p.linguagens || []).slice(0, 3).join(' · ')].filter(Boolean).join(' — ') || (p.url || p.pasta || ''),
-        extra: p.existe ? (p.usado ? 'usado ' + quando(p.usado) : 'no PC') : 'baixa ao escolher',
+        extra: p.existe ? (p.usado ? 'usado ' + quando(p.usado) : 'no PC') : (p.auto === 'github' ? 'no GitHub · baixa ao escolher' : 'baixa ao escolher'),
         cmd: 'trabalhar', dados: { nome: p.nome } })),
-      rodape: a ? `atual: ${a.nome}` : `${lista.length} repositório${lista.length === 1 ? '' : 's'}`,
+      rodape: (a ? `atual: ${a.nome}` : `${lista.length} repositório${lista.length === 1 ? '' : 's'}`) + (r.novos ? '' : ' · procurando mais…'),
       botoes: a ? [{ rotulo: 'Sair do modo trabalho', cmd: 'sair_trabalho' }] : [] });
     return lista;
   }
@@ -47,13 +52,14 @@
     try { r = await sysCall('projeto_abrir_trabalho', { nome: alvo }); }
     catch (e) { await painelProjetos(); throw e; }
     window.__listaTrabalhoAberta = false;
+    if (cfg.trabalhoAbrirEditor !== false) sysCall('projeto_abrir_editor', { pasta: r.pasta }).then(x => addMsg(`🛠 ${r.projeto} aberto no ${x.aberto_no}.`, 'sys')).catch(() => {});
     cfg.projetoAtual = { nome: r.projeto, pasta: r.pasta, url: r.url, desde: Date.now() }; saveCfg();
     const commits = Array.isArray(r.ultimos_commits) ? r.ultimos_commits : [];
     await push({ tipo: 'lista', id: 'trabalho', icone: '🛠', rotulo: '◈ MODO TRABALHO · PROJETO ATUAL', titulo: r.projeto,
       sub: [r.branch && 'branch ' + r.branch, r.alterados != null && (r.alterados ? r.alterados + ' arquivo(s) alterado(s)' : 'sem alterações pendentes'), r.a_receber ? r.a_receber + ' commit(s) novos no GitHub' : '', r.a_enviar ? r.a_enviar + ' commit(s) para enviar' : ''].filter(Boolean).join(' · '),
       itens: [{ n: '📁', titulo: r.pasta, sub: [(r.linguagens || []).slice(0, 4).join(' · '), (r.frameworks || []).join(', ')].filter(Boolean).join(' — '), botoes: [{ rotulo: 'VS Code', cmd: 'abrir_vscode' }, { rotulo: 'Pasta', cmd: 'abrir_pasta_projeto' }] },
         ...commits.slice(0, 3).map(c => ({ n: '•', titulo: c.mensagem, sub: `${c.autor || ''} · ${c.data ? quando(c.data) : ''} · ${c.hash || ''}` }))],
-      rodape: r.baixou ? 'baixado agora para Documentos\\Projetos' : 'o que vamos fazer?', botoes: [{ rotulo: 'Trocar projeto', cmd: 'trocar_projeto' }, { rotulo: 'Sair', cmd: 'sair_trabalho' }], duracao: 3 * 60000 });
+      rodape: r.baixou ? 'baixado agora para Documentos\\Projetos' : 'o que vamos fazer?', botoes: [...(r.a_receber && !r.alterados ? [{ rotulo: `⟳ Atualizar (${r.a_receber} novo${r.a_receber > 1 ? 's' : ''})`, cmd: 'atualizar_projeto' }] : []), { rotulo: 'Trocar projeto', cmd: 'trocar_projeto' }, { rotulo: 'Sair', cmd: 'sair_trabalho' }], duracao: 3 * 60000 });
     return r;
   }
   LOCAL_TOOLS.trabalhar_no_projeto = async a => {
@@ -82,6 +88,7 @@
 
   // cliques no painel
   H.trabalhar = d => { escolher(d && d.nome).then(r => fala(`Projeto ${r.projeto} aberto${r.branch ? ', branch ' + r.branch : ''}${r.alterados ? `, com ${r.alterados} arquivo${r.alterados > 1 ? 's' : ''} alterado${r.alterados > 1 ? 's' : ''}` : ''}. O que vamos fazer?`), e => addMsg('⚠ ' + e.message, 'sys')); };
+  H.atualizar_projeto = () => { const a = atual(); if (a) sysCall('projeto_atualizar', { pasta: a.pasta }).then(() => { addMsg(`⟳ ${a.nome} atualizado com o GitHub.`, 'sys'); escolher(a.nome).catch(() => {}); }, e => addMsg('⚠ ' + e.message, 'sys')); };
   H.trocar_projeto = () => painelProjetos().catch(e => addMsg('⚠ ' + e.message, 'sys'));
   H.sair_trabalho = () => LOCAL_TOOLS.sair_modo_trabalho().then(r => addMsg('🛠 Modo trabalho encerrado' + (r.projeto ? ' (' + r.projeto + ')' : '') + '.', 'sys'));
   H.abrir_vscode = () => { const a = atual(); if (a) sysCall('projeto_abrir_editor', { pasta: a.pasta }).then(r => addMsg(`🛠 ${a.nome} aberto no ${r.aberto_no}.`, 'sys'), e => addMsg('⚠ ' + e.message, 'sys')); };
@@ -175,7 +182,8 @@
     </div>
     <div style="margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:12px">
       <b style="font-family:Orbitron;font-size:12px;letter-spacing:.15em;color:var(--c,#5fe6ff)">REPOSITÓRIOS (MODO TRABALHO)</b>
-      <p class="sub" style="margin:8px 0 0;font-size:12px">Diga “vamos trabalhar” e escolha um destes. Não baixa nada agora: só quando você escolher o projeto.</p>
+      <p class="sub" style="margin:8px 0 0;font-size:12px">Diga “vamos trabalhar” e escolha um destes. A NOVA também acha sozinha os projetos da pasta Documentos\\Projetos e os seus repositórios públicos do GitHub. Não baixa nada até você escolher.</p>
+      <div class="check"><input type="checkbox" id="cfgTrabEditor"><span>Ao escolher um projeto, abrir no VS Code automaticamente</span></div>
       <div id="repLista" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
       <label>Link do GitHub (ou usuario/projeto) ou pasta do PC</label>
       <input id="repNovo" placeholder="github.com/gustamendes22-spec/autoloja">
@@ -211,6 +219,7 @@
     catch (e) { $$('repMsg').textContent = '⚠ ' + e.message; }
     repFill();
   };
-  const bs = document.getElementById('btnSettings'); if (bs) bs.addEventListener('click', () => { gmFill(); repFill(); });
+  $$('cfgTrabEditor').onchange = () => { cfg.trabalhoAbrirEditor = $$('cfgTrabEditor').checked; saveCfg(); };
+  const bs = document.getElementById('btnSettings'); if (bs) bs.addEventListener('click', () => { gmFill(); repFill(); $$('cfgTrabEditor').checked = cfg.trabalhoAbrirEditor !== false; });
   gmFill(); repFill();
 })();

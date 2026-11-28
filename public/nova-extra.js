@@ -307,7 +307,7 @@
     const mute = Live.micCtx.createGain(); mute.gain.value = 0;
     src.connect(node); node.connect(mute); mute.connect(Live.micCtx.destination);
     let chunks = [], n = 0;
-    const gate = Live.gate = { piso: 0.004, aberto: false, ate: 0, antes: [] };
+    const gate = Live.gate = { piso: 0.002, aberto: false, ate: 0, antes: [], abriu: 0 };
     const envia = pcm => send({ realtimeInput: { audio: { data: b64FromBytes(new Uint8Array(pcm.buffer)), mimeType: 'audio/pcm;rate=16000' } } });
     node.port.onmessage = e => {
       chunks.push(e.data); n += e.data.length;
@@ -319,24 +319,24 @@
       if (nivel === 'desligado') return envia(pcm);
       // portão de ruído: só passa som bem acima do ruído de fundo (TV, ventilador, teclado); o resto vira silêncio
       const rms = Math.sqrt(soma / pcm.length), agora = Date.now();
-      const falandoNova = (Live.sources || []).length > 0;
-      const lim = Math.max(gate.piso * (nivel === 'forte' ? 5 : 3.2), nivel === 'forte' ? 0.028 : 0.014);
+      const falandoNova = falandoAgora();
+      // limite: acima do ruído de fundo, mas nunca alto demais (antes a voz baixa podia ser "aprendida" como ruído e o microfone ficava surdo)
+      const lim = Math.min(nivel === 'forte' ? 0.03 : 0.016, Math.max(gate.piso * (nivel === 'forte' ? 4 : 2.5), nivel === 'forte' ? 0.012 : 0.005));
       if (rms > lim * 1.6) Live.altoEm = agora;
       if (falandoNova && !Live.cortado) {   // ela falando: outras vozes não interrompem (só o nome dela / "espera", pelo reconhecedor local)
         gate.aberto = false; gate.antes.push(pcm); if (gate.antes.length > 3) gate.antes.shift();
         return envia(new Int16Array(pcm.length));
       }
-      if (rms > lim) { if (!gate.aberto) { gate.aberto = true; gate.antes.forEach(envia); } gate.ate = agora + (nivel === 'forte' ? 600 : 800); }
+      if (rms > lim) { if (!gate.aberto) { gate.aberto = true; gate.abriu = Date.now(); gate.antes.forEach(envia); } gate.ate = agora + (nivel === 'forte' ? 600 : 800); }
       else if (gate.aberto && agora > gate.ate) gate.aberto = false;
       // ruído de fundo: acompanha devagar quando ninguém fala
-      if (!gate.aberto) gate.piso = rms < gate.piso ? gate.piso * 0.7 + rms * 0.3 : gate.piso * 0.98 + rms * 0.02;
+      if (!gate.aberto && !falandoNova) gate.piso = Math.min(nivel === 'forte' ? 0.008 : 0.005, rms < gate.piso ? gate.piso * 0.7 + rms * 0.3 : gate.piso * 0.995 + rms * 0.005);
       gate.antes.push(pcm); if (gate.antes.length > 3) gate.antes.shift();   // ~300 ms antes, para não cortar o começo da fala
       Live.nivelMic = rms; Live.portaoAberto = gate.aberto;
       envia(gate.aberto ? pcm : new Int16Array(pcm.length));
     };
     Live.playCtx = new AudioContext({ sampleRate: 24000 });
     Live.nextT = 0; Live.sources = []; Live.cortado = false;
-    iniciarInterrupcao();
   }
   // interromper a NOVA só com o nome dela ou "para/espera/chega" (outras pessoas falando não cortam a explicação)
   function iniciarInterrupcao() {
@@ -347,23 +347,33 @@
     const CORTA = new RegExp(`\\b(${nome}|pare|para ai|espera|espere|chega|silencio|cala a boca|perai|pera ai|stop)\\b`);
     const r = new SR(); r.lang = 'pt-BR'; r.continuous = true; r.interimResults = true;
     r.onresult = ev => {
-      if (!(Live.sources || []).length) return;
+      if (!falandoAgora()) return;
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         // só o começo da frase (ela mesma falando gera frases longas) e com voz forte perto do microfone
         const ini = norm(ev.results[i][0].transcript).split(' ').slice(0, 3).join(' ');
         if (CORTA.test(ini) && Date.now() - (Live.altoEm || 0) < 1500) { interromperNova(); break; }
       }
     };
-    r.onend = () => { if (Live.on && Live.interr === r) setTimeout(() => { try { r.start(); } catch (_) {} }, 250); };
+    r.onend = () => { if (Live.on && Live.interr === r) setTimeout(() => { if (Live.on && Live.interr === r) { try { r.start(); } catch (_) {} } }, 250); };
     r.onerror = () => {};
     Live.interr = r; try { r.start(); } catch (_) {}
   }
   function pararInterrupcao() { const r = Live.interr; Live.interr = null; if (r) { r.onend = null; try { r.abort(); } catch (_) {} } }
   function interromperNova() {
-    Live.cortado = true; stopPlayback();
+    Live.cortado = true; clearTimeout(Live.cortadoT); Live.cortadoT = setTimeout(() => { Live.cortado = false; }, 6000);   // nunca fica mudo por mais que isso
+    stopPlayback();
     if (Live.gate) { Live.gate.aberto = true; Live.gate.ate = Date.now() + 1500; (Live.gate.antes || []).forEach(p => send({ realtimeInput: { audio: { data: b64FromBytes(new Uint8Array(p.buffer)), mimeType: 'audio/pcm;rate=16000' } } })); }
   }
   window.novaInterromper = interromperNova;
+  function falandoAgora() {
+    const c = Live.playCtx; if (!c) return false;
+    if (c.state === 'suspended') { try { c.resume(); } catch (_) {} }
+    const f = (Live.sources || []).length > 0 && (Live.nextT || 0) > c.currentTime + 0.02;
+    if (!f) { Live.falandoDesde = 0; if ((Live.sources || []).length && c.currentTime > (Live.nextT || 0) + 1) Live.sources = []; return false; }
+    if (!Live.falandoDesde) Live.falandoDesde = Date.now();
+    return Date.now() - Live.falandoDesde < 60000;   // segurança: nunca "falando" por mais de 1 min seguido
+  }
+  window.novaFalandoAgora = falandoAgora;
   function play(b64) {
     if (Live.cortado) return;   // foi interrompida: descarta o resto da fala desta vez
     const ctx = Live.playCtx; if (!ctx) return;
@@ -374,9 +384,10 @@
     Live.nextT = Math.max(ctx.currentTime + 0.02, Live.nextT);
     src.start(Live.nextT); Live.nextT += buf.duration;
     Live.sources.push(src); Live.last = Date.now(); setState('speaking');
-    src.onended = () => { Live.sources = Live.sources.filter(x => x !== src); if (!Live.sources.length && Live.on) setState('listening', 'Ao vivo'); };
+    if (!Live.interr) iniciarInterrupcao();
+    src.onended = () => { Live.sources = Live.sources.filter(x => x !== src); if (!Live.sources.length) { if (Live.on) setState('listening', 'Ao vivo'); setTimeout(() => { if (!(Live.sources || []).length) pararInterrupcao(); }, 700); } };
   }
-  function stopPlayback() { (Live.sources || []).forEach(s => { try { s.stop(); } catch (_) {} }); Live.sources = []; Live.nextT = 0; if (Live.on) setState('listening', 'Ao vivo'); }
+  function stopPlayback() { (Live.sources || []).forEach(s => { try { s.stop(); } catch (_) {} }); Live.sources = []; Live.nextT = 0; pararInterrupcao(); if (Live.on) setState('listening', 'Ao vivo'); }
 
   // transcrições na tela
   let uB = null, bB = null, uT = '', bT = '';
@@ -403,7 +414,7 @@
     if (uT && !bT && !Live.turnoComFerramenta && Live.on && falouComNova(uT)) {
       const pedido = uT.trim(), marca = Live.saida || 0;
       if (pedido.split(/\s+/).length >= 2 || pedido.length >= 8) setTimeout(() => {
-        if (!Live.on || (Live.saida || 0) !== marca || Live.busyTools || pendingConfirm || (Live.sources || []).length || !Live.ws || Live.ws.readyState !== 1) return;
+        if (!Live.on || (Live.saida || 0) !== marca || Live.busyTools || pendingConfirm || falandoAgora() || !Live.ws || Live.ws.readyState !== 1) return;
         Live.waitSince = Date.now(); Live.waitText = pedido; Live.awaiting = true; Live.tentativa = 1;
         send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[O usuário disse: "${pedido}". Você não respondeu. Responda agora.]` }] }], turnComplete: true } });
       }, 1500);
@@ -490,7 +501,7 @@
     if (sc) {
       if (sc.interrupted) { stopPlayback(); liveTurnDone(); }
       if (sc.interrupted || sc.turnComplete) Live.cortado = false;
-      if (sc.inputTranscription && sc.inputTranscription.text) liveUser(sc.inputTranscription.text);
+      if (sc.inputTranscription && sc.inputTranscription.text) { Live.cortado = false; liveUser(sc.inputTranscription.text); }
       if (sc.outputTranscription && sc.outputTranscription.text) liveBot(sc.outputTranscription.text);
       for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) play(p.inlineData.data);
       if (sc.turnComplete) liveTurnDone();
@@ -521,7 +532,7 @@
       tools: [{ functionDeclarations: TOOL_DECLS }],
       inputAudioTranscription: {}, outputAudioTranscription: {},
       ...(filtroNivel() === 'forte' && !Live.semProativo ? { proactivity: { proactiveAudio: true } } : {}),   // ignora conversa que não é com ela
-      ...(filtroNivel() !== 'desligado' && !Live.semVadCfg ? { realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', prefixPaddingMs: filtroNivel() === 'forte' ? 400 : 250, silenceDurationMs: 700 } } } : {}),
+      ...(filtroNivel() !== 'desligado' && !Live.semVadCfg ? { realtimeInputConfig: { automaticActivityDetection: filtroNivel() === 'forte' ? { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', prefixPaddingMs: 300, silenceDurationMs: 700 } : { silenceDurationMs: 700 } } } : {}),
       contextWindowCompression: { slidingWindow: {} },
     } });
     ws.onmessage = onMessage;
@@ -569,7 +580,7 @@
   };
   // vigia: se o Live ficar mudo depois de um pedido, reconecta e reenvia; se travar de novo, responde pelo modo normal
   setInterval(() => {
-    if (!Live.on || !Live.waitSince || Live.busyTools || pendingConfirm || (Live.sources || []).length) return;
+    if (!Live.on || !Live.waitSince || Live.busyTools || pendingConfirm || falandoAgora()) return;
     if (Date.now() - Live.waitSince < 8000) return;
     const t = Live.waitText; Live.waitSince = 0;
     if (!t || !falouComNova(t)) return;
@@ -598,7 +609,7 @@
   }
   setInterval(() => {
     if (!Live.on || !Live.auto) return;
-    if ((Live.sources || []).length || pendingConfirm || Live.busyTools) { Live.last = Date.now(); return; }
+    if (falandoAgora() || pendingConfirm || Live.busyTools) { Live.last = Date.now(); return; }
     // o usuário falou e a resposta ainda não veio, ou a conexão está se refazendo: espera mais um pouco
     if ((Live.awaiting || !Live.ws || Live.ws.readyState !== 1) && Date.now() - (Live.last || 0) < 60e3) return;
     const limite = (Live.bye ? 3 : (Number(cfg.liveSilencio) || 25)) * 1000;

@@ -210,6 +210,21 @@
   }
   setTimeout(autoListen, 2500);
   setInterval(autoListen, 20000); // depois de desbloquear, ou se algo desligou a escuta
+  // vigia da escuta do nome: religa se o reconhecimento parou sozinho, se ficou "pausado" depois de uma fala que já acabou,
+  // ou se o modo ao vivo caiu sem desligar (aí a NOVA não ouvia mais nada)
+  let parado = 0, pausado = 0;
+  setInterval(() => {
+    if (typeof rec === 'undefined' || !rec || window.NovaLocked || cfg.ouvirSempre === false) return;
+    if (window.Live && Live.on) {
+      if (Live.auto && (!Live.ws || Live.ws.readyState !== 1)) { Live.mortoDesde = Live.mortoDesde || Date.now(); if (Date.now() - Live.mortoDesde > 20000) { Live.mortoDesde = 0; try { window.liveStop(); } catch (_) {} addMsg(`⚠ O modo ao vivo caiu; voltei a esperar “${cfg.name}”.`, 'sys'); setTimeout(autoListen, 400); } }
+      else Live.mortoDesde = 0;
+      return;
+    }
+    if (!continuous) { autoListen(); return; }
+    const falando = state === 'speaking' || speechSynthesis.speaking || (typeof pttActive !== 'undefined' && pttActive);
+    if (recPaused && !falando) { if (++pausado >= 3) { pausado = 0; recPaused = false; try { rec.start(); } catch (_) {} } } else pausado = 0;
+    if (!recActive && !recPaused && !falando) { if (++parado >= 2) { parado = 0; try { rec.start(); } catch (_) {} } } else parado = 0;
+  }, 3000);
   if (DESK) {
     const b = document.createElement('button'); b.id = 'btnHide'; b.textContent = '⤒ Só o entalhe'; b.title = 'Esconde esta janela; a NOVA continua no topo da tela, ouvindo';
     b.onclick = () => sysCall('ui_janela', { acao: 'esconder' }).then(r => { if (!r.escondida) addMsg('Não consegui esconder a janela.', 'sys'); }).catch(e => addMsg(e.message, 'sys'));

@@ -213,6 +213,14 @@
   .lista .bts { display:flex; gap:6px; flex:none; } .lista .bts span, .lista .lf span { cursor:pointer; padding:6px 11px; border-radius:14px; border:1px solid rgba(110,225,255,.5); background:rgba(3,12,32,.6); font-size:12.5px; white-space:nowrap; }
   .lista .bts span:hover, .lista .lf span:hover { background:rgba(56,214,255,.3); }
   .lista .lf { display:flex; gap:8px; justify-content:space-between; align-items:center; padding:10px 14px 12px; border-top:1px solid rgba(110,225,255,.2); font-size:12.5px; opacity:.9; }
+  .lista .it .lg { position:relative; width:46px; height:46px; flex:none; border-radius:12px; display:grid; place-items:center; background:rgba(235,246,255,.92); border:1px solid rgba(110,225,255,.55); box-shadow:0 0 14px rgba(56,214,255,.25); }
+  .lista .it .lg img { max-width:36px; max-height:36px; object-fit:contain; }
+  .lista .it .lg.sg { background:linear-gradient(135deg, hsl(var(--h) 75% 45%), hsl(calc(var(--h) + 40) 70% 30%)); color:#fff; font-weight:800; font-size:16px; letter-spacing:.02em; }
+  .lista .it .lg i { position:absolute; right:-6px; bottom:-6px; min-width:20px; height:20px; padding:0 4px; box-sizing:border-box; border-radius:10px; display:grid; place-items:center; font-style:normal; font-size:11px; font-weight:800; background:var(--c); color:#021; }
+  .lista.grade .lb { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); }
+  .lista.grade .it { flex-direction:column; text-align:center; gap:8px; padding:14px 10px 12px; }
+  .lista.grade .it .lg { width:64px; height:64px; border-radius:16px; } .lista.grade .it .lg img { max-width:50px; max-height:50px; }
+  .lista.grade .it .tx b { white-space:normal; } .lista.grade .it .ex { text-align:center; }
   .lista .vazio { padding:18px; text-align:center; opacity:.8; font-size:14px; }
   /* holograma 3D */
   .holo3d { position:fixed; left:0; right:0; margin:auto; top:7vh; width:min(760px,52vw); height:80vh; padding:0 !important; pointer-events:auto; overflow:hidden;
@@ -457,12 +465,13 @@ function listaFechar() { const l = listaAtual; if (!l) return; listaAtual = null
 function renderLista(it) {
   if (it.tipo === 'lista_fechar') { if (!it.id || (listaAtual && listaAtual.id === it.id) || it.todas) listaFechar(); return; }
   if (!listaAtual || listaAtual.id !== it.id) { if (listaAtual) { clearTimeout(listaAtual.timer); listaAtual.el.remove(); } const el = document.createElement('div'); el.className = 'card lista'; document.body.appendChild(el); listaAtual = { id: it.id, el }; }
+  listaAtual.el.classList.toggle('grade', !!it.grade);
   const el = listaAtual.el, cmd = (c, d) => c && call('ui_comando', { cmd: c, dados: d || null }).catch(() => {});
   const itens = it.itens || [];
   el.innerHTML = `${corners}<div class="lh"><div class="ic">${esc(it.icone || '◈')}</div><div class="tt"><div class="lbl">${esc(it.rotulo || '◈ NOVA')}</div><b>${esc(it.titulo || '')}</b><small>${esc(it.sub || '')}</small></div><span class="fechar" title="Fechar">✕</span></div>
     <div class="lb">${it.carregando ? `<div class="vazio"><div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;${esc(it.carregando === true ? 'carregando…' : it.carregando)}</div></div>`
       : itens.length ? itens.map((x, i) => `<div class="it ${x.cmd ? 'cl' : ''} ${x.ativo ? 'ativo' : ''} ${x.novo ? 'novo' : ''}" data-i="${i}" style="animation-delay:${(i * 0.04).toFixed(2)}s">
-        <span class="n">${esc(x.n != null ? x.n : i + 1)}</span><div class="tx"><b>${esc(x.titulo || '')}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</div>
+        ${x.img ? `<span class="lg"><img src="${esc(x.img)}" alt=""><i>${esc(x.n != null ? x.n : i + 1)}</i></span>` : x.sigla ? `<span class="lg sg" style="--h:${+x.cor || 200}">${esc(x.sigla)}<i>${esc(x.n != null ? x.n : i + 1)}</i></span>` : `<span class="n">${esc(x.n != null ? x.n : i + 1)}</span>`}<div class="tx"><b>${esc(x.titulo || '')}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</div>
         ${x.extra ? `<div class="ex">${esc(x.extra)}</div>` : ''}${(x.botoes || []).length ? `<div class="bts">${x.botoes.map((b, k) => `<span data-b="${k}">${esc(b.rotulo)}</span>`).join('')}</div>` : ''}</div>`).join('')
       : `<div class="vazio">${esc(it.vazio || 'Nada por aqui.')}</div>`}</div>
     ${it.rodape || (it.botoes || []).length ? `<div class="lf"><span style="cursor:default;border:0;background:none;padding:0;opacity:.75">${esc(it.rodape || '')}</span><div class="bts">${(it.botoes || []).map((b, k) => `<span data-g="${k}">${esc(b.rotulo)}</span>`).join('')}</div></div>` : ''}`;

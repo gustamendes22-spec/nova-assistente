@@ -384,3 +384,25 @@ test('WhatsApp: lê as notificações do Windows (inclusive as ainda no -wal) e 
   w._t.setLer({ db: fs.readFileSync(path.join(F, 'wpn.db')), wal: null });
   assert.equal((await w.TOOLS.whatsapp_mensagens({ horas: 24 * 365 * 10 })).mensagens.length, 1, 'sem o -wal só vê a antiga');
 });
+
+test('modo trabalho automático: escolhe a logo certa e não traz de volta o que foi tirado da lista', async () => {
+  const { melhorLogo } = dev._t;
+  assert.equal(melhorLogo(['node_modules/x/logo.png', 'public/favicon.ico', 'public/logo.svg', 'docs/logo.png']), 'public/logo.svg');
+  assert.equal(melhorLogo(['assets/icon-512.png', 'README.md']), 'assets/icon-512.png');
+  assert.equal(melhorLogo(['src/index.js']), null);
+  const proj = path.join(ROOT, 'proj-logo');
+  fs.mkdirSync(path.join(proj, 'public'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'public', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const c = await dev.TOOLS.projeto_cadastrar({ pasta: proj });
+  const d = await dev.TOOLS.projeto_descobrir({ github: false });
+  const p = d.projetos.find(x => x.nome === c.projeto.nome);
+  assert.match(p.logo, /^data:image\/svg\+xml;base64,/);
+  // achado automaticamente e removido: fica oculto (não reaparece na próxima busca)
+  const reg = JSON.parse(fs.readFileSync(path.join(TMP, 'projetos.json'), 'utf8'));
+  reg.autoachado = { nome: 'autoachado', url: 'https://github.com/fulano/autoachado', fixo: true, auto: 'github' };
+  fs.writeFileSync(path.join(TMP, 'projetos.json'), JSON.stringify(reg));
+  await dev.TOOLS.projeto_remover({ nome: 'autoachado' });
+  assert.ok(!(await dev.TOOLS.projeto_listar()).projetos.some(x => x.nome === 'autoachado'));
+  await dev.TOOLS.projeto_cadastrar({ url: 'fulano/autoachado' });
+  assert.ok((await dev.TOOLS.projeto_listar()).projetos.some(x => x.nome === 'autoachado'), 'cadastrar de novo traz de volta');
+});

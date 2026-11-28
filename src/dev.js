@@ -255,7 +255,7 @@ async function git_publicar({ pasta, mensagem, previa = false, autorizacao }) {
 async function projeto_listar() {
   const reg = readReg();
   // cadastrados (fixos) primeiro, depois os usados mais recentemente
-  return { projetos: Object.values(reg).sort((a, b) => (!!b.fixo - !!a.fixo) || (b.usado || b.atualizado || '').localeCompare(a.usado || a.atualizado || '')).map(x => ({ ...x, existe: !!x.pasta && fs.existsSync(x.pasta) })) };
+  return { projetos: Object.values(reg).filter(x => !x.oculto).sort((a, b) => (!!b.fixo - !!a.fixo) || (b.usado || b.atualizado || '').localeCompare(a.usado || a.atualizado || '')).map(x => ({ ...x, existe: !!x.pasta && fs.existsSync(x.pasta) })) };
 }
 /* ---------------- modo trabalho: lista de repositórios cadastrados ---------------- */
 async function remoteDe(dir) { const o = await git(dir, ['remote', 'get-url', 'origin']); return o.code === 0 ? o.out.trim().replace(/^(https?:\/\/)[^@/]+@/, '$1') : ''; }
@@ -282,9 +282,92 @@ async function projeto_cadastrar({ url, pasta, nome, descricao } = {}) {
   const achar = r => Object.keys(r).find(k => (item.url && r[k].url && r[k].url.toLowerCase() === item.url.toLowerCase()) || (item.pasta && r[k].pasta === item.pasta && r[k].fixo));
   const igual = achar(antes);
   const key = Object.keys(atual).find(k => (item.url && atual[k].url && atual[k].url.toLowerCase() === item.url.toLowerCase()) || (item.pasta && atual[k].pasta === item.pasta)) || item.nome.toLowerCase();
-  atual[key] = { ...(atual[key] || {}), ...item, nome: (atual[key] && atual[key].nome) || item.nome, descricao: descricao ? String(descricao).slice(0, 200) : ((atual[key] || {}).descricao || ''), fixo: true, atualizado: (atual[key] || {}).atualizado || new Date().toISOString() };
+  atual[key] = { ...(atual[key] || {}), ...item, nome: (atual[key] && atual[key].nome) || item.nome, descricao: descricao ? String(descricao).slice(0, 200) : ((atual[key] || {}).descricao || ''), fixo: true, oculto: false, atualizado: (atual[key] || {}).atualizado || new Date().toISOString() };
   writeReg(atual);
   return { cadastrado: true, ja_existia: !!igual, projeto: atual[key], total: Object.values(atual).filter(x => x.fixo).length };
+}
+/* ---------------- modo trabalho automático: acha os repositórios sozinho e as logos ---------------- */
+const LOGO_RX = /(^|\/)(logo|icon|icone|ícone|favicon|app-?icon|apple-touch-icon|logo192|logo512)[\w.-]*\.(png|svg|ico|jpe?g|webp)$/i;
+const MIME = { png: 'image/png', svg: 'image/svg+xml', ico: 'image/x-icon', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+function melhorLogo(caminhos) {
+  const nota = c => { const n = c.toLowerCase(); let p = 0;
+    if (/(^|\/)logo[^/]*$/.test(n)) p += 6; if (/(^|\/)(app-?)?ic(o|on|one)[^/]*$/.test(n)) p += 5; if (/favicon/.test(n)) p += 3; if (/apple-touch|logo512|logo192|512|256/.test(n)) p += 2;
+    if (/\.svg$/.test(n)) p += 2; if (/\.png$/.test(n)) p += 1; if (/\.ico$/.test(n)) p -= 1;
+    if (/^(public|static|assets|build|resources|src\/assets|app\/static)\//.test(n)) p += 2;
+    if (/node_modules|vendor|test|exemplo|example|docs?\//.test(n)) p -= 8; return p - n.split('/').length * 0.3; };
+  return caminhos.filter(c => LOGO_RX.test(c)).sort((a, b) => nota(b) - nota(a))[0] || null;
+}
+async function logoLocal(dir) {
+  const { files } = await walk(dir, { maxFiles: 4000, deadline: Date.now() + 2500 });
+  const c = melhorLogo(files.map(f => f.split(path.sep).join('/'))); if (!c) return '';
+  const f = path.join(dir, c); const st = await fsp.stat(f).catch(() => null); if (!st || st.size > 200000) return '';
+  return `data:${MIME[path.extname(f).slice(1).toLowerCase()] || 'image/png'};base64,${(await fsp.readFile(f)).toString('base64')}`;
+}
+async function logoGithub(url) {
+  const m = String(url || '').match(/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?$/i); if (!m) return '';
+  const t = await ghJson(`https://api.github.com/repos/${m[1]}/${m[2]}/git/trees/HEAD?recursive=1`, 8000);
+  const c = melhorLogo((t.tree || []).filter(x => x.type === 'blob' && (x.size || 0) <= 200000).map(x => x.path)); if (!c) return '';
+  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 8000);
+  try { const r = await fetch(`https://raw.githubusercontent.com/${m[1]}/${m[2]}/HEAD/${c.split('/').map(encodeURIComponent).join('/')}`, { signal: ctrl.signal }); if (!r.ok) return '';
+    const b = Buffer.from(await r.arrayBuffer()); return b.length <= 200000 ? `data:${MIME[c.split('.').pop().toLowerCase()] || 'image/png'};base64,${b.toString('base64')}` : ''; }
+  finally { clearTimeout(to); }
+}
+let ghCache = { t: 0, donos: '', lista: [] };
+async function reposGithub(donos) {
+  const k = donos.join(','); if (ghCache.donos === k && Date.now() - ghCache.t < 3600e3) return ghCache.lista;
+  const lista = [];
+  for (const d of donos.slice(0, 3)) {
+    try { const r = await ghJson(`https://api.github.com/users/${encodeURIComponent(d)}/repos?per_page=100&sort=pushed`, 10000);
+      for (const x of r || []) if (!x.fork && !x.archived) lista.push({ nome: x.name, url: x.html_url, descricao: x.description || '', atualizado: x.pushed_at, linguagens: x.language ? [x.language] : [] }); } catch (_) {}
+  }
+  ghCache = { t: Date.now(), donos: k, lista }; return lista;
+}
+// junta: cadastrados + pastas com git em Documentos\Projetos + repositórios públicos do(s) seu(s) usuário(s) do GitHub. Busca as logos (guardadas por 7 dias).
+async function projeto_descobrir({ github = true, logos = true } = {}) {
+  const reg = readReg();
+  const achou = { local: 0, github: 0 };
+  // 1) pastas em Documentos\Projetos que são repositórios git
+  let base = null; try { base = path.join(tools.resolvePath('documentos'), 'Projetos'); } catch (_) {}
+  if (base && fs.existsSync(base)) {
+    for (const e of await fsp.readdir(base, { withFileTypes: true }).catch(() => [])) {
+      if (!e.isDirectory() || !fs.existsSync(path.join(base, e.name, '.git'))) continue;
+      const dir = path.join(base, e.name);
+      if (Object.values(reg).some(x => x.pasta === dir)) continue;
+      let url = ''; try { url = parseRepoUrl(await remoteDe(dir)).url.replace(/\.git$/, ''); } catch (_) {}
+      const dup = url && Object.keys(reg).find(k => (reg[k].url || '').toLowerCase() === url.toLowerCase());
+      if (dup) { if (!reg[dup].pasta) reg[dup].pasta = dir; continue; }
+      reg[e.name.toLowerCase()] = { nome: e.name, pasta: dir, url, fixo: true, auto: 'pasta', atualizado: new Date().toISOString() }; achou.local++;
+    }
+  }
+  // 2) repositórios do GitHub dos donos que já aparecem nos seus projetos
+  if (github) {
+    const donos = [...new Set(Object.values(reg).map(x => (String(x.url || '').match(/github\.com\/([\w.-]+)\//i) || [])[1]).filter(Boolean))];
+    for (const r of await reposGithub(donos)) {
+      const k = Object.keys(reg).find(x => (reg[x].url || '').toLowerCase() === r.url.toLowerCase());
+      if (k) { if (!reg[k].descricao && r.descricao) reg[k].descricao = r.descricao; if (!(reg[k].linguagens || []).length) reg[k].linguagens = r.linguagens; continue; }
+      const key = reg[r.nome.toLowerCase()] ? r.nome.toLowerCase() + '-gh' : r.nome.toLowerCase();
+      reg[key] = { nome: r.nome, url: r.url, descricao: r.descricao, linguagens: r.linguagens, fixo: true, auto: 'github', atualizado: r.atualizado }; achou.github++;
+    }
+  }
+  // 3) logos (local primeiro; senão pelo GitHub)
+  if (logos) {
+    const fila = Object.keys(reg).filter(k => reg[k].fixo && !reg[k].oculto && (reg[k].logo === undefined || Date.now() - (reg[k].logoTs || 0) > 7 * 864e5));
+    await Promise.all(fila.slice(0, 16).map(async k => {
+      let l = ''; try { if (reg[k].pasta && fs.existsSync(reg[k].pasta)) l = await logoLocal(reg[k].pasta); if (!l && reg[k].url) l = await logoGithub(reg[k].url); } catch (_) {}
+      reg[k].logo = l; reg[k].logoTs = Date.now();
+    }));
+  }
+  writeReg(reg);
+  return { ...(await projeto_listar()), novos: achou };
+}
+// atualiza o projeto com o GitHub (só se não houver alterações locais; nunca sobrescreve nada)
+async function projeto_atualizar({ pasta } = {}) {
+  const dir = projectDir(pasta);
+  const st = await git(dir, ['status', '--porcelain']);
+  if (st.out.trim()) throw new Error('Há alterações locais não salvas no git; não vou atualizar para não misturar. Faça commit ou guarde antes.');
+  const r = await git(dir, ['pull', '--ff-only'], 60000);
+  if (r.code !== 0) throw new Error('Não deu para atualizar só avançando (o histórico divergiu): ' + (r.err || r.out).trim().slice(0, 200));
+  return { atualizado: true, saida: r.out.trim().slice(0, 400) };
 }
 // abre a pasta do projeto no VS Code (se não tiver o VS Code, abre no Explorador)
 async function projeto_abrir_editor({ pasta } = {}) {
@@ -301,7 +384,7 @@ async function projeto_remover({ nome } = {}) {
   const reg = readReg(), k = String(nome || '').toLowerCase().trim();
   const key = reg[k] ? k : Object.keys(reg).find(x => x.includes(k) || (reg[x].url || '').toLowerCase().endsWith('/' + k));
   if (!k || !key) throw new Error('Não achei esse projeto na lista.');
-  const it = reg[key]; delete reg[key]; writeReg(reg);
+  const it = reg[key]; if (it.auto) reg[key] = { ...it, oculto: true, fixo: false }; else delete reg[key]; writeReg(reg);
   return { removido: it.nome, aviso: 'Só tirei da lista; nenhum arquivo foi apagado.' };
 }
 // escolhe o projeto para trabalhar: garante a cópia no PC (baixa se precisar) e devolve um resumo do estado
@@ -316,6 +399,7 @@ async function projeto_abrir_trabalho({ nome } = {}) {
     const r2 = readReg(); r2[key] = { ...r2[key], ...it, pasta: c.pasta }; writeReg(r2); it = r2[key];
   }
   const r3 = readReg(); r3[key] = { ...r3[key], usado: new Date().toISOString() }; writeReg(r3);
+  if (it.url) await git(it.pasta, ['fetch', '--quiet', 'origin'], 15000).catch(() => null);
   const st = await git_status({ pasta: it.pasta }).catch(() => null);
   const lg = await git_log({ pasta: it.pasta, quantidade: 3 }).catch(() => null);
   return { projeto: it.nome, pasta: it.pasta, url: it.url || '', baixou, linguagens: it.linguagens || [], frameworks: it.frameworks || [], comando_teste: it.comando_teste || '',
@@ -602,6 +686,6 @@ async function repositorio_ler({ url, pasta } = {}) {
   }
 }
 
-const TOOLS = { repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
+const TOOLS = { repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, projeto_descobrir, projeto_atualizar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
   terminal_executar, projeto_testar, dev_agentes };
-module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl, escolherArquivos, arvoreResumo } };
+module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl, escolherArquivos, arvoreResumo, melhorLogo } };
