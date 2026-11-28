@@ -204,6 +204,8 @@
     if (r && r.estado === 'sem-foco' && n < 3 && my === fullTry) ensureFull(n + 1);   // só tenta de novo se o F11 nem foi enviado
   }
   window.novaEnsureFull = ensureFull;
+  const syncPref = () => { if (DESK) sysCall('ui_janela', { acao: 'pref_telacheia', valor: !!cfg.bootTelaCheia }).catch(() => {}); };
+  syncPref();
   const bf = document.createElement('button'); bf.id = 'btnFull'; bf.textContent = '⛶ Tela cheia'; bf.title = 'Tela cheia (F11)';
   bf.onclick = () => { if (DESK && !document.fullscreenElement) sysCall('ui_janela', { acao: 'telacheia', alternar: true }).catch(() => goFull()); else goFull(); };
   const bs = $('btnSettings'); if (bs) bs.parentNode.insertBefore(bf, bs);
@@ -233,5 +235,5 @@
   if (anchor) anchor.parentNode.insertBefore(box, anchor);
   $('btnSettings').addEventListener('click', () => { $('cfgBoot').value = cfg.boot || 'sempre'; $('cfgBootFull').checked = !!cfg.bootTelaCheia; $('cfgBootSom').checked = cfg.bootSom !== false; });
   $('cfgBootTest').onclick = () => { $('settings').classList.remove('open'); play(true); };
-  $('cfgSave').addEventListener('click', () => { cfg.boot = $('cfgBoot').value; cfg.bootTelaCheia = $('cfgBootFull').checked; cfg.bootSom = $('cfgBootSom').checked; saveCfg(); });
+  $('cfgSave').addEventListener('click', () => { cfg.boot = $('cfgBoot').value; cfg.bootTelaCheia = $('cfgBootFull').checked; cfg.bootSom = $('cfgBootSom').checked; saveCfg(); syncPref(); if (cfg.bootTelaCheia) ensureFull(); });
 })();

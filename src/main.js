@@ -174,8 +174,10 @@ function spawnBrain(hidden) {
   if (Date.now() < spawningUntil) return true;
   spawningUntil = Date.now() + 20000;
   const profile = path.join(app.getPath('userData'), 'janela');
+  const full = !hidden && tools.getConfig().telaCheia === true;
   const args = [`--app=${srv.url}${hidden ? '?fundo=1' : ''}`, `--user-data-dir=${profile}`, ...BROWSER_FLAGS,
-    ...(hidden ? ['--window-position=-32000,-32000', '--window-size=1000,700'] : ['--window-size=1400,860'])];
+    '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',   // canal local só para a NOVA controlar a própria janela (tela cheia)
+    ...(hidden ? ['--window-position=-32000,-32000', '--window-size=1000,700'] : ['--window-size=1400,860']), ...(full ? ['--start-fullscreen'] : [])];
   const child = spawn(browser, args, { detached: true, stdio: 'ignore' });
   child.on('error', e => log('erro ao abrir navegador: ' + e.message));
   child.unref();
@@ -191,10 +193,42 @@ function wakeBrain() {
   if (!srv || extras.brainAlive()) return;
   if (!spawnBrain(true)) openUI();
 }
-async function fullBrain(alternar) { const o = await winctlOut(alternar ? 'f11t' : 'f11'); return { n: +((o.match(/N=(\d+)/) || [])[1] || 0), estado: (o.match(/F11=([a-z-]+)/) || [])[1] || '' }; }
+// tela cheia pelo próprio navegador (sem simular tecla): Browser.setWindowBounds via canal de depuração local
+function cdpFullscreen(on = true) {
+  return new Promise(res => {
+    let ws, done = false, id = 0; const pend = {};
+    const end = v => { if (done) return; done = true; try { ws && ws.close(); } catch (_) {} res(v); };
+    setTimeout(() => end(false), 6000);
+    try {
+      const f = fs.readFileSync(path.join(app.getPath('userData'), 'janela', 'DevToolsActivePort'), 'utf8').split(/\r?\n/);
+      const port = +f[0], wpath = f[1]; if (!port || !wpath) return end(false);
+      ws = new WebSocket(`ws://127.0.0.1:${port}${wpath}`);
+      const call = (method, params = {}) => new Promise((ok, ko) => { const i = ++id; pend[i] = { ok, ko }; ws.send(JSON.stringify({ id: i, method, params })); });
+      ws.onmessage = ev => { try { const m = JSON.parse(ev.data); const p = pend[m.id]; if (p) { delete pend[m.id]; m.error ? p.ko(new Error(m.error.message)) : p.ok(m.result); } } catch (_) {} };
+      ws.onerror = () => end(false);
+      ws.onopen = async () => {
+        try {
+          const { targetInfos } = await call('Target.getTargets');
+          const t = targetInfos.find(x => x.type === 'page' && srv && x.url.startsWith(srv.url)) || targetInfos.find(x => x.type === 'page');
+          if (!t) return end(false);
+          const { windowId, bounds } = await call('Browser.getWindowForTarget', { targetId: t.targetId });
+          const want = on ? 'fullscreen' : 'normal';
+          if (bounds.windowState !== want) {
+            if (bounds.windowState === 'minimized' || (on && bounds.windowState !== 'normal')) await call('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+            await call('Browser.setWindowBounds', { windowId, bounds: { windowState: want } });
+          }
+          end(true);
+        } catch (e) { log('tela cheia (cdp): ' + e.message); end(false); }
+      };
+    } catch (_) { end(false); }
+  });
+}
+async function fullBrain(alternar) {
+  if (!alternar && await cdpFullscreen(true)) return { n: 1, estado: 'ok' }; const o = await winctlOut(alternar ? 'f11t' : 'f11'); return { n: +((o.match(/N=(\d+)/) || [])[1] || 0), estado: (o.match(/F11=([a-z-]+)/) || [])[1] || '' }; }
 async function hideBrain() { try { await extras.TOOLS.ui_comando({ cmd: 'preboot' }); } catch (_) {} return winctl('hide'); }
 async function openUI() {
   if (!srv) return;
+  if (tools.getConfig().telaCheia === true) setTimeout(() => { if (extras.brainAlive()) cdpFullscreen(true); }, 700);
   hideLoopId++; // cancela o "esconder" de uma abertura em segundo plano
   if (extras.brainAlive() || Date.now() < spawningUntil) {
     if (extras.brainAlive()) { try { await extras.TOOLS.ui_comando({ cmd: 'boot' }); } catch (_) {} }   // tela de inicialização
