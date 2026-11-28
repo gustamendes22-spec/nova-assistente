@@ -1,0 +1,121 @@
+/* NOVA — popups do HUD: mostra na tela o que a NOVA está fazendo e imagens do que ela pesquisa.
+   Os popups aparecem numa janela transparente no canto direito, por cima de tudo (mesmo com a NOVA escondida). */
+(function () {
+  if (typeof executeTool !== 'function' || typeof sysCall !== 'function') return;
+  const on = () => cfg.popups !== false;
+  const imgsOn = () => cfg.imagensPesquisa !== false;
+  const push = p => sysCall('hud_popup', p).catch(() => null);
+
+  // ferramentas internas que não viram popup
+  const SKIP = /^(ui_|entalhe_|hud_|atividade_agora$|sugestao_vista$|rotina_por_frase$|pesquisas_status$|telegram_status$|memoria_buscar$|memoria_listar$|buscar_imagens$|status_pc$|spotify_tocando$|claude_status$|saude$|rotinas_analisar$|ia_local$)/;
+  const ICON = { abrir_programa: '🚀', abrir_site: '🌐', abrir: '📂', mostrar_no_explorador: '📂', listar_pasta: '📂', buscar_arquivos: '🔎', criar_pasta: '📁',
+    mover: '➜', mover_varios: '🗂️', copiar: '⧉', renomear: '✏️', enviar_para_lixeira: '🗑️', ler_arquivo_texto: '📄', escrever_arquivo_texto: '💾', criar_pdf: '📑',
+    instalar_programa: '⬇️', desinstalar_programa: '🧹', procurar_programa_instalavel: '🔎', criar_lembrete: '⏰', criar_timer: '⏱️', obter_clima: '🌦️',
+    spotify_tocar: '🎵', spotify_controle: '🎛️', spotify_abrir: '🎵', controlar_midia: '🎛️', ver_tela: '👁️', clicar_na_tela: '🖱️', claude_programar: '🧑‍💻',
+    memoria_salvar: '🧠', memoria_apagar: '🧠', pesquisar_web: '🛰️', pesquisa_em_segundo_plano: '🛰️', mostrar_imagens: '🖼️', noticias: '📰', cotacao: '💹',
+    rotina_criar: '⚙️', rotina_executar: '⚙️', telegram_enviar: '📱', telegram_enviar_arquivo: '📱', gerar_relatorio: '🩺', info_sistema: '💻', espaco_em_disco: '💽',
+    modo_foco: '🎯', despertar: '🌅', gerar_senha: '🔐', sortear: '🎲', desligar_pc: '⏻', fechar_programa: '✖️' };
+  const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
+  const cut = (s, n = 90) => { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  function titulo(name) {
+    const l = (typeof ACTION_LABEL !== 'undefined' && ACTION_LABEL[name]) || name.replace(/_/g, ' ');
+    return l.charAt(0).toUpperCase() + l.slice(1);
+  }
+  function detalhe(name, a) {
+    a = a || {};
+    switch (name) {
+      case 'abrir_programa': return a.nome;
+      case 'abrir_site': return String(a.url || '').replace(/^https?:\/\/(www\.)?/, '');
+      case 'pesquisar_web': return a.pergunta;
+      case 'pesquisa_em_segundo_plano': return a.titulo || a.tarefa;
+      case 'mostrar_imagens': return a.consulta;
+      case 'spotify_tocar': return a.busca || a.nome || (a.o_que === 'curtidas' ? 'Músicas curtidas' : a.o_que);
+      case 'escrever_arquivo_texto': case 'ler_arquivo_texto': case 'abrir': case 'enviar_para_lixeira': case 'criar_pasta': case 'listar_pasta': return base(a.caminho) || a.caminho;
+      case 'mover': case 'copiar': return `${base(a.origem)} → ${base(a.destino) || a.destino}`;
+      case 'renomear': return `${base(a.caminho)} → ${a.novo_nome}`;
+      case 'criar_timer': return a.rotulo || (a.minutos ? a.minutos + ' min' : '');
+      case 'criar_lembrete': return a.texto || a.titulo;
+      case 'buscar_arquivos': return a.termo || a.extensao;
+      case 'obter_clima': return a.cidade || cfg.city;
+      case 'instalar_programa': case 'desinstalar_programa': case 'procurar_programa_instalavel': return a.nome || a.id || a.busca;
+      case 'claude_programar': return a.tarefa || a.pedido;
+      case 'memoria_salvar': return a.fato || a.texto;
+      default: { const v = Object.values(a).find(x => typeof x === 'string' && x.trim()); return v || ''; }
+    }
+  }
+  function resumo(name, a, r) {
+    if (!r || typeof r !== 'object') return '';
+    if (r.aviso) return r.aviso;
+    if (name === 'abrir_programa' && r.aberto) return r.site ? `${r.aberto} (site)` : r.aberto;
+    if (name === 'spotify_tocar') return r.tocando ? 'Tocando ' + r.tocando : 'Aberto no Spotify';
+    if (name === 'escrever_arquivo_texto' && (r.salvo || r.caminho)) return r.salvo || r.caminho;
+    if (name === 'buscar_arquivos') return `${r.encontrados ?? 0} resultado(s)`;
+    if (name === 'pesquisar_web' && r.fontes) return `${(r.fontes || []).length || 'várias'} fonte(s) consultada(s)`;
+    if (name === 'pesquisa_em_segundo_plano') return 'Rodando em segundo plano — eu aviso quando terminar';
+    if (r.salvo) return r.salvo;
+    return '';
+  }
+
+  // palavras que atrapalham a busca de imagens
+  const STOP = new Set('o a os as um uma uns umas de do da dos das no na nos nas em para pra pro por com sem e ou que qual quais quanto quantos quanta custa custam preco precos preço preços valor valores hoje atual atuais agora melhor melhores mais menos me mim mostra mostre ver veja imagem imagens foto fotos pesquisa pesquise pesquisar procura procure busca buscar sobre como onde quando quem lista loja lojas comparar compara compare monta montar arquivo txt bloco notas area área trabalho salva salvar e é está esta isso esse essa'.split(' '));
+  function imgQuery(t) {
+    const words = String(t || '').replace(/[“”"'?!.,:;()]/g, ' ').split(/\s+/).filter(Boolean);
+    const keep = words.filter(w => !STOP.has(w.toLowerCase()) && !/^\d{4}$/.test(w));
+    return (keep.length ? keep : words).slice(0, 6).join(' ');
+  }
+  let lastGal = { q: '', t: 0 };
+  async function galeria(consulta, n) {
+    const q = imgQuery(consulta); if (!q) return null;
+    if (q === lastGal.q && Date.now() - lastGal.t < 15000) return null;
+    lastGal = { q, t: Date.now() };
+    const id = 'img' + Date.now().toString(36);
+    await push({ id, tipo: 'imagens', consulta: q, carregando: true });
+    let r = null; try { r = await sysCall('buscar_imagens', { consulta: q, quantidade: n || 6 }); } catch (_) {}
+    await push({ id, tipo: 'imagens', consulta: q, fonte: r && r.fonte, imagens: (r && r.imagens) || [] });
+    return r;
+  }
+  window.novaGaleria = galeria;
+
+  // ferramenta para a IA mostrar imagens quando o usuário pedir ("me mostra fotos de…")
+  LOCAL_TOOLS.mostrar_imagens = async a => {
+    const r = await galeria(a.consulta, a.quantidade);
+    if (!r) return { mostrando: imgQuery(a.consulta) };
+    return { mostrando: r.consulta, quantidade: (r.imagens || []).length, aviso: (r.imagens || []).length ? undefined : 'Não encontrei imagens.' };
+  };
+  TOOL_DECLS.push({ name: 'mostrar_imagens', description: 'Mostra na tela um painel com imagens de algo (produto, lugar, animal, pessoa pública, objeto...). Use quando o usuário pedir para ver/mostrar fotos ou imagens, ou disser "como é", "me mostra".', parameters: { type: 'OBJECT', properties: { consulta: { type: 'STRING', description: 'O que buscar, curto, ex.: "SSD NVMe Kingston NV2"' }, quantidade: { type: 'NUMBER' } }, required: ['consulta'] } });
+  ACTION_LABEL.mostrar_imagens = 'Mostrando imagens';
+
+  let depth = 0, seq = 0;
+  async function comPopup(name, args, fn) {
+    if (!on() || SKIP.test(name)) return fn();
+    const id = 'a' + (++seq) + Date.now().toString(36);
+    push({ id, tipo: 'acao', icone: ICON[name] || '⚙️', titulo: titulo(name), detalhe: cut(detalhe(name, args)), estado: 'rodando' });
+    try {
+      const r = await fn();
+      const cancel = r && r.cancelado;
+      push({ id, tipo: 'acao', icone: ICON[name] || '⚙️', titulo: titulo(name), detalhe: cut(cancel ? 'Cancelado' : (resumo(name, args, r) || detalhe(name, args))), estado: cancel ? 'erro' : 'ok' });
+      return r;
+    } catch (e) {
+      push({ id, tipo: 'acao', icone: ICON[name] || '⚙️', titulo: titulo(name), detalhe: cut(e.message, 120), estado: 'erro' });
+      throw e;
+    }
+  }
+
+  const _exec = executeTool;
+  executeTool = async function (name, args) {
+    if (imgsOn() && (name === 'pesquisar_web' || name === 'pesquisa_em_segundo_plano')) {
+      const a = args || {}; galeria(a.pergunta || a.titulo || a.tarefa).catch(() => {});
+    }
+    depth++;
+    try { return await comPopup(name, args, () => _exec(name, args)); }
+    finally { depth--; }
+  };
+
+  // atalhos que não passam pela IA (ex.: "abre o Excel") também ganham popup
+  const VIS = /^(abrir_programa|abrir_site|abrir|spotify_abrir|controlar_midia|spotify_controle|criar_timer)$/;
+  const _sys = sysCall;
+  sysCall = function (name, args) {
+    if (depth === 0 && VIS.test(name)) { depth++; return comPopup(name, args, () => _sys(name, args)).finally(() => depth--); }
+    return _sys(name, args);
+  };
+})();

@@ -9,7 +9,7 @@ const tools = require('./tools');
 
 const PORT = 47811; // fixo: as configurações da interface ficam salvas por endereço
 const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
-let tray = null, srv = null, fallbackWin = null, notchWin = null, notchHidden = false, fsHidden = false;
+let tray = null, srv = null, fallbackWin = null, notchWin = null, hudWin = null, notchHidden = false, fsHidden = false;
 const extras = require('./extras');
 
 /* ---------------- entalhe no topo da tela ---------------- */
@@ -33,6 +33,28 @@ function createNotch() {
   notchWin.once('ready-to-show', () => { if (!notchHidden && !fsHidden) notchWin.showInactive(); });
   notchWin.on('closed', () => { notchWin = null; });
 }
+
+/* ---------------- popups do HUD (ações e imagens), por cima de tudo, no canto direito ---------------- */
+function hudBounds() {
+  const { screen } = require('electron');
+  const wa = screen.getPrimaryDisplay().workArea;
+  const w = 440; return { x: wa.x + wa.width - w - 12, y: wa.y + 70, width: w, height: Math.max(300, wa.height - 90) };
+}
+function createHud() {
+  if (!srv || (hudWin && !hudWin.isDestroyed())) return;
+  hudWin = new BrowserWindow({ ...hudBounds(), frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+    fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, focusable: false, show: false, backgroundColor: '#00000000',
+    webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  hudWin.setAlwaysOnTop(true, 'floating');
+  hudWin.setVisibleOnAllWorkspaces(true);
+  hudWin.setIgnoreMouseEvents(true, { forward: true });
+  hudWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  hudWin.loadURL(srv.url + 'hud-popups.html');
+  hudWin.once('ready-to-show', () => { if (!fsHidden) hudWin.showInactive(); });
+  hudWin.on('closed', () => { hudWin = null; });
+}
+function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) hudWin.showInactive(); }
+function hudMouse(capturar) { if (hudWin && !hudWin.isDestroyed()) { if (capturar) hudWin.setIgnoreMouseEvents(false); else hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
 function notchSize(big) { if (notchWin && !notchWin.isDestroyed()) notchWin.setBounds(notchBounds(big)); }
 function notchShow(show) {
   notchHidden = !show;
@@ -66,6 +88,7 @@ while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$f
     if (fs2 !== fsHidden) {
       fsHidden = fs2;
       if (notchWin && !notchWin.isDestroyed() && !notchHidden) { if (fsHidden) notchWin.hide(); else notchWin.showInactive(); }
+      if (hudWin && !hudWin.isDestroyed()) { if (fsHidden) hudWin.hide(); else hudWin.showInactive(); }
     }
   });
   child.on('error', () => {});
@@ -262,7 +285,7 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+N', openUI);
   globalShortcut.register('Control+Alt+Space', () => extras.TOOLS.ui_comando({ cmd: 'ouvir' }));
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
-  extras.setHooks({ openUI, wakeBrain, hideBrain, notchSize, notchShow, isFullscreen: () => fsHidden });
+  extras.setHooks({ openUI, wakeBrain, hideBrain, notchSize, notchShow, hudShow, hudMouse, isFullscreen: () => fsHidden });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');
   activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));
@@ -271,7 +294,7 @@ app.whenReady().then(async () => {
   telegram.setHooks({ notify });
   telegram.start();
   app.on('will-quit', () => activity.stop());
-  createNotch();
+  createNotch(); createHud();
   watchFullscreen();
 
   // Com o entalhe ligado, a NOVA começa escondida, só com a telinha no topo (ouvindo "Nova …").

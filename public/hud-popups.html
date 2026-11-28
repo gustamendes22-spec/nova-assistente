@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>NOVA HUD</title>
+<style>
+  :root { --c:#38d6ff; --c2:#7b6cff; --ok:#3dffa8; --bad:#ff5470; --bg:rgba(4,14,34,.82); }
+  html,body { margin:0; height:100%; background:transparent; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; color:#e8f6ff; user-select:none; }
+  #stack { position:absolute; top:0; right:0; width:420px; display:flex; flex-direction:column; gap:10px; align-items:flex-end; }
+  .card { position:relative; width:100%; box-sizing:border-box; background:var(--bg); border:1px solid rgba(56,214,255,.35);
+    border-radius:14px; padding:12px 14px; backdrop-filter:blur(10px); box-shadow:0 0 24px rgba(56,214,255,.18), inset 0 0 30px rgba(56,214,255,.06);
+    animation:in .45s cubic-bezier(.2,.9,.3,1.2) both; overflow:hidden; }
+  .card.out { animation:out .35s ease forwards; }
+  @keyframes in { from { opacity:0; transform:translateX(60px) scale(.96); filter:blur(4px); } to { opacity:1; transform:none; filter:none; } }
+  @keyframes out { to { opacity:0; transform:translateX(50px); height:0; padding:0; margin:0; border-width:0; } }
+  .card::before { content:''; position:absolute; inset:0; background:repeating-linear-gradient(0deg, rgba(56,214,255,.05) 0 1px, transparent 1px 3px); pointer-events:none; }
+  .corner { position:absolute; width:12px; height:12px; border-color:var(--c); border-style:solid; opacity:.9; }
+  .tl { top:5px; left:5px; border-width:2px 0 0 2px; } .tr { top:5px; right:5px; border-width:2px 2px 0 0; }
+  .bl { bottom:5px; left:5px; border-width:0 0 2px 2px; } .br { bottom:5px; right:5px; border-width:0 2px 2px 0; }
+
+  /* ação */
+  .acao { display:flex; gap:12px; align-items:center; }
+  .ring { flex:none; width:42px; height:42px; border-radius:50%; display:grid; place-items:center; font-size:20px; position:relative;
+    background:radial-gradient(circle, rgba(56,214,255,.25), transparent 70%); }
+  .ring::after { content:''; position:absolute; inset:0; border-radius:50%; border:2px solid transparent; border-top-color:var(--c); border-right-color:var(--c2); animation:spin 1s linear infinite; }
+  .ok .ring::after { animation:none; border-color:var(--ok); } .erro .ring::after { animation:none; border-color:var(--bad); }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .txt { min-width:0; flex:1; }
+  .lbl { font-size:10px; letter-spacing:.22em; color:var(--c); text-transform:uppercase; opacity:.9; }
+  .ok .lbl { color:var(--ok); } .erro .lbl { color:var(--bad); }
+  .tit { font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+  .det { font-size:12px; opacity:.75; margin-top:2px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; word-break:break-word; }
+  .bar { position:absolute; left:0; bottom:0; height:2px; width:100%; background:rgba(56,214,255,.12); }
+  .bar i { position:absolute; top:0; height:100%; width:35%; background:linear-gradient(90deg, transparent, var(--c), transparent); animation:scan 1.1s linear infinite; }
+  .ok .bar i { animation:none; width:100%; left:0; background:var(--ok); opacity:.6; } .erro .bar i { animation:none; width:100%; left:0; background:var(--bad); }
+  @keyframes scan { from { left:-35%; } to { left:100%; } }
+
+  /* imagens */
+  .gal .head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:9px; }
+  .gal .q { font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .x { cursor:pointer; opacity:.6; font-size:16px; padding:0 4px; } .x:hover { opacity:1; color:var(--c); }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:7px; }
+  .grid.n1 { grid-template-columns:1fr; } .grid.n2, .grid.n4 { grid-template-columns:repeat(2, 1fr); }
+  .tile { position:relative; aspect-ratio:1/1; border-radius:8px; overflow:hidden; cursor:pointer; background:rgba(56,214,255,.07);
+    border:1px solid rgba(56,214,255,.25); opacity:0; animation:tile .6s ease forwards; }
+  .grid.n1 .tile { aspect-ratio:16/10; }
+  @keyframes tile { from { opacity:0; transform:scale(.85); filter:blur(6px) saturate(0) brightness(2); } to { opacity:1; transform:none; filter:none; } }
+  .tile img { width:100%; height:100%; object-fit:cover; display:block; transition:transform .3s; }
+  .tile::after { content:''; position:absolute; left:0; right:0; height:30%; top:-30%; background:linear-gradient(180deg, transparent, rgba(56,214,255,.45), transparent);
+    animation:sweep 1.2s ease-out .2s 1 both; pointer-events:none; }
+  @keyframes sweep { to { top:110%; } }
+  .tile:hover { border-color:var(--c); box-shadow:0 0 14px rgba(56,214,255,.6); }
+  .tile:hover img { transform:scale(1.08); }
+  .tile .cap { position:absolute; left:0; right:0; bottom:0; padding:14px 6px 4px; font-size:10px; background:linear-gradient(transparent, rgba(0,0,0,.85));
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:0; transition:opacity .2s; }
+  .tile:hover .cap { opacity:1; }
+  .tile.bad { display:none; }
+  .foot { font-size:10px; opacity:.55; margin-top:7px; letter-spacing:.08em; }
+  .loading { display:flex; gap:6px; align-items:center; font-size:12px; opacity:.8; padding:6px 0; }
+  .dot { width:6px; height:6px; border-radius:50%; background:var(--c); animation:blink 1s infinite; } .dot:nth-child(2){animation-delay:.2s} .dot:nth-child(3){animation-delay:.4s}
+  @keyframes blink { 50% { opacity:.2; } }
+</style>
+</head>
+<body>
+<div id="stack"></div>
+<script>
+const stack = document.getElementById('stack');
+const cards = new Map();   // id -> { el, timer }
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+async function call(name, args) {
+  const r = await fetch('/api/tool', { method:'POST', headers:{ 'Content-Type':'application/json', 'x-nova-token':window.NOVA_TOKEN }, body:JSON.stringify({ name, args:args || {} }) });
+  return r.json();
+}
+let capt = false;
+function capture(on) { if (on === capt) return; capt = on; call('ui_hud_mouse', { capturar: on }).catch(() => {}); }
+const corners = '<i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>';
+
+function remove(id) {
+  const c = cards.get(id); if (!c) return;
+  cards.delete(id); clearTimeout(c.timer);
+  c.el.classList.add('out'); setTimeout(() => { c.el.remove(); if (!stack.children.length) capture(false); }, 380);
+}
+function schedule(id, ms) {
+  const c = cards.get(id); if (!c) return;
+  clearTimeout(c.timer); c.ms = ms;
+  c.timer = setTimeout(() => { if (c.hover) schedule(id, 2500); else remove(id); }, ms);
+}
+function mk(id, cls) {
+  const el = document.createElement('div'); el.className = 'card ' + cls;
+  el.addEventListener('mouseenter', () => { const c = cards.get(id); if (c) c.hover = true; capture(true); });
+  el.addEventListener('mouseleave', () => { const c = cards.get(id); if (c) c.hover = false; capture(false); });
+  cards.set(id, { el });
+  return el;
+}
+
+function renderAcao(it) {
+  let c = cards.get(it.id), el;
+  if (!c) {
+    el = mk(it.id, 'acao-card');
+    if (it.tipo === 'acao') stack.appendChild(el); else stack.prepend(el);
+    while ([...cards.values()].filter(x => x.el.classList.contains('acao-card')).length > 5) {
+      const oldest = [...cards.entries()].find(([, v]) => v.el.classList.contains('acao-card'));
+      if (!oldest) break; remove(oldest[0]);
+    }
+  } else el = c.el;
+  const estado = it.estado || 'rodando';
+  el.classList.remove('ok', 'erro', 'rodando'); el.classList.add(estado);
+  const lbl = estado === 'ok' ? 'NOVA · CONCLUÍDO' : estado === 'erro' ? 'NOVA · FALHOU' : 'NOVA · EXECUTANDO';
+  el.innerHTML = `${corners}<div class="acao"><div class="ring">${esc(it.icone || '⚙️')}</div>
+    <div class="txt"><div class="lbl">${lbl}</div><div class="tit">${esc(it.titulo || '')}</div>${it.detalhe ? `<div class="det">${esc(it.detalhe)}</div>` : ''}</div></div><div class="bar"><i></i></div>`;
+  schedule(it.id, estado === 'rodando' ? 60000 : (estado === 'erro' ? 9000 : 5000));
+}
+
+function renderImagens(it) {
+  let c = cards.get(it.id), el;
+  if (!c) { el = mk(it.id, 'gal'); stack.prepend(el); } else el = c.el;
+  const imgs = (it.imagens || []).slice(0, 9);
+  const head = `${corners}<div class="head"><div style="min-width:0"><div class="lbl">◈ VISUALIZAÇÃO</div><div class="q">${esc(it.consulta || '')}</div></div><span class="x" title="Fechar">✕</span></div>`;
+  if (it.carregando) {
+    el.innerHTML = head + `<div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;buscando imagens…</div>`;
+  } else if (!imgs.length) {
+    el.innerHTML = head + `<div class="loading">Não encontrei imagens para isso.</div>`;
+  } else {
+    const n = imgs.length, cls = n === 1 ? 'n1' : n === 2 ? 'n2' : n === 4 ? 'n4' : '';
+    el.innerHTML = head + `<div class="grid ${cls}">` + imgs.map((im, i) =>
+      `<div class="tile" style="animation-delay:${(i * 0.09).toFixed(2)}s" data-url="${esc(im.pagina || im.imagem)}" title="${esc(im.titulo)}">
+         <img src="${esc(im.thumb)}" referrerpolicy="no-referrer" loading="eager"><div class="cap">${esc(im.titulo)}</div></div>`).join('') +
+      `</div><div class="foot">${n} imagens · ${esc(it.fonte || 'web')} · clique para abrir a página</div>`;
+    el.querySelectorAll('.tile img').forEach(img => img.addEventListener('error', () => img.parentElement.classList.add('bad')));
+    el.querySelectorAll('.tile').forEach(t => t.addEventListener('click', () => { const u = t.dataset.url; if (u) window.open(u, '_blank'); }));
+  }
+  el.querySelector('.x').addEventListener('click', () => remove(it.id));
+  schedule(it.id, it.carregando ? 20000 : 40000);
+}
+
+function handle(it) {
+  if (it.tipo === 'fechar') return remove(it.alvo);
+  if (it.tipo === 'imagens') return renderImagens(it);
+  return renderAcao(it);
+}
+async function poll() {
+  try { const r = await call('ui_hud'); (r.result && r.result.itens || r.itens || []).forEach(handle); } catch (_) {}
+  setTimeout(poll, 350);
+}
+poll();
+window.__hudTest = handle;
+</script>
+</body>
+</html>

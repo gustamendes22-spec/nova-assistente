@@ -4,7 +4,7 @@
    sysCall, executeTool, processInput, buildSystemPrompt, TOOL_DECLS, LOCAL_TOOLS, CONFIRM, ACTION_LABEL, DESK, beep, norm, weatherText). */
 (function () {
   const $ = id => document.getElementById(id);
-  const DEF = { ouvirSempre: true, liveChamado: true, liveSilencio: 25, personalidade: 'padrao', soExecutar: false, despertar: true, despertarMusica: 'curtidas', despertarPlaylist: '', aguaLembrete: true, aguaMeta: 8, visual: 'orbe', corRobo: '#38d6ff' };
+  const DEF = { ouvirSempre: true, liveChamado: true, liveSilencio: 25, popups: true, imagensPesquisa: true, personalidade: 'padrao', soExecutar: false, despertar: true, despertarMusica: 'curtidas', despertarPlaylist: '', aguaLembrete: true, aguaMeta: 8, visual: 'orbe', corRobo: '#38d6ff' };
   for (const k in DEF) if (cfg[k] === undefined) cfg[k] = DEF[k];
   const store = { get: k => { try { return JSON.parse(localStorage.getItem('nova.' + k)); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem('nova.' + k, JSON.stringify(v)); } catch (_) {} } };
   const todayStr = () => new Date().toLocaleDateString('sv');
@@ -414,6 +414,8 @@
     <select id="cfgPers">${Object.entries(PERS).map(([k, v]) => `<option value="${k}">${v.nome}</option>`).join('')}</select>
     <div class="check"><input type="checkbox" id="cfgOuvirSempre"><span>Sempre ouvindo: diga “${cfg.name}, …” a qualquer hora (mesmo com a janela escondida)</span></div>
     <div class="check"><input type="checkbox" id="cfgLiveChamado"><span>Responder no modo Live quando eu chamar “${cfg.name}” (conversa por voz natural; volta a esperar o nome depois de uns segundos em silêncio)</span></div>
+    <div class="check"><input type="checkbox" id="cfgPopups"><span>Mostrar popups do que a NOVA está fazendo (canto direito da tela)</span></div>
+    <div class="check"><input type="checkbox" id="cfgImgPesq"><span>Mostrar imagens quando ela pesquisar algo</span></div>
     <div class="check"><input type="checkbox" id="cfgSoExec"><span>Modo só executar (faz sem conversar, responde só “Feito”)</span></div>
     <label>Visual da tela principal</label>
     <select id="cfgVisual"><option value="orbe">Esfera de plasma (HUD)</option><option value="robo">Rostinho de robô</option></select>
@@ -430,7 +432,7 @@
   const anchor = $('claudeBox') || $('cfgMusicApp');
   if (anchor) anchor.parentNode.insertBefore(box, anchor);
   function fill() {
-    $('cfgPers').value = cfg.personalidade; $('cfgOuvirSempre').checked = cfg.ouvirSempre !== false; $('cfgLiveChamado').checked = cfg.liveChamado !== false; $('cfgSoExec').checked = !!cfg.soExecutar; $('cfgVisual').value = cfg.visual; $('cfgCorRobo').value = cfg.corRobo;
+    $('cfgPers').value = cfg.personalidade; $('cfgOuvirSempre').checked = cfg.ouvirSempre !== false; $('cfgLiveChamado').checked = cfg.liveChamado !== false; $('cfgPopups').checked = cfg.popups !== false; $('cfgImgPesq').checked = cfg.imagensPesquisa !== false; $('cfgSoExec').checked = !!cfg.soExecutar; $('cfgVisual').value = cfg.visual; $('cfgCorRobo').value = cfg.corRobo;
     if ($('cfgEntalhe')) $('cfgEntalhe').checked = cfg.entalhe !== false;
     $('cfgDespertar').checked = cfg.despertar !== false; $('cfgDespMusica').value = cfg.despertarMusica; $('cfgDespPlaylist').value = cfg.despertarPlaylist || '';
     $('cfgDespPlaylist').style.display = cfg.despertarMusica === 'playlist' ? '' : 'none';
@@ -439,7 +441,7 @@
   $('cfgDespMusica').onchange = () => { $('cfgDespPlaylist').style.display = $('cfgDespMusica').value === 'playlist' ? '' : 'none'; };
   $('btnSettings').addEventListener('click', fill);
   $('cfgSave').addEventListener('click', () => {
-    cfg.personalidade = $('cfgPers').value; cfg.ouvirSempre = $('cfgOuvirSempre').checked; cfg.liveChamado = $('cfgLiveChamado').checked; setTimeout(autoListen, 300); cfg.soExecutar = $('cfgSoExec').checked; cfg.visual = $('cfgVisual').value; cfg.corRobo = $('cfgCorRobo').value;
+    cfg.personalidade = $('cfgPers').value; cfg.ouvirSempre = $('cfgOuvirSempre').checked; cfg.liveChamado = $('cfgLiveChamado').checked; cfg.popups = $('cfgPopups').checked; cfg.imagensPesquisa = $('cfgImgPesq').checked; setTimeout(autoListen, 300); cfg.soExecutar = $('cfgSoExec').checked; cfg.visual = $('cfgVisual').value; cfg.corRobo = $('cfgCorRobo').value;
     if ($('cfgEntalhe')) { const on = $('cfgEntalhe').checked; if (on !== (cfg.entalhe !== false)) sysCall('entalhe_mostrar', { mostrar: on }).catch(() => {}); cfg.entalhe = on; }
     cfg.despertar = $('cfgDespertar').checked; cfg.despertarMusica = $('cfgDespMusica').value; cfg.despertarPlaylist = $('cfgDespPlaylist').value.trim();
     cfg.aguaLembrete = $('cfgAgua').checked; cfg.aguaMeta = Math.max(1, Math.min(20, +$('cfgAguaMeta').value || 8));

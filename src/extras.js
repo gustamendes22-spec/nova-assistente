@@ -239,7 +239,58 @@ async function agendar_desligamento({ minutos, acao = 'desligar' }) {
 }
 async function cancelar_desligamento() { if (!IS_WIN) throw new Error('Só no Windows.'); try { await run('shutdown', ['/a']); } catch (_) { return { aviso: 'Não havia desligamento agendado.' }; } return { cancelado: true }; }
 
-const TOOLS = { buscar_na_web, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
+
+/* ---------------- popups do HUD e imagens das pesquisas ---------------- */
+const hudQ = []; let hudSeq = 0;
+async function hud_popup(p) {
+  const it = { ...(p || {}), id: (p && p.id) || ('h' + (++hudSeq)), ts: Date.now() };
+  hudQ.push(it); if (hudQ.length > 60) hudQ.splice(0, hudQ.length - 60);
+  hooks.hudShow && hooks.hudShow();
+  return { id: it.id };
+}
+async function ui_hud() { return { itens: hudQ.splice(0) }; }
+async function ui_hud_mouse({ capturar }) { hooks.hudMouse && hooks.hudMouse(!!capturar); return { ok: true }; }
+
+const decEnt = s => String(s || '').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+function parseBingImages(html) {
+  const out = [], re = /\bm="(\{[^"]*?\})"/g; let m;
+  while ((m = re.exec(html))) {
+    try {
+      const j = JSON.parse(decEnt(m[1]));
+      if (j.murl) out.push({ thumb: j.turl || j.murl, imagem: j.murl, pagina: j.purl || '', titulo: String(j.t || '').replace(/[]/g, '').trim() });
+    } catch (_) {}
+  }
+  return out;
+}
+async function bingImages(q) {
+  return parseBingImages(await getText('https://www.bing.com/images/search?form=HDRSC2&adlt=strict&setlang=pt-br&q=' + encodeURIComponent(q), 8000));
+}
+async function ddgImages(q) {
+  const enc = encodeURIComponent(q);
+  const h = await getText(`https://duckduckgo.com/?q=${enc}&iax=images&ia=images&kp=1`, 7000);
+  const v = (h.match(/vqd=["']?([\d-]+)/) || [])[1]; if (!v) return [];
+  const j = JSON.parse(await getText(`https://duckduckgo.com/i.js?l=br-pt&o=json&kp=1&q=${enc}&vqd=${v}&f=,,,,,&p=1`, 7000));
+  return (j.results || []).map(r => ({ thumb: r.thumbnail, imagem: r.image, pagina: r.url, titulo: r.title || '' }));
+}
+async function commonsImages(q) {
+  const j = JSON.parse(await getText('https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url&iiurlwidth=480&format=json&gsrsearch=' + encodeURIComponent(q), 7000));
+  return Object.values((j.query && j.query.pages) || {}).map(p => { const ii = (p.imageinfo || [])[0] || {}; return { thumb: ii.thumburl, imagem: ii.url, pagina: ii.descriptionurl, titulo: String(p.title || '').replace(/^(File|Arquivo):/, '').replace(/\.\w+$/, '') }; })
+    .filter(x => x.thumb && /\.(jpe?g|png|webp)$/i.test(x.imagem || ''));
+}
+async function buscar_imagens({ consulta, quantidade }) {
+  const q = String(consulta || '').trim().slice(0, 200); if (!q) throw new Error('Imagens de quê?');
+  const n = Math.max(1, Math.min(12, Number(quantidade) || 6));
+  let fonte = '', imgs = [];
+  for (const [nome, fn] of [['Bing', bingImages], ['DuckDuckGo', ddgImages], ['Wikimedia', commonsImages]]) {
+    try { imgs = (await fn(q)).filter(x => /^https:\/\//.test(x.thumb || '')); } catch (_) { imgs = []; }
+    if (imgs.length) { fonte = nome; break; }
+  }
+  const seen = new Set();
+  imgs = imgs.filter(x => !seen.has(x.thumb) && seen.add(x.thumb)).slice(0, n);
+  return { consulta: q, fonte, imagens: imgs };
+}
+
+const TOOLS = { buscar_na_web, buscar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
-module.exports = { TOOLS, setHooks, brainAlive, _t: { parseDDG, parseBing, pageText } };
+module.exports = { TOOLS, setHooks, brainAlive, _t: { parseBingImages, parseDDG, parseBing, pageText } };
