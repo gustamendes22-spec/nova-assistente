@@ -103,13 +103,42 @@ async function api(method, path, body, retry = true) {
 /* ------------------------------------------------------------------ */
 /* Tocar                                                               */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* Spotify em segundo plano: abrir minimizado e esconder depois do play */
+/* ------------------------------------------------------------------ */
+const WIN_PS = `$ErrorActionPreference='SilentlyContinue'
+Add-Type -Name W -Namespace NovaSp -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr h, int c); [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr h); [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);'
+$p = Get-Process Spotify | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+$any = Get-Process Spotify | Select-Object -First 1
+if ($env:NOVA_ACAO -eq 'minimizar') { if ($p) { [void][NovaSp.W]::ShowWindowAsync($p.MainWindowHandle, 7); 'MINIMIZADO' } else { 'SEM_JANELA' }; exit }
+if (-not $any) { 'fechado' } elseif (-not $p -or -not [NovaSp.W]::IsWindowVisible($p.MainWindowHandle)) { 'escondido' } elseif ([NovaSp.W]::IsIconic($p.MainWindowHandle)) { 'minimizado' } else { 'visivel' }`;
+function spWin(acao) {
+  if (process.platform !== 'win32') return Promise.resolve('');
+  const enc = Buffer.from(WIN_PS, 'utf16le').toString('base64');
+  return new Promise(res => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc],
+    { windowsHide: true, timeout: 15000, env: { ...process.env, NOVA_ACAO: acao } }, (err, out) => res(String(out || '').trim().split(/\r?\n/).pop() || '')));
+}
+const spEstado = () => spWin('estado');
+const spMinimizar = () => spWin('minimizar');
+// abre o Spotify já minimizado (versão instalada do site aceita --minimized; a da Microsoft Store abre normal e é minimizada logo em seguida)
+async function abrirEmSegundoPlano() {
+  const fs = require('fs'), path = require('path');
+  const exe = process.env.APPDATA && path.join(process.env.APPDATA, 'Spotify', 'Spotify.exe');
+  if (exe && fs.existsSync(exe)) {
+    try { const { spawn } = require('child_process'); spawn(exe, ['--minimized'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); return 'exe'; } catch (_) {}
+  }
+  if (shell) await shell.openExternal('spotify:');
+  return 'protocolo';
+}
+
 async function ensureDevice() {
   let d = (await api('GET', '/me/player/devices')).devices || [];
   let dev = d.find(x => x.is_active) || d.find(x => x.type === 'Computer') || d[0];
   if (dev) return dev;
-  if (shell) await shell.openExternal('spotify:');
-  for (let i = 0; i < 15; i++) {
+  await abrirEmSegundoPlano();
+  for (let i = 0; i < 20; i++) {
     await sleep(1000);
+    if (i === 1 || i === 3 || i === 6) spMinimizar();   // se a janela aparecer, some com ela
     d = (await api('GET', '/me/player/devices')).devices || [];
     dev = d.find(x => x.type === 'Computer') || d[0];
     if (dev) return dev;
@@ -225,7 +254,17 @@ async function playInApp(o_que, busca) {
   return { abriu_no_app: o_que === 'curtidas' ? 'Músicas Curtidas' : q, precisa_clique: true, aviso: 'Abri no app do Spotify, mas ainda não dei play.', detalhe: r.saida };
 }
 
-async function spotify_tocar({ o_que = 'musica', busca = '', posicao = 1, aleatorio }) {
+// dá play sem deixar o Spotify na frente: se ele estava fechado ou minimizado, volta a ficar minimizado depois
+async function spotify_tocar(args) {
+  const antes = await spEstado().catch(() => '');
+  const r = await tocar(args || {});
+  if (r && (r.tocando || r.abriu_no_app) && antes !== 'visivel' && args?.mostrar !== true) {
+    await sleep(r.tocando ? 700 : 0);
+    if (r.tocando) { const m = await spMinimizar(); if (m === 'MINIMIZADO') r.em_segundo_plano = true; }
+  }
+  return r;
+}
+async function tocar({ o_que = 'musica', busca = '', posicao = 1, aleatorio }) {
   const c = cfg();
   if (!c.refresh) return playInApp(o_que, busca);
   const t = await findTarget(o_que, busca);
@@ -247,6 +286,13 @@ async function spotify_controle({ acao, valor }) {
   const c = cfg();
   const keyMap = { pausar: 'tocar_pausar', continuar: 'tocar_pausar', proxima: 'proxima', anterior: 'anterior' };
   if (!c.refresh) {
+    // sem conta conectada: se o Spotify estiver fechado, abre minimizado e dá play pela tecla de mídia
+    if (acao === 'continuar' && (await spEstado().catch(() => '')) === 'fechado') {
+      await abrirEmSegundoPlano();
+      for (let i = 0; i < 6; i++) { await sleep(1000); if (i === 1 || i === 3) spMinimizar(); }
+      await controlar_midia({ acao: 'tocar_pausar' }); await sleep(500); spMinimizar();
+      return { feito: acao, em_segundo_plano: true };
+    }
     if (keyMap[acao]) return controlar_midia({ acao: keyMap[acao] });
     throw new Error('Para isso, conecte o Spotify em Configurar → Spotify.');
   }
@@ -261,6 +307,14 @@ async function spotify_controle({ acao, valor }) {
     else throw new Error('Ação inválida.');
     return { feito: acao, valor };
   } catch (e) {
+    // "continuar" com o Spotify fechado: abre minimizado e retoma a última música nele, sem mostrar a janela
+    if (e.code === 'NO_ACTIVE_DEVICE' && acao === 'continuar') {
+      const antes = await spEstado().catch(() => '');
+      const dev = await ensureDevice();
+      await api('PUT', '/me/player', { device_ids: [dev.id], play: true });
+      if (antes !== 'visivel') { await sleep(700); spMinimizar(); }
+      return { feito: acao, dispositivo: dev.name, em_segundo_plano: antes !== 'visivel' };
+    }
     if ((e.code === 'PREMIUM_REQUIRED' || e.code === 'NO_ACTIVE_DEVICE') && keyMap[acao]) return controlar_midia({ acao: keyMap[acao] });
     throw e;
   }
