@@ -300,8 +300,8 @@ function renderImagens(it) {
   if (it.carregando) {
     galFechar(); setTimeout(() => {
       const b = document.createElement('div'); b.className = 'card buscando';
-      b.innerHTML = `${corners}<div class="lbl">◈ VISUALIZAÇÃO</div><div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;buscando imagens de “${esc(it.consulta || '')}”…</div>`;
-      gal.appendChild(b); galAgendar(25000);
+      b.innerHTML = `${corners}<div class="lbl">◈ VISUALIZAÇÃO</div><div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;${/^criando: /.test(it.consulta || '') ? 'criando a imagem “' + esc(it.consulta.slice(9)) + '” (serviço grátis, pode levar até 1 minuto)…' : 'buscando imagens de “' + esc(it.consulta || '') + '”…'}</div>`;
+      gal.appendChild(b); galAgendar(it.espera || 25000);
     }, 430); return;
   }
   gal.querySelectorAll('.palco, .seta, .fita, .buscando').forEach(w => w.remove());
@@ -345,6 +345,8 @@ let ultimo = { x: -1, y: -1 };
 function sobre(x, y) { const el = x < 0 ? null : document.elementFromPoint(x, y); return !!(el && el.closest('.card, .holo, .seta, .fita, #galTop, .rel, .holo3d')); }
 function recheca() { capture(sobre(ultimo.x, ultimo.y)); }
 addEventListener('mousemove', e => { ultimo = { x: e.clientX, y: e.clientY }; recheca(); }, { passive: true });
+// posição do mouse enviada pelo processo principal (no Windows o repasse de mousemove nem sempre chega numa janela transparente)
+window.__cursor = (x, y) => { ultimo = { x, y }; recheca(); return capt; };
 document.addEventListener('mouseleave', () => { ultimo = { x: -1, y: -1 }; capture(false); });
 
 function renderPlano(it) {
@@ -406,8 +408,9 @@ function md(t) {
 let relAtual = null;
 function relFechar() { if (!relAtual) return; const el = relAtual.el; clearTimeout(relAtual.timer); relAtual = null; el.classList.add('sai'); setTimeout(() => { el.remove(); recheca(); }, 420); }
 function renderRelatorio(it) {
-  if (it.tipo === 'relatorio_fechar' || it.estado === 'fechar') { if (!it.id || (relAtual && relAtual.id === it.id)) relFechar(); return; }
-  if (!relAtual || relAtual.id !== it.id) { if (relAtual) { relAtual.el.remove(); } const el = document.createElement('div'); el.className = 'card rel'; document.body.appendChild(el); relAtual = { id: it.id, el }; }
+  if (it.tipo === 'relatorio_fechar') { relFechar(); document.querySelectorAll('.rel').forEach(e => e.remove()); recheca(); return; }
+  if (it.estado === 'fechar') { if (relAtual && relAtual.id === it.id) relFechar(); return; }
+  if (!relAtual || relAtual.id !== it.id) { if (relAtual) { clearTimeout(relAtual.timer); relAtual.el.remove(); } document.querySelectorAll('.rel').forEach(e => e.remove()); const el = document.createElement('div'); el.className = 'card rel'; document.body.appendChild(el); relAtual = { id: it.id, el }; }
   const el = relAtual.el;
   el.innerHTML = `${corners}<div class="rh"><div class="ic">🧬</div><div class="tt"><div class="lbl">◈ ANÁLISE DE REPOSITÓRIO · SOMENTE LEITURA</div><b>${esc(it.titulo || '')}</b><small>${esc(it.sub || '')}</small></div>
     ${it.link ? `<a data-u="${esc(it.link)}">Abrir no GitHub ↗</a>` : ''}<span class="fechar" title="Fechar">✕</span></div>` +

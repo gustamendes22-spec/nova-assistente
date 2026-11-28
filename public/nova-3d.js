@@ -81,7 +81,7 @@
     const rotulo = String(a.titulo || a.descricao_pt || desc).slice(0, 60);
     const id = 'gen' + Date.now().toString(36);
     criando = true;
-    await push({ id, tipo: 'imagens', consulta: 'criando: ' + rotulo, carregando: true });
+    await push({ id, tipo: 'imagens', consulta: 'criando: ' + rotulo, carregando: true, espera: 60000 + n * 50000 });
     try {
       const r = await sysCall('criar_imagem', { descricao: desc, quantidade: n, largura: w, altura: h });
       const imgs = (r.imagens || []).map((im, i) => ({ ...im, titulo: rotulo, numero: i + 1 }));
@@ -91,7 +91,7 @@
     } catch (e) { await push({ tipo: 'imagens_ctl', acao: 'fechar' }); throw e; }
     finally { criando = false; }
   };
-  TOOL_DECLS.push({ name: 'criar_imagem', description: 'CRIA (gera com IA, de graça) uma imagem nova a partir de uma descrição e mostra na tela. Use quando o usuário pedir para criar, gerar, desenhar ou imaginar uma imagem/arte/papel de parede. Leva ~10–20 s por imagem (até 4).', parameters: { type: 'OBJECT', properties: { descricao_em_ingles: { type: 'STRING', description: 'Descrição DETALHADA em inglês (assunto, estilo, luz, cores, composição)' }, descricao_pt: { type: 'STRING', description: 'Título curto em português para mostrar na tela' }, quantidade: { type: 'NUMBER', description: '1 a 4 (padrão 1)' }, formato: { type: 'STRING', enum: Object.keys(FORMATO) } }, required: ['descricao_em_ingles'] } });
+  TOOL_DECLS.push({ name: 'criar_imagem', description: 'CRIA (gera com IA, de graça) uma imagem nova a partir de uma descrição e mostra na tela. Use quando o usuário pedir para criar, gerar, desenhar ou imaginar uma imagem/arte/papel de parede. Leva ~20 s; o serviço grátis faz no máximo 1 imagem a cada 45 s, então use quantidade 1 a menos que o usuário peça mais.', parameters: { type: 'OBJECT', properties: { descricao_em_ingles: { type: 'STRING', description: 'Descrição DETALHADA em inglês (assunto, estilo, luz, cores, composição)' }, descricao_pt: { type: 'STRING', description: 'Título curto em português para mostrar na tela' }, quantidade: { type: 'NUMBER', description: '1 a 4 (padrão 1)' }, formato: { type: 'STRING', enum: Object.keys(FORMATO) } }, required: ['descricao_em_ingles'] } });
   ACTION_LABEL.criar_imagem = 'Criando imagem';
 
   LOCAL_TOOLS.holograma_controle = async a => {

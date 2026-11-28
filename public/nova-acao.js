@@ -13,9 +13,18 @@
     if (/\b(nao (vou|consigo|posso)|nao da|precisa(ria)? (que voce|voce)|voce precisa|quer que eu)\b/.test(t)) return false;
     return PROMESSA.test(t);
   }
-  const api = { prometeuSemFazer };
+  // disse que JÁ fez ("lembrete agendado", "criei", "anotei") — vale mesmo terminando com pergunta ("precisa de mais algo?")
+  const FEITO = /\b(agendei|criei|recriei|anotei|salvei|marquei|adicionei|programei|configurei|registrei|cadastrei|enviei|mandei|baixei|instalei|apaguei|removi|desliguei)\b|\b(lembrete|alarme|timer|tarefa|nota|evento|rotina|arquivo|pasta)s? (foi |esta |ja esta |ficou )?(agendad|criad|salv|marcad|anotad|adicionad|programad|registrad|configurad)[oa]s?\b/;
+  function disseQueFez(texto) {
+    const t = norm(texto);
+    if (!t || t.length > 500) return false;
+    if (/\b(nao (consegui|foi possivel|deu)|ainda nao|antes de|se voce quiser|quer que eu)\b/.test(t.split(/[?]/)[0]) && !/\b(agendad|criad)/.test(t)) return false;
+    return FEITO.test(t);
+  }
+  const semFazer = t => prometeuSemFazer(t) || disseQueFez(t);
+  const api = { prometeuSemFazer, disseQueFez, semFazer };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
-  root.novaPrometeuSemFazer = prometeuSemFazer;
+  root.novaPrometeuSemFazer = semFazer;
 
   // modo normal: conta as ferramentas chamadas durante cada pedido
   let usadas = 0, cobrando = false;
@@ -28,9 +37,9 @@
     // askAI responde falando; o texto da resposta fica no histórico
     let resp = typeof r === 'string' ? r : '';
     try { const h = (typeof history !== 'undefined' && Array.isArray(history)) ? history : null; const last = h && h[h.length - 1]; if (!resp && last && last.role === 'model') resp = (last.parts || []).map(x => x.text || '').join(' '); } catch (_) {}
-    if (!cobrando && usadas === antes && prometeuSemFazer(resp)) {
+    if (!cobrando && usadas === antes && semFazer(resp)) {
       cobrando = true;
-      try { return await _ask.call(this, '[Sistema: você disse que ia fazer isso, mas não chamou nenhuma ferramenta. Faça AGORA chamando a ferramenta certa, sem perguntar de novo.]', ...rest); }
+      try { return await _ask.call(this, '[Sistema: você disse que ia fazer (ou que já fez) isso, mas nenhuma ferramenta foi chamada — nada foi feito de verdade. Faça AGORA chamando a ferramenta certa, sem perguntar de novo. Se não der, diga que não fez.]', ...rest); }
       finally { cobrando = false; }
     }
     return r;

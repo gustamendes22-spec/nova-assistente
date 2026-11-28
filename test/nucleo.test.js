@@ -266,6 +266,9 @@ test('ação: detecta quando a IA promete fazer e não chama ferramenta', () => 
   const { prometeuSemFazer: p } = require('../public/nova-acao.js');
   for (const t of ['Ok, vou perguntar ao Claude agora.', 'Certo, já vou tocar suas curtidas.', 'Um momento, Gustavo.', 'Estou perguntando ao Claude.']) assert.ok(p(t), t);
   for (const t of ['Pronto, toquei suas curtidas.', 'Quer que eu pergunte ao Claude?', 'Posso perguntar ao Claude. Tudo bem?', 'Não consigo, você precisa instalar o Git.', 'Estou bem, e você?', 'Vou te avisar quando terminar.']) assert.ok(!p(t), t);
+  const { disseQueFez: f } = require('../public/nova-acao.js');
+  for (const t of ['Claro, Gustavo! Lembrete agendado para te chamar às 18:00. Precisa de mais alguma coisa?', 'Pronto, recriei o lembrete!', 'Anotei na sua lista.']) assert.ok(f(t), t);
+  for (const t of ['Você tem 3 tarefas para hoje.', 'Não consegui criar o lembrete.', 'Quer que eu crie um lembrete?']) assert.ok(!f(t), t);
 });
 
 test('repositório: análise só de leitura (escolhe arquivos-chave, não altera nada)', async () => {

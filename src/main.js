@@ -9,6 +9,7 @@ const tools = require('./tools');
 
 const PORT = 47811; // fixo: as configurações da interface ficam salvas por endereço
 const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
+let hudCursorT = null;
 let tray = null, srv = null, fallbackWin = null, notchWin = null, hudWin = null, notchHidden = false, fsHidden = false;
 const extras = require('./extras');
 
@@ -53,7 +54,19 @@ function createHud() {
   hudWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   hudWin.loadURL(srv.url + 'hud-popups.html');
   hudWin.once('ready-to-show', () => { if (!fsHidden) hudWin.showInactive(); });
-  hudWin.on('closed', () => { hudWin = null; });
+  hudWin.on('closed', () => { hudWin = null; clearInterval(hudCursorT); });
+  // manda a posição do mouse para o HUD saber quando está sobre um botão (✕ etc.) e capturar o clique.
+  // No Windows o repasse de mousemove (forward) para janelas transparentes falha às vezes; isto não depende dele.
+  const { screen } = require('electron'); let ult = '';
+  clearInterval(hudCursorT);
+  hudCursorT = setInterval(() => {
+    if (!hudWin || hudWin.isDestroyed() || !hudWin.isVisible()) return;
+    const p = screen.getCursorScreenPoint(), b = hudWin.getBounds();
+    const dentro = p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height;
+    const k = dentro ? (p.x - b.x) + ',' + (p.y - b.y) : '-1,-1';
+    if (k === ult) return; ult = k;
+    hudWin.webContents.executeJavaScript(`window.__cursor && window.__cursor(${k})`, false).catch(() => {});
+  }, 60);
 }
 function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) hudWin.showInactive(); }
 function hudMouse(capturar) { if (hudWin && !hudWin.isDestroyed()) { if (capturar) hudWin.setIgnoreMouseEvents(false); else hudWin.setIgnoreMouseEvents(true, { forward: true }); } }

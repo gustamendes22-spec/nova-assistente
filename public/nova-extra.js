@@ -345,7 +345,7 @@
       Live.promessaT = setTimeout(() => {
         if (!Live.on || Live.turnoComFerramenta || Live.busyTools || pendingConfirm) return;
         Live.cobrou = true; Live.awaiting = true; Live.waitSince = Date.now(); Live.waitText = falado;
-        send({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[Sistema: você disse que ia fazer isso, mas nenhuma ferramenta foi chamada. Chame a ferramenta AGORA, sem perguntar de novo e sem avisar que vai fazer.]' }] }], turnComplete: true } });
+        send({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[Sistema: você disse que ia fazer (ou que já fez) isso, mas nenhuma ferramenta foi chamada — nada foi feito de verdade. Chame a ferramenta AGORA, sem perguntar de novo e sem avisar que vai fazer. Se não der, diga que não fez.]' }] }], turnComplete: true } });
       }, 1200);
     }
     if (uT) { Live.turnoComFerramenta = false; Live.cobrou = false; }

@@ -11,7 +11,7 @@ async function baixar(url, { ms = 30000, max = 40e6, headers = {} } = {}) {
   const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), ms);
   try {
     const r = await fetch(url, { signal: ctrl.signal, redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 NOVA', ...headers } });
-    if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+    if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; try { e.body = (await r.text()).slice(0, 400); } catch (_) {} throw e; }
     const tam = +r.headers.get('content-length') || 0; if (tam > max) throw new Error('Arquivo grande demais.');
     const buf = Buffer.from(await r.arrayBuffer()); if (buf.length > max) throw new Error('Arquivo grande demais.');
     return { buf, tipo: (r.headers.get('content-type') || '').split(';')[0] };
@@ -19,22 +19,38 @@ async function baixar(url, { ms = 30000, max = 40e6, headers = {} } = {}) {
 }
 
 /* ---------- criar imagens: Pollinations (gratuito, sem chave; anônimo = 1 pedido a cada ~15 s) ---------- */
+// Pollinations grátis: 1 imagem a cada ~45 s por IP (responde 402 FREE_LIMIT "Retry after Ns")
+let ultimaImg = 0;
+const esperaDe = e => { const m = /retry after (\d+)\s*s/i.exec((e && e.body) || ''); return m ? (+m[1] + 1) * 1000 : 0; };
 async function criar_imagem({ descricao, quantidade = 1, largura = 1024, altura = 1024 } = {}) {
   const p = String(descricao || '').trim().slice(0, 900); if (!p) throw new Error('Descreva a imagem que você quer.');
   const n = Math.max(1, Math.min(4, +quantidade || 1));
   const w = Math.max(256, Math.min(1536, +largura || 1024)), h = Math.max(256, Math.min(1536, +altura || 1024));
   const imagens = [];
   for (let i = 0; i < n; i++) {
+    const falta = ultimaImg + 46000 - Date.now(); if (falta > 0) await sleep(falta);
     const seed = Math.floor(Math.random() * 1e9);
     const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(p)}?width=${w}&height=${h}&seed=${seed}&nologo=true&safe=true&model=flux`;
     let ok = null, ultimoErro = null;
-    for (let t = 0; t < 3 && !ok; t++) {
-      try { const r = await baixar(url, { ms: 90000, max: 15e6 }); if (!/^image\//.test(r.tipo)) throw new Error('resposta sem imagem'); ok = r; }
-      catch (e) { ultimoErro = e; if (e.status === 429 || e.status >= 500) await sleep(16000); else if (t < 2) await sleep(3000); }
+    for (let t = 0; t < 4 && !ok; t++) {
+      try { ultimaImg = Date.now(); const r = await baixar(url, { ms: 120000, max: 15e6 }); if (!/^image\//.test(r.tipo)) throw new Error('resposta sem imagem'); ok = r; }
+      catch (e) {
+        ultimoErro = e;
+        const ms = esperaDe(e);
+        if (ms && ms <= 70000) await sleep(ms);                       // limite grátis: espera o tempo que o serviço pediu
+        else if (e.status === 402 || e.status === 401) break;        // pediu conta/pagamento: não insiste
+        else if (e.status === 429 || e.status >= 500) await sleep(16000);
+        else if (t < 3) await sleep(3000);
+      }
     }
-    if (!ok) { if (!imagens.length) throw new Error('O serviço gratuito de imagens não respondeu agora (' + (ultimoErro && ultimoErro.message) + '). Tente de novo em alguns segundos.'); break; }
+    if (!ok) {
+      if (!imagens.length) {
+        const pago = ultimoErro && (ultimoErro.status === 402 || ultimoErro.status === 401) && !esperaDe(ultimoErro);
+        throw new Error(pago ? 'O serviço gratuito de imagens passou a exigir conta para esse pedido. Não usei nada pago.' : 'O serviço gratuito de imagens não respondeu agora (' + (ultimoErro && ultimoErro.message) + '). Tente de novo em um minuto.');
+      }
+      break;
+    }
     imagens.push({ imagem: url, exibir: `data:${ok.tipo};base64,${ok.buf.toString('base64')}`, titulo: p.slice(0, 80) });
-    if (i < n - 1) await sleep(15500);   // respeita o limite do modo gratuito
   }
   return { fonte: 'Pollinations (gratuito)', descricao: p, imagens };
 }
