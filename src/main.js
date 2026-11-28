@@ -176,11 +176,12 @@ function wakeBrain() {
   if (!srv || extras.brainAlive()) return;
   if (!spawnBrain(true)) openUI();
 }
-async function hideBrain() { return winctl('hide'); }
+async function hideBrain() { try { await extras.TOOLS.ui_comando({ cmd: 'preboot' }); } catch (_) {} return winctl('hide'); }
 async function openUI() {
   if (!srv) return;
   hideLoopId++; // cancela o "esconder" de uma abertura em segundo plano
   if (extras.brainAlive() || Date.now() < spawningUntil) {
+    if (extras.brainAlive()) { try { await extras.TOOLS.ui_comando({ cmd: 'boot' }); } catch (_) {} }   // tela de inicialização
     const n = await winctl('show');
     if (n) return;
     if (Date.now() < spawningUntil) { setTimeout(() => winctl('show'), 2500); return; }

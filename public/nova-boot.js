@@ -1,0 +1,220 @@
+/* NOVA — sequência de inicialização (tela preta estilo terminal) e tela cheia.
+   Roda quando a janela abre. Com a NOVA escondida, a tela já fica preta esperando, para não aparecer a interface antes. */
+(function () {
+  const DEF = { boot: 'sempre', bootTelaCheia: false, bootSom: true };
+  for (const k in DEF) if (cfg[k] === undefined) cfg[k] = DEF[k];
+  const FUNDO = /[?&]fundo=1/.test(location.search);
+  const ver = (window.NOVA_DESKTOP && window.NOVA_DESKTOP.version) || '';
+
+  const css = document.createElement('style');
+  css.textContent = `
+  #novaBoot { position:fixed; inset:0; z-index:99999; background:#000; color:#38d6ff; font-family:Consolas,'Cascadia Mono','Courier New',monospace;
+    overflow:hidden; cursor:default; transition:opacity .7s ease, filter .7s ease; }
+  #novaBoot.hide { opacity:0; filter:blur(6px) brightness(2); pointer-events:none; }
+  #novaBoot::before { content:''; position:absolute; inset:0; pointer-events:none; z-index:3;
+    background:repeating-linear-gradient(0deg, rgba(0,0,0,.35) 0 1px, transparent 1px 3px); animation:bootFlick .12s infinite; }
+  #novaBoot::after { content:''; position:absolute; inset:0; pointer-events:none; z-index:3; background:radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.85)); }
+  @keyframes bootFlick { 50% { opacity:.85; } }
+  #novaBoot .cur { display:inline-block; width:.6em; height:1.05em; background:#38d6ff; vertical-align:-2px; animation:bootBlink .8s steps(1) infinite; box-shadow:0 0 8px #38d6ff; }
+  @keyframes bootBlink { 50% { opacity:0; } }
+  #bootArm { position:absolute; top:28px; left:34px; font-size:16px; }
+  #bootMain { position:absolute; top:28px; left:34px; right:420px; bottom:110px; font-size:15px; line-height:1.55; text-shadow:0 0 6px rgba(56,214,255,.55); overflow:hidden; }
+  #bootMain .l { white-space:pre; overflow:hidden; text-overflow:ellipsis; }
+  #bootMain .ok { color:#3dffa8; text-shadow:0 0 8px rgba(61,255,168,.7); }
+  #bootMain .warn { color:#ffc94d; } #bootMain .dim { color:#2b7d99; }
+  #bootMain .hd { color:#e8f6ff; font-weight:700; letter-spacing:.12em; }
+  #bootSide { position:absolute; top:28px; right:34px; width:360px; bottom:300px; font-size:11px; color:#1f8fb3; line-height:1.45; overflow:hidden; opacity:.85; }
+  #bootSide .h { color:#38d6ff; } #bootSide b { color:#3dffa8; font-weight:400; }
+  #bootRing { position:absolute; right:140px; bottom:115px; width:150px; height:150px; border-radius:50%; border:2px solid rgba(56,214,255,.18);
+    border-top-color:#38d6ff; border-right-color:#7b6cff; animation:bootSpin 1.1s linear infinite; box-shadow:0 0 30px rgba(56,214,255,.25) inset; }
+  #bootRing::after { content:''; position:absolute; inset:18px; border-radius:50%; border:1px dashed rgba(56,214,255,.45); animation:bootSpin 3s linear infinite reverse; }
+  @keyframes bootSpin { to { transform:rotate(360deg); } }
+  #bootBar { position:absolute; left:34px; right:34px; bottom:52px; height:6px; background:rgba(56,214,255,.12); border:1px solid rgba(56,214,255,.3); }
+  #bootBar i { display:block; height:100%; width:0; background:linear-gradient(90deg,#38d6ff,#7b6cff); box-shadow:0 0 14px #38d6ff; transition:width .25s; }
+  #bootPct { position:absolute; left:34px; right:34px; bottom:66px; font-size:12px; display:flex; justify-content:space-between; color:#2b9fc6; letter-spacing:.15em; }
+  #bootEnd { position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; z-index:2; background:#000; }
+  #bootEnd .logo { font-family:Orbitron,Consolas,monospace; font-size:clamp(48px,9vw,120px); font-weight:900; letter-spacing:.35em; color:#e8f6ff;
+    text-shadow:0 0 18px #38d6ff, 0 0 42px #38d6ff; animation:bootGlitch 1.4s steps(1) 1; padding-left:.35em; }
+  @keyframes bootGlitch { 0% { opacity:0; transform:scale(1.4); filter:blur(10px); } 10% { opacity:1; transform:none; filter:none; text-shadow:-6px 0 #ff3d6e, 6px 0 #38d6ff; }
+    18% { text-shadow:4px 0 #ff3d6e, -4px 0 #38d6ff; transform:translateX(3px); } 26% { text-shadow:0 0 18px #38d6ff, 0 0 42px #38d6ff; transform:none; }
+    60% { opacity:.7; } 64% { opacity:1; } }
+  #bootEnd .s1 { margin-top:16px; color:#3dffa8; letter-spacing:.5em; font-size:15px; text-shadow:0 0 10px rgba(61,255,168,.8); }
+  #bootEnd .s2 { margin-top:12px; color:#9fdcf0; font-size:18px; letter-spacing:.06em; }
+  #bootEnd .s3 { margin-top:34px; color:#38d6ff; font-size:13px; letter-spacing:.3em; animation:bootBlink 1.1s steps(1) infinite; display:none; }
+  #bootSkip { position:absolute; right:34px; bottom:16px; font-size:11px; color:#1f6f8c; letter-spacing:.2em; z-index:4; }
+  #btnFull.on { border-color:#38d6ff; }`;
+  document.head.appendChild(css);
+
+  const el = document.createElement('div'); el.id = 'novaBoot'; el.style.display = 'none';
+  document.body.appendChild(el);
+
+  let state = 'off', runId = 0, skipFast = false, armTimer = null;
+  const sleep = ms => new Promise(r => setTimeout(r, skipFast ? Math.min(ms, 8) : ms));
+  let actx = null;
+  function beep(f = 1250, d = 0.035, v = 0.025) {
+    if (cfg.bootSom === false || skipFast) return;
+    try { actx = actx || new AudioContext(); const o = actx.createOscillator(), g = actx.createGain(); o.type = 'square'; o.frequency.value = f; g.gain.value = v;
+      o.connect(g); g.connect(actx.destination); o.start(); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + d); o.stop(actx.currentTime + d + 0.02); } catch (_) {}
+  }
+
+  // tela preta esperando (enquanto a janela está escondida)
+  function arm() {
+    if (!shouldPlay() || state === 'running') return;
+    state = 'armed'; el.style.display = 'block'; el.classList.remove('hide');
+    el.innerHTML = '<div id="bootArm"><span class="cur"></span></div>';
+    clearInterval(armTimer);
+    // se a janela aparecer sem o aviso de "boot", começa sozinha
+    armTimer = setInterval(() => { if (state === 'armed' && !document.hidden && document.hasFocus()) play(); }, 700);
+  }
+  const today = () => new Date().toDateString();
+  function shouldPlay() {
+    if (cfg.boot === 'off') return false;
+    try { if (cfg.boot === 'dia' && localStorage.getItem('nova.bootDia') === today()) return false; } catch (_) {}
+    return true;
+  }
+  function finish(myRun) {
+    if (myRun !== runId) return;
+    state = 'off'; clearInterval(armTimer);
+    el.classList.add('hide');
+    setTimeout(() => { if (state === 'off') { el.style.display = 'none'; el.innerHTML = ''; } }, 750);
+  }
+  const hex = () => '0x' + Math.floor(Math.random() * 0xffffffff).toString(16).toUpperCase().padStart(8, '0');
+  const MODS = ['nucleo_neural.sys', 'voz_ptbr.dll', 'visao_tela.mod', 'memoria_lp.db', 'rotinas.cfg', 'hud_holo.gpu', 'seguranca.kex', 'groq_link.net', 'gemini_live.ws', 'diario.idx', 'telegram.ch', 'spotify.ctl', 'pesquisa_web.eng', 'galeria.img', 'agenda.tmr'];
+
+  async function play(force) {
+    clearInterval(armTimer);
+    if (!force && state !== 'armed' && !shouldPlay()) return;
+    if (state === 'running') return;
+    const my = ++runId; state = 'running'; skipFast = false;
+    try { localStorage.setItem('nova.bootDia', today()); } catch (_) {}
+    el.style.display = 'block'; el.classList.remove('hide');
+    el.innerHTML = `<div id="bootMain"></div><div id="bootSide"></div><div id="bootRing"></div>
+      <div id="bootPct"><span id="bootStage">INICIALIZANDO</span><span id="bootNum">0%</span></div><div id="bootBar"><i></i></div>
+      <div id="bootEnd"><div class="logo">N.O.V.A</div><div class="s1">SISTEMA ONLINE</div><div class="s2"></div><div class="s3">PRESSIONE QUALQUER TECLA PARA ENTRAR</div></div>
+      <div id="bootSkip">CLIQUE OU ESC PARA PULAR</div>`;
+    const main = el.querySelector('#bootMain'), side = el.querySelector('#bootSide'), bar = el.querySelector('#bootBar i'), num = el.querySelector('#bootNum'), stage = el.querySelector('#bootStage');
+    const setPct = (p, s) => { bar.style.width = p + '%'; num.textContent = Math.round(p) + '%'; if (s) stage.textContent = s; };
+
+    // dados reais, buscados em paralelo
+    const data = { mem: null, cpu: null, ram: null };
+    const pMem = sysCall('memoria_listar', { limite: 1 }).then(r => { data.mem = r.total; }).catch(() => {});
+    const pPc = sysCall('status_pc', {}).then(r => { data.cpu = r.cpu_pct; data.ram = r.ram_pct != null ? `${r.ram_pct}% de ${r.ram_total_gb} GB` : ''; }).catch(() => {});
+
+    // coluna da direita: fluxo de dados
+    let sideOn = true;
+    (async () => {
+      const lines = [];
+      while (sideOn && my === runId) {
+        const m = MODS[Math.floor(Math.random() * MODS.length)];
+        lines.push(Math.random() < .25 ? `<span class="h">${hex()}</span> ▸ <b>MAP</b> ${m}` : `${hex()}  ${Array.from({ length: 6 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join(' ')}  ${Math.random() < .5 ? 'LOAD' : 'SYNC'}`);
+        if (lines.length > 60) lines.shift();
+        side.innerHTML = lines.join('<br>');
+        await new Promise(r => setTimeout(r, 45));
+      }
+    })();
+
+    async function type(text, cls) {
+      const d = document.createElement('div'); d.className = 'l ' + (cls || ''); main.appendChild(d);
+      for (let i = 0; i < text.length; i += 4) { if (my !== runId) return d; d.textContent = text.slice(0, i + 4); await sleep(7); }
+      d.textContent = text; main.scrollTop = main.scrollHeight; return d;
+    }
+    async function step(label, result, cls = 'ok', ms = 150) {
+      const d = await type(label.padEnd(54, ' '));
+      for (let k = 0; k < 3; k++) { d.textContent += '.'; await sleep(ms / 3); }
+      const s = document.createElement('span'); s.className = cls; s.textContent = '  [ ' + (cls === 'ok' ? ' OK ' : cls === 'warn' ? 'AVISO' : '....') + ' ]  ' + (result || '');
+      d.appendChild(s); beep(cls === 'ok' ? 1350 : 700); main.scrollTop = main.scrollHeight;
+    }
+
+    const hora = new Date().getHours(), saud = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+    const nome = cfg.user || cfg.userName || '';
+    await type(`NOVA OS ${ver ? 'v' + ver : ''} — NÚCLEO NEURAL · BUILD ${hex().slice(2)}`, 'hd'); beep(900, .06);
+    await type(`(c) Assistente pessoal · sessão ${hex()} · ${new Date().toLocaleString('pt-BR')}`, 'dim');
+    await type(' ');
+    setPct(6, 'VERIFICANDO HARDWARE');
+    await step('Verificando integridade do núcleo', 'checksum ' + hex().slice(2, 8));
+    await Promise.race([pPc, sleep(500)]);
+    await step('Telemetria do processador e memória', data.cpu != null ? `CPU ${data.cpu}%${data.ram ? ' · RAM ' + data.ram : ''}` : 'sensores ativos');
+    setPct(22, 'CARREGANDO MEMÓRIA');
+    await Promise.race([pMem, sleep(400)]);
+    await step('Montando matriz de memória de longo prazo', data.mem ? `${data.mem} registros indexados` : 'índice pronto');
+    await step('Sincronizando módulos de ação', `${(typeof TOOL_DECLS !== 'undefined' ? TOOL_DECLS.length : 90)} módulos`);
+    setPct(45, 'ESTABELECENDO CONEXÕES');
+    await step('Link neural com Gemini', cfg.key ? 'conectado · ' + (cfg.model || 'flash') : 'sem chave', cfg.key ? 'ok' : 'warn');
+    await step('Link de reserva com Groq', cfg.groqKey ? 'em espera' : 'não configurado', cfg.groqKey ? 'ok' : 'warn');
+    await step('Calibrando reconhecimento de voz (pt-BR)', `palavra de ativação: “${cfg.name || 'Nova'}”`);
+    setPct(68, 'PROTOCOLOS DE SEGURANÇA');
+    await step('Protocolos de segurança e criptografia', 'confirmação antes de ações de risco');
+    await step('Diário de atividade e rotinas', 'local · privado');
+    await step('Renderizando interface holográfica', 'HUD v' + (ver || '2'));
+    setPct(92, 'FINALIZANDO');
+    await type(' ');
+    await type('>> Todos os sistemas operacionais.', 'ok'); beep(1600, .08, .03);
+    setPct(100, 'PRONTO');
+    await sleep(450);
+    sideOn = false;
+    if (my !== runId) return;
+
+    // logo final
+    const end = el.querySelector('#bootEnd'); end.style.display = 'flex';
+    end.querySelector('.s2').textContent = `${saud}${nome ? ', ' + nome : ''}. Como posso ajudar?`;
+    el.querySelector('#bootSkip').style.display = 'none';
+    beep(520, .12, .03); setTimeout(() => beep(1040, .18, .03), 140);
+    if (cfg.bootTelaCheia && !document.fullscreenElement) {
+      end.querySelector('.s3').style.display = 'block';
+      state = 'await';
+      const t0 = Date.now();
+      while (state === 'await' && Date.now() - t0 < 9000 && my === runId) await new Promise(r => setTimeout(r, 100));
+    } else await sleep(1500);
+    finish(my);
+  }
+
+  // pular / entrar
+  function onInput(ev) {
+    if (el.style.display === 'none' || state === 'off') return;
+    if (ev.type === 'keydown' && ev.key === 'F11') return;   // deixa o F11 seguir
+    ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation && ev.stopImmediatePropagation();
+    if (state === 'await') { goFull(true); state = 'off'; finish(runId); return; }
+    if (state === 'armed') { play(true); return; }
+    if (state === 'running') { if (ev.type === 'keydown' && !/Escape|Enter| /.test(ev.key)) return; skipFast = true; }
+  }
+  window.addEventListener('keydown', onInput, true);
+  el.addEventListener('mousedown', onInput, true);
+
+  /* ---------- tela cheia ---------- */
+  function goFull(on) {
+    try {
+      if (on === undefined) on = !document.fullscreenElement;
+      if (on && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+      else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    } catch (_) {}
+  }
+  window.novaFullscreen = goFull;
+  const bf = document.createElement('button'); bf.id = 'btnFull'; bf.textContent = '⛶ Tela cheia'; bf.title = 'Tela cheia (F11)';
+  bf.onclick = () => goFull();
+  const bs = $('btnSettings'); if (bs) bs.parentNode.insertBefore(bf, bs);
+  document.addEventListener('fullscreenchange', () => { bf.textContent = document.fullscreenElement ? '⛶ Sair da tela cheia' : '⛶ Tela cheia'; bf.classList.toggle('on', !!document.fullscreenElement); });
+  window.addEventListener('keydown', e => { if (e.key === 'F11') { e.preventDefault(); goFull(); } });
+
+  /* ---------- comandos vindos do app ---------- */
+  window.__novaCmdHandlers = window.__novaCmdHandlers || {};
+  window.__novaCmdHandlers.boot = () => { if (state === 'armed' || shouldPlay()) play(true); };
+  window.__novaCmdHandlers.preboot = () => arm();
+  window.novaBoot = () => play(true);
+
+  // ao carregar: escondida → tela preta esperando; aberta direto → toca agora
+  if (FUNDO) arm(); else if (shouldPlay()) play(true);
+
+  /* ---------- configurações ---------- */
+  const box = document.createElement('div');
+  box.innerHTML = `
+    <label>Tela de inicialização (ao abrir a janela)</label>
+    <select id="cfgBoot"><option value="sempre">Sempre que abrir</option><option value="dia">Só na primeira vez do dia</option><option value="off">Desligada</option></select>
+    <div class="check"><input type="checkbox" id="cfgBootFull"><span>Entrar em tela cheia depois da inicialização (aperte qualquer tecla na tela final)</span></div>
+    <div class="check"><input type="checkbox" id="cfgBootSom"><span>Sons da inicialização</span></div>
+    <div class="row" style="margin-top:6px"><button type="button" id="cfgBootTest">▶ Ver a inicialização</button></div>`;
+  const anchor = $('claudeBox') || $('cfgMusicApp');
+  if (anchor) anchor.parentNode.insertBefore(box, anchor);
+  $('btnSettings').addEventListener('click', () => { $('cfgBoot').value = cfg.boot || 'sempre'; $('cfgBootFull').checked = !!cfg.bootTelaCheia; $('cfgBootSom').checked = cfg.bootSom !== false; });
+  $('cfgBootTest').onclick = () => { $('settings').classList.remove('open'); play(true); };
+  $('cfgSave').addEventListener('click', () => { cfg.boot = $('cfgBoot').value; cfg.bootTelaCheia = $('cfgBootFull').checked; cfg.bootSom = $('cfgBootSom').checked; saveCfg(); });
+})();
