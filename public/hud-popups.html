@@ -195,7 +195,7 @@
   @keyframes lemPulso { 50% { box-shadow:0 0 40px rgba(56,214,255,.85); } }
   /* holograma 3D */
   .holo3d { position:fixed; left:0; right:0; margin:auto; top:7vh; width:min(760px,52vw); height:80vh; padding:0 !important; pointer-events:auto; overflow:hidden;
-    background:radial-gradient(ellipse at 50% 85%, rgba(30,140,255,.22), rgba(4,20,70,.30) 60%, rgba(4,16,50,.12)) !important; animation:materializa .7s cubic-bezier(.2,.9,.25,1) both; z-index:40; }
+    background:radial-gradient(ellipse at 50% 80%, rgba(16,70,170,.88), rgba(4,18,58,.93) 62%, rgba(3,12,40,.95)) !important; backdrop-filter:blur(18px) !important; animation:materializa .7s cubic-bezier(.2,.9,.25,1) both; z-index:40; }
   .holo3d.sai { animation:h3sai .45s ease forwards; }
   @keyframes h3sai { to { opacity:0; transform:scale(.6) translateY(40px); filter:blur(8px) brightness(2); } }
   .holo3d .h3top { position:absolute; z-index:3; left:16px; right:12px; top:12px; display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
@@ -222,7 +222,8 @@ async function call(name, args) {
   return r.json();
 }
 let capt = false;
-function capture(on) { if (on === capt) return; capt = on; call('ui_hud_mouse', { capturar: on }).catch(() => {}); }
+let viaMain = false;
+function capture(on) { if (on === capt) return; capt = on; if (!viaMain) call('ui_hud_mouse', { capturar: on }).catch(() => {}); }
 const corners = '<i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>';
 
 function remove(id) {
@@ -354,8 +355,8 @@ function sobre(x, y) { const el = x < 0 ? null : document.elementFromPoint(x, y)
 function recheca() { capture(sobre(ultimo.x, ultimo.y)); }
 addEventListener('mousemove', e => { ultimo = { x: e.clientX, y: e.clientY }; recheca(); }, { passive: true });
 // posição do mouse enviada pelo processo principal (no Windows o repasse de mousemove nem sempre chega numa janela transparente)
-window.__cursor = (x, y) => { ultimo = { x, y }; recheca(); return capt; };
-document.addEventListener('mouseleave', () => { ultimo = { x: -1, y: -1 }; capture(false); });
+window.__cursor = (x, y) => { viaMain = true; ultimo = { x, y }; capt = sobre(x, y); return capt; };
+document.addEventListener('mouseleave', () => { if (viaMain) return; ultimo = { x: -1, y: -1 }; capture(false); });
 
 function renderPlano(it) {
   let c = cards.get(it.id), el;

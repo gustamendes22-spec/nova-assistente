@@ -16,13 +16,24 @@ function matHolo(cor = COR, forca = 1) {
       void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
         float linhas = 0.75 + 0.25 * sin(vY * 160.0 - uT * 6.0);
         float pulso = 0.85 + 0.15 * sin(uT * 2.0);
-        float a = (0.10 + f * 0.95) * linhas * pulso * uForca;
-        gl_FragColor = vec4(uCor * (0.55 + f * 1.4), clamp(a, 0.0, 1.0)); }`,
-    transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending,
+        float a = (0.12 + f * 0.9) * linhas * pulso * min(uForca, 1.6);
+        vec3 c = mix(uCor * 0.55, mix(uCor, vec3(0.85, 0.97, 1.0), 0.35), f);
+        gl_FragColor = vec4(c, clamp(a, 0.0, 0.9)); }`,
+    transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.NormalBlending,
   });
 }
-const matLinha = (op = .7) => new T.LineBasicMaterial({ color: COR, transparent: true, opacity: op, blending: T.AdditiveBlending, depthWrite: false });
-const matPontos = (tam = .02, op = .9) => new T.PointsMaterial({ color: COR, size: tam, transparent: true, opacity: op, blending: T.AdditiveBlending, depthWrite: false });
+const matLinha = (op = .7) => new T.LineBasicMaterial({ color: COR, transparent: true, opacity: op * .8, depthWrite: false });
+function matPontos(tam = .02, op = .9, cor = COR) {
+  const px = Math.max(1.6, tam * 110) * Math.min(2, devicePixelRatio || 1);
+  return new T.ShaderMaterial({
+    uniforms: { uCor: { value: cor.clone() }, uOp: { value: op }, uPx: { value: px } },
+    vertexShader: `uniform float uPx; varying float vF; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0);
+      vec3 n = normalize((modelMatrix * vec4(position,0.0)).xyz); vF = 1.0; gl_PointSize = uPx * (4.6 / -mv.z); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 uCor; uniform float uOp; void main(){ vec2 d = gl_PointCoord - 0.5; float r = length(d); if (r > 0.5) discard;
+      float a = smoothstep(0.5, 0.15, r) * uOp; gl_FragColor = vec4(mix(uCor, vec3(0.9,1.0,1.0), smoothstep(0.25,0.0,r) * 0.5), a); }`,
+    transparent: true, depthWrite: false,
+  });
+}
 
 // aplica o visual de holograma em qualquer modelo (troca materiais, soma arestas)
 function holografar(raiz) {
@@ -33,7 +44,7 @@ function holografar(raiz) {
     if (!o.isMesh || !o.geometry) return;
     if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
     o.material = matHolo();
-    if (arestas) { try { const e = new T.LineSegments(new T.EdgesGeometry(o.geometry, 28), matLinha(.35)); e.userData.aresta = true; add.push([o, e]); } catch (_) {} }
+    if (arestas) { try { const e = new T.LineSegments(new T.EdgesGeometry(o.geometry, 28), matLinha(.6)); e.userData.aresta = true; add.push([o, e]); } catch (_) {} }
   });
   add.forEach(([o, e]) => o.add(e));
   return raiz;
@@ -48,29 +59,44 @@ function ajustar(o, raio = 1) {
 const PRONTOS = {
   terra() {
     const g = new T.Group();
-    g.add(new T.Mesh(new T.SphereGeometry(1, 64, 48), matHolo(COR, .45)));
-    const linhas = new T.Group();
-    for (let i = -75; i <= 75; i += 15) { const r = Math.cos(i * Math.PI / 180), y = Math.sin(i * Math.PI / 180); const c = new T.EllipseCurve(0, 0, r, r).getPoints(96).map(p => new T.Vector3(p.x, y, p.y)); linhas.add(new T.Line(new T.BufferGeometry().setFromPoints(c), matLinha(.18))); }
-    for (let i = 0; i < 180; i += 15) { const pts = []; for (let k = 0; k <= 96; k++) { const a = k / 96 * Math.PI * 2; pts.push(new T.Vector3(Math.cos(a) * Math.cos(i * Math.PI / 180), Math.sin(a), Math.cos(a) * Math.sin(i * Math.PI / 180))); } linhas.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), matLinha(.18))); }
-    g.add(linhas);
-    // continentes em pontos (textura pública do three.js; se falhar, fica só a grade)
+    const oceano = new T.Mesh(new T.SphereGeometry(0.995, 64, 48), new T.MeshBasicMaterial({ color: '#06265e', transparent: true, opacity: .72, depthWrite: true }));
+    oceano.renderOrder = 0; g.add(oceano);
+    const borda = new T.Mesh(new T.SphereGeometry(1.0, 64, 48), matHolo(COR, .7)); borda.renderOrder = 2; g.add(borda);
+    const atm = new T.Mesh(new T.SphereGeometry(1.12, 64, 48), new T.ShaderMaterial({
+      uniforms: { uCor: { value: COR } }, transparent: true, depthWrite: false, side: T.BackSide,
+      vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
+      fragmentShader: 'uniform vec3 uCor; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(max(0.0, 0.75 - abs(dot(vN, vV))), 2.5); gl_FragColor = vec4(uCor, f * 0.9); }' }));
+    g.add(atm);
+    const grade = new T.Group();
+    for (let i = -60; i <= 60; i += 30) { const r = Math.cos(i * Math.PI / 180) * 1.003, y = Math.sin(i * Math.PI / 180) * 1.003; grade.add(new T.Line(new T.BufferGeometry().setFromPoints(new T.EllipseCurve(0, 0, r, r).getPoints(128).map(p => new T.Vector3(p.x, y, p.y))), matLinha(.16))); }
+    for (let i = 0; i < 180; i += 30) { const pts = []; for (let k = 0; k <= 128; k++) { const a = k / 128 * Math.PI * 2; pts.push(new T.Vector3(Math.cos(a) * Math.cos(i * Math.PI / 180), Math.sin(a), Math.cos(a) * Math.sin(i * Math.PI / 180)).multiplyScalar(1.003)); } grade.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), matLinha(.12))); }
+    grade.children.forEach(l => l.renderOrder = 1); g.add(grade);
+    // continentes: pontos espalhados por igual na esfera (fibonacci), mantidos só onde é terra
     const img = new Image(); img.crossOrigin = 'anonymous';
     img.onload = () => {
-      const W = 360, H = 180, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c2 = cv.getContext('2d'); c2.drawImage(img, 0, 0, W, H);
-      const d = c2.getImageData(0, 0, W, H).data, pos = [];
-      for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { const i = (y * W + x) * 4; if (d[i] < 50) { const lon = (x / W) * Math.PI * 2 - Math.PI, lat = Math.PI / 2 - (y / H) * Math.PI; pos.push(-Math.cos(lat) * Math.cos(lon) * 1.01, Math.sin(lat) * 1.01, Math.cos(lat) * Math.sin(lon) * 1.01); } }
-      const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.add(new T.Points(geo, matPontos(.018, .95)));
+      const W = 720, H = 360, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c2 = cv.getContext('2d'); c2.drawImage(img, 0, 0, W, H);
+      const d = c2.getImageData(0, 0, W, H).data, pos = [], N = 17000, ouro = Math.PI * (3 - Math.sqrt(5));
+      for (let k = 0; k < N; k++) {
+        const y = 1 - (k / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = ouro * k;
+        const x = Math.cos(th) * r, z = Math.sin(th) * r;
+        const lat = Math.asin(y), lon = Math.atan2(z, -x);
+        const px = Math.min(W - 1, Math.floor((lon + Math.PI) / (2 * Math.PI) * W)), py = Math.min(H - 1, Math.floor((Math.PI / 2 - lat) / Math.PI * H));
+        if (d[(py * W + px) * 4] < 60) pos.push(x * 1.004, y * 1.004, z * 1.004);
+      }
+      const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      const pts = new T.Points(geo, matPontos(.022, .95, new T.Color('#9ff3ff'))); pts.renderOrder = 1; g.add(pts);
     };
     img.src = 'https://raw.githubusercontent.com/mrdoob/three.js/r170/examples/textures/planets/earth_specular_2048.jpg';
+    g.rotation.z = 0.41;   // inclinação do eixo
     return g;
   },
   sistema_solar() {
-    const g = new T.Group(); const sol = new T.Mesh(new T.SphereGeometry(.32, 48, 32), matHolo(new T.Color('#ffd27a'), 2.4)); g.add(sol); sol.add(new T.Mesh(new T.SphereGeometry(.2, 24, 16), new T.MeshBasicMaterial({ color: '#ffe3a0', transparent: true, opacity: .8, blending: T.AdditiveBlending })));
+    const g = new T.Group(); const sol = new T.Mesh(new T.SphereGeometry(.32, 48, 32), matHolo(new T.Color('#ffd27a'), 2.4)); g.add(sol); sol.add(new T.Mesh(new T.SphereGeometry(.2, 24, 16), new T.MeshBasicMaterial({ color: '#ffcf6b', transparent: true, opacity: .55 })));
     const planetas = [[.55, .045, 4.1], [.75, .07, 1.6], [.98, .075, 1], [1.2, .055, .53], [1.55, .2, .084], [1.95, .17, .034], [2.25, .11, .012], [2.5, .105, .006]];
     g.userData.orbitas = [];
     planetas.forEach(([r, t, vel], i) => {
       const anel = new T.Line(new T.BufferGeometry().setFromPoints(new T.EllipseCurve(0, 0, r, r).getPoints(128).map(p => new T.Vector3(p.x, 0, p.y))), matLinha(.45)); g.add(anel);
-      const piv = new T.Group(); const p = new T.Mesh(new T.SphereGeometry(t * 1.3, 32, 24), matHolo(COR, 2)); p.add(new T.Mesh(new T.SphereGeometry(t * .9, 16, 12), new T.MeshBasicMaterial({ color: COR, transparent: true, opacity: .35, blending: T.AdditiveBlending }))); p.position.x = r; piv.add(p);
+      const piv = new T.Group(); const p = new T.Mesh(new T.SphereGeometry(t * 1.3, 32, 24), matHolo(COR, 2)); p.add(new T.Mesh(new T.SphereGeometry(t * .9, 16, 12), new T.MeshBasicMaterial({ color: COR, transparent: true, opacity: .35 }))); p.position.x = r; piv.add(p);
       if (i === 5) { const an = new T.Mesh(new T.RingGeometry(t * 1.4, t * 2.2, 64), matHolo(COR, .7)); an.rotation.x = Math.PI / 2.3; p.add(an); }
       piv.rotation.y = Math.random() * 6.28; g.add(piv); g.userData.orbitas.push([piv, vel]);
     });
@@ -139,18 +165,18 @@ export function qualPronto(nome) { const n = String(nome || '').normalize('NFD')
 /* ---------- base de projetor + partículas ---------- */
 function projetor() {
   const g = new T.Group(); g.position.y = -1.35;
-  [0.95, 1.15, 1.32].forEach((r, i) => { const a = new T.Mesh(new T.RingGeometry(r - .012 - i * .004, r, 128), new T.MeshBasicMaterial({ color: COR, transparent: true, opacity: .55 - i * .12, blending: T.AdditiveBlending, side: T.DoubleSide, depthWrite: false })); a.rotation.x = -Math.PI / 2; g.add(a); });
+  [0.95, 1.15, 1.32].forEach((r, i) => { const a = new T.Mesh(new T.RingGeometry(r - .012 - i * .004, r, 128), new T.MeshBasicMaterial({ color: COR, transparent: true, opacity: .55 - i * .12, side: T.DoubleSide, depthWrite: false })); a.rotation.x = -Math.PI / 2; g.add(a); });
   const ticks = []; for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, r1 = 1.36, r2 = i % 6 ? 1.42 : 1.5; ticks.push(new T.Vector3(Math.cos(a) * r1, 0, Math.sin(a) * r1), new T.Vector3(Math.cos(a) * r2, 0, Math.sin(a) * r2)); }
   const tk = new T.LineSegments(new T.BufferGeometry().setFromPoints(ticks), matLinha(.5)); g.add(tk); g.userData.tk = tk;
   // cone de luz
   const cone = new T.Mesh(new T.CylinderGeometry(1.25, .9, 2.6, 64, 1, true), new T.ShaderMaterial({
-    uniforms: { uCor: { value: COR } }, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide,
+    uniforms: { uCor: { value: COR } }, transparent: true, depthWrite: false, side: T.DoubleSide,
     vertexShader: 'varying float vY; void main(){ vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 uCor; varying float vY; void main(){ gl_FragColor = vec4(uCor, (1.0 - vY) * 0.10); }' }));
+    fragmentShader: 'uniform vec3 uCor; varying float vY; void main(){ gl_FragColor = vec4(uCor, (1.0 - vY) * 0.06); }' }));
   cone.position.y = 1.3; g.add(cone);
   // partículas subindo
   const n = 260, pos = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, r = Math.random() * 1.1; pos[i * 3] = Math.cos(a) * r; pos[i * 3 + 1] = Math.random() * 2.6; pos[i * 3 + 2] = Math.sin(a) * r; }
-  const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3)); const pts = new T.Points(geo, matPontos(.018, .55)); g.add(pts); g.userData.pts = pts;
+  const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3)); const pts = new T.Points(geo, matPontos(.014, .45)); g.add(pts); g.userData.pts = pts;
   return g;
 }
 
@@ -165,14 +191,15 @@ function montar() {
   document.body.appendChild(el);
   const box = el.querySelector('.h3cv');
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: false });
-  renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setClearColor(0x000000, 0); renderer.toneMapping = T.NoToneMapping;
   box.appendChild(renderer.domElement);
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(40, 1, .05, 100); camera.position.set(0, .45, 4.6);
   const controls = new T.OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.minDistance = 1.6; controls.maxDistance = 12; controls.target.set(0, -.1, 0);
   const base = projetor(); scene.add(base);
   const clock = new T.Clock();
   ctx = { el, box, renderer, scene, camera, controls, base, clock, obj: null, giro: true, arame: false, raf: 0 };
-  const tam = () => { const r = box.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix(); };
+  // clientWidth ignora a animação de entrada (scale); getBoundingClientRect media o painel encolhido e a imagem ficava borrada
+  const tam = () => { const w = box.clientWidth || 600, h = box.clientHeight || 600; renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); };
   new ResizeObserver(tam).observe(box); tam();
   el.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => controle(b.dataset.a)));
   const loop = () => {
@@ -194,7 +221,7 @@ function trocar(o) {
   ctx.obj = o; ctx.scene.add(o); msg('');
   aplicarArame();
 }
-function aplicarArame() { if (!ctx || !ctx.obj) return; ctx.obj.traverse(o => { if (o.isMesh && o.material && o.material.uniforms) o.material.uniforms.uForca.value = ctx.arame ? .12 : 1; if (o.userData.aresta) o.material.opacity = ctx.arame ? .9 : .35; }); }
+function aplicarArame() { if (!ctx || !ctx.obj) return; ctx.obj.traverse(o => { if (o.isMesh && o.material && o.material.uniforms && o.material.uniforms.uForca) o.material.uniforms.uForca.value = ctx.arame ? .12 : 1; if (o.userData.aresta) o.material.opacity = ctx.arame ? .9 : .5; }); }
 export function controle(a) {
   if (!ctx) return;
   if (a === 'fechar') return fechar();

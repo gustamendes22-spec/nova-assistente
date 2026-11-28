@@ -9,7 +9,8 @@ const tools = require('./tools');
 
 const PORT = 47811; // fixo: as configurações da interface ficam salvas por endereço
 const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
-let hudCursorT = null;
+let hudMain = false;
+let hudCursorT = null, hudCapt = false;
 let tray = null, srv = null, fallbackWin = null, notchWin = null, hudWin = null, notchHidden = false, fsHidden = false;
 const extras = require('./extras');
 
@@ -64,12 +65,16 @@ function createHud() {
     const p = screen.getCursorScreenPoint(), b = hudWin.getBounds();
     const dentro = p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height;
     const k = dentro ? (p.x - b.x) + ',' + (p.y - b.y) : '-1,-1';
-    if (k === ult) return; ult = k;
-    hudWin.webContents.executeJavaScript(`window.__cursor && window.__cursor(${k})`, false).catch(() => {});
-  }, 60);
+    if (k === ult && !dentro) return;          // parado dentro: confere de novo (algo pode ter aparecido/sumido sob o mouse)
+    ult = k; hudMain = true;
+    hudWin.webContents.executeJavaScript(`window.__cursor ? window.__cursor(${k}) : null`, false).then(on => {
+      if (typeof on !== 'boolean' || !hudWin || hudWin.isDestroyed() || on === hudCapt) return;
+      hudCapt = on; hudWin.setIgnoreMouseEvents(!on, on ? undefined : { forward: true });
+    }).catch(() => {});
+  }, 70);
 }
 function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) hudWin.showInactive(); }
-function hudMouse(capturar) { if (hudWin && !hudWin.isDestroyed()) { if (capturar) hudWin.setIgnoreMouseEvents(false); else hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
+function hudMouse(capturar) { if (hudWin && !hudWin.isDestroyed() && !hudMain) { hudCapt = !!capturar; if (capturar) hudWin.setIgnoreMouseEvents(false); else hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
 function notchSize(big) { if (notchWin && !notchWin.isDestroyed()) notchWin.setBounds(notchBounds(big)); }
 function notchShow(show) {
   notchHidden = !show;
