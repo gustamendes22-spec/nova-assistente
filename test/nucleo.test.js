@@ -6,7 +6,9 @@ const path = require('path');
 const os = require('os');
 const { execFileSync } = require('child_process');
 
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-test-'));
+// pasta de teste dentro do projeto: no Windows o temporário fica em AppData, que a NOVA (corretamente) não toca
+const BASE = path.join(__dirname, '..', '.tmp-testes'); fs.mkdirSync(BASE, { recursive: true });
+const TMP = fs.mkdtempSync(path.join(BASE, 't-'));
 const ROOT = path.join(TMP, 'liberada');
 const FORA = path.join(TMP, 'fora');
 fs.mkdirSync(ROOT, { recursive: true }); fs.mkdirSync(FORA, { recursive: true });
@@ -22,7 +24,11 @@ audit.setDir(path.join(TMP, 'auditoria'));
 memory.setFile(path.join(TMP, 'memoria.json'));
 dev.setRegFile(path.join(TMP, 'projetos.json'));
 tasks.setFile(path.join(TMP, 'tarefas.json'));
-test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+test.after(() => { fs.rmSync(TMP, { recursive: true, force: true }); try { fs.rmdirSync(BASE); } catch (_) {} });
+
+test('caminhos: pastas do sistema (AppData) continuam bloqueadas', () => {
+  assert.throws(() => tools.checkAllowed(path.join(os.homedir(), 'AppData', 'Roaming', 'x.txt')));
+});
 
 const temGit = (() => { try { execFileSync('git', ['--version']); return true; } catch (_) { return false; } })();
 
