@@ -258,4 +258,6 @@ test('modo Claude: pergunta pela assinatura (sem chave da API), sessão da web e
   assert.strictEqual(claude._t.sessaoId('https://claude.ai/code/session_01EuPgheq3b1EH1GD2DRsNxJ'), 'session_01EuPgheq3b1EH1GD2DRsNxJ');
   assert.throws(() => claude._t.sessaoId('https://claude.ai/chat/abc'), /sessão/);
   assert.match(claude._t.erroAmigavel('Claude AI usage limit reached|1764300000'), /limite/);
+  assert.match(claude._t.erroAmigavel('Invalid API key · Please run /login'), /claude_login/);
+  assert.doesNotMatch(claude._t.erroAmigavel('Error: max turns reached'), /logado/);
 });

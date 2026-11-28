@@ -39,7 +39,15 @@ function run(cmd, args, cwd, timeout = 60000, input) {
     if (input != null) { c.stdin.on('error', () => {}); c.stdin.end(input); }
   });
 }
-const git = (dir, args, t) => run('git', ['-c', 'core.quotepath=false', '-c', 'color.ui=never', ...args], dir, t || 30000);
+// acha o git mesmo se ele foi instalado depois que a NOVA abriu (o PATH do processo fica desatualizado)
+function gitExe() {
+  if (!IS_WIN) return 'git';
+  const cands = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')]
+    .filter(Boolean).map(b => path.join(b, 'Git', 'cmd', 'git.exe'));
+  const hit = cands.find(f => { try { return fs.existsSync(f); } catch (_) { return false; } });
+  return hit || 'git';
+}
+const git = (dir, args, t) => run(gitExe(), ['-c', 'core.quotepath=false', '-c', 'color.ui=never', ...args], dir, t || 30000);
 async function gitRoot(dir) { const r = await git(dir, ['rev-parse', '--show-toplevel']); return r.code === 0 ? path.resolve(r.out.trim()) : null; }
 const cut = (s, n) => (s = String(s || '')).length > n ? s.slice(0, n) + `\n… (cortado, ${s.length - n} caracteres a mais)` : s;
 
@@ -174,11 +182,11 @@ async function git_clonar({ url, pasta }) {
   tools.checkAllowed(dest);
   const t0 = Date.now();
   const res = await new Promise(resolve => {
-    execFile('git', ['-c', 'core.quotepath=false', 'clone', '--', r.url, dest], { cwd: base, windowsHide: true, timeout: 10 * 60000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8',
+    execFile(gitExe(), ['-c', 'core.quotepath=false', 'clone', '--', r.url, dest], { cwd: base, windowsHide: true, timeout: 10 * 60000, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8',
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },   // no Windows o Git Credential Manager abre a janela de login do GitHub se o repositório for privado
     (err, out, e) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : (err.code || 1)) : 0, err: String(e || (err && err.message) || ''), timeout: !!(err && err.killed) }));
   });
-  if (res.code === 'ENOENT') throw new Error('O Git não está instalado neste computador. Instale o Git for Windows (https://git-scm.com/download/win) e tente de novo.');
+  if (res.code === 'ENOENT') throw new Error('O Git não está instalado neste computador. Ofereça instalar agora com instalar_programa (id "Git.Git", pede autorização); depois de instalado, tente baixar de novo (não precisa reiniciar a NOVA).');
   if (res.code !== 0) {
     try { if (fs.existsSync(dest) && !fs.readdirSync(dest).length) fs.rmdirSync(dest); } catch (_) {}
     if (res.timeout) throw new Error('O download demorou mais de 10 minutos e foi interrompido.');
@@ -226,7 +234,7 @@ async function git_publicar({ pasta, mensagem, previa = false, autorizacao }) {
     const a = await git(r, ['add', '-A']); if (a.code !== 0) throw new Error('git add falhou: ' + a.err.trim());
     const c = await git(r, ['commit', '-m', msg]); if (c.code !== 0) throw new Error('git commit falhou: ' + cut(c.err || c.out, 500));
   }
-  const ps = await new Promise(resolve => execFile('git', ['push', ...(e.upstream ? [] : ['-u']), 'origin', 'HEAD'], { cwd: r, windowsHide: true, timeout: 5 * 60000, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
+  const ps = await new Promise(resolve => execFile(gitExe(), ['push', ...(e.upstream ? [] : ['-u']), 'origin', 'HEAD'], { cwd: r, windowsHide: true, timeout: 5 * 60000, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
     (err, out, se) => resolve({ code: err ? 1 : 0, err: String(se || (err && err.message) || '') })));
   if (ps.code !== 0) {
     if (/rejected|non-fast-forward|fetch first/i.test(ps.err)) throw new Error('O GitHub recusou: tem mudanças mais novas lá. O commit ficou salvo no PC; atualize (git pull) e peça para publicar de novo.');

@@ -48,7 +48,7 @@ const NAO_INSTALADO = 'Não encontrei o Claude Code neste computador. Instale pe
 function erroAmigavel(t) {
   t = String(t || '');
   if (/usage limit|limit reached|rate.?limit|weekly limit|5-hour/i.test(t)) return 'Seu limite de uso do Claude acabou por enquanto (ele renova sozinho). Tente mais tarde ou use outra IA.';
-  if (/not logged in|login|authenticate|unauthorized|401/i.test(t)) return 'O Claude Code não está logado. Abra um terminal, rode "claude" e faça login com sua conta.';
+  if (/not logged in|please run \/login|invalid api key|authenticat|unauthorized|\b401\b|oauth token/i.test(t)) return 'O Claude Code deste PC ainda não está logado na sua conta. Ofereça abrir o login com claude_login (abre um terminal; o usuário entra com a conta do Claude). Detalhe: ' + t.slice(0, 160);
   return t.slice(0, 300);
 }
 
@@ -152,7 +152,7 @@ async function claude_status({ id } = {}) {
   const pub = j => ({ id: j.id, projeto: j.projeto, status: j.status, tarefa: j.tarefa, inicio: j.inicio, fim: j.fim, resumo: j.resumo, erro: j.erro, custo_estimado_usd: j.custo_usd, ponto_recuperacao: j.ponto, alteracoes: j.alteracoes,
     ...(id ? { resposta_completa: j.resposta_completa } : {}) });
   if (id) { const j = jobs.find(x => x.id === id); if (!j) throw new Error('Tarefa não encontrada.'); return pub(j); }
-  return { claude_instalado: !!(await findClaude()), tarefas: jobs.slice(0, 8).map(pub) };
+  return { claude_instalado: !!(await findClaude()), claude_caminho: await findClaude(), tarefas: jobs.slice(0, 8).map(pub) };
 }
 async function claude_cancelar({ id }) {
   const j = id ? jobs.find(x => x.id === id) : jobs.find(x => x.status === 'rodando');
@@ -234,5 +234,15 @@ async function claude_continuar_sessao({ sessao, pasta }) {
     aviso: 'Abri o Claude Code num terminal continuando essa sessão. Se ele reclamar de alterações não salvas no Git, faça commit ou guarde (stash) antes.' };
 }
 
-const TOOLS = { claude_programar, claude_status, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao };
+/* ---------- login do Claude Code (abre um terminal; o próprio usuário entra) ---------- */
+async function claude_login() {
+  const exe = await findClaude();
+  if (!exe) throw new Error(NAO_INSTALADO);
+  if (!IS_WIN) throw new Error('Só disponível no Windows.');
+  const c = spawn('cmd.exe', ['/d', '/c', 'start', 'Login do Claude Code - NOVA', 'cmd.exe', '/k', exe, '/login'], { detached: true, stdio: 'ignore', windowsHide: false, env: claudeEnv() });
+  c.unref();
+  return { aberto: true, claude: exe, instrucoes: 'Abri um terminal com o Claude Code. Escolha entrar com a conta do Claude (assinatura Pro/Max), autorize no navegador e, quando terminar, pode fechar o terminal e pedir de novo.' };
+}
+
+const TOOLS = { claude_programar, claude_status, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao, claude_login };
 module.exports = { TOOLS, findClaude, _t: { sessaoId, claudeEnv, erroAmigavel } };
