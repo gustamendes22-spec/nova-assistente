@@ -347,11 +347,12 @@ function checkUpdates(manual) {
   } catch (e) { log('updater indisponível: ' + e.message); }
 }
 
+if (process.platform === 'win32') { try { app.setAppUserModelId('com.gustamendes.nova'); } catch (_) {} }
 app.whenReady().then(async () => {
   if (!gotLock) return;
   tools.loadConfig(path.join(app.getPath('userData'), 'config.json'));
   require('./security').init();
-  tools.setHooks({ notify, checkUpdates: m => checkUpdates(m), version: app.getVersion() });
+  tools.setHooks({ notify, checkUpdates: m => checkUpdates(m), version: app.getVersion(), hud: it => extras.TOOLS.hud_popup(it).catch(() => {}) });
   tools.startScheduler();
   try {
     srv = await startServer({ port: PORT, onLog: log, version: app.getVersion() });

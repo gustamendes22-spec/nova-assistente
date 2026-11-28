@@ -185,6 +185,14 @@
   .rel .esperando { flex:1; display:grid; place-items:center; } .rel .esperando .loading { font-size:14px; }
   .rel .scan { position:absolute; left:0; right:0; height:22%; top:-22%; pointer-events:none; background:linear-gradient(180deg, transparent, rgba(110,225,255,.14), transparent); animation:scanR 2.4s linear infinite; }
   @keyframes scanR { to { top:110%; } }
+  .lembrete { position:fixed; left:0; right:0; margin:auto; top:16vh; width:min(520px,40vw); padding:22px 24px 18px !important; z-index:45; text-align:center;
+    animation:materializa .6s cubic-bezier(.2,.9,.25,1) both, lemPulso 1.6s ease-in-out .6s 6; }
+  .lembrete .lt { font-size:24px; font-weight:700; margin:12px 0 18px; color:#eafcff; text-shadow:0 0 14px rgba(95,230,255,.7); }
+  .lembrete .lb { display:flex; gap:10px; justify-content:center; }
+  .lembrete .lb span { cursor:pointer; padding:9px 16px; border-radius:20px; border:1px solid rgba(110,225,255,.6); background:rgba(3,12,32,.6); font-size:14px; transition:.15s; }
+  .lembrete .lb span:hover { background:rgba(56,214,255,.35); }
+  .lembrete.sai { animation:someH .4s ease forwards; }
+  @keyframes lemPulso { 50% { box-shadow:0 0 40px rgba(56,214,255,.85); } }
   /* holograma 3D */
   .holo3d { position:fixed; left:0; right:0; margin:auto; top:7vh; width:min(760px,52vw); height:80vh; padding:0 !important; pointer-events:auto; overflow:hidden;
     background:radial-gradient(ellipse at 50% 85%, rgba(30,140,255,.22), rgba(4,20,70,.30) 60%, rgba(4,16,50,.12)) !important; animation:materializa .7s cubic-bezier(.2,.9,.25,1) both; z-index:40; }
@@ -342,7 +350,7 @@ function controleImagens(it) {
 // (testa o que está embaixo do ponteiro a cada movimento, em vez de mouseenter/leave, que pisca
 //  quando a janela troca entre "ignorar" e "capturar" o mouse e fazia o clique cair na tela de trás)
 let ultimo = { x: -1, y: -1 };
-function sobre(x, y) { const el = x < 0 ? null : document.elementFromPoint(x, y); return !!(el && el.closest('.card, .holo, .seta, .fita, #galTop, .rel, .holo3d')); }
+function sobre(x, y) { const el = x < 0 ? null : document.elementFromPoint(x, y); return !!(el && el.closest('.card, .holo, .seta, .fita, #galTop, .rel, .holo3d, .lembrete')); }
 function recheca() { capture(sobre(ultimo.x, ultimo.y)); }
 addEventListener('mousemove', e => { ultimo = { x: e.clientX, y: e.clientY }; recheca(); }, { passive: true });
 // posição do mouse enviada pelo processo principal (no Windows o repasse de mousemove nem sempre chega numa janela transparente)
@@ -421,6 +429,16 @@ function renderRelatorio(it) {
   clearTimeout(relAtual.timer); relAtual.timer = setTimeout(() => { if (sobre(ultimo.x, ultimo.y)) return; relFechar(); }, it.carregando ? 240000 : 20 * 60000);
 }
 
+function renderLembrete(it) {
+  const el = document.createElement('div'); el.className = 'card lembrete';
+  el.innerHTML = `${corners}<div class="lbl">⏰ LEMBRETE · ${esc(it.quando || '')}</div><div class="lt">${esc(it.texto)}</div>
+    <div class="lb"><span data-a="ok">Ok, entendi</span><span data-a="adiar">Lembrar em 10 min</span></div>`;
+  document.body.appendChild(el);
+  const fecha = () => { el.classList.add('sai'); setTimeout(() => { el.remove(); recheca(); }, 420); };
+  el.querySelector('[data-a=ok]').addEventListener('click', fecha);
+  el.querySelector('[data-a=adiar]').addEventListener('click', () => { call('criar_lembrete', { texto: it.texto, em_minutos: 10 }).catch(() => {}); fecha(); });
+  setTimeout(() => { if (el.isConnected && !sobre(ultimo.x, ultimo.y)) fecha(); }, 30 * 60000);
+}
 let H3 = null;
 async function renderHolo(it) {
   if (!H3) H3 = await import('/holo3d.js');
@@ -434,6 +452,7 @@ function handle(it) {
   if (it.tipo === 'imagens') return renderImagens(it);
   if (it.tipo === 'imagens_ctl') return controleImagens(it);
   if (it.tipo === 'brief') return renderBrief(it);
+  if (it.tipo === 'lembrete') return renderLembrete(it);
   if (it.tipo === 'relatorio' || it.tipo === 'relatorio_fechar') return renderRelatorio(it);
   if (it.tipo === 'holo3d' || it.tipo === 'holo_ctl') return renderHolo(it);
   if (it.tipo === 'plano') return renderPlano(it);

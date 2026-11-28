@@ -587,7 +587,13 @@
     try {
       const r = await sysCall('eventos', {});
       for (const e of r.eventos || []) {
-        if (e.tipo === 'lembrete') { beep(); window.announce(`Lembrete${cfg.user ? ', ' + cfg.user : ''}: ${e.texto}`); }
+        if (e.tipo === 'lembrete') {
+          beep(); const frase = `Lembrete${cfg.user ? ', ' + cfg.user : ''}: ${e.texto}`;
+          if (Live.on) {
+            const marca = Live.saida || 0; window.announce(frase);
+            setTimeout(() => { if ((Live.saida || 0) === marca) { addMsg('⏰ ' + frase, 'sys'); try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(frase); u.lang = 'pt-BR'; speechSynthesis.speak(u); } catch (_) {} } }, 7000);
+          } else window.announce(frase);
+        }
         else if (e.tipo === 'claude') { beep(); window.announce(e.texto + (e.ok ? ' Quer que eu abra a pasta ou peça algum ajuste?' : '')); window.refreshMemory && window.refreshMemory(); }
         else window.announce(e.texto);
       }

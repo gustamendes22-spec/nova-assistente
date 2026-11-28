@@ -389,7 +389,7 @@ async function info_sistema() {
 /* Eventos para a interface (lembretes, instalações…)                   */
 /* ------------------------------------------------------------------ */
 const events = [];
-let hooks = { notify: () => {}, checkUpdates: null, version: '' };
+let hooks = { notify: () => {}, checkUpdates: null, version: '', hud: null };
 function setHooks(h) { hooks = { ...hooks, ...h }; }
 function pushEvent(tipo, texto, extra = {}) {
   events.push({ tipo, texto, quando: new Date().toISOString(), ...extra });
@@ -568,6 +568,8 @@ function startScheduler() {
       if (r.at <= now) {
         pushEvent('lembrete', r.texto, { id: r.id });
         hooks.notify('Lembrete da NOVA', r.texto);
+        // aparece na tela mesmo se a voz falhar (fica até ele fechar)
+        try { hooks.hud && hooks.hud({ id: 'lem-' + r.id + '-' + now, tipo: 'lembrete', texto: r.texto, quando: new Date(r.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) }); } catch (_) {}
         if (r.repetir) r.at = nextOccurrence(r);
         else config.lembretes = reminders().filter(x => x !== r);
         changed = true;
