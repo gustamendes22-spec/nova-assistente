@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <title>NOVA HUD</title>
 <style>
-  :root { --c:#38d6ff; --c2:#7b6cff; --ok:#3dffa8; --bad:#ff5470; --bg:rgba(4,14,34,.82); }
+  :root { --c:#38d6ff; --c2:#7b6cff; --ok:#3dffa8; --bad:#ff5470; --bg:rgba(16,78,210,.26); }
   html,body { margin:0; height:100%; background:transparent; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; color:#e8f6ff; user-select:none; }
   #stack { position:absolute; top:70px; right:12px; width:420px; z-index:5; display:flex; flex-direction:column; gap:10px; align-items:flex-end; }
   .card { position:relative; width:100%; box-sizing:border-box; background:var(--bg); border:1px solid rgba(56,214,255,.35);
-    border-radius:14px; padding:12px 14px; backdrop-filter:blur(10px); box-shadow:0 0 24px rgba(56,214,255,.18), inset 0 0 30px rgba(56,214,255,.06);
+    border-radius:14px; padding:12px 14px; backdrop-filter:blur(16px) saturate(1.4); box-shadow:0 0 26px rgba(56,214,255,.3), inset 0 0 34px rgba(80,180,255,.14); text-shadow:0 1px 6px rgba(0,10,40,.6);
     animation:in .45s cubic-bezier(.2,.9,.3,1.2) both; overflow:hidden; }
   .card.out { animation:out .35s ease forwards; }
   @keyframes in { from { opacity:0; transform:translateX(60px) scale(.96); filter:blur(4px); } to { opacity:1; transform:none; filter:none; } }
@@ -74,7 +74,7 @@
   #gal.on { background:radial-gradient(ellipse 60% 55% at 50% 48%, rgba(2,8,20,.55), transparent 75%); transition:background .4s; }
   .palco { position:absolute; left:50%; top:46%; width:min(940px,56vw); height:min(600px,62vh); transform:translate(-50%,-50%); perspective:1600px; pointer-events:none; }
   .holo { position:absolute; inset:0; pointer-events:auto; display:flex; flex-direction:column; border-radius:18px; overflow:hidden;
-    background:rgba(3,12,32,.9); border:2px solid rgba(110,225,255,.85);
+    background:rgba(12,60,170,.38); backdrop-filter:blur(16px) saturate(1.3); border:2px solid rgba(110,225,255,.85);
     box-shadow:0 0 0 1px rgba(56,214,255,.25), 0 0 40px rgba(56,214,255,.55), 0 0 120px rgba(56,214,255,.18), inset 0 0 40px rgba(56,214,255,.12); }
   .holo.entra { animation:materializa .8s cubic-bezier(.2,.9,.25,1.05) both; }
   .holo.vemD { animation:vemD .55s cubic-bezier(.2,.9,.3,1.05) both; } .holo.vemE { animation:vemE .55s cubic-bezier(.2,.9,.3,1.05) both; }
@@ -94,7 +94,7 @@
   .holo .pic::after { content:''; position:absolute; left:0; right:0; height:30%; top:-30%; pointer-events:none;
     background:linear-gradient(180deg, transparent, rgba(110,225,255,.45), transparent); animation:sweep 1.3s ease-out .25s 1 both; }
   .holo .grade { position:absolute; inset:0; pointer-events:none; background:repeating-linear-gradient(0deg, rgba(110,225,255,.06) 0 1px, transparent 1px 3px); z-index:1; }
-  .holo .info { position:relative; z-index:2; flex:none; padding:14px 20px 14px; background:linear-gradient(0deg, rgba(3,12,32,.97), rgba(3,12,32,.85)); border-top:1px solid rgba(110,225,255,.35); }
+  .holo .info { position:relative; z-index:2; flex:none; padding:14px 20px 14px; background:linear-gradient(0deg, rgba(8,40,120,.85), rgba(14,60,170,.55)); border-top:1px solid rgba(110,225,255,.35); }
   .holo .info .t { font-size:19px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 0 12px rgba(110,225,255,.5); }
   .holo .info .s { font-family:Consolas, monospace; font-size:12px; letter-spacing:.06em; opacity:.6; margin-top:3px; }
   .holo .numg { position:absolute; z-index:3; left:14px; top:14px; min-width:34px; height:34px; padding:0 9px; box-sizing:border-box; border-radius:17px; display:grid; place-items:center;
@@ -128,6 +128,36 @@
   #galTop button { all:unset; cursor:pointer; padding:3px 10px; border-radius:12px; border:1px solid rgba(56,214,255,.4); font-size:11px; }
   #galTop button:hover { background:rgba(255,84,112,.6); }
   .buscando { position:absolute; left:50%; top:42%; transform:translate(-50%,-50%); pointer-events:auto; width:340px; }
+  /* resumo de abertura: um popup em cada canto */
+  .brief { position:absolute; width:min(410px,26vw); padding:16px 18px 16px; z-index:6; overflow:hidden; }
+  .brief.tl { left:22px; top:22px; --ox:-60px; --oy:-40px; } .brief.tr { right:22px; top:22px; --ox:60px; --oy:-40px; }
+  .brief.bl { left:22px; bottom:22px; --ox:-60px; --oy:40px; } .brief.br { right:22px; bottom:22px; --ox:60px; --oy:40px; }
+  .brief { animation:briefIn .7s cubic-bezier(.2,.9,.3,1.15) both; }
+  @keyframes briefIn { from { opacity:0; transform:translate(var(--ox),var(--oy)) scale(.85); filter:blur(8px) brightness(2); } to { opacity:1; transform:none; filter:none; } }
+  .brief.sai { animation:briefOut .55s cubic-bezier(.6,0,.8,.4) forwards; }
+  @keyframes briefOut { to { opacity:0; transform:translate(var(--ox),var(--oy)) scale(.8); filter:blur(10px) brightness(2.2); } }
+  .brief .bh { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .brief .bi { width:34px; height:34px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:17px; background:radial-gradient(circle, rgba(110,225,255,.35), transparent 70%); border:1px solid rgba(110,225,255,.5); }
+  .brief .bt { flex:1; min-width:0; } .brief .bt .lbl { font-size:10px; } .brief .bt .sub { font-size:11px; opacity:.7; margin-top:1px; }
+  .brief .big { display:flex; align-items:baseline; gap:12px; margin:2px 0 8px; }
+  .brief .big b { font-size:44px; font-weight:300; line-height:1; text-shadow:0 0 18px rgba(110,225,255,.8); }
+  .brief .big span { font-size:15px; text-transform:capitalize; opacity:.9; }
+  .brief .ln { display:flex; gap:9px; padding:6px 0; border-top:1px solid rgba(110,225,255,.14); font-size:13px; line-height:1.35; opacity:0; animation:lnIn .45s ease forwards; }
+  .brief .ln:first-of-type { border-top:none; }
+  .brief .ln i { flex:none; width:5px; height:5px; margin-top:7px; border-radius:50%; background:var(--c); box-shadow:0 0 8px var(--c); }
+  .brief .ln small { display:block; font-size:10.5px; opacity:.6; margin-top:1px; letter-spacing:.03em; }
+  @keyframes lnIn { from { opacity:0; transform:translateX(-10px); } to { opacity:1; transform:none; } }
+  .brief .chips { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
+  .brief .chips span { font-size:11.5px; padding:3px 9px; border-radius:10px; background:rgba(110,225,255,.14); border:1px solid rgba(110,225,255,.3); }
+  .brief .fala { position:absolute; right:16px; top:20px; display:none; gap:3px; align-items:flex-end; height:16px; }
+  .brief .fala em { width:3px; border-radius:2px; background:var(--c); box-shadow:0 0 6px var(--c); animation:onda .9s ease-in-out infinite; }
+  .brief .fala em:nth-child(2) { animation-delay:.15s; } .brief .fala em:nth-child(3) { animation-delay:.3s; } .brief .fala em:nth-child(4) { animation-delay:.45s; }
+  @keyframes onda { 0%,100% { height:4px; } 50% { height:16px; } }
+  .brief.lendo { border-color:rgba(160,240,255,.95); box-shadow:0 0 0 1px rgba(110,225,255,.5), 0 0 44px rgba(56,214,255,.6), inset 0 0 40px rgba(110,225,255,.2); }
+  .brief.lendo .fala { display:flex; }
+  .brief .bprog { position:absolute; left:0; bottom:0; height:2px; width:0; background:linear-gradient(90deg, var(--c2), var(--c)); box-shadow:0 0 8px var(--c); }
+  .brief.lendo .bprog { animation:avanca var(--dur, 8s) linear forwards; }
+  .brief.espera { opacity:.72; }
 </style>
 </head>
 <body>
@@ -289,15 +319,39 @@ function renderPlano(it) {
   schedule(it.id, it.fim ? 15000 : 10 * 60000);
 }
 
+
+// ---- resumo de abertura: cartões nos cantos ----
+function renderBrief(it) {
+  let c = cards.get(it.id), el;
+  if (it.estado === 'fechar') { if (!c) return; clearTimeout(c.timer); cards.delete(it.id); c.el.classList.add('sai'); setTimeout(() => { c.el.remove(); recheca(); }, 560); return; }
+  if (!c) { el = document.createElement('div'); el.className = 'card brief ' + (it.canto || 'tl'); document.body.appendChild(el); cards.set(it.id, { el }); c = cards.get(it.id); } else el = c.el;
+  if (it.conteudo !== undefined || !el.innerHTML) {
+    const k = it.conteudo || {};
+    const corpo = it.carregando ? `<div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;carregando…</div>`
+      : (k.destaque ? `<div class="big"><b>${esc(k.destaque)}</b><span>${esc(k.destaque2 || '')}</span></div>` : '') +
+        (k.linhas || []).map((l, i) => `<div class="ln" style="animation-delay:${(i * .12).toFixed(2)}s"><i></i><div>${esc(l.t)}${l.s ? `<small>${esc(l.s)}</small>` : ''}</div></div>`).join('') +
+        ((k.chips || []).length ? `<div class="chips">${k.chips.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : '') +
+        (k.vazio ? `<div class="ln" style="opacity:.7"><i></i><div>${esc(k.vazio)}</div></div>` : '');
+    el.innerHTML = `${corners}<div class="bh"><div class="bi">${esc(it.icone || '◈')}</div><div class="bt"><div class="lbl">${esc(it.titulo || '')}</div>${it.sub ? `<div class="sub">${esc(it.sub)}</div>` : ''}</div></div>
+      <span class="fala"><em></em><em></em><em></em><em></em></span>${corpo}<i class="bprog"></i>`;
+  }
+  el.classList.toggle('lendo', it.estado === 'lendo');
+  el.classList.toggle('espera', it.estado === 'espera');
+  if (it.estado === 'lendo') { el.style.setProperty('--dur', (it.duracao || 8000) + 'ms'); const p = el.querySelector('.bprog'); if (p) { p.style.animation = 'none'; void p.offsetWidth; p.style.animation = ''; } }
+  clearTimeout(c.timer); c.timer = setTimeout(() => renderBrief({ id: it.id, estado: 'fechar' }), 120000);   // segurança: some sozinho
+}
+
 function handle(it) {
   if (it.tipo === 'fechar') return remove(it.alvo);
   if (it.tipo === 'imagens') return renderImagens(it);
   if (it.tipo === 'imagens_ctl') return controleImagens(it);
+  if (it.tipo === 'brief') return renderBrief(it);
   if (it.tipo === 'plano') return renderPlano(it);
   return renderAcao(it);
 }
 async function poll() {
-  try { const r = await call('ui_hud'); (r.result && r.result.itens || r.itens || []).forEach(handle); } catch (_) {}
+  let r = null; try { r = await call('ui_hud'); } catch (_) {}
+  for (const it of (r && (r.result && r.result.itens || r.itens)) || []) { try { handle(it); } catch (e) { console.warn('hud:', it && it.tipo, e && e.message); } }
   setTimeout(poll, 350);
 }
 poll();

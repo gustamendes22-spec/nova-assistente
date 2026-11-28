@@ -136,6 +136,24 @@ async function noticias({ tema = 'geral', quantidade = 5 } = {}) {
   return { tema: FEEDS[norm(tema)] ? tema : 'geral', fonte: 'g1', noticias: items };
 }
 
+// notícias de uma cidade (Google Notícias, gratuito, sem chave): as mais recentes dos últimos dias
+async function noticias_cidade({ cidade, estado = '', quantidade = 5, dias = 7 } = {}) {
+  const c = String(cidade || '').trim().slice(0, 60); if (!c) throw new Error('Notícias de qual cidade?');
+  const q = `"${c}"${estado ? ' ' + String(estado).slice(0, 30) : ''} when:${Math.max(1, Math.min(30, +dias || 7))}d`;
+  const xml = await getText('https://news.google.com/rss/search?hl=pt-BR&gl=BR&ceid=BR:pt-419&q=' + encodeURIComponent(q), 9000);
+  const itens = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(m => {
+    const g = tag => ent(((m[1].match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`)) || [])[1] || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'));
+    const fonte = g('source'); let titulo = g('title');
+    if (fonte && titulo.endsWith(' - ' + fonte)) titulo = titulo.slice(0, -(fonte.length + 3));
+    const data = Date.parse(g('pubDate')) || 0;
+    return { titulo, fonte, link: g('link'), data: data ? new Date(data).toISOString() : '' };
+  }).filter(x => x.titulo);
+  const vistos = new Set();
+  const lista = itens.sort((a, b) => (b.data > a.data ? 1 : -1)).filter(x => { const k = x.titulo.toLowerCase().slice(0, 50); return !vistos.has(k) && vistos.add(k); })
+    .slice(0, Math.max(1, Math.min(10, +quantidade || 5)));
+  return { cidade: c, fonte: 'Google Notícias', noticias: lista };
+}
+
 
 /* ---------------- busca na web (sem depender da cota de pesquisa do Gemini) ---------------- */
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
@@ -350,7 +368,7 @@ async function salvar_imagens({ imagens, pasta, assunto }) {
 let shellOpen = null;
 try { const { shell } = require('electron'); if (shell && shell.showItemInFolder) shellOpen = f => shell.showItemInFolder(f); } catch (_) {}
 
-const TOOLS = { buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
+const TOOLS = { noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
 module.exports = { TOOLS, setHooks, brainAlive, _t: { parseBingImages, parseDDG, parseBing, pageText } };

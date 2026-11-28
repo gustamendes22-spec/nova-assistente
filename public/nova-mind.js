@@ -177,6 +177,7 @@
   let briefPend = false;
   async function talvezBriefing() {
     if (cfg.proactive === false || briefPend || !present()) return;
+    if (cfg.aberturaResumo !== false && window.novaAbertura) return;   // o resumo de abertura com popups (nova-briefing.js) substitui este
     const h = new Date().getHours(); if (h < 5) return;
     if (store.get('brief.dia') === dkey()) return;
     briefPend = true;
