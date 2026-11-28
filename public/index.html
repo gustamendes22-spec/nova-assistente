@@ -320,6 +320,20 @@
         <option value="editar">Só editar arquivos</option>
         <option value="auto">Modo automático do Claude (ele decide com segurança)</option>
       </select>
+      <label>Modo Claude — quando a NOVA pode perguntar ao Claude (usa o limite da sua assinatura)</label>
+      <select id="cfgClaudeUso">
+        <option value="quando_pedir">Só quando eu pedir (“pergunta pro Claude…”) — recomendado</option>
+        <option value="automatico">Automático para tarefas difíceis</option>
+        <option value="desligado">Desligado</option>
+      </select>
+      <label>Modelo do Claude</label>
+      <select id="cfgClaudeModelo">
+        <option value="">Padrão do Claude Code</option>
+        <option value="sonnet">Sonnet (rápido, gasta menos)</option>
+        <option value="opus">Opus (mais inteligente, gasta mais)</option>
+        <option value="haiku">Haiku (o mais rápido)</option>
+      </select>
+      <p class="sub" id="claudeInfo" style="margin:6px 0 0;font-size:12px"></p>
     </div>
 
     <label>Player de música padrão (para “toca …”)</label>

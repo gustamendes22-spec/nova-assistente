@@ -274,12 +274,22 @@
 
   /* modo do Claude Code nas configurações */
   $('claudeBox').style.display = '';
-  $('btnSettings').addEventListener('click', () => { $('cfgClaudeMode').value = cfg.claudeMode || 'editar_e_testar'; });
-  $('cfgSave').addEventListener('click', () => {
-    cfg.claudeMode = $('cfgClaudeMode').value; saveCfg();
-    sysCall('claude_config', { modo: cfg.claudeMode }).catch(() => {});
+  const claudeCfg = () => ({ modo: cfg.claudeMode || 'editar_e_testar', modelo: cfg.claudeModelo || '', uso: cfg.claudeUso || 'quando_pedir' });
+  $('btnSettings').addEventListener('click', async () => {
+    $('cfgClaudeMode').value = cfg.claudeMode || 'editar_e_testar';
+    $('cfgClaudeUso').value = cfg.claudeUso || 'quando_pedir';
+    $('cfgClaudeModelo').value = cfg.claudeModelo || '';
+    try {
+      const [c, st] = await Promise.all([sysCall('claude_config', claudeCfg()), sysCall('claude_status', {})]);
+      $('claudeInfo').textContent = (st.claude_instalado ? '✅ Claude Code encontrado neste PC.' : '⚠ Claude Code não encontrado: instale pelo code.claude.com e rode "claude" uma vez para fazer login.') +
+        (c.chave_api_no_sistema ? ' ⚠ Há uma chave da API da Anthropic no Windows (ANTHROPIC_API_KEY); a NOVA ignora essa chave para usar sua assinatura, sem custo extra.' : '');
+    } catch (_) {}
   });
-  if (cfg.claudeMode) sysCall('claude_config', { modo: cfg.claudeMode }).catch(() => {});
+  $('cfgSave').addEventListener('click', () => {
+    cfg.claudeMode = $('cfgClaudeMode').value; cfg.claudeUso = $('cfgClaudeUso').value; cfg.claudeModelo = $('cfgClaudeModelo').value; saveCfg();
+    sysCall('claude_config', claudeCfg()).catch(() => {});
+  });
+  sysCall('claude_config', claudeCfg()).catch(() => {});
 
   /* tela ao vivo (modo Live) */
   let shareTimer = null;

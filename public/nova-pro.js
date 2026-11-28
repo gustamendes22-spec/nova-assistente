@@ -30,7 +30,7 @@
     if (typeof v === 'object') { const o = {}; for (const k in v) o[k] = k === '__imagem' ? v[k] : sanitize(v[k], hits, d + 1); return o; }
     return v;
   }
-  const SCAN_RX = /^(codigo_buscar|codigo_ler|git_diff|git_log|git_status|projeto_analisar|terminal_executar|projeto_testar|tarefa_agente_\w+|auditoria_listar|claude_status)$/;
+  const SCAN_RX = /^(claude_perguntar|codigo_buscar|codigo_ler|git_diff|git_log|git_status|projeto_analisar|terminal_executar|projeto_testar|tarefa_agente_\w+|auditoria_listar|claude_status)$/;
   function scanResult(name, r) {
     if ((!SCAN.has(name) && !SCAN_RX.test(name)) || !r || typeof r !== 'object') return r;
     const hits = []; const out = sanitize(r, hits);

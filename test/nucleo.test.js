@@ -211,3 +211,51 @@ test('voz: palavra de ativação tolerante a erros do reconhecedor', () => {
   assert.strictEqual(W.achar(['Jarvis liga a luz'], 'Jarvis').depois, 'liga a luz');
   assert.strictEqual(W.achar(['logo liga a luz'], 'Jarvis'), null);                  // trocas de "Nova" não valem para outro nome
 });
+
+test('git_publicar: só envia com autorização da prévia, nunca força, e invalida se algo mudar', { skip: !temGit && 'git não instalado' }, async () => {
+  const remoto = path.join(ROOT, 'remoto.git'), d = path.join(ROOT, 'pub');
+  const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' });
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remoto]);
+  fs.mkdirSync(d); g(d, 'init', '-q', '-b', 'main'); g(d, 'config', 'user.email', 't@t'); g(d, 'config', 'user.name', 't');
+  g(d, 'remote', 'add', 'origin', remoto);
+  fs.writeFileSync(path.join(d, 'a.txt'), '1'); g(d, 'add', '.'); g(d, 'commit', '-qm', 'c1'); g(d, 'push', '-q', '-u', 'origin', 'main');
+  fs.writeFileSync(path.join(d, 'a.txt'), '2');
+  const P = dev.TOOLS.git_publicar;
+  await assert.rejects(P({ pasta: d, mensagem: 'muda a' }), /autorização/);                       // sem prévia: recusa
+  await assert.rejects(P({ pasta: d, mensagem: 'muda a', autorizacao: 'inventado' }), /autorização/);
+  const pv = await P({ pasta: d, mensagem: 'muda a', previa: true });
+  assert.deepStrictEqual(pv.arquivos, ['a.txt']); assert.strictEqual(pv.branch, 'main');
+  assert.strictEqual(g(remoto, 'log', '-1', '--format=%s', 'main').trim(), 'c1', 'prévia não pode enviar nada');
+  fs.writeFileSync(path.join(d, 'b.txt'), 'novo');                                                    // mudou depois da prévia
+  await assert.rejects(P({ pasta: d, mensagem: 'muda a', autorizacao: pv.autorizacao }), /mudou/);
+  const pv2 = await P({ pasta: d, mensagem: 'muda a e b', previa: true });
+  const r = await P({ pasta: d, mensagem: 'muda a e b', autorizacao: pv2.autorizacao });
+  assert.ok(r.publicado); assert.strictEqual(g(remoto, 'log', '-1', '--format=%s', 'main').trim(), 'muda a e b');
+  await assert.rejects(P({ pasta: d, mensagem: 'x', autorizacao: pv2.autorizacao }), /nada novo|autorização/);   // código não reaproveita
+});
+
+test('modo Claude: pergunta pela assinatura (sem chave da API), sessão da web e erros amigáveis', async () => {
+  const bin = path.join(TMP, 'bin'); fs.mkdirSync(bin);
+  const fake = path.join(bin, process.platform === 'win32' ? 'claude.cmd' : 'claude');
+  const js = path.join(bin, 'fake.js');
+  fs.writeFileSync(js, `let i='';process.stdin.on('data',d=>i+=d).on('end',()=>{const a=process.argv.slice(2);console.log(JSON.stringify({result:JSON.stringify({args:a,stdin:i,key:process.env.ANTHROPIC_API_KEY||null}),is_error:false}))})`);
+  fs.writeFileSync(fake, process.platform === 'win32' ? `@node "${js}" %*` : `#!/bin/sh\nexec node "${js}" "$@"\n`); fs.chmodSync(fake, 0o755);
+  process.env.PATH = bin + path.delimiter + process.env.PATH;
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-teste';
+  const claude = require('../src/claude');
+  await claude.TOOLS.claude_config({ uso: 'quando_pedir', modelo: 'sonnet' });
+  const r = await claude.TOOLS.claude_perguntar({ pergunta: 'Qual a capital da França?', contexto: 'teste' });
+  const o = JSON.parse(r.resposta);
+  assert.strictEqual(o.key, null, 'a chave da API vazou para o Claude Code (cobraria pela API)');
+  assert.ok(o.args.includes('-p') && o.args.includes('--no-session-persistence'));
+  assert.strictEqual(o.args[o.args.indexOf('--tools') + 1], '', 'sem ferramentas por padrão');
+  assert.strictEqual(o.args[o.args.indexOf('--model') + 1], 'sonnet');
+  assert.match(o.stdin, /capital da França/);
+  await claude.TOOLS.claude_config({ uso: 'desligado' });
+  await assert.rejects(claude.TOOLS.claude_perguntar({ pergunta: 'oi' }), /desligado/);
+  await claude.TOOLS.claude_config({ uso: 'quando_pedir' });
+  delete process.env.ANTHROPIC_API_KEY;
+  assert.strictEqual(claude._t.sessaoId('https://claude.ai/code/session_01EuPgheq3b1EH1GD2DRsNxJ'), 'session_01EuPgheq3b1EH1GD2DRsNxJ');
+  assert.throws(() => claude._t.sessaoId('https://claude.ai/chat/abc'), /sessão/);
+  assert.match(claude._t.erroAmigavel('Claude AI usage limit reached|1764300000'), /limite/);
+});

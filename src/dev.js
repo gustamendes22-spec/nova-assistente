@@ -4,6 +4,7 @@
 // programação disponíveis no PC (Claude Code, Gemini CLI, Codex, Aider…).
 const fs = require('fs');
 const fsp = fs.promises;
+const crypto = require('crypto');
 const path = require('path');
 const os = require('os');
 const { execFile, spawn } = require('child_process');
@@ -189,6 +190,53 @@ async function git_clonar({ url, pasta }) {
   return { baixado: true, pasta: dest, url: r.url, segundos: Math.round((Date.now() - t0) / 1000), projeto: pr && pr.nome, perfil: pr || undefined };
 }
 
+/* ---------- publicar (commit + push) SÓ com autorização ----------
+   1ª chamada (previa=true): mostra exatamente o que vai subir e gera um código de autorização (vale 10 min).
+   2ª chamada (autorizacao=código): só funciona se nada mudou desde a prévia. Nunca força (sem --force). */
+const PREVIAS = new Map();
+async function estadoRepo(r) {
+  const [br, st, head, up, ab] = await Promise.all([git(r, ['rev-parse', '--abbrev-ref', 'HEAD']), git(r, ['status', '--porcelain']), git(r, ['rev-parse', 'HEAD']),
+    git(r, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']), git(r, ['rev-list', '--left-right', '--count', '@{u}...HEAD'])]);
+  const [atras, frente] = ab.code === 0 ? ab.out.trim().split(/\s+/).map(Number) : [0, null];
+  return { branch: br.out.trim(), status: st.out, head: head.out.trim(), upstream: up.code === 0 ? up.out.trim() : '', atras, frente };
+}
+async function git_publicar({ pasta, mensagem, previa = false, autorizacao }) {
+  const r = await repo(pasta);
+  const e = await estadoRepo(r);
+  if (!e.branch || e.branch === 'HEAD') throw new Error('O repositório não está numa branch (HEAD solto).');
+  const arquivos = e.status.split('\n').filter(Boolean);
+  if (!arquivos.length && e.frente === 0) throw new Error('Não há nada novo para enviar.');
+  const msg = String(mensagem || '').trim().slice(0, 300);
+  const chave = crypto.createHash('sha256').update([r, e.branch, e.head, e.status, msg].join('|')).digest('hex');
+  if (previa) {
+    const remoto = (await git(r, ['remote', 'get-url', 'origin'])).out.trim();
+    if (!remoto) throw new Error('Esse repositório não tem um GitHub (remote origin) configurado.');
+    const stat = arquivos.length ? (await git(r, ['diff', 'HEAD', '--stat'])).out.trim().split('\n').slice(-1)[0] : '';
+    const token = crypto.randomBytes(6).toString('hex');
+    PREVIAS.set(token, { chave, ate: Date.now() + 10 * 60e3 });
+    return { previa: true, autorizacao: token, repositorio: r, remoto, branch: e.branch, destino: e.upstream || `origin/${e.branch} (nova no GitHub)`,
+      arquivos: arquivos.slice(0, 40).map(l => l.slice(3)), total_arquivos: arquivos.length, resumo: stat, commits_ja_prontos: e.frente || 0, atras_do_github: e.atras || 0, mensagem: msg || undefined };
+  }
+  const p = PREVIAS.get(String(autorizacao || ''));
+  if (!p || p.ate < Date.now() || p.chave !== chave) throw new Error('Publicação sem autorização válida (ou algo mudou desde a prévia). Peça de novo para eu mostrar o que vai subir.');
+  PREVIAS.delete(String(autorizacao));
+  if (e.atras) throw new Error(`O GitHub tem ${e.atras} commit(s) mais novos nessa branch. Antes é preciso atualizar (git pull) — não vou forçar o envio.`);
+  if (arquivos.length) {
+    if (!msg) throw new Error('Falta a mensagem do commit.');
+    const a = await git(r, ['add', '-A']); if (a.code !== 0) throw new Error('git add falhou: ' + a.err.trim());
+    const c = await git(r, ['commit', '-m', msg]); if (c.code !== 0) throw new Error('git commit falhou: ' + cut(c.err || c.out, 500));
+  }
+  const ps = await new Promise(resolve => execFile('git', ['push', ...(e.upstream ? [] : ['-u']), 'origin', 'HEAD'], { cwd: r, windowsHide: true, timeout: 5 * 60000, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
+    (err, out, se) => resolve({ code: err ? 1 : 0, err: String(se || (err && err.message) || '') })));
+  if (ps.code !== 0) {
+    if (/rejected|non-fast-forward|fetch first/i.test(ps.err)) throw new Error('O GitHub recusou: tem mudanças mais novas lá. O commit ficou salvo no PC; atualize (git pull) e peça para publicar de novo.');
+    if (/Authentication|could not read Username|403|denied/i.test(ps.err)) throw new Error('O GitHub não aceitou o login. O commit ficou salvo no PC; entre na sua conta do GitHub (janela de login do Git) e peça de novo.');
+    throw new Error('O envio falhou (o commit ficou salvo no PC): ' + cut(ps.err.trim(), 400));
+  }
+  const novo = (await git(r, ['log', '-1', '--format=%h %s'])).out.trim();
+  return { publicado: true, branch: e.branch, commit: novo, repositorio: r };
+}
+
 async function projeto_listar() {
   const reg = readReg();
   return { projetos: Object.values(reg).sort((a, b) => (b.atualizado || '').localeCompare(a.atualizado || '')).map(x => ({ ...x, existe: fs.existsSync(x.pasta) })) };
@@ -362,6 +410,6 @@ async function dev_agentes() {
   };
 }
 
-const TOOLS = { git_clonar, projeto_analisar, projeto_listar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
+const TOOLS = { git_clonar, git_publicar, projeto_analisar, projeto_listar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
   terminal_executar, projeto_testar, dev_agentes };
 module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl } };

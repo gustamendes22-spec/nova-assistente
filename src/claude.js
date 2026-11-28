@@ -29,6 +29,29 @@ function findClaude() {
   });
 }
 
+// usa a ASSINATURA do usuário (Pro/Max), nunca a API paga: se houver ANTHROPIC_API_KEY no sistema,
+// o Claude Code cobraria pela API — então ela é retirada do ambiente, a menos que o usuário autorize nas configurações.
+function claudeEnv() {
+  const env = { ...process.env };
+  if (!cfg().claudeUsarApi) { delete env.ANTHROPIC_API_KEY; delete env.ANTHROPIC_AUTH_TOKEN; }
+  return env;
+}
+function temChaveApi() { return !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN); }
+const MODELOS = ['sonnet', 'opus', 'haiku'];
+function modelo(m) { m = String(m || cfg().claudeModelo || '').toLowerCase(); return MODELOS.includes(m) ? m : ''; }
+function spawnClaude(exe, args, opts) {
+  const useShell = IS_WIN && /\.cmd$/i.test(exe);
+  const spawnArgs = useShell ? args.map(a => a === '' ? '""' : /[\s(),*"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a) : args;
+  return spawn(useShell ? `"${exe}"` : exe, spawnArgs, { windowsHide: true, shell: useShell, env: claudeEnv(), ...opts });
+}
+const NAO_INSTALADO = 'Não encontrei o Claude Code neste computador. Instale pelo site code.claude.com (no Windows, no PowerShell: irm https://claude.ai/install.ps1 | iex), abra um terminal, rode "claude" uma vez para fazer login com sua conta, e tente de novo.';
+function erroAmigavel(t) {
+  t = String(t || '');
+  if (/usage limit|limit reached|rate.?limit|weekly limit|5-hour/i.test(t)) return 'Seu limite de uso do Claude acabou por enquanto (ele renova sozinho). Tente mais tarde ou use outra IA.';
+  if (/not logged in|login|authenticate|unauthorized|401/i.test(t)) return 'O Claude Code não está logado. Abra um terminal, rode "claude" e faça login com sua conta.';
+  return t.slice(0, 300);
+}
+
 const TEST_TOOLS = ['Bash(npm *)', 'Bash(npx *)', 'Bash(node *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(python *)', 'Bash(py *)', 'Bash(pip *)',
   'Bash(pytest *)', 'Bash(dotnet *)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)'].join(',');
 
@@ -46,7 +69,7 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
   if (jobs.some(j => j.status === 'rodando' && j.pasta.toLowerCase() === dir.toLowerCase())) throw new Error('O Claude já está trabalhando nessa pasta. Espere terminar ou cancele.');
 
   const exe = await findClaude();
-  if (!exe) throw new Error('Não encontrei o Claude Code neste computador. Instale pelo site code.claude.com (no Windows, no PowerShell: irm https://claude.ai/install.ps1 | iex), abra um terminal, rode "claude" uma vez para fazer login, e tente de novo.');
+  if (!exe) throw new Error(NAO_INSTALADO);
 
   // antes de deixar o Claude mexer: ponto de recuperação no Git (não altera nenhum arquivo)
   let ponto = null, gitRaiz = null;
@@ -68,10 +91,9 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
   const args = ['-p', '--output-format', 'json', '--permission-mode', modo === 'auto' ? 'auto' : 'acceptEdits'];
   if (modo === 'editar_e_testar') args.push('--allowedTools', TEST_TOOLS);
   if (prev) args.push('--resume', prev);
+  if (modelo()) args.push('--model', modelo());
 
-  const useShell = IS_WIN && /\.cmd$/i.test(exe);
-  const spawnArgs = useShell ? args.map(a => /[\s(),*]/.test(a) ? `"${a}"` : a) : args;
-  const child = spawn(useShell ? `"${exe}"` : exe, spawnArgs, { cwd: dir, windowsHide: true, shell: useShell, env: { ...process.env } });
+  const child = spawnClaude(exe, args, { cwd: dir });
 
   const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, ponto, gitRaiz, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev };
   jobs.unshift(job); if (jobs.length > 20) jobs.pop();
@@ -111,7 +133,7 @@ async function finish(job, j, errMsg, code) {
   job.resposta_completa = text.slice(0, 8000);
   if (failed) {
     job.status = 'erro';
-    job.erro = job.timeout ? 'Passou de 1 hora e foi interrompido.' : (errMsg || job.resumo || 'Falhou sem explicação.');
+    job.erro = job.timeout ? 'Passou de 1 hora e foi interrompido.' : erroAmigavel(errMsg || job.resumo || 'Falhou sem explicação.');
     tools.pushEvent('claude', `O Claude Code teve um problema no projeto ${job.projeto}: ${job.erro.slice(0, 220)}`, { id: job.id, ok: false });
     return;
   }
@@ -139,10 +161,78 @@ async function claude_cancelar({ id }) {
   j.status = 'cancelado'; j.fim = new Date().toISOString();
   return { cancelado: j.projeto };
 }
-async function claude_config({ modo }) {
-  if (!['editar', 'editar_e_testar', 'auto'].includes(modo)) throw new Error('Modo inválido.');
-  cfg().claudeModo = modo; tools.saveConfig(); return { modo };
+async function claude_config({ modo, modelo: m, uso, usar_api } = {}) {
+  const c = cfg();
+  if (modo != null) { if (!['editar', 'editar_e_testar', 'auto'].includes(modo)) throw new Error('Modo inválido.'); c.claudeModo = modo; }
+  if (m != null) c.claudeModelo = MODELOS.includes(String(m).toLowerCase()) ? String(m).toLowerCase() : '';
+  if (uso != null) c.claudeUso = ['desligado', 'quando_pedir', 'automatico'].includes(uso) ? uso : 'quando_pedir';
+  if (usar_api != null) c.claudeUsarApi = !!usar_api;
+  tools.saveConfig();
+  return { modo: c.claudeModo, modelo: c.claudeModelo || 'padrão', uso: c.claudeUso || 'quando_pedir', chave_api_no_sistema: temChaveApi(), usando_api: !!c.claudeUsarApi };
 }
 
-const TOOLS = { claude_programar, claude_status, claude_cancelar, claude_config };
-module.exports = { TOOLS, findClaude };
+/* ---------- "pergunta pro Claude": qualquer assunto, pela assinatura do usuário ---------- */
+let perguntando = 0;
+async function claude_perguntar({ pergunta, contexto = '', modelo: m, pesquisar_web = false }) {
+  pergunta = String(pergunta || '').trim();
+  if (!pergunta) throw new Error('Qual é a pergunta para o Claude?');
+  if ((cfg().claudeUso || 'quando_pedir') === 'desligado') throw new Error('O modo Claude está desligado nas configurações.');
+  if (perguntando >= 2) throw new Error('Já tem perguntas em andamento no Claude; espere terminar.');
+  const exe = await findClaude();
+  if (!exe) throw new Error(NAO_INSTALADO);
+  const dir = path.join(electronUserData(), 'claude-perguntas');
+  fs.mkdirSync(dir, { recursive: true });
+  const ferramentas = pesquisar_web ? 'WebSearch,WebFetch' : '';
+  const args = ['-p', '--output-format', 'json', '--no-session-persistence', '--tools', ferramentas, '--max-turns', pesquisar_web ? '8' : '2',
+    '--append-system-prompt', 'Você está respondendo a um pedido que chegou pela NOVA, a assistente pessoal do usuário no Windows. Responda em português do Brasil, direto ao ponto e bem organizado. Não há arquivos nem ferramentas além das liberadas; trabalhe só com o que foi enviado.'];
+  if (pesquisar_web) args.push('--allowedTools', ferramentas);
+  const mm = modelo(m); if (mm) args.push('--model', mm);
+  const prompt = (contexto ? `Contexto (enviado pela NOVA):\n${String(contexto).slice(0, 20000)}\n\n` : '') + pergunta.slice(0, 20000);
+  perguntando++;
+  const t0 = Date.now();
+  try {
+    const r = await new Promise(resolve => {
+      const child = spawnClaude(exe, args, { cwd: dir });
+      let out = '', err = '';
+      child.stdout.on('data', d => { out += d; if (out.length > 4e6) out = out.slice(-4e6); });
+      child.stderr.on('data', d => { err += d; if (err.length > 1e5) err = err.slice(-1e5); });
+      child.stdin.on('error', () => {}); child.stdin.end(prompt);
+      const timer = setTimeout(() => { try { kill(child); } catch (_) {} resolve({ timeout: true }); }, (pesquisar_web ? 300 : 180) * 1000);
+      child.on('error', e => { clearTimeout(timer); resolve({ err: e.message }); });
+      child.on('close', code => { clearTimeout(timer); let j = null; try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch (_) {} resolve({ j, code, err }); });
+    });
+    if (r.timeout) throw new Error('O Claude demorou demais para responder e eu cancelei.');
+    const j = r.j;
+    if (!j || j.is_error || !j.result) throw new Error(erroAmigavel((j && (j.result || j.subtype)) || r.err || `código ${r.code}`));
+    return { resposta: String(j.result).slice(0, 30000), modelo: mm || 'padrão do Claude Code', segundos: Math.round((Date.now() - t0) / 1000),
+      ...(cfg().claudeUsarApi && typeof j.total_cost_usd === 'number' ? { custo_api_usd: +j.total_cost_usd.toFixed(3) } : {}) };
+  } finally { perguntando--; }
+}
+function electronUserData() {
+  try { const e = require('electron'); if (e && e.app) return e.app.getPath('userData'); } catch (_) {}
+  return path.join(require('os').tmpdir(), 'nova-test');
+}
+
+/* ---------- continuar no PC uma sessão do Claude Code da web (claude.ai/code) ---------- */
+function sessaoId(s) { const m = String(s || '').match(/session_[A-Za-z0-9]{8,64}/); if (!m) throw new Error('Não achei o código da sessão. Cole o link da conversa do Claude Code (claude.ai/code/session_…).'); return m[0]; }
+async function claude_continuar_sessao({ sessao, pasta }) {
+  const id = sessaoId(sessao);
+  if (!pasta) throw new Error('Diga a pasta do repositório no computador (se ainda não estiver baixado, baixe com git_clonar).');
+  const dev = require('./dev');
+  const dir = tools.checkAllowed(tools.resolvePath(pasta));
+  if (!fs.existsSync(dir)) throw new Error(`A pasta ${dir} não existe.`);
+  const raiz = await dev.gitRoot(dir);
+  if (!raiz) throw new Error('Essa pasta não é um repositório Git. A sessão só continua dentro de uma cópia do mesmo repositório.');
+  const st = await dev.TOOLS.git_status({ pasta: raiz });
+  const exe = await findClaude();
+  if (!exe) throw new Error(NAO_INSTALADO);
+  if (!IS_WIN) throw new Error('Só disponível no Windows.');
+  // abre um terminal visível (é uma conversa interativa); o Claude Code baixa a branch e o histórico da sessão
+  const c = spawn('cmd.exe', ['/d', '/c', 'start', 'Claude Code - NOVA', '/D', raiz, 'cmd.exe', '/k', exe, '--teleport', id], { detached: true, stdio: 'ignore', windowsHide: false, env: claudeEnv() });
+  c.unref();
+  return { aberto: true, sessao: id, pasta: raiz, alteracoes_pendentes: st && st.total_alterados ? st.total_alterados : undefined,
+    aviso: 'Abri o Claude Code num terminal continuando essa sessão. Se ele reclamar de alterações não salvas no Git, faça commit ou guarde (stash) antes.' };
+}
+
+const TOOLS = { claude_programar, claude_status, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao };
+module.exports = { TOOLS, findClaude, _t: { sessaoId, claudeEnv, erroAmigavel } };

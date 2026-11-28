@@ -14,7 +14,7 @@
     spotify_tocar: '🎵', spotify_controle: '🎛️', spotify_abrir: '🎵', controlar_midia: '🎛️', ver_tela: '👁️', clicar_na_tela: '🖱️', claude_programar: '🧑‍💻',
     memoria_salvar: '🧠', memoria_apagar: '🧠', pesquisar_web: '🛰️', pesquisa_em_segundo_plano: '🛰️', mostrar_imagens: '🖼️', noticias: '📰', cotacao: '💹',
     rotina_criar: '⚙️', rotina_executar: '⚙️', telegram_enviar: '📱', telegram_enviar_arquivo: '📱', gerar_relatorio: '🩺', info_sistema: '💻', espaco_em_disco: '💽',
-    modo_foco: '🎯', projeto_analisar: '🧬', codigo_buscar: '🔍', codigo_ler: '📜', codigo_editar: '🛠️', codigo_criar_arquivo: '📄', git_status: '🌿', git_log: '🌿', git_diff: '🧾', git_ponto_recuperacao: '🛟', git_area_isolada: '🧪', git_clonar: '⬇️', projeto_testar: '🧪', terminal_executar: '⌨️', dev_agentes: '🤖', memoria_editar: '🧠', memoria_exportar: '🧠', despertar: '🌅', gerar_senha: '🔐', sortear: '🎲', desligar_pc: '⏻', fechar_programa: '✖️' };
+    modo_foco: '🎯', projeto_analisar: '🧬', codigo_buscar: '🔍', codigo_ler: '📜', codigo_editar: '🛠️', codigo_criar_arquivo: '📄', git_status: '🌿', git_log: '🌿', git_diff: '🧾', git_ponto_recuperacao: '🛟', git_area_isolada: '🧪', git_clonar: '⬇️', claude_perguntar: '✳️', claude_continuar_sessao: '🧑‍💻', git_publicar: '🚀', projeto_testar: '🧪', terminal_executar: '⌨️', dev_agentes: '🤖', memoria_editar: '🧠', memoria_exportar: '🧠', despertar: '🌅', gerar_senha: '🔐', sortear: '🎲', desligar_pc: '⏻', fechar_programa: '✖️' };
   const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
   const cut = (s, n = 90) => { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   function titulo(name) {
@@ -42,6 +42,8 @@
       case 'terminal_executar': return a.comando;
       case 'codigo_buscar': return `“${a.termo}” em ${base(a.pasta)}`;
       case 'codigo_ler': case 'codigo_editar': case 'codigo_criar_arquivo': return base(a.caminho);
+      case 'claude_perguntar': return String(a.pergunta || '').slice(0, 60);
+      case 'git_publicar': return a.mensagem;
       case 'git_clonar': return String(a.url || '').replace(/^https?:\/\/(www\.)?/, '');
       case 'projeto_analisar': case 'projeto_testar': case 'git_status': case 'git_diff': case 'git_log': case 'git_ponto_recuperacao': return base(a.pasta);
       case 'memoria_salvar': return a.fato || a.texto;
@@ -58,6 +60,8 @@
     if (name === 'codigo_buscar') return `${r.encontrados ?? 0} ocorrência(s)`;
     if (name === 'projeto_testar') return r.ok ? `✓ ${r.passaram != null ? r.passaram + ' passaram' : 'testes passaram'}` : `✗ ${r.falharam != null ? r.falharam + ' falharam' : 'falhou'}`;
     if (name === 'terminal_executar') return `saída ${r.codigo_saida} · ${r.segundos}s`;
+    if (name === 'claude_perguntar') return r.segundos ? `respondeu em ${r.segundos}s` : '';
+    if (name === 'git_publicar') return r.publicado ? r.commit : (r.cancelado ? 'cancelado' : '');
     if (name === 'git_clonar') return r.ja_existia ? 'já estava baixado' : (r.pasta || '');
     if (name === 'projeto_analisar') return [...(r.frameworks || []), ...(r.linguagens || []).slice(0, 2)].join(' · ');
     if (name === 'git_ponto_recuperacao' && r.ponto) return 'Ponto ' + r.ponto;
