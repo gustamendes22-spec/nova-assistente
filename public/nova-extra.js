@@ -308,7 +308,7 @@
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
     Live.nextT = Math.max(ctx.currentTime + 0.02, Live.nextT);
     src.start(Live.nextT); Live.nextT += buf.duration;
-    Live.sources.push(src); setState('speaking');
+    Live.sources.push(src); Live.last = Date.now(); setState('speaking');
     src.onended = () => { Live.sources = Live.sources.filter(x => x !== src); if (!Live.sources.length && Live.on) setState('listening', 'Ao vivo'); };
   }
   function stopPlayback() { (Live.sources || []).forEach(s => { try { s.stop(); } catch (_) {} }); Live.sources = []; Live.nextT = 0; if (Live.on) setState('listening', 'Ao vivo'); }
@@ -316,12 +316,15 @@
   // transcrições na tela
   let uB = null, bB = null, uT = '', bT = '';
   const cleanT = t => String(t || '').replace(/<\/?(ctrl\d+|noise|unk|silence|pad|music|laugh\w*|breath\w*|cough)>/gi, '').replace(/\[(noise|music|silence|inaudible)\]/gi, '');
-  function liveUser(t) { t = cleanT(t); if (!t.trim() && !uT) return; uT += t; if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
+  function liveUser(t) { t = cleanT(t); if (!t.trim() && !uT) return; Live.last = Date.now(); uT += t; if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
     if (pendingConfirm) { const n = norm(uT); if (/\b(sim|pode|confirmo|claro|isso|manda)\b/.test(n)) pendingConfirm(true); else if (/\b(nao|cancela|deixa|para)\b/.test(n)) pendingConfirm(false); } }
-  function liveBot(t) { t = cleanT(t); if (!t.trim() && !bT) return; bT += t; if (!bB) { bB = addMsg('', 'bot'); bB.classList.add('live'); } bB.textContent = bT.trim(); logEl.scrollTop = logEl.scrollHeight; }
-  function liveTurnDone() { if (window.novaGuard && uT && bT) window.novaGuard(uT, bT); uB = bB = null; uT = bT = ''; }
+  function liveBot(t) { t = cleanT(t); if (!t.trim() && !bT) return; Live.last = Date.now(); bT += t; if (!bB) { bB = addMsg('', 'bot'); bB.classList.add('live'); } bB.textContent = bT.trim(); logEl.scrollTop = logEl.scrollHeight; }
+  function liveTurnDone() { Live.last = Date.now();
+    if (Live.auto && uT && /^\s*(tchau|valeu|obrigad[oa]|brigad[oa]|e so isso|é só isso|so isso|pode ir|ate mais|até mais|nada nao|nada não)\b/i.test(uT.trim())) Live.bye = true;
+    if (window.novaGuard && uT && bT) window.novaGuard(uT, bT); uB = bB = null; uT = bT = ''; }
 
   async function handleToolCalls(calls) {
+    Live.last = Date.now();
     const responses = [];
     for (const fc of calls) {
       const { id, name, args = {} } = fc;
@@ -340,7 +343,7 @@
       catch (e) { response = { erro: e.message }; addMsg('⚠ ' + e.message, 'sys'); }
       responses.push({ id, name, response });
     }
-    send({ toolResponse: { functionResponses: responses } });
+    Live.last = Date.now(); send({ toolResponse: { functionResponses: responses } });
   }
 
   async function onMessage(ev) {
@@ -348,7 +351,16 @@
     if (m.setupComplete) {
       Live.reconnects = 0;
       try { await startMic(); } catch (e) { addMsg('Microfone indisponível: ' + e.message, 'sys'); return liveStop(); }
-      setState('listening', 'Ao vivo'); addMsg('⚡ Modo Live conectado. Pode falar normalmente — dá para me interromper.', 'sys');
+      setState('listening', 'Ao vivo'); Live.last = Date.now();
+      if (Live.auto) {
+        if (Live.reconnects === 0 && Live.firstText != null) {
+          const t = Live.firstText; Live.firstText = null; Live.pendingHello = false;
+          if (t) { addMsg(t, 'user'); send({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); }
+          else send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[O usuário acabou de te chamar pelo nome. Responda só algo bem curto como "Sim?" ou "Pode falar".]` }] }], turnComplete: true } });
+        }
+        return;
+      }
+      addMsg('⚡ Modo Live conectado. Pode falar normalmente — dá para me interromper.', 'sys');
       if (Live.pendingHello) { Live.pendingHello = false; window.liveAnnounce(`Cumprimente ${cfg.user || 'o usuário'} rapidamente e diga que o modo ao vivo está ativo.`); }
       return;
     }
@@ -410,14 +422,34 @@
     Live.stream = Live.micCtx = Live.playCtx = null;
   }
   function liveStop() {
-    Live.on = false; Live.reconnects = 0;
+    Live.on = false; Live.reconnects = 0; Live.auto = false; Live.bye = false; Live.firstText = null;
     try { Live.ws && Live.ws.close(); } catch (_) {}
     cleanupAudio(); liveTurnDone();
     $('btnLive').textContent = '⚡ Live: off'; $('btnLive').classList.remove('live-on');
     setState('idle');
   }
   window.liveStop = liveStop;
-  $('btnLive').onclick = () => Live.on ? (liveStop(), addMsg('Modo Live desligado.', 'sys')) : liveStart();
+
+  // "Nova, …" → abre o Live só para essa conversa; depois de um tempo em silêncio volta a esperar o nome
+  window.novaLiveWake = text => {
+    if (cfg.liveChamado === false || !cfg.key || Live.on || window.NovaLocked) return false;
+    Live.auto = true; Live.bye = false; Live.firstText = text || ''; Live.last = Date.now();
+    liveStart();
+    return true;
+  };
+  function backToWake() {
+    if (typeof rec === 'undefined' || !rec || cfg.ouvirSempre === false || window.NovaLocked) return;
+    continuous = true; updateContBtn(); rec.continuous = true; recPaused = false;
+    setTimeout(() => { try { rec.start(); } catch (_) {} setState('idle'); }, 400);
+  }
+  setInterval(() => {
+    if (!Live.on || !Live.auto) return;
+    if ((Live.sources || []).length || pendingConfirm) { Live.last = Date.now(); return; }
+    const limite = (Live.bye ? 3 : (Number(cfg.liveSilencio) || 25)) * 1000;
+    if (Date.now() - (Live.last || 0) < limite) return;
+    liveStop(); addMsg(`💤 Live em espera — diga “${cfg.name}” para chamar de novo.`, 'sys'); backToWake();
+  }, 1500);
+  $('btnLive').onclick = () => Live.on ? (liveStop(), addMsg('Modo Live desligado.', 'sys'), backToWake()) : (Live.auto = false, liveStart());
 
   // anuncia algo: no Live, pede para a IA falar; senão, fala com a voz normal
   window.announce = text => (Live.on ? (addMsg(text, 'sys'), window.liveAnnounce(text)) : reply(text));

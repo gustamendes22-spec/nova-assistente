@@ -571,6 +571,7 @@ function handleHeard(text){
     const idx = n.indexOf(w);
     if (idx === -1) return;                       // ignore everything without the wake word
     const after = text.slice(Math.min(text.length, idx + cfg.name.length)).replace(/^[\s,.!?]+/,'');
+    if (window.novaLiveWake && window.novaLiveWake(after)) return;   // chamou a Nova → conversa no modo Live
     if (!after){ oneShot = true; setState('listening'); speak('Sim?'); return; }
     return processInput(after);
   }
