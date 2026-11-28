@@ -115,7 +115,7 @@ async function pollState() {
   $('pillName').textContent = nome; $('nm').textContent = nome.split('').join('.');
   const acordando = !on && Date.now() - waking < 30000;
   const busca = on && (S.pesquisas || []).length ? '🔎 Pesquisando: ' + S.pesquisas[0] : '';
-  const st = on ? (S.bloqueada ? '🔒 Bloqueada · clique em Falar para desbloquear' : S.micErro ? '🎙 Microfone bloqueado · abra a NOVA e libere o microfone' : (S.rotulo || ST[S.state] || 'Pronta'))
+  const st = on ? (S.bloqueada ? '🔒 Bloqueada · diga “Nova” ou clique em Falar' : S.micErro ? '🎙 Microfone bloqueado · abra a NOVA e libere o microfone' : (S.rotulo || ST[S.state] || 'Pronta'))
     : acordando ? 'Ligando a NOVA…' : 'Desligada · clique em Falar';
   const cap = on ? (S.state === 'listening' ? (S.ouvido || '') : (S.legenda || '')) : acordando ? 'Já vou te ouvir, só um instante.' : 'Clique em Falar para ligar. Depois é só dizer “' + (S.nome || 'Nova') + ', …”.';
   $('st').textContent = st + (busca && st.length < 40 ? ' · ' + busca : ''); $('cap').textContent = cap;

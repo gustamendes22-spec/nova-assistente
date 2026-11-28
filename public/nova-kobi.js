@@ -205,7 +205,7 @@
   if (typeof rec !== 'undefined' && rec) rec.addEventListener('error', e => { if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) micErro = true; });
   if (typeof rec !== 'undefined' && rec) rec.addEventListener('result', () => { micErro = false; });
   function autoListen() {
-    if (typeof rec === 'undefined' || !rec || window.NovaLocked || (window.Live && Live.on)) return;
+    if (typeof rec === 'undefined' || !rec || (window.Live && Live.on)) return;   // bloqueada também ouve, mas só o nome (ver handleHeard)
     if (cfg.ouvirSempre !== false && !continuous) $('btnContinuous').click();
   }
   setTimeout(autoListen, 2500);
@@ -214,7 +214,7 @@
   // ou se o modo ao vivo caiu sem desligar (aí a NOVA não ouvia mais nada)
   let parado = 0, pausado = 0;
   setInterval(() => {
-    if (typeof rec === 'undefined' || !rec || window.NovaLocked || cfg.ouvirSempre === false) return;
+    if (typeof rec === 'undefined' || !rec || cfg.ouvirSempre === false) return;
     if (window.Live && Live.on) {
       if (Live.auto && (!Live.ws || Live.ws.readyState !== 1)) { Live.mortoDesde = Live.mortoDesde || Date.now(); if (Date.now() - Live.mortoDesde > 20000) { Live.mortoDesde = 0; try { window.liveStop(); } catch (_) {} addMsg(`⚠ O modo ao vivo caiu; voltei a esperar “${cfg.name}”.`, 'sys'); setTimeout(autoListen, 400); } }
       else Live.mortoDesde = 0;

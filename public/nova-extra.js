@@ -151,7 +151,18 @@
     window.NovaLocked = false;
     applyProfile(perfil);
     startSession(true);
+    // pedido feito por voz enquanto estava bloqueada ("Nova, …"): executa agora que confirmou quem é
+    const p = pedidoBloq; pedidoBloq = null;
+    if (p && Date.now() - p.t < 3 * 60000) setTimeout(() => { if (p.texto) processInput(p.texto); else if (window.novaLiveWake && window.novaLiveWake('')) {} else speak('Pode falar.'); }, 1800);
   }
+  // bloqueada, ela continua ouvindo SÓ o nome: ao ouvir "Nova", abre a janela e confere o rosto; nada é executado antes disso
+  let pedidoBloq = null;
+  window.novaPedidoBloqueada = texto => {
+    pedidoBloq = { texto: String(texto || '').trim(), t: Date.now() };
+    sysCall('ui_comando', { cmd: 'abrir_nova' }).catch(() => {});
+    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance('Só um instante, vou confirmar que é você.'); u.lang = 'pt-BR'; speechSynthesis.speak(u); } catch (_) {}
+    if (lock.classList.contains('on')) setTimeout(faceWhenReady, 900); else showLock();
+  };
 
   /* ------------------------------------------------------------------ */
   /* Janela de segurança e perfil                                        */
@@ -603,7 +614,7 @@
     }
   }, 2000);
   function backToWake() {
-    if (typeof rec === 'undefined' || !rec || cfg.ouvirSempre === false || window.NovaLocked) return;
+    if (typeof rec === 'undefined' || !rec || cfg.ouvirSempre === false) return;
     continuous = true; updateContBtn(); rec.continuous = true; recPaused = false;
     setTimeout(() => { try { rec.start(); } catch (_) {} setState('idle'); }, 400);
   }

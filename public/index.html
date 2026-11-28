@@ -605,6 +605,7 @@ function handleHeard(text, alts){
     else if (!window.novaWake){ const n = norm(text), w = norm(cfg.name), idx = n.indexOf(w); if (idx === -1) return; after = text.slice(Math.min(text.length, idx + cfg.name.length)).replace(/^[\s,.!?]+/,''); }
     else return;                                  // ignore everything without the wake word
     if (m && m.como !== 'exata') heardEl.innerHTML = '“<em>' + escapeHtml(m.ouvido) + '</em>” → entendi como “' + escapeHtml(cfg.name) + '”';
+    if (window.NovaLocked) { if (window.novaPedidoBloqueada) window.novaPedidoBloqueada(after || ''); return; }   // bloqueada: só o nome desperta, e pede o rosto
     if (window.novaLiveWake && window.novaLiveWake(after)) return;   // chamou a Nova → conversa no modo Live
     if (!after){ oneShot = true; setState('listening'); speak('Sim?'); return; }
     return processInput(after);
