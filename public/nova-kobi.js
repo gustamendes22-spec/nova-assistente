@@ -58,7 +58,7 @@
     if (!cfg.aguaLembrete || window.NovaLocked) return;
     const h = new Date().getHours(); if (h < 8 || h >= 22) return;
     const a = agua(), last = Math.max(a.ult || 0, store.get('aguaAviso') || 0, performance.timeOrigin);
-    if (a.n < cfg.aguaMeta && Date.now() - last > 2 * 3600e3 && state === 'idle') {
+    if (a.n < cfg.aguaMeta && Date.now() - last > 2 * 3600e3 && state === 'idle' && !window.__telaCheia) {
       store.set('aguaAviso', Date.now()); window.novaExpr('carinho', 5000);
       window.announce(`Hora de beber água${cfg.user ? ', ' + cfg.user : ''}! Você está com ${a.n} de ${cfg.aguaMeta} copos hoje.`);
     }
@@ -310,13 +310,14 @@
       let salvo = null;
       if (a.salvar_arquivo && DESK) { const w = await sysCall('escrever_arquivo_texto', { caminho: destino(a), conteudo: corpo }); salvo = w.salvo; }
       job.fim = Date.now(); job.ok = true; job.resumo = resumo; job.salvo = salvo;
+      try { window.novaOnJobDone && window.novaOnJobDone(job); } catch (_) {}
       addMsg(`🔎 Pesquisa concluída: ${job.titulo}${salvo ? '\n💾 ' + salvo : ''}\n\n${corpo.slice(0, 3000)}${corpo.length > 3000 ? '\n…' : ''}`, 'sys');
       history.push({ role: 'user', parts: [{ text: `[Sistema: a pesquisa em segundo plano "${job.titulo}" terminou. ${salvo ? 'Arquivo salvo em ' + salvo + '. ' : ''}Resultado:\n${corpo.slice(0, 6000)}]` }] }, { role: 'model', parts: [{ text: 'Ok, já tenho o resultado da pesquisa.' }] });
       if (typeof beep === 'function') beep();
       window.novaExpr('conseguiu', 4000);
       window.announce(`${cfg.user ? cfg.user + ', t' : 'T'}erminei ${job.titulo === 'sua pesquisa' ? 'sua pesquisa' : 'a pesquisa sobre ' + job.titulo}. ${resumo}${salvo ? ' Salvei o arquivo ' + salvo.split(/[\\/]/).pop() + (/\\Desktop\\|Área de Trabalho/i.test(salvo) ? ' na área de trabalho.' : '.') : ''}${salvo ? ' Quer que eu abra?' : ''}`);
     } catch (e) {
-      e = ptErr(e); job.fim = Date.now(); job.ok = false; job.erro = e.message;
+      e = ptErr(e); job.fim = Date.now(); job.ok = false; job.erro = e.message; try { window.novaOnJobDone && window.novaOnJobDone(job); } catch (_) {}
       window.novaExpr('chorando', 4000);
       addMsg(`🔎 A pesquisa “${job.titulo}” falhou: ${e.message}`, 'sys');
       window.announce(`Não consegui terminar a pesquisa ${job.titulo}. ${e.message}`);
@@ -388,6 +389,7 @@
       else if (c.cmd === 'agua') { const a = beber(1); addMsg(`💧 Água: ${a.n} de ${cfg.aguaMeta} copos hoje.`, 'sys'); }
       else if (c.cmd === 'falar' && c.dados && c.dados.texto) processInput(String(c.dados.texto));
       else if (c.cmd === 'despertar') despertar();
+      else if (window.__novaCmdHandlers && window.__novaCmdHandlers[c.cmd]) { try { window.__novaCmdHandlers[c.cmd](c.dados); } catch (e) { addMsg('⚠ ' + e.message, 'sys'); } }
     }
   }
   if (DESK) { setInterval(publish, 250); setInterval(pollCmds, 600); }

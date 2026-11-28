@@ -139,4 +139,4 @@ async function claude_config({ modo }) {
 }
 
 const TOOLS = { claude_programar, claude_status, claude_cancelar, claude_config };
-module.exports = { TOOLS };
+module.exports = { TOOLS, findClaude };

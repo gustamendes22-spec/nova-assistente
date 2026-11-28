@@ -19,7 +19,7 @@ const cmds = [];
 let hooks = {};
 function setHooks(h) { hooks = { ...hooks, ...h }; }
 async function ui_publicar({ estado }) { ui = { ...ui, ...(estado || {}), ts: Date.now() }; return { ok: true }; }
-async function ui_estado() { return { ...ui, cerebro_ativo: Date.now() - ui.ts < 6000 }; }
+async function ui_estado() { return { ...ui, cerebro_ativo: Date.now() - ui.ts < 6000, tela_cheia: !!(hooks.isFullscreen && hooks.isFullscreen()) }; }
 const brainAlive = () => Date.now() - ui.ts < 6000;
 async function ui_comando({ cmd, dados }) {
   if (cmd === 'abrir_nova') { hooks.openUI && hooks.openUI(); return { ok: true }; }

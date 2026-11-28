@@ -262,7 +262,15 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+N', openUI);
   globalShortcut.register('Control+Alt+Space', () => extras.TOOLS.ui_comando({ cmd: 'ouvir' }));
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
-  extras.setHooks({ openUI, wakeBrain, hideBrain, notchSize, notchShow });
+  extras.setHooks({ openUI, wakeBrain, hideBrain, notchSize, notchShow, isFullscreen: () => fsHidden });
+  // v1.7: diário de atividade + rotinas; Telegram
+  const activity = require('./activity');
+  activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));
+  activity.start();
+  const telegram = require('./telegram');
+  telegram.setHooks({ notify });
+  telegram.start();
+  app.on('will-quit', () => activity.stop());
   createNotch();
   watchFullscreen();
 
