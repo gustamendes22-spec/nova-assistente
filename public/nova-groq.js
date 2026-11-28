@@ -35,17 +35,17 @@
     return o;
   }
   // o plano grátis do Groq aceita poucos tokens por minuto: manda só as ferramentas que combinam com o pedido
-  const CORE = ['abrir_programa', 'abrir_site', 'pesquisar_web', 'pesquisa_em_segundo_plano', 'spotify_tocar', 'controlar_midia', 'escrever_arquivo_texto', 'mostrar_imagens'];
+  const CORE = ['planejar_tarefa', 'etapa_concluida', 'abrir_programa', 'abrir_site', 'pesquisar_web', 'pesquisa_em_segundo_plano', 'spotify_tocar', 'controlar_midia', 'escrever_arquivo_texto', 'mostrar_imagens'];
   function pickTools(contents) {
     const lastUser = [...contents].reverse().find(c => c.role === 'user' && (c.parts || []).some(p => p.text));
-    const t = norm(((lastUser && lastUser.parts) || []).map(p => p.text || '').join(' '));
+    const t = norm(((lastUser && lastUser.parts) || []).map(p => p.text || '').join(' ') + ' ' + (window.__agentPlan ? window.__agentPlan.etapas.map(e => e.texto).join(' ') : ''));
     const words = t.split(/[^a-z0-9]+/).filter(w => w.length > 3);
     const used = new Set(); contents.forEach(c => (c.parts || []).forEach(p => p.functionCall && used.add(p.functionCall.name)));
     const scored = TOOL_DECLS.map(d => {
       const nm = norm(d.name.replace(/_/g, ' ')), hay = nm + ' ' + norm(d.description || '');
       let s = 0; for (const w of words) { const st6 = w.slice(0, 6); if (nm.includes(w.slice(0, 5))) s += 3; else if (hay.includes(st6)) s += 1; }
       return { n: d.name, s };
-    }).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 7).map(x => x.n);
+    }).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, window.__agentPlan ? 11 : 7).map(x => x.n);
     const names = new Set([...CORE, ...scored, ...used]);
     return TOOL_DECLS.filter(d => names.has(d.name)).map(d => ({ type: 'function', function: {
       name: d.name, description: String(d.description || '').slice(0, 160), parameters: sc(d.parameters || { type: 'OBJECT', properties: {} }) } }));
@@ -53,8 +53,17 @@
 
   // histórico do Gemini → mensagens OpenAI
   function toMessages(sys, contents) {
+    const isUT = c => c.role === 'user' && (c.parts || []).some(p => p.text);
     let recent = contents.slice(-14);
-    while (recent.length && !(recent[0].role === 'user' && (recent[0].parts || []).some(p => p.text))) recent = recent.slice(1);
+    while (recent.length && !isUT(recent[0])) recent = recent.slice(1);
+    // tarefa longa (modo agente): mantém o pedido original + as etapas mais recentes, começando numa chamada de ferramenta
+    if (!recent.length || recent.length < 3 && contents.length > 14) {
+      let iu = -1; for (let i = contents.length - 1; i >= 0; i--) if (isUT(contents[i])) { iu = i; break; }
+      let tail = contents.slice(-12);
+      while (tail.length && tail[0].role !== 'model') tail = tail.slice(1);
+      recent = iu >= 0 && contents.indexOf(tail[0]) > iu ? [contents[iu], { role: 'model', parts: [{ text: '(etapas anteriores já executadas; seguem as mais recentes)' }] }, { role: 'user', parts: [{ text: 'continue' }] }, ...tail] : contents.slice(-12);
+      while (recent.length && !isUT(recent[0])) recent = recent.slice(1);
+    }
     const msgs = [{ role: 'system', content: sys + '\nResponda sempre em português do Brasil. Use as ferramentas quando o pedido exigir uma ação.' }];
     let pend = [], k = 0;
     for (const c of recent) {

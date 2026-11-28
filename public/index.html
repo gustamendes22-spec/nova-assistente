@@ -1223,8 +1223,10 @@ async function listFlashModels(){
 // Loop de agente: a IA pede ferramentas, o app executa (com confirmação quando é arriscado) e devolve o resultado
 async function runAgent(sys){
   const contents = history.slice();
-  for (let step = 0; step < 12; step++){
-    const parts = await geminiWithFallback(sys, contents, DESK);
+  window.__agentCancel = false;
+  for (let step = 0; step < (window.__agentMax || 12); step++){
+    if (window.__agentCancel){ window.__agentCancel = false; return 'Parei a tarefa como você pediu.'; }
+    const parts = await geminiWithFallback(window.__agentPlan ? sys + window.novaAgentPrompt() : sys, contents, DESK);
     const calls = parts.filter(p => p.functionCall);
     const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
     if (!calls.length) return text;
@@ -1249,7 +1251,7 @@ async function runAgent(sys){
     }
     contents.push({ role:'user', parts: responses });
   }
-  return 'Fiz várias etapas e ainda não terminei. Quer que eu continue?';
+  return window.__agentPlan ? 'Fiz muitas etapas e ainda falta um pouco. Quer que eu continue de onde parei?' : 'Fiz várias etapas e ainda não terminei. Quer que eu continue?';
 }
 
 function buildSystemPrompt(live){
@@ -1367,6 +1369,8 @@ if (!DESK){
 <script src="nova-groq.js"></script>
 <script src="nova-pro.js"></script>
 <script src="nova-hud.js"></script>
+<script src="nova-agent.js"></script>
+<script src="nova-mind.js"></script>
 <script src="nova-boot.js"></script>
 <script type="module">
 import { FilesetResolver, FaceLandmarker, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';

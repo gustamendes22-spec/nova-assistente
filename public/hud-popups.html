@@ -61,6 +61,14 @@
   .loading { display:flex; gap:6px; align-items:center; font-size:12px; opacity:.8; padding:6px 0; }
   .dot { width:6px; height:6px; border-radius:50%; background:var(--c); animation:blink 1s infinite; } .dot:nth-child(2){animation-delay:.2s} .dot:nth-child(3){animation-delay:.4s}
   @keyframes blink { 50% { opacity:.2; } }
+  /* plano (modo agente) */
+  .plano .obj { font-size:14px; font-weight:600; margin:2px 0 8px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .st { display:flex; gap:9px; align-items:flex-start; font-size:12.5px; padding:3px 0; opacity:.6; }
+  .st .ic { width:16px; height:16px; flex:none; border-radius:50%; border:1.5px solid rgba(56,214,255,.6); display:grid; place-items:center; font-size:10px; font-weight:800; margin-top:1px; }
+  .st.rodando { opacity:1; } .st.rodando .ic { border-color:transparent; border-top-color:var(--c); border-right-color:var(--c2); animation:spin .9s linear infinite; }
+  .st.ok { opacity:.85; } .st.ok .ic { border-color:var(--ok); color:var(--ok); } .st.erro .ic { border-color:var(--bad); color:var(--bad); }
+  .prog { height:3px; border-radius:2px; background:rgba(56,214,255,.12); margin-top:9px; overflow:hidden; } .prog i { display:block; height:100%; background:linear-gradient(90deg,var(--c2),var(--c)); transition:width .5s; }
+  .plano.fim .prog i { background:var(--ok); }
 </style>
 </head>
 <body>
@@ -135,9 +143,24 @@ function renderImagens(it) {
   schedule(it.id, it.carregando ? 20000 : 40000);
 }
 
+function renderPlano(it) {
+  let c = cards.get(it.id), el;
+  if (!c) { el = mk(it.id, 'plano'); stack.prepend(el); } else el = c.el;
+  const et = it.etapas || [], feitas = et.filter(e => e.estado === 'ok' || e.estado === 'erro').length;
+  el.classList.toggle('fim', !!it.fim);
+  const lbl = it.fim ? (it.cancelado ? '◈ TAREFA INTERROMPIDA' : '◈ TAREFA CONCLUÍDA') : '◈ MODO AGENTE · EXECUTANDO';
+  el.innerHTML = `${corners}<div class="head" style="display:flex;justify-content:space-between;gap:8px"><div class="lbl">${lbl} · ${feitas}/${et.length}</div><span class="x" title="Fechar">✕</span></div>
+    <div class="obj">${esc(it.objetivo)}</div>` +
+    et.slice(0, 12).map((e, i) => `<div class="st ${esc(e.estado)}"><span class="ic">${e.estado === 'ok' ? '✓' : e.estado === 'erro' ? '✕' : ''}</span><span>${i + 1}. ${esc(e.texto)}</span></div>`).join('') +
+    `<div class="prog"><i style="width:${et.length ? Math.round(100 * feitas / et.length) : 0}%"></i></div>`;
+  el.querySelector('.x').addEventListener('click', () => remove(it.id));
+  schedule(it.id, it.fim ? 15000 : 10 * 60000);
+}
+
 function handle(it) {
   if (it.tipo === 'fechar') return remove(it.alvo);
   if (it.tipo === 'imagens') return renderImagens(it);
+  if (it.tipo === 'plano') return renderPlano(it);
   return renderAcao(it);
 }
 async function poll() {

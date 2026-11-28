@@ -9,7 +9,7 @@ let electron = null;
 try { electron = require('electron'); if (typeof electron === 'string') electron = null; } catch (_) { electron = null; }
 const app = electron && electron.app;
 
-const CATS = ['decisao_tecnica', 'problema_resolvido', 'tecnologia', 'preferencia', 'projeto', 'pessoal', 'outro'];
+const CATS = ['decisao_tecnica', 'problema_resolvido', 'tecnologia', 'preferencia', 'projeto', 'pessoal', 'diario', 'outro'];
 let FILE = null, mem = null;
 function file() { return FILE ||= path.join(app ? app.getPath('userData') : os.tmpdir(), 'memoria.json'); }
 function load() {
@@ -38,21 +38,30 @@ async function memoria_salvar({ texto, categoria = 'outro', projeto = '' }) {
   return { salvo: true, id: m.id, total: mem.length };
 }
 
-function search(termo, projeto, max = 12) {
+// vetores de significado (calculados no app pela IA e guardados aqui): permitem achar memórias sem palavras em comum
+const validVec = v => Array.isArray(v) && v.length >= 64 && v.length <= 3072 && v.every(x => typeof x === 'number' && isFinite(x));
+function unit(v) { let n = 0; for (const x of v) n += x * x; n = Math.sqrt(n) || 1; return v.map(x => +(x / n).toFixed(5)); }
+function cos(a, b) { if (!a || !b || a.length !== b.length) return null; let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
+
+function search(termo, projeto, max = 12, vetor = null) {
   load();
   const q = tokens(termo), np = norm(projeto);
+  const qv = validVec(vetor) ? unit(vetor) : null;
   const scored = mem.map(m => {
     const t = tokens(m.texto + ' ' + (m.projeto || '') + ' ' + m.categoria);
-    let s = 0; for (const w of q) if (t.some(x => x === w || (w.length > 3 && x.startsWith(w)))) s += 1;
-    if (np && norm(m.projeto) === np) s += 2;
-    return { m, s };
-  }).filter(x => x.s > 0 || (!q.length && np && norm(x.m.projeto) === np));
+    let kw = 0; for (const w of q) if (t.some(x => x === w || (w.length > 3 && x.startsWith(w)))) kw += 1;
+    let s = q.length ? kw / q.length : 0;                       // 0..1 pelas palavras
+    const c = qv ? cos(qv, m.vec) : null;
+    if (c != null) s = Math.max(s * 0.6, 0) + Math.max(0, (c - 0.45) / 0.4);   // significado pesa mais que palavra
+    if (np && norm(m.projeto) === np) s += 1;
+    return { m, s, c, kw };
+  }).filter(x => (x.c != null ? (x.c >= 0.55 || x.kw > 0) : x.kw > 0) || (np && norm(x.m.projeto) === np));
   scored.sort((a, b) => b.s - a.s || b.m.criado.localeCompare(a.m.criado));
   return scored.slice(0, max).map(x => x.m);
 }
 
-async function memoria_buscar({ termo = '', projeto = '', max = 12 }) {
-  const r = search(termo, projeto, max);
+async function memoria_buscar({ termo = '', projeto = '', max = 12, vetor = null }) {
+  const r = search(termo, projeto, Math.max(1, Math.min(30, +max || 12)), vetor);
   r.forEach(m => m.usos = (m.usos || 0) + 1); if (r.length) persist();
   return { encontradas: r.length, memorias: r.map(view) };
 }
@@ -80,5 +89,37 @@ function contextFor(projeto, tarefa) {
   return out.slice(0, 30).join('\n');
 }
 
-const TOOLS = { memoria_salvar, memoria_buscar, memoria_listar, memoria_apagar };
+async function memoria_vetores_pendentes({ max = 40 } = {}) {
+  load();
+  const p = mem.filter(m => !validVec(m.vec)).slice(0, Math.max(1, Math.min(100, +max || 40)));
+  return { pendentes: p.map(m => ({ id: m.id, texto: m.texto + (m.projeto ? ' (projeto ' + m.projeto + ')' : '') })), total_sem_vetor: mem.filter(m => !validVec(m.vec)).length };
+}
+async function memoria_definir_vetores({ itens }) {
+  load();
+  let n = 0;
+  for (const it of Array.isArray(itens) ? itens.slice(0, 100) : []) {
+    const m = mem.find(x => x.id === it.id);
+    if (m && validVec(it.vec)) { m.vec = unit(it.vec); n++; }
+  }
+  if (n) persist();
+  return { atualizadas: n };
+}
+// memórias de um dia (para o resumo diário)
+async function memoria_do_dia({ dia }) {
+  load();
+  const k = String(dia || '').slice(0, 10);
+  const local = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  return { memorias: mem.filter(m => local(m.criado) === k && m.categoria !== 'diario').map(view), ja_resumido: mem.some(m => m.categoria === 'diario' && m.dia === k) };
+}
+async function memoria_salvar_diario({ dia, texto }) {
+  load();
+  const k = String(dia || '').slice(0, 10), t = String(texto || '').trim().slice(0, 1200);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !t) throw new Error('Dia ou texto inválido.');
+  if (mem.some(m => m.categoria === 'diario' && m.dia === k)) return { ja_existia: true };
+  const m = { id: crypto.randomBytes(4).toString('hex'), texto: t, categoria: 'diario', projeto: '', dia: k, criado: new Date().toISOString(), usos: 0 };
+  mem.push(m); persist();
+  return { salvo: true, id: m.id };
+}
+
+const TOOLS = { memoria_salvar, memoria_buscar, memoria_listar, memoria_apagar, memoria_vetores_pendentes, memoria_definir_vetores, memoria_do_dia, memoria_salvar_diario };
 module.exports = { TOOLS, contextFor, save: memoria_salvar };

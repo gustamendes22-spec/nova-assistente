@@ -510,6 +510,13 @@
   function greetingWord() { const h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; }
 
   async function briefing(force) {
+    // versão nova (nova-mind.js): briefing com IA e só com o usuário presente
+    if (window.novaSmartBriefing) {
+      if (force) { await window.novaSmartBriefing(); return true; }
+      const vai = window.novaBriefingPendente();
+      window.novaTalvezBriefing();
+      return vai;
+    }
     if (!force && (cfg.proactive === false || !onceToday('briefing'))) return false;
     if (window.novaDespertar && window.novaDespertar.should()) { window.novaDespertar.run(); return true; }
     const parts = [`${greetingWord()}${cfg.user ? ', ' + cfg.user : ''}.`];
