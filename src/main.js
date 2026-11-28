@@ -134,26 +134,36 @@ public class NovaW { public delegate bool EP(IntPtr h, IntPtr p);
  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+ [StructLayout(LayoutKind.Sequential)] public struct R { public int L,T,Ri,B; }
+ [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+ [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+ public static bool Full(IntPtr h){ R r; if(!GetWindowRect(h,out r)) return false; return (r.Ri-r.L)>=GetSystemMetrics(0) && (r.B-r.T)>=GetSystemMetrics(1); }
  public static List<IntPtr> Find(string t){ var l=new List<IntPtr>(); EnumWindows((h,p)=>{ var s=new StringBuilder(512); GetWindowText(h,s,512); var c=new StringBuilder(256); GetClassName(h,c,256);
    if(s.ToString().Contains(t) && c.ToString().StartsWith("Chrome_WidgetWin")) l.Add(h); return true; }, IntPtr.Zero); return l; } }
 '@
 $l=[NovaW]::Find($env:NOVA_T); $n=0
+if($env:NOVA_A -like 'f11*'){ $v=@($l | Where-Object { [NovaW]::IsWindowVisible($_) }); if($v.Count -gt 0){ $l=@($v[0]) } elseif($l.Count -gt 0){ $l=@($l[0]) } }
 foreach($h in $l){ $n++
  if($env:NOVA_A -eq 'hide'){ [void][NovaW]::ShowWindow($h,0) }
- elseif($env:NOVA_A -eq 'f11'){ [void][NovaW]::ShowWindow($h,5); [NovaW]::keybd_event(0x12,0,0,[UIntPtr]::Zero); [NovaW]::keybd_event(0x12,0,2,[UIntPtr]::Zero); [void][NovaW]::SetForegroundWindow($h); Start-Sleep -Milliseconds 250
-   if([NovaW]::GetForegroundWindow() -eq $h){ [NovaW]::keybd_event(0x7A,0,0,[UIntPtr]::Zero); [NovaW]::keybd_event(0x7A,0,2,[UIntPtr]::Zero); "F11=ok" } else { "F11=sem-foco" } }
- elseif($env:NOVA_A -eq 'show'){ [void][NovaW]::ShowWindow($h,5); [void][NovaW]::ShowWindow($h,9); [void][NovaW]::SetWindowPos($h,[IntPtr]::Zero,[int]$env:NOVA_X,[int]$env:NOVA_Y,[int]$env:NOVA_W,[int]$env:NOVA_H,0x0040); [void][NovaW]::SetForegroundWindow($h) } }
+ elseif($env:NOVA_A -like 'f11*'){
+   if($env:NOVA_A -eq 'f11' -and [NovaW]::Full($h)){ [void][NovaW]::ShowWindow($h,5); [void][NovaW]::SetForegroundWindow($h); "F11=ja" }
+   else { [void][NovaW]::ShowWindow($h,5); [NovaW]::keybd_event(0x12,0,0,[UIntPtr]::Zero); [NovaW]::keybd_event(0x12,0,2,[UIntPtr]::Zero); [void][NovaW]::SetForegroundWindow($h); Start-Sleep -Milliseconds 250
+     if([NovaW]::GetForegroundWindow() -eq $h){ [NovaW]::keybd_event(0x7A,0,0,[UIntPtr]::Zero); [NovaW]::keybd_event(0x7A,0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 700; if([NovaW]::Full($h)){ "F11=ok" } else { "F11=enviado" } } else { "F11=sem-foco" } } }
+ elseif($env:NOVA_A -eq 'show'){ [void][NovaW]::ShowWindow($h,5)
+   if(-not [NovaW]::Full($h)){ [void][NovaW]::ShowWindow($h,9); [void][NovaW]::SetWindowPos($h,[IntPtr]::Zero,[int]$env:NOVA_X,[int]$env:NOVA_Y,[int]$env:NOVA_W,[int]$env:NOVA_H,0x0040) }
+   [void][NovaW]::SetForegroundWindow($h) } }
 "N=$n"`;
-function winctl(action) {
+function winctl(action) { return winctlOut(action).then(o => +((o.match(/N=(\d+)/) || [])[1] || 0)); }
+function winctlOut(action) {
   return new Promise(res => {
-    if (process.platform !== 'win32') return res(0);
+    if (process.platform !== 'win32') return res('');
     const { screen } = require('electron');
     const wa = screen.getPrimaryDisplay().workArea;
     const w = Math.min(1400, wa.width - 40), h = Math.min(860, wa.height - 40);
     const env = { ...process.env, NOVA_T: WIN_TITLE, NOVA_A: action, NOVA_X: String(wa.x + Math.round((wa.width - w) / 2)), NOVA_Y: String(wa.y + Math.round((wa.height - h) / 2)), NOVA_W: String(w), NOVA_H: String(h) };
     const enc = Buffer.from(WINCTL_PS, 'utf16le').toString('base64');
     require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], { windowsHide: true, env, timeout: 15000 }, (e, out) => {
-      res(+((String(out || '').match(/N=(\d+)/) || [])[1] || 0));
+      res(String(out || ''));
     });
   });
 }
@@ -181,7 +191,7 @@ function wakeBrain() {
   if (!srv || extras.brainAlive()) return;
   if (!spawnBrain(true)) openUI();
 }
-async function fullBrain() { return winctl('f11'); }
+async function fullBrain(alternar) { const o = await winctlOut(alternar ? 'f11t' : 'f11'); return { n: +((o.match(/N=(\d+)/) || [])[1] || 0), estado: (o.match(/F11=([a-z-]+)/) || [])[1] || '' }; }
 async function hideBrain() { try { await extras.TOOLS.ui_comando({ cmd: 'preboot' }); } catch (_) {} return winctl('hide'); }
 async function openUI() {
   if (!srv) return;

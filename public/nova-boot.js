@@ -190,23 +190,27 @@
   }
   window.novaFullscreen = goFull;
   // tela cheia automática: no app, pede ao Windows um F11 na janela da NOVA (o navegador não deixa entrar sozinho)
-  const isFull = () => !!document.fullscreenElement || (Math.abs(innerWidth - screen.width) <= 2 && Math.abs(innerHeight - screen.height) <= 2);
+  const isFull = () => { try { if (document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches) return true; } catch (_) {}
+    return Math.abs(outerWidth - screen.width) <= 4 && Math.abs(outerHeight - screen.height) <= 4; };
   let fullTry = 0;
+  // pressiona o F11 no máximo UMA vez por abertura (antes repetia e a tela entrava e saía)
   async function ensureFull(n = 0) {
     if (!cfg.bootTelaCheia || !DESK || isFull()) return;
     const my = ++fullTry;
-    await new Promise(r => setTimeout(r, n ? 1000 : 1300));
-    if (my !== fullTry || isFull() || document.hidden) { if (document.hidden && n < 4) ensureFull(n + 1); return; }
-    try { await sysCall('ui_janela', { acao: 'telacheia' }); } catch (_) {}
-    await new Promise(r => setTimeout(r, 700));
-    if (!isFull() && n < 3 && my === fullTry) ensureFull(n + 1);
+    await new Promise(r => setTimeout(r, n ? 1200 : 1300));
+    if (my !== fullTry || isFull()) return;
+    if (document.hidden) { if (n < 6) ensureFull(n + 1); return; }
+    let r = null; try { r = await sysCall('ui_janela', { acao: 'telacheia' }); } catch (_) {}
+    if (r && r.estado === 'sem-foco' && n < 3 && my === fullTry) ensureFull(n + 1);   // só tenta de novo se o F11 nem foi enviado
   }
   window.novaEnsureFull = ensureFull;
   const bf = document.createElement('button'); bf.id = 'btnFull'; bf.textContent = '⛶ Tela cheia'; bf.title = 'Tela cheia (F11)';
-  bf.onclick = () => goFull();
+  bf.onclick = () => { if (DESK && !document.fullscreenElement) sysCall('ui_janela', { acao: 'telacheia', alternar: true }).catch(() => goFull()); else goFull(); };
   const bs = $('btnSettings'); if (bs) bs.parentNode.insertBefore(bf, bs);
-  document.addEventListener('fullscreenchange', () => { bf.textContent = document.fullscreenElement ? '⛶ Sair da tela cheia' : '⛶ Tela cheia'; bf.classList.toggle('on', !!document.fullscreenElement); });
-  window.addEventListener('keydown', e => { if (e.key === 'F11') { e.preventDefault(); goFull(); } });
+  const upd = () => { const f = isFull(); bf.textContent = f ? '⛶ Sair da tela cheia' : '⛶ Tela cheia'; bf.classList.toggle('on', f); };
+  document.addEventListener('fullscreenchange', upd); window.addEventListener('resize', () => setTimeout(upd, 150));
+  // no app o F11 fica com o próprio navegador (antes a página também entrava em tela cheia e as duas brigavam)
+  if (!DESK) window.addEventListener('keydown', e => { if (e.key === 'F11') { e.preventDefault(); goFull(); } });
 
   /* ---------- comandos vindos do app ---------- */
   window.__novaCmdHandlers = window.__novaCmdHandlers || {};

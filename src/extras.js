@@ -28,9 +28,9 @@ async function ui_comando({ cmd, dados }) {
   if (!brainAlive()) { if (hooks.wakeBrain) hooks.wakeBrain(); else if (hooks.openUI) hooks.openUI(); } // NOVA fechada: liga escondida
   return { ok: true, acordando: !brainAlive() };
 }
-async function ui_janela({ acao }) {
+async function ui_janela({ acao, alternar }) {
   if (acao === 'mostrar') { hooks.openUI && hooks.openUI(); return { ok: true }; }
-  if (acao === 'telacheia') { const n = hooks.fullBrain ? await hooks.fullBrain() : 0; return { ok: n > 0 }; }
+  if (acao === 'telacheia') { const r = hooks.fullBrain ? await hooks.fullBrain(!!alternar) : { n: 0 }; return { ok: r.n > 0, estado: r.estado }; }
   const n = hooks.hideBrain ? await hooks.hideBrain() : 0;
   return { escondida: n > 0 };
 }
