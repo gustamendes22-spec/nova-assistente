@@ -292,3 +292,25 @@ test('repositório: análise só de leitura (escolhe arquivos-chave, não altera
   await assert.rejects(dev.TOOLS.repositorio_ler({ pasta: FORA }), /permiss/i);
   await assert.rejects(dev.TOOLS.repositorio_ler({ url: 'https://exemplo.com/x' }), /reconheci/i);
 });
+
+test('3D e imagens: modelos de exemplo, leitura só de arquivos permitidos e validação', async () => {
+  const media = require('../src/media3d');
+  const _f = global.fetch; global.fetch = async () => { throw new Error('sem rede no teste'); };
+  try {
+    const r = await media.TOOLS.modelo3d_buscar({ busca: 'motor', busca_em_ingles: 'engine' });
+    assert.match(r.resultados[0].url, /glTF-Sample-Models\/main\/2\.0\/2CylinderEngine\/glTF-Binary\/2CylinderEngine\.glb$/);
+    const c = await media.TOOLS.modelo3d_buscar({ busca: 'capacete' });
+    assert.match(c.resultados[0].url, /glTF-Sample-Assets\/main\/Models\/DamagedHelmet\/glTF-Binary\/DamagedHelmet\.glb$/);
+    await assert.rejects(media.TOOLS.criar_imagem({ descricao: '   ' }), /Descreva/);
+    await assert.rejects(media.TOOLS.url_binario({ url: 'file:///etc/passwd' }));
+  } finally { global.fetch = _f; }
+  const pasta = path.join(ROOT, 'modelos3d'); fs.mkdirSync(pasta, { recursive: true });
+  fs.writeFileSync(path.join(pasta, 'cubo.obj'), 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
+  fs.writeFileSync(path.join(pasta, 'cena.gltf'), JSON.stringify({ buffers: [{ uri: 'cena.bin' }] }));
+  fs.writeFileSync(path.join(pasta, 'nota.txt'), 'oi');
+  const o = await media.TOOLS.arquivo_3d_ler({ caminho: path.join(pasta, 'cubo.obj') });
+  assert.equal(o.ext, 'obj'); assert.match(Buffer.from(o.base64, 'base64').toString(), /^v 0 0 0/);
+  await assert.rejects(media.TOOLS.arquivo_3d_ler({ caminho: path.join(pasta, 'cena.gltf') }), /\.glb/);
+  await assert.rejects(media.TOOLS.arquivo_3d_ler({ caminho: path.join(pasta, 'nota.txt') }), /modelos 3D/);
+  await assert.rejects(media.TOOLS.arquivo_3d_ler({ caminho: path.join(FORA, 'x.glb') }), /permiss|não|fora/i);
+});

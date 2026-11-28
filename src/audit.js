@@ -11,7 +11,7 @@ function dir() { return DIR ||= path.join(electron && electron.app ? electron.ap
 function setDir(d) { DIR = d; }
 
 // ferramentas de leitura de estado/polling que não precisam ir para o registro
-const QUIET = /^(ui_\w+|entalhe_\w+|hud_popup|noticias_cidade|repositorio_ler|cotacao|eventos|seg_status|musica_atual|status_pc|memoria_vetores_pendentes|memoria_definir_vetores|pesquisas_status|claude_status|telegram_status|spotify_status|spotify_tocando|atividade_agora|saude|groq_chat|auditoria_listar|tarefa_agente_\w+|listar_\w+|memoria_listar|memoria_buscar|memoria_do_dia|projeto_listar)$/;
+const QUIET = /^(ui_\w+|entalhe_\w+|hud_popup|noticias_cidade|repositorio_ler|url_binario|arquivo_3d_ler|modelo3d_buscar|modelo3d_polyhaven|cotacao|eventos|seg_status|musica_atual|status_pc|memoria_vetores_pendentes|memoria_definir_vetores|pesquisas_status|claude_status|telegram_status|spotify_status|spotify_tocando|atividade_agora|saude|groq_chat|auditoria_listar|tarefa_agente_\w+|listar_\w+|memoria_listar|memoria_buscar|memoria_do_dia|projeto_listar)$/;
 const SECRET_KEY = /(chave|key|token|senha|password|secret|descritor|descritores|vec|vetor|corpo)/i;
 const SECRET_VAL = /\b(gsk_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|xox[bap]-[A-Za-z0-9-]{10,})\b/g;
 

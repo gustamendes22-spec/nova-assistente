@@ -185,6 +185,21 @@
   .rel .esperando { flex:1; display:grid; place-items:center; } .rel .esperando .loading { font-size:14px; }
   .rel .scan { position:absolute; left:0; right:0; height:22%; top:-22%; pointer-events:none; background:linear-gradient(180deg, transparent, rgba(110,225,255,.14), transparent); animation:scanR 2.4s linear infinite; }
   @keyframes scanR { to { top:110%; } }
+  /* holograma 3D */
+  .holo3d { position:fixed; left:0; right:0; margin:auto; top:7vh; width:min(760px,52vw); height:80vh; padding:0 !important; pointer-events:auto; overflow:hidden;
+    background:radial-gradient(ellipse at 50% 85%, rgba(30,140,255,.22), rgba(4,20,70,.30) 60%, rgba(4,16,50,.12)) !important; animation:materializa .7s cubic-bezier(.2,.9,.25,1) both; z-index:40; }
+  .holo3d.sai { animation:h3sai .45s ease forwards; }
+  @keyframes h3sai { to { opacity:0; transform:scale(.6) translateY(40px); filter:blur(8px) brightness(2); } }
+  .holo3d .h3top { position:absolute; z-index:3; left:16px; right:12px; top:12px; display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+  .holo3d .h3t { display:block; font-size:17px; color:#dff8ff; text-shadow:0 0 12px rgba(95,230,255,.8); margin-top:2px; }
+  .holo3d small { display:block; opacity:.7; font-size:12px; margin-top:2px; }
+  .holo3d .h3btn { display:flex; gap:8px; }
+  .holo3d .h3btn span { width:36px; height:36px; border-radius:50%; display:grid; place-items:center; cursor:pointer; font-size:17px; background:rgba(3,12,32,.7); border:1px solid rgba(110,225,255,.55); transition:.15s; }
+  .holo3d .h3btn span:hover { background:rgba(56,214,255,.35); transform:scale(1.08); }
+  .holo3d .h3btn .fechar { position:static; }
+  .holo3d .h3cv { position:absolute; inset:0; cursor:grab; } .holo3d .h3cv canvas { width:100% !important; height:100% !important; display:block; }
+  .holo3d .h3msg { position:absolute; z-index:3; left:0; right:0; bottom:18px; margin:auto; width:max-content; max-width:86%; text-align:center; padding:8px 16px; border-radius:18px;
+    background:rgba(3,12,32,.75); border:1px solid rgba(110,225,255,.4); font-size:13px; display:none; }
 </style>
 </head>
 <body>
@@ -254,13 +269,13 @@ document.getElementById('galClose').addEventListener('click', galFechar);
 function galAgendar(ms) { clearTimeout(galTimer); galTimer = setTimeout(() => { if (sobre(ultimo.x, ultimo.y)) galAgendar(5000); else galFechar(); }, ms); }
 function cartao(i, classe) {
   const im = G.imgs[i], h = document.createElement('div'); h.className = 'holo ' + classe;
-  h.innerHTML = `<div class="pic" style="background-image:url('${esc(im.thumb)}')" title="Abrir a página da imagem"><div class="grade"></div><img referrerpolicy="no-referrer" alt=""></div>
+  h.innerHTML = `<div class="pic" style="background-image:url('${esc(im.thumb || im.exibir || '')}')" title="Abrir a página da imagem"><div class="grade"></div><img referrerpolicy="no-referrer" alt=""></div>
     <b class="numg">${i + 1}</b><span class="fechar" title="Fechar imagens">✕</span>
     <div class="info"><div class="t">${esc(im.titulo || G.consulta)}</div><div class="s">${esc(G.fonte || 'web')} · imagem ${i + 1} de ${G.imgs.length} · diga “salva a ${i + 1}” para guardar</div></div>`;
   const img = h.querySelector('img');
   img.onload = () => img.classList.add('ok');
-  img.onerror = () => { if (img.dataset.f) return; img.dataset.f = 1; img.src = im.thumb; };
-  img.src = im.imagem || im.thumb;
+  img.onerror = () => { if (img.dataset.f) return; img.dataset.f = 1; img.src = im.thumb || im.imagem || ''; };
+  img.src = im.exibir || im.imagem || im.thumb;
   h.querySelector('.pic').addEventListener('click', () => { const u = im.pagina || im.imagem; if (u) window.open(u, '_blank'); });
   h.querySelector('.fechar').addEventListener('click', e => { e.stopPropagation(); galFechar(); });
   return h;
@@ -308,7 +323,7 @@ function renderImagens(it) {
   }
   G.fita = document.createElement('div'); G.fita.className = 'fita'; G.fita.style.setProperty('--dur', AUTO_MS + 'ms');
   if (imgs.length > 1) imgs.forEach((im, k) => {
-    const m = document.createElement('div'); m.className = 'mini'; m.style.backgroundImage = `url('${String(im.thumb).replace(/'/g, '%27')}')`; m.style.animationDelay = (0.35 + k * 0.07).toFixed(2) + 's';
+    const m = document.createElement('div'); m.className = 'mini'; m.style.backgroundImage = `url('${String(im.thumb || im.exibir || im.imagem).replace(/'/g, '%27')}')`; m.style.animationDelay = (0.35 + k * 0.07).toFixed(2) + 's';
     m.innerHTML = `<b>${k + 1}</b><i class="prog"></i>`; m.onclick = () => ir(k, true); G.fita.appendChild(m);
   });
   gal.appendChild(G.fita);
@@ -327,7 +342,7 @@ function controleImagens(it) {
 // (testa o que está embaixo do ponteiro a cada movimento, em vez de mouseenter/leave, que pisca
 //  quando a janela troca entre "ignorar" e "capturar" o mouse e fazia o clique cair na tela de trás)
 let ultimo = { x: -1, y: -1 };
-function sobre(x, y) { const el = x < 0 ? null : document.elementFromPoint(x, y); return !!(el && el.closest('.card, .holo, .seta, .fita, #galTop, .rel')); }
+function sobre(x, y) { const el = x < 0 ? null : document.elementFromPoint(x, y); return !!(el && el.closest('.card, .holo, .seta, .fita, #galTop, .rel, .holo3d')); }
 function recheca() { capture(sobre(ultimo.x, ultimo.y)); }
 addEventListener('mousemove', e => { ultimo = { x: e.clientX, y: e.clientY }; recheca(); }, { passive: true });
 document.addEventListener('mouseleave', () => { ultimo = { x: -1, y: -1 }; capture(false); });
@@ -403,12 +418,21 @@ function renderRelatorio(it) {
   clearTimeout(relAtual.timer); relAtual.timer = setTimeout(() => { if (sobre(ultimo.x, ultimo.y)) return; relFechar(); }, it.carregando ? 240000 : 20 * 60000);
 }
 
+let H3 = null;
+async function renderHolo(it) {
+  if (!H3) H3 = await import('/holo3d.js');
+  if (it.tipo === 'holo_ctl') { if (it.acao === 'fechar') H3.fechar(); else H3.controle(it.acao); return; }
+  window.__holoFechou = () => recheca();
+  await H3.abrir(it, call);
+}
+window.__holo = () => H3;
 function handle(it) {
   if (it.tipo === 'fechar') return remove(it.alvo);
   if (it.tipo === 'imagens') return renderImagens(it);
   if (it.tipo === 'imagens_ctl') return controleImagens(it);
   if (it.tipo === 'brief') return renderBrief(it);
   if (it.tipo === 'relatorio' || it.tipo === 'relatorio_fechar') return renderRelatorio(it);
+  if (it.tipo === 'holo3d' || it.tipo === 'holo_ctl') return renderHolo(it);
   if (it.tipo === 'plano') return renderPlano(it);
   return renderAcao(it);
 }
