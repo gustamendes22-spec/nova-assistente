@@ -166,7 +166,14 @@ function parseRepoUrl(u) {
   if (!m || m[4] === '.' || m[4] === '..') throw new Error('Não reconheci esse endereço. Use um link do GitHub, GitLab ou Bitbucket, como https://github.com/usuario/projeto');
   return { url: `https://${m[2].toLowerCase()}/${m[3]}/${m[4]}.git`, dono: m[3], nome: m[4] };
 }
-async function git_clonar({ url, pasta }) {
+const CLONANDO = new Map();   // mesmo repositório pedido duas vezes: a 2ª espera a 1ª (não baixa em dobro)
+async function git_clonar(args) {
+  const k = (() => { try { return parseRepoUrl(args && args.url).url.toLowerCase(); } catch (_) { return ''; } })();
+  if (k && CLONANDO.has(k)) { const r = await CLONANDO.get(k); return { ...r, aviso: 'Esse repositório já estava sendo baixado; usei o mesmo download.' }; }
+  const p = clonar(args); if (k) CLONANDO.set(k, p.catch(e => { throw e; }));
+  try { return await p; } finally { if (k) CLONANDO.delete(k); }
+}
+async function clonar({ url, pasta }) {
   const r = parseRepoUrl(url);
   const base = tools.checkAllowed(pasta ? tools.resolvePath(pasta) : path.join(tools.resolvePath('documentos'), 'Projetos'));
   await fsp.mkdir(base, { recursive: true });

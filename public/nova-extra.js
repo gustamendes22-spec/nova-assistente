@@ -352,14 +352,17 @@
     uB = bB = null; uT = bT = ''; }
 
   async function handleToolCalls(calls) {
-    Live.last = Date.now(); Live.busyTools = true; Live.awaiting = true; Live.turnoComFerramenta = true; clearTimeout(Live.promessaT);
-    try { return await handleToolCallsInner(calls); } finally { Live.busyTools = false; Live.last = Date.now(); }
+    // conta as ações em andamento (podem ser várias ao mesmo tempo): só fica "livre" quando todas terminarem
+    Live.last = Date.now(); Live.nTools = (Live.nTools || 0) + 1; Live.busyTools = true; Live.awaiting = true; Live.turnoComFerramenta = true; clearTimeout(Live.promessaT);
+    try { return await handleToolCallsInner(calls); } finally { Live.nTools = Math.max(0, (Live.nTools || 1) - 1); Live.busyTools = Live.nTools > 0; Live.last = Date.now(); }
   }
   async function handleToolCallsInner(calls) {
     const responses = [];
     for (const fc of calls) {
       const { id, name, args = {} } = fc;
       let response;
+      const chave = name + ':' + JSON.stringify(args);
+      if ((Live.rodando ||= new Set()).has(chave)) { responses.push({ id, name, response: { aviso: 'Essa mesma ação já está em andamento (por exemplo, esperando o login). Avise o usuário e aguarde terminar; não chame de novo.' } }); continue; }
       const conf = CONFIRM[name] && CONFIRM[name](args);
       if (conf) {
         const [txt] = conf;
@@ -369,7 +372,8 @@
       // no Live a IA fica calada enquanto a ação roda: mostra que está fazendo
       const aviso = setTimeout(() => { try { addMsg('⏳ ' + ((typeof ACTION_LABEL !== 'undefined' && ACTION_LABEL[name]) || name) + '…', 'sys'); } catch (_) {} }, 2500);
       try {
-        let r = await executeTool(name, args).finally(() => clearTimeout(aviso)); logAction(name, args, r);
+        Live.rodando.add(chave);
+        let r = await executeTool(name, args).finally(() => { clearTimeout(aviso); Live.rodando.delete(chave); }); logAction(name, args, r);
         if (r && r.__imagem) { send({ realtimeInput: { video: { mimeType: r.__imagem.mime, data: r.__imagem.data } } }); r = { ...r, __imagem: undefined, imagem: 'A imagem da tela foi enviada no vídeo agora; analise-a.' }; }
         response = (r && typeof r === 'object' && !Array.isArray(r)) ? r : { resultado: r };
       }
@@ -463,7 +467,7 @@
     Live.stream = Live.micCtx = Live.playCtx = null;
   }
   function liveStop() {
-    Live.on = false; Live.reconnects = 0; Live.auto = false; Live.bye = false; Live.firstText = null; Live.awaiting = false; Live.busyTools = false; Live.waitSince = 0; Live.retryText = null;
+    Live.on = false; Live.reconnects = 0; Live.auto = false; Live.bye = false; Live.firstText = null; Live.awaiting = false; Live.busyTools = false; Live.nTools = 0; Live.waitSince = 0; Live.retryText = null;
     try { Live.ws && Live.ws.close(); } catch (_) {}
     cleanupAudio(); liveTurnDone();
     $('btnLive').textContent = '⚡ Live: off'; $('btnLive').classList.remove('live-on');
