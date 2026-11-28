@@ -316,15 +316,18 @@
   // transcrições na tela
   let uB = null, bB = null, uT = '', bT = '';
   const cleanT = t => String(t || '').replace(/<\/?(ctrl\d+|noise|unk|silence|pad|music|laugh\w*|breath\w*|cough)>/gi, '').replace(/\[(noise|music|silence|inaudible)\]/gi, '');
-  function liveUser(t) { t = cleanT(t); if (!t.trim() && !uT) return; Live.last = Date.now(); uT += t; if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
+  function liveUser(t) { t = cleanT(t); if (!t.trim() && !uT) return; Live.last = Date.now(); Live.awaiting = true; uT += t; if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
     if (pendingConfirm) { const n = norm(uT); if (/\b(sim|pode|confirmo|claro|isso|manda)\b/.test(n)) pendingConfirm(true); else if (/\b(nao|cancela|deixa|para)\b/.test(n)) pendingConfirm(false); } }
-  function liveBot(t) { t = cleanT(t); if (!t.trim() && !bT) return; Live.last = Date.now(); bT += t; if (!bB) { bB = addMsg('', 'bot'); bB.classList.add('live'); } bB.textContent = bT.trim(); logEl.scrollTop = logEl.scrollHeight; }
-  function liveTurnDone() { Live.last = Date.now();
+  function liveBot(t) { t = cleanT(t); if (!t.trim() && !bT) return; Live.last = Date.now(); Live.awaiting = false; bT += t; if (!bB) { bB = addMsg('', 'bot'); bB.classList.add('live'); } bB.textContent = bT.trim(); logEl.scrollTop = logEl.scrollHeight; }
+  function liveTurnDone() { Live.last = Date.now(); if (bT) Live.awaiting = false;
     if (Live.auto && uT && /^\s*(tchau|valeu|obrigad[oa]|brigad[oa]|e so isso|é só isso|so isso|pode ir|ate mais|até mais|nada nao|nada não)\b/i.test(uT.trim())) Live.bye = true;
     if (window.novaGuard && uT && bT) window.novaGuard(uT, bT); uB = bB = null; uT = bT = ''; }
 
   async function handleToolCalls(calls) {
-    Live.last = Date.now();
+    Live.last = Date.now(); Live.busyTools = true; Live.awaiting = true;
+    try { return await handleToolCallsInner(calls); } finally { Live.busyTools = false; Live.last = Date.now(); }
+  }
+  async function handleToolCallsInner(calls) {
     const responses = [];
     for (const fc of calls) {
       const { id, name, args = {} } = fc;
@@ -422,14 +425,14 @@
     Live.stream = Live.micCtx = Live.playCtx = null;
   }
   function liveStop() {
-    Live.on = false; Live.reconnects = 0; Live.auto = false; Live.bye = false; Live.firstText = null;
+    Live.on = false; Live.reconnects = 0; Live.auto = false; Live.bye = false; Live.firstText = null; Live.awaiting = false; Live.busyTools = false;
     try { Live.ws && Live.ws.close(); } catch (_) {}
     cleanupAudio(); liveTurnDone();
     $('btnLive').textContent = '⚡ Live: off'; $('btnLive').classList.remove('live-on');
     setState('idle');
   }
   window.liveStop = liveStop;
-  window.liveSendText = t => { Live.last = Date.now(); addMsg(t, 'user'); send({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); };
+  window.liveSendText = t => { Live.last = Date.now(); Live.awaiting = true; addMsg(t, 'user'); send({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); };
 
   // "Nova, …" → abre o Live só para essa conversa; depois de um tempo em silêncio volta a esperar o nome
   window.novaLiveWake = text => {
@@ -445,7 +448,9 @@
   }
   setInterval(() => {
     if (!Live.on || !Live.auto) return;
-    if ((Live.sources || []).length || pendingConfirm) { Live.last = Date.now(); return; }
+    if ((Live.sources || []).length || pendingConfirm || Live.busyTools) { Live.last = Date.now(); return; }
+    // o usuário falou e a resposta ainda não veio, ou a conexão está se refazendo: espera mais um pouco
+    if ((Live.awaiting || !Live.ws || Live.ws.readyState !== 1) && Date.now() - (Live.last || 0) < 60e3) return;
     const limite = (Live.bye ? 3 : (Number(cfg.liveSilencio) || 25)) * 1000;
     if (Date.now() - (Live.last || 0) < limite) return;
     liveStop(); addMsg(`💤 Live em espera — diga “${cfg.name}” para chamar de novo.`, 'sys'); backToWake();

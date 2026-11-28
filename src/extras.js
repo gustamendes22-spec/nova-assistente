@@ -290,18 +290,19 @@ async function buscar_imagens({ consulta, quantidade }) {
   return { consulta: q, fonte, imagens: imgs };
 }
 
-// baixa imagens da busca para uma pasta (nunca sobrescreve)
-async function baixar_imagens({ consulta, quantidade, pasta }) {
-  const fs = require('fs'), path = require('path');
-  const q = String(consulta || '').trim(); if (!q) throw new Error('Imagens de quê?');
-  const n = Math.max(1, Math.min(15, Number(quantidade) || 6));
-  const nomePasta = String(q).replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Imagens';
-  const destino = pasta ? tools.resolvePath(pasta) : path.join(tools.knownFolders().desktop, 'Imagens - ' + nomePasta);
+// baixa imagens para uma pasta (nunca sobrescreve)
+const limpaNome = t => String(t || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim();
+function pastaDestino(pasta, assunto) {
+  const path = require('path');
+  const destino = pasta ? tools.resolvePath(pasta) : path.join(tools.knownFolders().desktop, 'Imagens - ' + (limpaNome(assunto).slice(0, 60) || 'NOVA'));
   tools.checkAllowed(destino);
-  fs.mkdirSync(destino, { recursive: true });
-  const r = await buscar_imagens({ consulta: q, quantidade: Math.min(12, n + 4) });
+  require('fs').mkdirSync(destino, { recursive: true });
+  return destino;
+}
+async function baixarPara(destino, lista, n, nomeBase) {
+  const fs = require('fs'), path = require('path');
   const salvos = [];
-  for (const im of r.imagens) {
+  for (const im of lista) {
     if (salvos.length >= n) break;
     for (const url of [im.imagem, im.thumb]) {
       if (!/^https?:\/\//.test(url || '')) continue;
@@ -313,7 +314,7 @@ async function baixar_imagens({ consulta, quantidade, pasta }) {
         const buf = Buffer.from(await resp.arrayBuffer());
         if (buf.length < 2000 || buf.length > 15e6) continue;
         const ext = ct.includes('png') ? '.png' : ct.includes('webp') ? '.webp' : ct.includes('gif') ? '.gif' : '.jpg';
-        const baseNome = (String(im.titulo || nomePasta).replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50) || nomePasta);
+        const baseNome = (im.numero ? im.numero + ' - ' : '') + (limpaNome(im.titulo || nomeBase).slice(0, 50) || 'imagem');
         let f = path.join(destino, baseNome + ext), k = 2;
         while (fs.existsSync(f)) f = path.join(destino, `${baseNome} (${k++})${ext}`);
         fs.writeFileSync(f, buf, { flag: 'wx' });
@@ -321,11 +322,33 @@ async function baixar_imagens({ consulta, quantidade, pasta }) {
       } catch (_) {}
     }
   }
-  if (!salvos.length) throw new Error('Não consegui baixar nenhuma imagem (os sites bloquearam ou não achei imagens).');
-  return { pasta: destino, baixadas: salvos.length, arquivos: salvos.map(f => path.basename(f)) };
+  return salvos;
 }
+async function baixar_imagens({ consulta, quantidade, pasta }) {
+  const q = String(consulta || '').trim(); if (!q) throw new Error('Imagens de quê?');
+  const n = Math.max(1, Math.min(15, Number(quantidade) || 6));
+  const destino = pastaDestino(pasta, q);
+  const r = await buscar_imagens({ consulta: q, quantidade: Math.min(12, n + 4) });
+  const salvos = await baixarPara(destino, r.imagens, n, q);
+  if (!salvos.length) throw new Error('Não consegui baixar nenhuma imagem (os sites bloquearam ou não achei imagens).');
+  if (shellOpen) shellOpen(salvos[0]);
+  return { salvo: true, pasta: destino, baixadas: salvos.length, arquivos: salvos.map(f => require('path').basename(f)) };
+}
+// salva imagens específicas que já apareceram na tela (lista vinda do painel de imagens)
+async function salvar_imagens({ imagens, pasta, assunto }) {
+  const lista = (Array.isArray(imagens) ? imagens : []).slice(0, 15).filter(x => x && /^https?:\/\//.test(x.imagem || x.thumb || ''));
+  if (!lista.length) throw new Error('Não há imagens para salvar.');
+  const destino = pastaDestino(pasta, assunto);
+  const salvos = await baixarPara(destino, lista, lista.length, assunto);
+  if (!salvos.length) throw new Error('Não consegui baixar essas imagens (o site bloqueou).');
+  if (shellOpen) shellOpen(salvos[0]);
+  return { salvo: true, pasta: destino, baixadas: salvos.length, de: lista.length, arquivos: salvos.map(f => require('path').basename(f)) };
+}
+// mostra o arquivo selecionado no Explorador (só dentro do app)
+let shellOpen = null;
+try { const { shell } = require('electron'); if (shell && shell.showItemInFolder) shellOpen = f => shell.showItemInFolder(f); } catch (_) {}
 
-const TOOLS = { buscar_na_web, buscar_imagens, baixar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
+const TOOLS = { buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
 module.exports = { TOOLS, setHooks, brainAlive, _t: { parseBingImages, parseDDG, parseBing, pageText } };

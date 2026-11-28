@@ -54,7 +54,9 @@
   .tile .cap { position:absolute; left:0; right:0; bottom:0; padding:14px 6px 4px; font-size:10px; background:linear-gradient(transparent, rgba(0,0,0,.85));
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:0; transition:opacity .2s; }
   .tile:hover .cap { opacity:1; }
-  .tile.bad { display:none; }
+  .tile.bad img { opacity:.15; }
+  .num { position:absolute; top:5px; left:5px; min-width:20px; height:20px; padding:0 5px; box-sizing:border-box; border-radius:10px; display:grid; place-items:center;
+    font-size:11px; font-weight:700; color:#021; background:var(--c); box-shadow:0 0 10px rgba(56,214,255,.8); }
   .foot { font-size:10px; opacity:.55; margin-top:7px; letter-spacing:.08em; }
   .loading { display:flex; gap:6px; align-items:center; font-size:12px; opacity:.8; padding:6px 0; }
   .dot { width:6px; height:6px; border-radius:50%; background:var(--c); animation:blink 1s infinite; } .dot:nth-child(2){animation-delay:.2s} .dot:nth-child(3){animation-delay:.4s}
@@ -124,8 +126,8 @@ function renderImagens(it) {
     const n = imgs.length, cls = n === 1 ? 'n1' : n === 2 ? 'n2' : n === 4 ? 'n4' : '';
     el.innerHTML = head + `<div class="grid ${cls}">` + imgs.map((im, i) =>
       `<div class="tile" style="animation-delay:${(i * 0.09).toFixed(2)}s" data-url="${esc(im.pagina || im.imagem)}" title="${esc(im.titulo)}">
-         <img src="${esc(im.thumb)}" referrerpolicy="no-referrer" loading="eager"><div class="cap">${esc(im.titulo)}</div></div>`).join('') +
-      `</div><div class="foot">${n} imagens · ${esc(it.fonte || 'web')} · clique para abrir a página</div>`;
+         <img src="${esc(im.thumb)}" referrerpolicy="no-referrer" loading="eager"><b class="num">${i + 1}</b><div class="cap">${esc(im.titulo)}</div></div>`).join('') +
+      `</div><div class="foot">${n} imagens · ${esc(it.fonte || 'web')} · diga “salva a 2 e a 3” para guardar</div>`;
     el.querySelectorAll('.tile img').forEach(img => img.addEventListener('error', () => img.parentElement.classList.add('bad')));
     el.querySelectorAll('.tile').forEach(t => t.addEventListener('click', () => { const u = t.dataset.url; if (u) window.open(u, '_blank'); }));
   }

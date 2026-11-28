@@ -72,6 +72,7 @@
     await push({ id, tipo: 'imagens', consulta: q, carregando: true });
     let r = null; try { r = await sysCall('buscar_imagens', { consulta: q, quantidade: n || 6 }); } catch (_) {}
     await push({ id, tipo: 'imagens', consulta: q, fonte: r && r.fonte, imagens: (r && r.imagens) || [] });
+    if (r && r.imagens && r.imagens.length) window.__ultimaGaleria = { consulta: q, imagens: r.imagens.map((im, i) => ({ ...im, numero: i + 1 })), ts: Date.now() };
     return r;
   }
   window.novaGaleria = galeria;
@@ -80,7 +81,9 @@
   LOCAL_TOOLS.mostrar_imagens = async a => {
     const r = await galeria(a.consulta, a.quantidade);
     if (!r) return { mostrando: imgQuery(a.consulta) };
-    return { mostrando: r.consulta, quantidade: (r.imagens || []).length, aviso: (r.imagens || []).length ? undefined : 'Não encontrei imagens.' };
+    const imgs = r.imagens || [];
+    return { mostrando: r.consulta, quantidade: imgs.length, imagens_numeradas: imgs.map((im, i) => `${i + 1}. ${String(im.titulo || '').slice(0, 70)}`),
+      dica: imgs.length ? 'As imagens aparecem numeradas na tela. Para salvar algumas, use salvar_imagens_mostradas com os números.' : undefined, aviso: imgs.length ? undefined : 'Não encontrei imagens.' };
   };
   TOOL_DECLS.push({ name: 'mostrar_imagens', description: 'Mostra na tela um painel com imagens de algo (produto, lugar, animal, pessoa pública, objeto...). Use quando o usuário pedir para ver/mostrar fotos ou imagens, ou disser "como é", "me mostra".', parameters: { type: 'OBJECT', properties: { consulta: { type: 'STRING', description: 'O que buscar, curto, ex.: "SSD NVMe Kingston NV2"' }, quantidade: { type: 'NUMBER' } }, required: ['consulta'] } });
   ACTION_LABEL.mostrar_imagens = 'Mostrando imagens';
@@ -89,6 +92,27 @@
   ACTION_LABEL.baixar_imagens = 'Baixando imagens';
   CONFIRM.baixar_imagens = a => [`Baixar ${a.quantidade || 6} imagens de “${a.consulta}” para ${a.pasta || 'a Área de Trabalho (pasta “Imagens - ' + a.consulta + '”)'}?`, `Posso baixar ${a.quantidade || 6} imagens de ${a.consulta}?`];
   ICON.baixar_imagens = '⬇️';
+  // salvar imagens específicas do último painel ("salva a 2 e a 3")
+  LOCAL_TOOLS.salvar_imagens_mostradas = async a => {
+    const g = window.__ultimaGaleria;
+    if (!g) throw new Error('Nenhuma imagem foi mostrada ainda. Mostre as imagens primeiro (mostrar_imagens).');
+    const nums = (Array.isArray(a.numeros) && a.numeros.length ? a.numeros : g.imagens.map(x => x.numero)).map(Number).filter(n => n >= 1 && n <= g.imagens.length);
+    if (!nums.length) throw new Error(`Os números vão de 1 a ${g.imagens.length}.`);
+    const r = await sysCall('salvar_imagens', { imagens: g.imagens.filter(x => nums.includes(x.numero)), pasta: a.pasta || '', assunto: g.consulta });
+    return { ...r, numeros: nums, aviso: r.baixadas < nums.length ? `Só consegui salvar ${r.baixadas} de ${nums.length} (algum site bloqueou o download).` : undefined };
+  };
+  TOOL_DECLS.push({ name: 'salvar_imagens_mostradas', description: 'Salva no computador imagens que já estão no painel de imagens da tela, pelos números (ex.: "salva a 2 e a 3" → numeros [2,3]; "salva todas" → sem números). Padrão: Área de Trabalho\\Imagens - <assunto>. Abre a pasta no Explorador no final.', parameters: { type: 'OBJECT', properties: { numeros: { type: 'ARRAY', items: { type: 'NUMBER' }, description: 'Números das imagens no painel' }, pasta: { type: 'STRING', description: 'Pasta de destino, se o usuário disser' } } } });
+  ACTION_LABEL.salvar_imagens_mostradas = 'Salvando imagens';
+  ICON.salvar_imagens_mostradas = '💾';
+  CONFIRM.salvar_imagens_mostradas = a => {
+    const g = window.__ultimaGaleria; const nums = Array.isArray(a.numeros) && a.numeros.length ? a.numeros.join(', ') : 'todas';
+    return [`Salvar ${nums === 'todas' ? 'todas as imagens' : 'as imagens ' + nums} de “${g ? g.consulta : '?'}” em ${a.pasta || 'Área de Trabalho\\Imagens - ' + (g ? g.consulta : '…')}?`, `Posso salvar ${nums === 'todas' ? 'todas as imagens' : 'as imagens ' + nums}?`];
+  };
+  // regra para a IA não inventar que salvou
+  const _bsp = buildSystemPrompt;
+  buildSystemPrompt = function (...a) {
+    return _bsp.apply(this, a) + ' IMAGENS: para mostrar imagens use mostrar_imagens; para salvar imagens que já estão na tela use salvar_imagens_mostradas (com os números); para baixar imagens novas use baixar_imagens. NUNCA diga que salvou, baixou ou criou uma pasta sem ter chamado a ferramenta e recebido "salvo: true" — se não chamou, chame agora. Ao terminar, diga o caminho exato da pasta que veio no resultado.';
+  };
 
   let depth = 0, seq = 0;
   async function comPopup(name, args, fn) {
