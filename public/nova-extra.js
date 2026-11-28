@@ -486,6 +486,7 @@
     // só conta como resposta quando a IA realmente falou/escreveu/chamou ferramenta (um turno vazio NÃO conta)
     { const c = m.serverContent; if (m.toolCall || (c && ((c.outputTranscription && c.outputTranscription.text) || (c.modelTurn && (c.modelTurn.parts || []).length)))) { Live.waitSince = 0; Live.retried = false; Live.tentativa = 0; Live.saida = (Live.saida || 0) + 1; } }
     if (m.setupComplete) {
+      window.novaDiag && window.novaDiag('live-conectou');
       Live.reconnects = 0;
       try { await startMic(); } catch (e) { addMsg('Microfone indisponível: ' + e.message, 'sys'); return liveStop(); }
       setState('listening', 'Ao vivo'); Live.last = Date.now();
@@ -548,6 +549,7 @@
     } });
     ws.onmessage = onMessage;
     ws.onclose = ev => {
+      window.novaDiag && window.novaDiag('live-fechou', ev.code + ' ' + (ev.reason || ''));
       cleanupAudio();
       if (!Live.on) return;
       const why = ev.reason || '';
@@ -584,7 +586,8 @@
 
   // "Nova, …" → abre o Live só para essa conversa; depois de um tempo em silêncio volta a esperar o nome
   window.novaLiveWake = text => {
-    if (cfg.liveChamado === false || !cfg.key || Live.on || window.NovaLocked) return false;
+    if (cfg.liveChamado === false || !cfg.key || Live.on || window.NovaLocked) { window.novaDiag && window.novaDiag('live-nao', `chamado=${cfg.liveChamado !== false} chave=${!!cfg.key} on=${Live.on} bloq=${!!window.NovaLocked}`); return false; }
+    window.novaDiag && window.novaDiag('live-abrindo');
     Live.auto = true; Live.bye = false; Live.firstText = text || ''; Live.last = Date.now();
     liveStart();
     return true;

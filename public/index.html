@@ -555,7 +555,9 @@ if (!SR){
   rec = new SR();
   rec.lang = 'pt-BR'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 5;
   // reforça o nome como palavra provável (navegadores que suportam "phrases")
-  try { if (window.SpeechRecognitionPhrase && 'phrases' in rec) rec.phrases = [new SpeechRecognitionPhrase(cfg.name || 'Nova', 5)]; } catch(_){}
+  // (Chromium/Edge novos recusam 'phrases' no reconhecimento pela internet com o erro phrases-not-supported e a escuta parava;
+  //  só usa se já funcionou antes neste navegador)
+  try { if (localStorage.getItem('nova.phrasesOk') === '1' && window.SpeechRecognitionPhrase && 'phrases' in rec) rec.phrases = [new SpeechRecognitionPhrase(cfg.name || 'Nova', 5)]; } catch(_){}
 
   rec.onstart = () => { recActive = true; if (!continuous) setState('listening'); };
   rec.onend = () => {
@@ -565,6 +567,7 @@ if (!SR){
     if (continuous && !recPaused) setTimeout(()=>{ try{ rec.start(); }catch(e){} }, 250);
   };
   rec.onerror = e => {
+    if (e.error==='phrases-not-supported'){ try{ localStorage.setItem('nova.phrasesOk','0'); rec.phrases = []; }catch(_){} return; }   // tira a dica do nome e segue ouvindo (o onend reinicia)
     if (e.error==='not-allowed' || e.error==='service-not-allowed'){
       continuous=false; updateContBtn();
       addMsg('Permissão de microfone negada. Libere o microfone no ícone de cadeado da barra de endereço.','sys');
@@ -603,9 +606,10 @@ function handleHeard(text, alts){
     const m = window.novaWake ? window.novaWake.achar(alts || [text], cfg.name, cfg.wakeExtra) : null;
     if (m) after = m.depois;
     else if (!window.novaWake){ const n = norm(text), w = norm(cfg.name), idx = n.indexOf(w); if (idx === -1) return; after = text.slice(Math.min(text.length, idx + cfg.name.length)).replace(/^[\s,.!?]+/,''); }
-    else return;                                  // ignore everything without the wake word
+    else { window.novaDiag && window.novaDiag('sem-nome'); return; }   // ignore everything without the wake word
     if (m && m.como !== 'exata') heardEl.innerHTML = '“<em>' + escapeHtml(m.ouvido) + '</em>” → entendi como “' + escapeHtml(cfg.name) + '”';
     if (window.NovaLocked) { if (window.novaPedidoBloqueada) window.novaPedidoBloqueada(after || ''); return; }   // bloqueada: só o nome desperta, e pede o rosto
+    window.novaDiag && window.novaDiag('acordou', (m ? m.como : 'exata') + (after ? ' +pedido' : ''));
     if (window.novaLiveWake && window.novaLiveWake(after)) return;   // chamou a Nova → conversa no modo Live
     if (!after){ oneShot = true; setState('listening'); speak('Sim?'); return; }
     return processInput(after);

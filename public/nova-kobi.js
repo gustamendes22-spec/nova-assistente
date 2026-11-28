@@ -213,6 +213,32 @@
   // vigia da escuta do nome: religa se o reconhecimento parou sozinho, se ficou "pausado" depois de uma fala que já acabou,
   // ou se o modo ao vivo caiu sem desligar (aí a NOVA não ouvia mais nada)
   let parado = 0, pausado = 0;
+  /* diagnóstico da escuta: guarda os eventos do reconhecimento de voz (sem áudio) num arquivo da NOVA, para achar defeitos */
+  const DIAG = window.__diagVoz = []; let diagEnv = 0, ultimoAudio = Date.now();
+  const dz = (ev, x) => { DIAG.push(new Date().toLocaleTimeString('pt-BR') + ' ' + ev + (x ? ' ' + String(x).slice(0, 80) : '')); if (DIAG.length > 400) DIAG.splice(0, DIAG.length - 400); };
+  window.novaDiag = dz;
+  function vigiarRec(r) {
+    if (!r || r.__diag) return; r.__diag = true;
+    ['start', 'audiostart', 'speechstart', 'nomatch', 'end'].forEach(t => { try { r.addEventListener(t, () => { if (t === 'audiostart') ultimoAudio = Date.now(); dz(t, t === 'end' ? `cont=${continuous} pausa=${recPaused} live=${!!(window.Live && Live.on)} bloq=${!!window.NovaLocked}` : ''); }); } catch (_) {} });
+    try { r.addEventListener('error', e => dz('erro', e.error + (e.message ? ' ' + e.message : ''))); } catch (_) {}
+    try { r.addEventListener('result', e => { ultimoAudio = Date.now(); const x = e.results[e.results.length - 1]; if (x && x.isFinal) dz('ouviu', String(x[0].transcript).trim().split(/\s+/).slice(0, 3).join(' ') + '…'); }); } catch (_) {}   // só o começo (para ver se entendeu o nome)
+  }
+  if (typeof rec !== 'undefined' && rec) vigiarRec(rec);
+  // o reconhecimento do Edge às vezes "trava" sem dar erro: se ficar ligado e sem captar áudio por 2 min, cria um novo
+  function renovarRec(motivo) {
+    const SRc = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SRc || typeof rec === 'undefined' || !rec) return;
+    const velho = rec, novo = new SRc();
+    ['onstart', 'onend', 'onerror', 'onresult', 'onaudiostart', 'onspeechstart', 'onnomatch'].forEach(k => { if (velho[k]) novo[k] = velho[k]; });
+    novo.lang = velho.lang; novo.interimResults = velho.interimResults; novo.continuous = velho.continuous; novo.maxAlternatives = velho.maxAlternatives;
+    velho.onend = null; velho.onerror = null; velho.onresult = null; try { velho.abort(); } catch (_) {}
+    rec = novo; recActive = false; vigiarRec(novo); dz('renovou', motivo); ultimoAudio = Date.now();
+    setTimeout(() => { try { rec.start(); } catch (_) {} }, 400);
+  }
+  setInterval(() => {
+    if (!DESK || !DIAG.length || DIAG.length === diagEnv) return;
+    const novas = DIAG.splice(0); diagEnv = 0;
+    sysCall('diag_voz_salvar', { linhas: novas.slice(-200) }).catch(() => {});
+  }, 15000);
   setInterval(() => {
     if (typeof rec === 'undefined' || !rec || cfg.ouvirSempre === false) return;
     if (window.Live && Live.on) {
@@ -221,9 +247,10 @@
       return;
     }
     if (!continuous) { autoListen(); return; }
+    if (recActive && Date.now() - ultimoAudio > 120000 && !speechSynthesis.speaking) { renovarRec('sem áudio há 2 min'); return; }
     const falando = state === 'speaking' || speechSynthesis.speaking || (typeof pttActive !== 'undefined' && pttActive);
-    if (recPaused && !falando) { if (++pausado >= 3) { pausado = 0; recPaused = false; try { rec.start(); } catch (_) {} } } else pausado = 0;
-    if (!recActive && !recPaused && !falando) { if (++parado >= 2) { parado = 0; try { rec.start(); } catch (_) {} } } else parado = 0;
+    if (recPaused && !falando) { if (++pausado >= 3) { pausado = 0; recPaused = false; dz('vigia', 'pausa presa'); try { rec.start(); } catch (_) {} } } else pausado = 0;
+    if (!recActive && !recPaused && !falando) { if (++parado >= 2) { parado = 0; dz('vigia', 'religou'); try { rec.start(); } catch (e) { if (!/already/i.test(e.message)) dz('vigia-erro', e.message); } } } else parado = 0;
   }, 3000);
   if (DESK) {
     const b = document.createElement('button'); b.id = 'btnHide'; b.textContent = '⤒ Só o entalhe'; b.title = 'Esconde esta janela; a NOVA continua no topo da tela, ouvindo';

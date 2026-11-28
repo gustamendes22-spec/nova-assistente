@@ -260,6 +260,15 @@ async function agendar_desligamento({ minutos, acao = 'desligar' }) {
 async function cancelar_desligamento() { if (!IS_WIN) throw new Error('Só no Windows.'); try { await run('shutdown', ['/a']); } catch (_) { return { aviso: 'Não havia desligamento agendado.' }; } return { cancelado: true }; }
 
 
+/* ---------------- diagnóstico da escuta (eventos do reconhecimento de voz; sem áudio) ---------------- */
+async function diag_voz_salvar({ linhas } = {}) {
+  const fs = require('fs'), path = require('path');
+  let dir; try { dir = require('electron').app.getPath('userData'); } catch (_) { dir = require('os').tmpdir(); }
+  const f = path.join(dir, 'diag-voz.log');
+  try { const st = fs.statSync(f); if (st.size > 300000) fs.renameSync(f, f + '.old'); } catch (_) {}
+  fs.appendFileSync(f, (Array.isArray(linhas) ? linhas : []).slice(-300).map(l => new Date().toISOString().slice(0, 10) + ' ' + String(l).slice(0, 160)).join('\n') + '\n');
+  return { ok: true };
+}
 /* ---------------- popups do HUD e imagens das pesquisas ---------------- */
 const hudQ = []; let hudSeq = 0;
 async function hud_popup(p) {
@@ -368,7 +377,7 @@ async function salvar_imagens({ imagens, pasta, assunto }) {
 let shellOpen = null;
 try { const { shell } = require('electron'); if (shell && shell.showItemInFolder) shellOpen = f => shell.showItemInFolder(f); } catch (_) {}
 
-const TOOLS = { noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
+const TOOLS = { diag_voz_salvar, noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
 module.exports = { TOOLS, setHooks, brainAlive, _t: { parseBingImages, parseDDG, parseBing, pageText } };
