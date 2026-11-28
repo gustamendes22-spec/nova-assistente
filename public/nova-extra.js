@@ -355,8 +355,10 @@
         const ok = await askConfirm(txt + '\n(diga "sim" ou "não", ou clique)');
         if (!ok) { responses.push({ id, name, response: { cancelado: 'O usuário NÃO autorizou.' } }); continue; }
       }
+      // no Live a IA fica calada enquanto a ação roda: mostra que está fazendo
+      const aviso = setTimeout(() => { try { addMsg('⏳ ' + ((typeof ACTION_LABEL !== 'undefined' && ACTION_LABEL[name]) || name) + '…', 'sys'); } catch (_) {} }, 2500);
       try {
-        let r = await executeTool(name, args); logAction(name, args, r);
+        let r = await executeTool(name, args).finally(() => clearTimeout(aviso)); logAction(name, args, r);
         if (r && r.__imagem) { send({ realtimeInput: { video: { mimeType: r.__imagem.mime, data: r.__imagem.data } } }); r = { ...r, __imagem: undefined, imagem: 'A imagem da tela foi enviada no vídeo agora; analise-a.' }; }
         response = (r && typeof r === 'object' && !Array.isArray(r)) ? r : { resultado: r };
       }

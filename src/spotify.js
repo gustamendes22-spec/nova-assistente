@@ -265,6 +265,9 @@ async function spotify_tocar(args) {
   return r;
 }
 async function tocar({ o_que = 'musica', busca = '', posicao = 1, aleatorio }) {
+  // "playlist curtidas", "músicas curtidas", "liked songs" = Músicas Curtidas (não é uma playlist pública chamada "curtidas")
+  const nb = norm(busca);
+  if (o_que !== 'curtidas' && /^(a |as |minhas? |da |de |das )*(playlist (de |das )?)?(musicas? )?(curtid|liked|favorit|que eu curti|que curti|gostei)/.test(nb) && nb.split(' ').length <= 5) { o_que = 'curtidas'; busca = ''; }
   const c = cfg();
   if (!c.refresh) return playInApp(o_que, busca);
   const t = await findTarget(o_que, busca);

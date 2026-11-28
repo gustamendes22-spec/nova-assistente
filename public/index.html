@@ -1084,9 +1084,9 @@ if (DESK) TOOL_DECLS.push(
       criar_pasta:{ type:'BOOLEAN', description:'true se for um projeto novo e a pasta ainda não existe' } }, required:['pasta','tarefa'] } },
   { name:'claude_status', description:'Mostra as tarefas do Claude Code (rodando, concluídas, com erro). Passe id para ver a resposta completa de uma tarefa.', parameters:{ type:'OBJECT', properties:{ id:{ type:'STRING' } } } },
   { name:'claude_cancelar', description:'Cancela a tarefa do Claude Code que está rodando.', parameters:{ type:'OBJECT', properties:{ id:{ type:'STRING' } } } },
-  { name:'spotify_abrir', description:'Abre o aplicativo do Spotify instalado no computador (já logado), opcionalmente nas Músicas Curtidas ou numa busca. Use sempre isto (não o site) para abrir o Spotify.',
+  { name:'spotify_abrir', description:'Só ABRE o aplicativo do Spotify (não dá play), opcionalmente nas Músicas Curtidas ou numa busca. Use quando o usuário quiser só abrir/ver o Spotify. Para tocar qualquer coisa use spotify_tocar.',
     parameters:{ type:'OBJECT', properties:{ pagina:{ type:'STRING', enum:['inicio','curtidas','busca'] }, busca:{ type:'STRING' } } } },
-  { name:'spotify_tocar', description:'Toca música no Spotify do usuário: músicas curtidas, uma playlist dele pelo nome, ou uma música/álbum/artista/playlist pesquisada. Use para qualquer pedido de tocar música no Spotify.',
+  { name:'spotify_tocar', description:'Toca música no Spotify do usuário (abre o app sozinho se precisar): músicas curtidas, uma playlist dele pelo nome, ou uma música/álbum/artista/playlist pesquisada. Use para qualquer pedido de tocar/dar play. "Curtidas", "playlist de curtidas", "músicas que eu curti" = o_que curtidas (não pergunte qual playlist). "A primeira música" = posicao 1.',
     parameters:{ type:'OBJECT', properties:{
       o_que:{ type:'STRING', enum:['curtidas','playlist','musica','album','artista'], description:'curtidas = Músicas Curtidas do usuário' },
       busca:{ type:'STRING', description:'Nome da música, playlist, álbum ou artista (vazio para curtidas)' },
