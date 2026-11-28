@@ -7,7 +7,7 @@
   const push = p => sysCall('hud_popup', p).catch(() => null);
 
   // ferramentas internas que não viram popup
-  const SKIP = /^(ui_|entalhe_|hud_|atividade_agora$|sugestao_vista$|rotina_por_frase$|pesquisas_status$|telegram_status$|memoria_buscar$|memoria_listar$|buscar_imagens$|status_pc$|spotify_tocando$|claude_status$|saude$|rotinas_analisar$|ia_local$|planejar_tarefa$|etapa_concluida$)/;
+  const SKIP = /^(ui_|entalhe_|hud_|atividade_agora$|sugestao_vista$|rotina_por_frase$|pesquisas_status$|telegram_status$|memoria_buscar$|memoria_listar$|buscar_imagens$|imagens_navegar$|status_pc$|spotify_tocando$|claude_status$|saude$|rotinas_analisar$|ia_local$|planejar_tarefa$|etapa_concluida$)/;
   const ICON = { abrir_programa: '🚀', abrir_site: '🌐', abrir: '📂', mostrar_no_explorador: '📂', listar_pasta: '📂', buscar_arquivos: '🔎', criar_pasta: '📁',
     mover: '➜', mover_varios: '🗂️', copiar: '⧉', renomear: '✏️', enviar_para_lixeira: '🗑️', ler_arquivo_texto: '📄', escrever_arquivo_texto: '💾', criar_pdf: '📑',
     instalar_programa: '⬇️', desinstalar_programa: '🧹', procurar_programa_instalavel: '🔎', criar_lembrete: '⏰', criar_timer: '⏱️', obter_clima: '🌦️',
@@ -108,6 +108,14 @@
   CONFIRM.baixar_imagens = a => [`Baixar ${a.quantidade || 6} imagens de “${a.consulta}” para ${a.pasta || 'a Área de Trabalho (pasta “Imagens - ' + a.consulta + '”)'}?`, `Posso baixar ${a.quantidade || 6} imagens de ${a.consulta}?`];
   ICON.baixar_imagens = '⬇️';
   // salvar imagens específicas do último painel ("salva a 2 e a 3")
+  // navegar/fechar as imagens mostradas ("próxima", "volta", "mostra a 3", "fecha as imagens")
+  LOCAL_TOOLS.imagens_navegar = async a => {
+    const acao = ['proxima', 'anterior', 'numero', 'fechar'].includes(a.acao) ? a.acao : 'proxima';
+    await push({ tipo: 'imagens_ctl', acao, numero: a.numero });
+    return { ok: true, acao };
+  };
+  TOOL_DECLS.push({ name: 'imagens_navegar', description: 'Controla as imagens que estão na tela (mostradas por mostrar_imagens): passar para a próxima, voltar, ir para um número ou fechar. Use quando o usuário disser "próxima", "volta", "mostra a 3", "fecha as imagens", "tira isso da tela".', parameters: { type: 'OBJECT', properties: { acao: { type: 'STRING', enum: ['proxima', 'anterior', 'numero', 'fechar'] }, numero: { type: 'NUMBER', description: 'Número da imagem quando acao = numero' } }, required: ['acao'] } });
+  ACTION_LABEL.imagens_navegar = 'Imagens';
   LOCAL_TOOLS.salvar_imagens_mostradas = async a => {
     const g = window.__ultimaGaleria;
     if (!g) throw new Error('Nenhuma imagem foi mostrada ainda. Mostre as imagens primeiro (mostrar_imagens).');

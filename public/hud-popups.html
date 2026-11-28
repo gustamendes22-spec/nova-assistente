@@ -69,37 +69,65 @@
   .st.ok { opacity:.85; } .st.ok .ic { border-color:var(--ok); color:var(--ok); } .st.erro .ic { border-color:var(--bad); color:var(--bad); }
   .prog { height:3px; border-radius:2px; background:rgba(56,214,255,.12); margin-top:9px; overflow:hidden; } .prog i { display:block; height:100%; background:linear-gradient(90deg,var(--c2),var(--c)); transition:width .5s; }
   .plano.fim .prog i { background:var(--ok); }
-  /* imagens: cada uma numa janela grande, espalhadas pela tela */
+  /* imagens no estilo "holograma": uma grande no centro, setas animadas e miniaturas embaixo */
   #gal { position:absolute; inset:0; pointer-events:none; }
-  .win { position:absolute; pointer-events:auto; display:flex; flex-direction:column; background:rgba(3,12,32,.88); border:1px solid rgba(56,214,255,.5);
-    border-radius:14px; overflow:hidden; backdrop-filter:blur(12px); box-shadow:0 0 34px rgba(56,214,255,.28), 0 18px 50px rgba(0,0,0,.55);
-    animation:voa .7s cubic-bezier(.2,.9,.25,1.12) both; transition:box-shadow .2s, border-color .2s; }
-  .win:hover { border-color:var(--c); box-shadow:0 0 44px rgba(56,214,255,.55), 0 18px 50px rgba(0,0,0,.6); z-index:4; }
-  .win.out { animation:some .35s ease forwards; }
-  @keyframes voa { from { opacity:0; transform:translate(var(--dx), var(--dy)) scale(.25) rotate(0deg); filter:blur(8px) brightness(2.2) saturate(0); }
-                   to { opacity:1; transform:rotate(var(--rot)); filter:none; } }
-  @keyframes some { to { opacity:0; transform:scale(.85) rotate(var(--rot)); filter:blur(6px); } }
-  .win .bar2 { position:relative; z-index:3; background-color:rgba(3,12,32,.92) !important; flex:none; display:flex; align-items:center; gap:9px; padding:8px 10px 8px 12px; cursor:grab; border-bottom:1px solid rgba(56,214,255,.25);
-    background:linear-gradient(90deg, rgba(56,214,255,.14), transparent); }
-  .win .bar2:active { cursor:grabbing; }
-  .win .bar2 .num { position:static; flex:none; }
-  .win .bar2 .t { flex:1; min-width:0; font-size:12.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .win .bar2 .lbl { flex:none; font-size:9px; }
-  .win .pic { position:relative; overflow:hidden; flex:1; min-height:0; background:#020814 center/cover no-repeat; cursor:pointer; }
-  .win .pic::before { content:''; position:absolute; inset:0; background:inherit; filter:blur(18px) brightness(.45); transform:scale(1.15); }
-  .win .pic img { position:relative; width:100%; height:100%; object-fit:contain; display:block; opacity:0; transition:opacity .4s; }
-  .win .pic img.ok { opacity:1; }
-  .win .pic::after { content:''; position:absolute; left:0; right:0; height:35%; top:-35%; background:linear-gradient(180deg, transparent, rgba(56,214,255,.35), transparent);
-    animation:sweep 1.4s ease-out .4s 1 both; pointer-events:none; }
-  .win .rod { position:relative; z-index:3; background:rgba(3,12,32,.92); flex:none; display:flex; justify-content:space-between; gap:8px; padding:5px 12px; font-size:10px; letter-spacing:.08em; opacity:.6; }
-  .win .corner { z-index:2; }
-  #galTop { position:absolute; left:50%; top:14px; transform:translateX(-50%); pointer-events:auto; display:none; align-items:center; gap:12px; padding:7px 10px 7px 16px;
+  #gal.on { background:radial-gradient(ellipse 60% 55% at 50% 48%, rgba(2,8,20,.55), transparent 75%); transition:background .4s; }
+  .palco { position:absolute; left:50%; top:46%; width:min(940px,56vw); height:min(600px,62vh); transform:translate(-50%,-50%); perspective:1600px; pointer-events:none; }
+  .holo { position:absolute; inset:0; pointer-events:auto; display:flex; flex-direction:column; border-radius:18px; overflow:hidden;
+    background:rgba(3,12,32,.9); border:2px solid rgba(110,225,255,.85);
+    box-shadow:0 0 0 1px rgba(56,214,255,.25), 0 0 40px rgba(56,214,255,.55), 0 0 120px rgba(56,214,255,.18), inset 0 0 40px rgba(56,214,255,.12); }
+  .holo.entra { animation:materializa .8s cubic-bezier(.2,.9,.25,1.05) both; }
+  .holo.vemD { animation:vemD .55s cubic-bezier(.2,.9,.3,1.05) both; } .holo.vemE { animation:vemE .55s cubic-bezier(.2,.9,.3,1.05) both; }
+  .holo.vaiE { animation:vaiE .5s cubic-bezier(.6,0,.8,.4) forwards; pointer-events:none; } .holo.vaiD { animation:vaiD .5s cubic-bezier(.6,0,.8,.4) forwards; pointer-events:none; }
+  .holo.some { animation:someH .4s ease forwards; pointer-events:none; }
+  @keyframes materializa { 0% { opacity:0; transform:scale(.15) rotateX(35deg); filter:blur(10px) brightness(3) saturate(0); }
+    60% { opacity:1; filter:blur(0) brightness(1.6) saturate(.4); } 100% { transform:none; filter:none; } }
+  @keyframes vemD { from { opacity:0; transform:translateX(70%) rotateY(-38deg) scale(.8); filter:blur(6px) brightness(1.8); } to { opacity:1; transform:none; filter:none; } }
+  @keyframes vemE { from { opacity:0; transform:translateX(-70%) rotateY(38deg) scale(.8); filter:blur(6px) brightness(1.8); } to { opacity:1; transform:none; filter:none; } }
+  @keyframes vaiE { to { opacity:0; transform:translateX(-120%) rotateY(50deg) rotateZ(-6deg) scale(.7); filter:blur(8px); } }
+  @keyframes vaiD { to { opacity:0; transform:translateX(120%) rotateY(-50deg) rotateZ(6deg) scale(.7); filter:blur(8px); } }
+  @keyframes someH { to { opacity:0; transform:scale(.6); filter:blur(10px) brightness(2.5); } }
+  .holo .pic { position:relative; flex:1; min-height:0; overflow:hidden; background:#020814 center/cover no-repeat; cursor:pointer; }
+  .holo .pic::before { content:''; position:absolute; inset:-30px; background:inherit; filter:blur(24px) brightness(.4); }
+  .holo .pic img { position:relative; width:100%; height:100%; object-fit:contain; display:block; opacity:0; transition:opacity .45s; }
+  .holo .pic img.ok { opacity:1; }
+  .holo .pic::after { content:''; position:absolute; left:0; right:0; height:30%; top:-30%; pointer-events:none;
+    background:linear-gradient(180deg, transparent, rgba(110,225,255,.45), transparent); animation:sweep 1.3s ease-out .25s 1 both; }
+  .holo .grade { position:absolute; inset:0; pointer-events:none; background:repeating-linear-gradient(0deg, rgba(110,225,255,.06) 0 1px, transparent 1px 3px); z-index:1; }
+  .holo .info { position:relative; z-index:2; flex:none; padding:14px 20px 14px; background:linear-gradient(0deg, rgba(3,12,32,.97), rgba(3,12,32,.85)); border-top:1px solid rgba(110,225,255,.35); }
+  .holo .info .t { font-size:19px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 0 12px rgba(110,225,255,.5); }
+  .holo .info .s { font-family:Consolas, monospace; font-size:12px; letter-spacing:.06em; opacity:.6; margin-top:3px; }
+  .holo .numg { position:absolute; z-index:3; left:14px; top:14px; min-width:34px; height:34px; padding:0 9px; box-sizing:border-box; border-radius:17px; display:grid; place-items:center;
+    font-weight:800; font-size:16px; color:#021; background:var(--c); box-shadow:0 0 18px rgba(56,214,255,.9); }
+  .fechar { position:absolute; z-index:3; right:12px; top:12px; width:38px; height:38px; border-radius:50%; display:grid; place-items:center; cursor:pointer; font-size:18px;
+    background:rgba(3,12,32,.85); border:1px solid rgba(110,225,255,.6); box-shadow:0 0 14px rgba(56,214,255,.4); transition:.15s; }
+  .fechar:hover { background:rgba(255,84,112,.85); border-color:#fff; transform:scale(1.08); }
+  .seta { position:absolute; top:46%; transform:translateY(-50%); pointer-events:auto; cursor:pointer; display:flex; gap:2px; padding:20px 10px;
+    font-family:Consolas, monospace; font-size:62px; font-weight:300; line-height:1; color:var(--c); user-select:none; }
+  .seta span { opacity:.25; text-shadow:0 0 18px var(--c); animation:chev 1.4s ease-in-out infinite; }
+  .seta.dir { left:calc(50% + min(470px,28vw) + 24px); } .seta.esq { right:calc(50% + min(470px,28vw) + 24px); }
+  .seta.dir span:nth-child(2), .seta.esq span:nth-child(2) { animation-delay:.18s; } .seta.dir span:nth-child(3), .seta.esq span:nth-child(3) { animation-delay:.36s; }
+  .seta.esq span:nth-child(1) { animation-delay:.36s; } .seta.esq span:nth-child(3) { animation-delay:0s; }
+  .seta:hover span { opacity:1; }
+  @keyframes chev { 40% { opacity:1; } }
+  .seta.off { opacity:.15; pointer-events:none; }
+  .fita { position:absolute; left:50%; bottom:3.5vh; transform:translateX(-50%); display:flex; gap:12px; pointer-events:auto; max-width:80vw; }
+  .mini { position:relative; width:132px; height:84px; border-radius:10px; overflow:hidden; cursor:pointer; border:1.5px solid rgba(110,225,255,.35);
+    background:#020814 center/cover no-repeat; opacity:.55; transition:.25s; animation:miniEntra .5s cubic-bezier(.2,.9,.3,1.2) both; }
+  .mini:hover { opacity:.9; transform:translateY(-4px); }
+  .mini.ativa { opacity:1; border-color:#fff; box-shadow:0 0 18px rgba(56,214,255,.9); transform:translateY(-6px) scale(1.06); }
+  .mini b { position:absolute; left:5px; top:5px; min-width:20px; height:20px; border-radius:10px; display:grid; place-items:center; font-size:11px; color:#021; background:var(--c); }
+  .mini .prog { position:absolute; left:0; bottom:0; height:3px; width:0; background:var(--c); box-shadow:0 0 8px var(--c); }
+  .mini.ativa.auto .prog { animation:avanca var(--dur) linear forwards; }
+  @keyframes avanca { to { width:100%; } }
+  @keyframes miniEntra { from { opacity:0; transform:translateY(60px) scale(.6); } }
+  #galTop { position:absolute; left:0; right:0; margin:0 auto; width:max-content; top:14px; pointer-events:auto; display:none; align-items:center; gap:12px; padding:7px 10px 7px 16px;
     background:rgba(3,12,32,.85); border:1px solid rgba(56,214,255,.45); border-radius:20px; box-shadow:0 0 22px rgba(56,214,255,.3); font-size:12px; animation:in .4s both; }
   #galTop.on { display:flex; }
   #galTop b { color:var(--c); font-weight:600; letter-spacing:.18em; font-size:10px; }
   #galTop button { all:unset; cursor:pointer; padding:3px 10px; border-radius:12px; border:1px solid rgba(56,214,255,.4); font-size:11px; }
-  #galTop button:hover { background:rgba(56,214,255,.2); }
-  .buscando { position:absolute; left:50%; top:42%; transform:translate(-50%,-50%); pointer-events:auto; }
+  #galTop button:hover { background:rgba(255,84,112,.6); }
+  .buscando { position:absolute; left:50%; top:42%; transform:translate(-50%,-50%); pointer-events:auto; width:340px; }
 </style>
 </head>
 <body>
@@ -120,7 +148,7 @@ const corners = '<i class="corner tl"></i><i class="corner tr"></i><i class="cor
 function remove(id) {
   const c = cards.get(id); if (!c) return;
   cards.delete(id); clearTimeout(c.timer);
-  c.el.classList.add('out'); setTimeout(() => { c.el.remove(); if (!stack.children.length && !galHover) capture(false); }, 380);
+  c.el.classList.add('out'); setTimeout(() => { c.el.remove(); recheca(); }, 380);
 }
 function schedule(id, ms) {
   const c = cards.get(id); if (!c) return;
@@ -129,8 +157,8 @@ function schedule(id, ms) {
 }
 function mk(id, cls) {
   const el = document.createElement('div'); el.className = 'card ' + cls;
-  el.addEventListener('mouseenter', () => { const c = cards.get(id); if (c) c.hover = true; capture(true); });
-  el.addEventListener('mouseleave', () => { const c = cards.get(id); if (c) c.hover = false; capture(false); });
+  el.addEventListener('mouseenter', () => { const c = cards.get(id); if (c) c.hover = true; });
+  el.addEventListener('mouseleave', () => { const c = cards.get(id); if (c) c.hover = false; });
   cards.set(id, { el });
   return el;
 }
@@ -153,84 +181,99 @@ function renderAcao(it) {
   schedule(it.id, estado === 'rodando' ? 60000 : (estado === 'erro' ? 9000 : 5000));
 }
 
-// ---- imagens: janelas grandes e separadas ----
+// ---- imagens: uma grande no centro, setas e miniaturas (troca "arremessando" para o lado) ----
 const gal = document.getElementById('gal'), galTop = document.getElementById('galTop');
-let galAtual = null, galTimer = null, galHover = 0;
+let G = null, galTimer = null, autoT = null;
+const AUTO_MS = 6000;
 function galFechar() {
-  clearTimeout(galTimer); galTop.classList.remove('on');
-  gal.querySelectorAll('.win, .buscando').forEach(w => { w.classList.add('out'); setTimeout(() => w.remove(), 360); });
-  galAtual = null; galHover = 0; capture(false);
+  clearTimeout(galTimer); clearTimeout(autoT); galTop.classList.remove('on'); gal.classList.remove('on');
+  gal.querySelectorAll('.holo').forEach(h => { h.className = 'holo some'; });
+  gal.querySelectorAll('.palco, .seta, .fita, .buscando').forEach(w => { w.style.transition = 'opacity .35s'; w.style.opacity = 0; });
+  const velhos = [...gal.querySelectorAll('.palco, .seta, .fita, .buscando')];
+  setTimeout(() => velhos.forEach(w => w.remove()), 420);
+  G = null; setTimeout(recheca, 450);
 }
 document.getElementById('galClose').addEventListener('click', galFechar);
-galTop.addEventListener('mouseenter', () => { galHover++; capture(true); });
-galTop.addEventListener('mouseleave', () => { galHover = Math.max(0, galHover - 1); if (!galHover) capture(false); });
-function galAgendar(ms) { clearTimeout(galTimer); galTimer = setTimeout(() => { if (galHover || arrastando) galAgendar(4000); else galFechar(); }, ms); }
-// posições: grade na área livre (o canto direito fica para os avisos), com um leve desalinhamento para parecer holograma solto
-function layout(n) {
-  const W = innerWidth, H = innerHeight, livreW = Math.max(600, W - 470), topo = 60, livreH = H - topo - 20, gap = 26;
-  const cols = n <= 1 ? 1 : n <= 4 ? 2 : 3, rows = Math.ceil(n / cols);
-  let w = Math.min(n === 1 ? 900 : 620, (livreW - gap * (cols + 1)) / cols), h = Math.min(w * 0.78 + 64, (livreH - gap * (rows + 1)) / rows);
-  w = Math.min(w, (h - 64) / 0.62 + 0);    // não deixa a janela larga demais se a altura for o limite
-  const totalW = cols * w + (cols - 1) * gap, x0 = Math.max(20, (livreW - totalW) / 2 + 10);
-  const totalH = rows * h + (rows - 1) * gap, y0 = topo + Math.max(0, (livreH - totalH) / 2);
-  return Array.from({ length: n }, (_, i) => {
-    const c = i % cols, r = Math.floor(i / cols), naLinha = Math.min(cols, n - r * cols), sobra = (cols - naLinha) * (w + gap) / 2;
-    const jit = () => (Math.random() - .5) * 18;
-    return { x: x0 + sobra + c * (w + gap) + jit(), y: y0 + r * (h + gap) + jit(), w, h, rot: ((Math.random() - .5) * 2.4).toFixed(2) + 'deg' };
-  });
+function galAgendar(ms) { clearTimeout(galTimer); galTimer = setTimeout(() => { if (sobre(ultimo.x, ultimo.y)) galAgendar(5000); else galFechar(); }, ms); }
+function cartao(i, classe) {
+  const im = G.imgs[i], h = document.createElement('div'); h.className = 'holo ' + classe;
+  h.innerHTML = `<div class="pic" style="background-image:url('${esc(im.thumb)}')" title="Abrir a página da imagem"><div class="grade"></div><img referrerpolicy="no-referrer" alt=""></div>
+    <b class="numg">${i + 1}</b><span class="fechar" title="Fechar imagens">✕</span>
+    <div class="info"><div class="t">${esc(im.titulo || G.consulta)}</div><div class="s">${esc(G.fonte || 'web')} · imagem ${i + 1} de ${G.imgs.length} · diga “salva a ${i + 1}” para guardar</div></div>`;
+  const img = h.querySelector('img');
+  img.onload = () => img.classList.add('ok');
+  img.onerror = () => { if (img.dataset.f) return; img.dataset.f = 1; img.src = im.thumb; };
+  img.src = im.imagem || im.thumb;
+  h.querySelector('.pic').addEventListener('click', () => { const u = im.pagina || im.imagem; if (u) window.open(u, '_blank'); });
+  h.querySelector('.fechar').addEventListener('click', e => { e.stopPropagation(); galFechar(); });
+  return h;
 }
-let arrastando = false;
-function arrastavel(win, alca) {
-  alca.addEventListener('pointerdown', e => {
-    if (e.target.closest('.x')) return;
-    arrastando = true; alca.setPointerCapture(e.pointerId);
-    const sx = e.clientX - win.offsetLeft, sy = e.clientY - win.offsetTop;
-    win.style.animation = 'none'; win.style.transform = 'none'; win.style.zIndex = 10;
-    const mv = ev => { win.style.left = Math.max(-win.offsetWidth + 80, Math.min(innerWidth - 80, ev.clientX - sx)) + 'px'; win.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - sy)) + 'px'; };
-    const up = () => { arrastando = false; alca.removeEventListener('pointermove', mv); alca.removeEventListener('pointerup', up); };
-    alca.addEventListener('pointermove', mv); alca.addEventListener('pointerup', up);
-  });
+function ir(n, manual) {
+  if (!G) return;
+  const tot = G.imgs.length; n = ((n % tot) + tot) % tot;
+  if (n === G.i && G.atual) return;
+  const dir = !G.atual ? 0 : (n > G.i || (G.i === tot - 1 && n === 0 && tot > 2)) ? 1 : -1;
+  if (G.atual) { const velho = G.atual; velho.className = 'holo ' + (dir >= 0 ? 'vaiE' : 'vaiD'); setTimeout(() => velho.remove(), 520); }
+  G.i = n; G.atual = cartao(n, !dir ? 'entra' : (dir > 0 ? 'vemD' : 'vemE'));
+  G.palco.appendChild(G.atual);
+  if (manual) G.auto = false;
+  G.fita.querySelectorAll('.mini').forEach((m, k) => { m.classList.toggle('ativa', k === n); m.classList.toggle('auto', !!G.auto); const p = m.querySelector('.prog'); if (p) { p.style.animation = 'none'; void p.offsetWidth; p.style.animation = ''; } });
+  clearTimeout(autoT);
+  // passa sozinha a cada 6 s; para quando você mexe nela, e espera enquanto o mouse está em cima
+  const tique = () => { if (!G || !G.auto) return; if (sobre(ultimo.x, ultimo.y)) autoT = setTimeout(tique, 1500); else ir(G.i + 1); };
+  if (G.auto && tot > 1) autoT = setTimeout(tique, AUTO_MS);
+  galAgendar(90000);
 }
 function renderImagens(it) {
   if (it.carregando) {
-    galFechar(); galAtual = it.id;
-    const b = document.createElement('div'); b.className = 'card buscando';
-    b.innerHTML = `${corners}<div class="lbl">◈ VISUALIZAÇÃO</div><div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;buscando imagens de “${esc(it.consulta || '')}”…</div>`;
-    gal.appendChild(b); galAgendar(25000); return;
+    galFechar(); setTimeout(() => {
+      const b = document.createElement('div'); b.className = 'card buscando';
+      b.innerHTML = `${corners}<div class="lbl">◈ VISUALIZAÇÃO</div><div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;buscando imagens de “${esc(it.consulta || '')}”…</div>`;
+      gal.appendChild(b); galAgendar(25000);
+    }, 430); return;
   }
-  gal.querySelectorAll('.win, .buscando').forEach(w => w.remove());
-  galAtual = it.id;
+  gal.querySelectorAll('.palco, .seta, .fita, .buscando').forEach(w => w.remove());
+  clearTimeout(autoT);
   const imgs = (it.imagens || []).slice(0, 9);
   if (!imgs.length) {
     const b = document.createElement('div'); b.className = 'card buscando';
     b.innerHTML = `${corners}<div class="lbl">◈ VISUALIZAÇÃO</div><div class="loading">Não encontrei imagens de “${esc(it.consulta || '')}”.</div>`;
     gal.appendChild(b); galAgendar(6000); return;
   }
-  document.getElementById('galQ').textContent = `${it.consulta || ''} · ${imgs.length} imagem(ns) · diga “salva a ${imgs.length > 1 ? '1 e a 2' : '1'}” para guardar`;
-  galTop.classList.add('on');
-  const pos = layout(imgs.length), cx = innerWidth / 2, cy = innerHeight / 2;
-  imgs.forEach((im, i) => {
-    const p = pos[i], w = document.createElement('div'); w.className = 'win';
-    w.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;--rot:${p.rot};--dx:${(cx - p.x - p.w / 2).toFixed(0)}px;--dy:${(cy - p.y - p.h / 2).toFixed(0)}px;animation-delay:${(i * .12).toFixed(2)}s`;
-    w.innerHTML = `${corners}<div class="bar2"><b class="num">${i + 1}</b><span class="t" title="${esc(im.titulo)}">${esc(im.titulo || it.consulta || '')}</span><span class="x" title="Fechar">✕</span></div>
-      <div class="pic" style="background-image:url('${esc(im.thumb)}')" title="Abrir a página da imagem"><img referrerpolicy="no-referrer" alt=""></div>
-      <div class="rod"><span>${esc(it.fonte || 'web')}</span><span>${i + 1}/${imgs.length}</span></div>`;
-    const img = w.querySelector('img');
-    img.onload = () => img.classList.add('ok');
-    img.onerror = () => { if (img.dataset.f) return; img.dataset.f = 1; img.src = im.thumb; };
-    img.src = im.imagem || im.thumb;
-    w.querySelector('.pic').addEventListener('click', () => { const u = im.pagina || im.imagem; if (u) window.open(u, '_blank'); });
-    w.querySelector('.x').addEventListener('click', () => {
-      w.classList.add('out'); setTimeout(() => { w.remove(); if (!gal.querySelector('.win')) galFechar(); }, 360);
-      galHover = Math.max(0, galHover - 1); if (!galHover) capture(false);
-    });
-    w.addEventListener('mouseenter', () => { galHover++; capture(true); });
-    w.addEventListener('mouseleave', () => { galHover = Math.max(0, galHover - 1); if (!galHover && !arrastando) capture(false); });
-    arrastavel(w, w.querySelector('.bar2'));
-    gal.appendChild(w);
+  G = { id: it.id, consulta: it.consulta || '', fonte: it.fonte, imgs, i: 0, atual: null, auto: imgs.length > 1 };
+  document.getElementById('galQ').textContent = `${G.consulta} · ${imgs.length} imagem(ns)`;
+  galTop.classList.add('on'); gal.classList.add('on');
+  G.palco = document.createElement('div'); G.palco.className = 'palco'; gal.appendChild(G.palco);
+  if (imgs.length > 1) {
+    const e = document.createElement('div'); e.className = 'seta esq'; e.title = 'Anterior'; e.innerHTML = '<span>‹</span><span>‹</span><span>‹</span>'; e.onclick = () => ir(G.i - 1, true);
+    const d = document.createElement('div'); d.className = 'seta dir'; d.title = 'Próxima'; d.innerHTML = '<span>›</span><span>›</span><span>›</span>'; d.onclick = () => ir(G.i + 1, true);
+    gal.appendChild(e); gal.appendChild(d);
+  }
+  G.fita = document.createElement('div'); G.fita.className = 'fita'; G.fita.style.setProperty('--dur', AUTO_MS + 'ms');
+  if (imgs.length > 1) imgs.forEach((im, k) => {
+    const m = document.createElement('div'); m.className = 'mini'; m.style.backgroundImage = `url('${String(im.thumb).replace(/'/g, '%27')}')`; m.style.animationDelay = (0.35 + k * 0.07).toFixed(2) + 's';
+    m.innerHTML = `<b>${k + 1}</b><i class="prog"></i>`; m.onclick = () => ir(k, true); G.fita.appendChild(m);
   });
-  galAgendar(70000);
+  gal.appendChild(G.fita);
+  ir(0);
 }
+// comandos por voz: "próxima", "anterior", "mostra a 3", "fecha as imagens"
+function controleImagens(it) {
+  if (it.acao === 'fechar') return galFechar();
+  if (!G) return;
+  if (it.acao === 'proxima') ir(G.i + 1, true);
+  else if (it.acao === 'anterior') ir(G.i - 1, true);
+  else if (it.acao === 'numero') ir((+it.numero || 1) - 1, true);
+}
+
+// ---- mouse: a janela deixa o clique passar, exceto em cima de um popup ----
+// (testa o que está embaixo do ponteiro a cada movimento, em vez de mouseenter/leave, que pisca
+//  quando a janela troca entre "ignorar" e "capturar" o mouse e fazia o clique cair na tela de trás)
+let ultimo = { x: -1, y: -1 };
+function sobre(x, y) { const el = x < 0 ? null : document.elementFromPoint(x, y); return !!(el && el.closest('.card, .holo, .seta, .fita, #galTop')); }
+function recheca() { capture(sobre(ultimo.x, ultimo.y)); }
+addEventListener('mousemove', e => { ultimo = { x: e.clientX, y: e.clientY }; recheca(); }, { passive: true });
+document.addEventListener('mouseleave', () => { ultimo = { x: -1, y: -1 }; capture(false); });
 
 function renderPlano(it) {
   let c = cards.get(it.id), el;
@@ -249,6 +292,7 @@ function renderPlano(it) {
 function handle(it) {
   if (it.tipo === 'fechar') return remove(it.alvo);
   if (it.tipo === 'imagens') return renderImagens(it);
+  if (it.tipo === 'imagens_ctl') return controleImagens(it);
   if (it.tipo === 'plano') return renderPlano(it);
   return renderAcao(it);
 }
