@@ -201,14 +201,14 @@ async function buscar_na_web({ consulta, paginas = 4 } = {}) {
 
 /* ---------------- estado do PC ---------------- */
 function cpuSample() { return os.cpus().map(c => c.times); }
-async function status_pc() {
+async function status_pc({ rapido } = {}) {
   const a = cpuSample(); await new Promise(r => setTimeout(r, 600)); const b = cpuSample();
   let idle = 0, total = 0;
   b.forEach((t, i) => { const p = a[i]; const d = k => t[k] - p[k]; const tot = d('user') + d('nice') + d('sys') + d('idle') + d('irq'); total += tot; idle += d('idle'); });
   const cpu = total ? Math.round(100 * (1 - idle / total)) : null;
   const memTotal = os.totalmem(), memFree = os.freemem();
   let top = [];
-  if (IS_WIN) {
+  if (IS_WIN && !rapido) {
     try {
       const out = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
         "Get-Process | Group-Object ProcessName | ForEach-Object { [pscustomobject]@{n=$_.Name; m=[math]::Round(($_.Group | Measure-Object WorkingSet64 -Sum).Sum/1MB); c=[math]::Round(($_.Group | Measure-Object CPU -Sum).Sum)} } | Sort-Object m -Descending | Select-Object -First 8 | ConvertTo-Json -Compress"], 20000);
@@ -216,7 +216,7 @@ async function status_pc() {
     } catch (_) {}
   }
   let discos = [];
-  try { discos = (await tools.TOOLS.espaco_em_disco()).discos; } catch (_) {}
+  if (!rapido) try { discos = (await tools.TOOLS.espaco_em_disco()).discos; } catch (_) {}
   const ram = Math.round(100 * (1 - memFree / memTotal));
   const alertas = [];
   if (cpu > 85) alertas.push('processador muito ocupado');

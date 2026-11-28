@@ -91,7 +91,7 @@ let S = { cerebro_ativo: false }, big = false, leaveT = null;
 const ST = { idle: 'Pronta', listening: 'Ouvindo…', thinking: 'Pensando…', speaking: 'Falando' };
 
 /* ---- abrir/fechar ao passar o mouse ---- */
-document.body.addEventListener('mouseenter', () => { clearTimeout(leaveT); if (!big) { big = true; sys('entalhe_tamanho', { aberto: true }).catch(() => {}); document.body.classList.add('big'); refreshBig(); } });
+document.body.addEventListener('mouseenter', () => { clearTimeout(leaveT); if (!big) { big = true; sys('entalhe_tamanho', { aberto: true }).catch(() => {}); document.body.classList.add('big'); refreshBig(); pollMusic(); } });
 document.body.addEventListener('mouseleave', () => { clearTimeout(leaveT); leaveT = setTimeout(() => { big = false; document.body.classList.remove('big'); sys('entalhe_tamanho', { aberto: false }).catch(() => {}); }, 450); });
 
 let waking = 0;
@@ -141,7 +141,8 @@ async function pollMusic() {
   $('mT').textContent = music && music.tocando ? music.tocando : music && music.app_aberto ? (music.pausado ? 'Spotify pausado' : 'Spotify aberto') : 'Nada tocando';
   $('mA').textContent = music && music.artista || '';
 }
-setInterval(pollMusic, 5000); pollMusic();
+// consulta leve: a cada 5 s só com o entalhe aberto; fechado, a cada 30 s
+let musT = 0; setInterval(() => { if (big || Date.now() - musT > 30000) { musT = Date.now(); pollMusic(); } }, 5000); pollMusic();
 
 /* ---- tarefas ---- */
 async function loadTasks() {

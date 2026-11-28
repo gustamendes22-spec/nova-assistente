@@ -102,7 +102,7 @@
     // dados reais, buscados em paralelo
     const data = { mem: null, cpu: null, ram: null };
     const pMem = sysCall('memoria_listar', { limite: 1 }).then(r => { data.mem = r.total; }).catch(() => {});
-    const pPc = sysCall('status_pc', {}).then(r => { data.cpu = r.cpu_pct; data.ram = r.ram_pct != null ? `${r.ram_pct}% de ${r.ram_total_gb} GB` : ''; }).catch(() => {});
+    const pPc = sysCall('status_pc', { rapido: true }).then(r => { data.cpu = r.cpu_pct; data.ram = r.ram_pct != null ? `${r.ram_pct}% de ${r.ram_total_gb} GB` : ''; }).catch(() => {});
 
     // coluna da direita: fluxo de dados
     let sideOn = true;
