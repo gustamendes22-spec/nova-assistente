@@ -285,7 +285,7 @@
       history.push({ role: 'user', parts: [{ text: `[Sistema: a pesquisa em segundo plano "${job.titulo}" terminou. ${salvo ? 'Arquivo salvo em ' + salvo + '. ' : ''}Resultado:\n${corpo.slice(0, 6000)}]` }] }, { role: 'model', parts: [{ text: 'Ok, já tenho o resultado da pesquisa.' }] });
       if (typeof beep === 'function') beep();
       window.novaExpr('conseguiu', 4000);
-      window.announce(`${cfg.user ? cfg.user + ', t' : 'T'}erminei a pesquisa ${job.titulo.length < 60 ? 'sobre ' + job.titulo : ''}. ${resumo}${salvo ? ' Salvei o arquivo ' + salvo.split(/[\\/]/).pop() + (/\\Desktop\\|Área de Trabalho/i.test(salvo) ? ' na área de trabalho.' : '.') : ''}${salvo ? ' Quer que eu abra?' : ''}`);
+      window.announce(`${cfg.user ? cfg.user + ', t' : 'T'}erminei ${job.titulo === 'sua pesquisa' ? 'sua pesquisa' : 'a pesquisa sobre ' + job.titulo}. ${resumo}${salvo ? ' Salvei o arquivo ' + salvo.split(/[\\/]/).pop() + (/\\Desktop\\|Área de Trabalho/i.test(salvo) ? ' na área de trabalho.' : '.') : ''}${salvo ? ' Quer que eu abra?' : ''}`);
     } catch (e) {
       job.fim = Date.now(); job.ok = false; job.erro = e.message;
       window.novaExpr('chorando', 4000);
@@ -300,10 +300,31 @@
       const job = { id: Date.now().toString(36), titulo: String(a.titulo || a.tarefa).slice(0, 80), inicio: Date.now() };
       JOBS.push(job); if (JOBS.length > 20) JOBS.shift();
       runJob(job, a);
+      addMsg(`🔎 Pesquisa iniciada: ${job.titulo}${a.salvar_arquivo ? ' → ' + destino(a).split(/[\\/]/).pop() : ''}. Acompanhe no topo da tela; eu aviso quando terminar.`, 'sys');
       return { iniciada: true, id: job.id, arquivo: a.salvar_arquivo ? destino(a) : undefined, instrucao: 'Diga ao usuário que está pesquisando e que vai avisar (falando) quando terminar. Não diga que terminou.' };
     },
     pesquisas_status: async () => ({ pesquisas: JOBS.map(j => ({ titulo: j.titulo, estado: !j.fim ? 'pesquisando há ' + Math.round((Date.now() - j.inicio) / 1000) + ' s' : j.ok ? 'concluída' : 'falhou: ' + j.erro, arquivo: j.salvo || undefined })) }),
   });
+  // Rede de segurança: se a IA disser que vai pesquisar mas não chamar a ferramenta, a NOVA começa a pesquisa ela mesma.
+  const CLAIM = /(pesquisando|vou pesquisar|iniciando (a )?pesquisa|estou procurando|vou procurar|te aviso quando|aviso quando (terminar|estiver))/;
+  window.novaGuard = async (userText, botText) => {
+    const u = norm(userText || ''), bt = norm(botText || '');
+    if (!CLAIM.test(bt) || !/(pesquis|preco|procur|busca|compar|lista)/.test(u)) return;
+    if (JOBS.some(j => Date.now() - j.inicio < 90000)) return;
+    const a = { tarefa: String(userText).trim(), titulo: 'sua pesquisa', nome_arquivo: 'Pesquisa ' + new Date().toLocaleString('pt-BR').replace(/[/:]/g, '-').replace(',', ''), salvar_arquivo: /(txt|arquivo|bloco de notas|area de trabalho|documento|salva)/.test(u), formato: 'txt' };
+    addMsg('⚠ A IA disse que ia pesquisar mas não começou de verdade. Vou iniciar a pesquisa agora.', 'sys');
+    const conf = CONFIRM.pesquisa_em_segundo_plano(a);
+    if (conf && !(await askConfirm(conf[0], conf[1]))) return;
+    LOCAL_TOOLS.pesquisa_em_segundo_plano(a);
+  };
+  const _ask = askAI;
+  askAI = async function (text) {
+    const r = await _ask(text);
+    const last = history[history.length - 1];
+    if (last && last.role === 'model') window.novaGuard(text, (last.parts || []).map(p => p.text || '').join(' '));
+    return r;
+  };
+
   TOOL_DECLS.push(
     { name: 'pesquisar_web', description: 'Pesquisa rápida na internet (Google) e devolve a resposta: notícias, fatos atuais, um preço, horário, resultado de jogo etc. Para pesquisas grandes (comparar vários preços, montar listas, relatórios, salvar arquivo) use pesquisa_em_segundo_plano.', parameters: O({ pergunta: { type: 'STRING' } }, ['pergunta']) },
     { name: 'pesquisa_em_segundo_plano', description: 'Faz uma pesquisa demorada na internet sem travar a conversa (ex.: pesquisar preços em várias lojas e montar uma lista, comparar produtos, levantar informações) e, se pedido, salva o resultado num arquivo na Área de Trabalho. Quando terminar, a NOVA avisa o usuário falando.',

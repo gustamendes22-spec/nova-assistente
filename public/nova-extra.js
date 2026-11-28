@@ -318,7 +318,7 @@
   function liveUser(t) { uT += t; if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
     if (pendingConfirm) { const n = norm(uT); if (/\b(sim|pode|confirmo|claro|isso|manda)\b/.test(n)) pendingConfirm(true); else if (/\b(nao|cancela|deixa|para)\b/.test(n)) pendingConfirm(false); } }
   function liveBot(t) { bT += t; if (!bB) { bB = addMsg('', 'bot'); bB.classList.add('live'); } bB.textContent = bT.trim(); logEl.scrollTop = logEl.scrollHeight; }
-  function liveTurnDone() { uB = bB = null; uT = bT = ''; }
+  function liveTurnDone() { if (window.novaGuard && uT && bT) window.novaGuard(uT, bT); uB = bB = null; uT = bT = ''; }
 
   async function handleToolCalls(calls) {
     const responses = [];
