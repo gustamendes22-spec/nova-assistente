@@ -126,8 +126,19 @@
     speechSynthesis.cancel();
     $('lockPwForm').classList.remove('on');
     lock.classList.add('on');
-    faceAttempt();
+    faceWhenReady();
   }
+  // só liga a câmera quando a janela estiver na tela e a abertura tiver terminado (antes lia escondida e já falhava)
+  let readyTimer = null;
+  function faceWhenReady() {
+    clearInterval(readyTimer);
+    if (scanAbort) scanAbort.abort();
+    $('lockMsg').textContent = 'Preparando o reconhecimento facial…';
+    const ok = () => window.novaPronta ? window.novaPronta() : !/[?&]fundo=1/.test(location.search);
+    if (ok()) return faceAttempt();
+    readyTimer = setInterval(() => { if (!window.NovaLocked) return clearInterval(readyTimer); if (ok()) { clearInterval(readyTimer); faceAttempt(); } }, 400);
+  }
+  window.addEventListener('nova-escondida', () => { if (window.NovaLocked && lock.classList.contains('on')) faceWhenReady(); });
   window.lockNova = async function () {
     try { await sysCall('seg_bloquear', {}); } catch (_) {}
     const st = await sysCall('seg_status', {}).catch(() => null);

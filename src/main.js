@@ -134,6 +134,7 @@ public class NovaW { public delegate bool EP(IntPtr h, IntPtr p);
  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+ [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
  [StructLayout(LayoutKind.Sequential)] public struct R { public int L,T,Ri,B; }
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
@@ -142,9 +143,11 @@ public class NovaW { public delegate bool EP(IntPtr h, IntPtr p);
    if(s.ToString().Contains(t) && c.ToString().StartsWith("Chrome_WidgetWin")) l.Add(h); return true; }, IntPtr.Zero); return l; } }
 '@
 $l=[NovaW]::Find($env:NOVA_T); $n=0
-if($env:NOVA_A -like 'f11*'){ $v=@($l | Where-Object { [NovaW]::IsWindowVisible($_) }); if($v.Count -gt 0){ $l=@($v[0]) } elseif($l.Count -gt 0){ $l=@($l[0]) } }
+if(@('f11','f11t','isfull','close') -contains $env:NOVA_A){ $v=@($l | Where-Object { [NovaW]::IsWindowVisible($_) }); if($v.Count -gt 0){ $l=@($v[0]) } elseif($l.Count -gt 0){ $l=@($l[0]) } }
 foreach($h in $l){ $n++
  if($env:NOVA_A -eq 'hide'){ [void][NovaW]::ShowWindow($h,0) }
+ elseif($env:NOVA_A -eq 'isfull'){ if([NovaW]::Full($h)){ "FULL=1" } else { "FULL=0" } }
+ elseif($env:NOVA_A -eq 'close'){ [void][NovaW]::PostMessage($h,0x0010,[IntPtr]::Zero,[IntPtr]::Zero) }
  elseif($env:NOVA_A -like 'f11*'){
    if($env:NOVA_A -eq 'f11' -and [NovaW]::Full($h)){ [void][NovaW]::ShowWindow($h,5); [void][NovaW]::SetForegroundWindow($h); "F11=ja" }
    else { [void][NovaW]::ShowWindow($h,5); [NovaW]::keybd_event(0x12,0,0,[UIntPtr]::Zero); [NovaW]::keybd_event(0x12,0,2,[UIntPtr]::Zero); [void][NovaW]::SetForegroundWindow($h); Start-Sleep -Milliseconds 250
@@ -223,8 +226,30 @@ function cdpFullscreen(on = true) {
     } catch (_) { end(false); }
   });
 }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function isFullOS() { return /FULL=1/.test(await winctlOut('isfull')); }
+let brainRestarted = false;
+// janela antiga (sem o canal de controle): fecha e abre de novo já em tela cheia — uma vez por sessão
+async function restartBrainFull() {
+  brainRestarted = true; log('tela cheia: reabrindo a janela da NOVA em tela cheia');
+  await winctlOut('close');
+  for (let i = 0; i < 20 && extras.brainAlive(); i++) await sleep(300);
+  await sleep(800);
+  spawningUntil = 0; hideLoopId++;
+  spawnBrain(false);
+}
 async function fullBrain(alternar) {
-  if (!alternar && await cdpFullscreen(true)) return { n: 1, estado: 'ok' }; const o = await winctlOut(alternar ? 'f11t' : 'f11'); return { n: +((o.match(/N=(\d+)/) || [])[1] || 0), estado: (o.match(/F11=([a-z-]+)/) || [])[1] || '' }; }
+  if (alternar) { const o = await winctlOut('f11t'); return { n: +((o.match(/N=(\d+)/) || [])[1] || 0), estado: (o.match(/F11=([a-z-]+)/) || [])[1] || '' }; }
+  if (await isFullOS()) return { n: 1, estado: 'ja' };
+  const cdp = await cdpFullscreen(true);
+  if (cdp) { await sleep(700); if (await isFullOS()) { log('tela cheia: ok (navegador)'); return { n: 1, estado: 'ok' }; } }
+  if (!cdp && !brainRestarted && process.platform === 'win32') { restartBrainFull(); return { n: 1, estado: 'reiniciando' }; }
+  const o = await winctlOut('f11'); await sleep(300);
+  const full = await isFullOS();
+  const est = full ? 'ok' : (cdp ? 'navegador-recusou' : 'sem-canal') + '/' + ((o.match(/F11=([a-z-]+)/) || [])[1] || 'sem-janela');
+  log('tela cheia: ' + est);
+  return { n: +((o.match(/N=(\d+)/) || [])[1] || 0), estado: est };
+}
 async function hideBrain() { try { await extras.TOOLS.ui_comando({ cmd: 'preboot' }); } catch (_) {} return winctl('hide'); }
 async function openUI() {
   if (!srv) return;

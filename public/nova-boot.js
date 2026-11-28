@@ -49,6 +49,10 @@
   document.body.appendChild(el);
 
   let state = 'off', runId = 0, skipFast = false, armTimer = null;
+  // a janela está de fato na tela? (aberta em segundo plano começa invisível)
+  window.__novaVisivel = !FUNDO;
+  window.novaPronta = () => window.__novaVisivel && state === 'off';
+  const setVis = v => { window.__novaVisivel = v; window.dispatchEvent(new Event(v ? 'nova-visivel' : 'nova-escondida')); };
   const sleep = ms => new Promise(r => setTimeout(r, skipFast ? Math.min(ms, 8) : ms));
   let actx = null;
   function beep(f = 1250, d = 0.035, v = 0.025) {
@@ -64,7 +68,7 @@
     el.innerHTML = '<div id="bootArm"><span class="cur"></span></div>';
     clearInterval(armTimer);
     // se a janela aparecer sem o aviso de "boot", começa sozinha
-    armTimer = setInterval(() => { if (state === 'armed' && !document.hidden && document.hasFocus()) play(); }, 700);
+    armTimer = setInterval(() => { if (state === 'armed' && !document.hidden && document.hasFocus()) { if (!window.__novaVisivel) setVis(true); play(); } }, 700);
   }
   const today = () => new Date().toDateString();
   function shouldPlay() {
@@ -201,7 +205,11 @@
     if (my !== fullTry || isFull()) return;
     if (document.hidden) { if (n < 6) ensureFull(n + 1); return; }
     let r = null; try { r = await sysCall('ui_janela', { acao: 'telacheia' }); } catch (_) {}
-    if (r && r.estado === 'sem-foco' && n < 3 && my === fullTry) ensureFull(n + 1);   // só tenta de novo se o F11 nem foi enviado
+    if (r && /sem-foco/.test(r.estado || '') && n < 3 && my === fullTry) return ensureFull(n + 1);   // só tenta de novo se o F11 nem foi enviado
+    if (r && r.estado && !/^(ok|ja|reiniciando)$/.test(r.estado) && my === fullTry) {
+      await new Promise(rr => setTimeout(rr, 800));
+      if (!isFull()) try { addMsg(`Não consegui abrir em tela cheia (código: ${r.estado}). Se puder, mande um print disto pro suporte. Use F11 por enquanto.`, 'sys'); } catch (_) {}
+    }
   }
   window.novaEnsureFull = ensureFull;
   const syncPref = () => { if (DESK) sysCall('ui_janela', { acao: 'pref_telacheia', valor: !!cfg.bootTelaCheia }).catch(() => {}); };
@@ -216,8 +224,8 @@
 
   /* ---------- comandos vindos do app ---------- */
   window.__novaCmdHandlers = window.__novaCmdHandlers || {};
-  window.__novaCmdHandlers.boot = () => { ensureFull(); if (state === 'armed' || shouldPlay()) play(true); else finish(runId); };
-  window.__novaCmdHandlers.preboot = () => arm();
+  window.__novaCmdHandlers.boot = () => { if (!window.__novaVisivel) setVis(true); ensureFull(); if (state === 'armed' || shouldPlay()) play(true); else finish(runId); };
+  window.__novaCmdHandlers.preboot = () => { setVis(false); arm(); };
   window.novaBoot = () => play(true);
 
   // ao carregar: escondida → tela preta esperando; aberta direto → toca agora
