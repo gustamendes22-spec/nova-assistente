@@ -236,8 +236,9 @@
   let groundingOffUntil = +(store.get('groundOff') || 0);
   // 1) pesquisa do próprio Google (Gemini com google_search) — 2) se a cota dela acabou, a NOVA busca sozinha (DuckDuckGo/Bing) e a IA só organiza
   async function grounded(prompt, timeoutMs, consulta) {
-    if (!cfg.key) throw new Error('Sem a chave do Gemini nas configurações.');
-    if (Date.now() > groundingOffUntil) {
+    if (!cfg.key && !cfg.groqKey) throw new Error('Sem a chave do Gemini nas configurações.');
+    // com o Groq configurado, a NOVA pesquisa sozinha e o Groq organiza (poupa a cota do Gemini)
+    if (cfg.key && Date.now() > groundingOffUntil && !(window.novaPreferGroq && window.novaPreferGroq())) {
       for (let i = 0; i < 2; i++) {
         const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), timeoutMs);
         try {
@@ -278,10 +279,11 @@
       for (const x of r.resultados || []) { if (seen.has(x.url)) continue; seen.add(x.url); docs.push(x); }
     }
     if (!docs.length) throw new Error('Não achei nada na busca da internet.');
-    const ctx = docs.slice(0, 14).map((d, i) => `[${i + 1}] ${d.titulo}\nURL: ${d.url}\nTrecho: ${d.trecho || '-'}${d.texto ? '\nConteúdo da página: ' + d.texto.slice(0, 2200) : ''}`).join('\n\n');
+    const useG = !!(window.novaPreferGroq && window.novaPreferGroq());   // o Groq grátis aceita textos menores
+    const ctx = docs.slice(0, useG ? 9 : 14).map((d, i) => `[${i + 1}] ${d.titulo}\nURL: ${d.url}\nTrecho: ${d.trecho || '-'}${d.texto ? '\nConteúdo da página: ' + d.texto.slice(0, useG ? 1000 : 2200) : ''}`).join('\n\n');
     const sys2 = 'Você organiza resultados de busca na internet. Use SOMENTE as informações dos resultados fornecidos; não invente preços, lojas nem links. Se um dado não aparecer, diga que não encontrou. Responda em português do Brasil.';
     let parts;
-    try { parts = await geminiWithFallback(sys2, [{ role: 'user', parts: [{ text: `${prompt}\n\nRESULTADOS DA BUSCA (${new Date().toLocaleString('pt-BR')}):\n\n${ctx}` }] }], false); }
+    try { parts = await (window.novaInternal || geminiWithFallback)(sys2, [{ role: 'user', parts: [{ text: `${prompt}\n\nRESULTADOS DA BUSCA (${new Date().toLocaleString('pt-BR')}):\n\n${ctx}` }] }], false); }
     catch (e) { throw ptErr(e); }
     const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
     if (!text) throw new Error('A IA não conseguiu organizar o resultado.');

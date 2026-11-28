@@ -118,18 +118,30 @@
     else if (/HTTP 401|inválida|invalid api key/i.test(m)) { st.offUntil = Date.now() + 10 * 60e3; addMsg('⚠ A chave do Groq não foi aceita. Confira em Configurar.', 'sys'); }
     else if (/HTTP 413|too large|tokens/i.test(m)) st.offUntil = Date.now() + 20e3;
   }
+  // tarefas internas (memória automática, organizar pesquisas): usam o Groq primeiro para poupar a cota do Gemini
+  window.novaPreferGroq = () => has() && cfg.internoGroq !== false && Date.now() > st.offUntil;
+  window.novaInternal = async (sys, contents) => {
+    if (window.novaPreferGroq() && !hasImage(contents)) { try { return await groqGenerate(sys, contents, false); } catch (e) { noteErr(e); } }
+    return geminiWithFallback(sys, contents, false);
+  };
   window.novaGroq = { generate: groqGenerate, pickModel, state: st, _t: { toMessages, pickTools, sc } };
 
+  const hasImage = contents => (contents || []).some(c => (c.parts || []).some(p => p.inlineData));
+  const quotaErr = e => e && (e.status === 429 || /quota|exceeded|resource.?exhausted/i.test(e.message || ''));
+  st.geminiOffUntil = 0;
   const _g = geminiWithFallback;
   geminiWithFallback = async function (sys, contents, withTools) {
-    const groqOk = has() && Date.now() > st.offUntil;
-    if (groqOk && (cfg.iaPrincipal === 'groq' || !cfg.key)) {
+    const groqOk = has() && Date.now() > st.offUntil && !hasImage(contents);   // o Groq não enxerga imagens (ver a tela fica com o Gemini)
+    // sem cota no Gemini há pouco: nem tenta de novo, vai direto no Groq
+    const geminiOff = Date.now() < st.geminiOffUntil;
+    if (groqOk && (cfg.iaPrincipal === 'groq' || !cfg.key || geminiOff)) {
       try { return await groqGenerate(sys, contents, withTools); }
       catch (e) { noteErr(e); if (!cfg.key) throw e; }
       return _g(sys, contents, withTools);
     }
     try { return await _g(sys, contents, withTools); }
     catch (e) {
+      if (quotaErr(e) || /nenhum modelo/i.test(e.message || '')) st.geminiOffUntil = Date.now() + 15 * 60e3;
       if (!groqOk) throw e;
       try {
         const r = await groqGenerate(sys, contents, withTools);
@@ -148,12 +160,13 @@
       <label>Chave do Groq</label><input id="cfgGroqKey" type="password" placeholder="gsk_…" autocomplete="off">
       <label>IA principal</label>
       <select id="cfgIaPrincipal"><option value="gemini">Gemini (Groq de reserva) — recomendado</option><option value="groq">Groq (Gemini de reserva) — respostas mais rápidas</option></select>
+      <div class="check"><input type="checkbox" id="cfgInternoGroq"><span>Usar o Groq nas tarefas internas (pesquisas, memória) para poupar a cota do Gemini</span></div>
       <div class="row" style="margin-top:10px"><button type="button" id="groqTest">Testar Groq</button></div>
     </div>`;
   const anchor = $('claudeBox') || $('cfgMusicApp');
   if (anchor) anchor.parentNode.insertBefore(box, anchor);
   $('btnSettings').addEventListener('click', () => {
-    $('cfgGroqKey').value = cfg.groqKey || ''; $('cfgIaPrincipal').value = cfg.iaPrincipal || 'gemini';
+    $('cfgGroqKey').value = cfg.groqKey || ''; $('cfgIaPrincipal').value = cfg.iaPrincipal || 'gemini'; $('cfgInternoGroq').checked = cfg.internoGroq !== false;
     $('groqStatus').textContent = has() ? (st.lastModel ? 'ligado · ' + st.lastModel : 'chave salva') : 'não configurado';
   });
   $('groqTest').onclick = async () => {
@@ -167,7 +180,7 @@
   $('cfgSave').addEventListener('click', () => {
     const k = $('cfgGroqKey').value.trim();
     cfg.groqKey = /^gsk_/.test(k) ? k : (k ? cfg.groqKey : '');
-    cfg.iaPrincipal = $('cfgIaPrincipal').value; st.offUntil = 0;
+    cfg.iaPrincipal = $('cfgIaPrincipal').value; cfg.internoGroq = $('cfgInternoGroq').checked; st.offUntil = 0; st.geminiOffUntil = 0;
     saveCfg();
   });
 })();

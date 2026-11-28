@@ -1180,6 +1180,7 @@ async function geminiWithFallback(sys, contents, withTools){
     catch(e){
       if (isGone(e)) break;
       if (!isBusy(e)) throw e;
+      if (cfg.groqKey && (e.status === 429 || /quota|exceeded/i.test(e.message))) throw e;   // sem cota: o Groq assume na hora
       setState('thinking', i === 0 ? 'Servidor ocupado, tentando de novo' : 'Tentando outro modelo');
       if (i === 0) await sleep(1000);
     }

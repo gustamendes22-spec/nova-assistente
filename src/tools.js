@@ -317,7 +317,7 @@ async function listar_programas({ filtro } = {}) {
 
 const SITE_FALLBACK = { youtube: 'https://www.youtube.com', 'you tube': 'https://www.youtube.com', netflix: 'https://www.netflix.com', gmail: 'https://mail.google.com', 'google drive': 'https://drive.google.com', drive: 'https://drive.google.com', instagram: 'https://www.instagram.com', facebook: 'https://www.facebook.com', twitter: 'https://x.com', x: 'https://x.com', chatgpt: 'https://chatgpt.com', github: 'https://github.com', linkedin: 'https://www.linkedin.com', 'prime video': 'https://www.primevideo.com', twitch: 'https://www.twitch.tv', tiktok: 'https://www.tiktok.com', 'mercado livre': 'https://www.mercadolivre.com.br', 'whatsapp web': 'https://web.whatsapp.com', 'google agenda': 'https://calendar.google.com', 'google tradutor': 'https://translate.google.com' };
 async function abrir_programa({ nome }) {
-  const q = norm(nome).replace(/[.!?,]+$/, '').replace(/\s+(pra|para|pro)\s+(mim|gente|nos)\b.*$/, '').replace(/\s+(por favor|agora|ai|aí|rapidinho)$/g, '').trim()
+  const q = norm(nome).replace(/[.!?,]+$/, '').replace(/\s+(pra|para|pro)\s+(mim|gente|nos)\b.*$/, '').replace(/\s+(de novo|novamente|outra vez|por favor|agora|ai|aí|rapidinho)$/g, '').replace(/\s+(de novo|novamente|outra vez|por favor)$/g, '').trim()
     .replace(/^(o|a|os|as)\s+/, '').replace(/^(programa|aplicativo|app)\s+/, '');
   if (!q) throw new Error('Qual programa?');
   if (BUILTIN[q]) {

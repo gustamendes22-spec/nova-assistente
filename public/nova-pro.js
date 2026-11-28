@@ -93,7 +93,7 @@
   /* =============== 4) memória automática =============== */
   const memQ = []; let memT = null, memBusy = false;
   function queueMemory(u, b) {
-    if (!DESK || cfg.memoriaAuto === false || !cfg.key && !localInfo.v) return;
+    if (!DESK || cfg.memoriaAuto === false || !cfg.key && !cfg.groqKey && !localInfo.v) return;
     const nu = norm(u || '');
     if (nu.length < 18 || /^(que horas|que dia|pausa|proxima|para|sim|nao|ok|obrigad)/.test(nu)) return;
     memQ.push({ u: String(u).slice(0, 1500), b: String(b || '').slice(0, 1200) });
@@ -110,7 +110,7 @@
       let txt = '';
       const L = cfg.iaLocal === 'auto' ? await local() : null;
       if (L) { try { txt = (await localGenerate(sys, [{ role: 'user', parts: [{ text: conv }] }], true)).texto; } catch (_) {} }
-      if (!txt && cfg.key) txt = (await _gwf(sys, [{ role: 'user', parts: [{ text: conv }] }], false)).filter(p => p.text && !p.thought).map(p => p.text).join('');
+      if (!txt && (cfg.key || cfg.groqKey)) txt = (await (window.novaInternal || _gwf)(sys, [{ role: 'user', parts: [{ text: conv }] }], false)).filter(p => p.text && !p.thought).map(p => p.text).join('');
       const m = String(txt).match(/\{[\s\S]*\}/); if (!m) return;
       let fatos = []; try { fatos = JSON.parse(m[0]).fatos || []; } catch (_) { return; }
       const learned = [];
