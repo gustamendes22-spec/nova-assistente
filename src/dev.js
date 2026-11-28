@@ -425,6 +425,118 @@ async function dev_agentes() {
   };
 }
 
-const TOOLS = { git_clonar, git_publicar, projeto_analisar, projeto_listar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
+
+/* ---------------- analisar um repositório SÓ LENDO (não baixa, não altera nada) ----------------
+   GitHub: lê pela API pública (descrição, linguagens, árvore de arquivos, commits recentes e os arquivos-chave).
+   Pasta do PC: lê os arquivos direto (pula node_modules, .git, build…). Devolve um "dossiê" para a IA explicar. */
+const CHAVE = [/^readme(\.\w+)?$/i, /^package\.json$/i, /^composer\.json$/i, /^requirements\.txt$/i, /^pyproject\.toml$/i, /^setup\.py$/i, /^pom\.xml$/i, /^build\.gradle(\.kts)?$/i,
+  /^cargo\.toml$/i, /^go\.mod$/i, /^gemfile$/i, /^dockerfile$/i, /^docker-compose\.ya?ml$/i, /^\.env\.example$/i, /^manage\.py$/i, /^vercel\.json$/i, /^netlify\.toml$/i, /^tsconfig\.json$/i,
+  /^vite\.config\.\w+$/i, /^next\.config\.\w+$/i, /^angular\.json$/i, /^schema\.prisma$/i, /\.sql$/i, /^app\.json$/i, /^index\.html$/i];
+const ENTRADA = /^(src\/|app\/|lib\/|server\/|backend\/|api\/)?(index|main|app|server|bot|cli|run|wsgi|asgi|program|start)\.(js|ts|mjs|cjs|jsx|tsx|py|php|go|rs|java|kt|cs|rb|dart)$/i;
+function escolherArquivos(lista) {
+  // lista: [{ caminho, tamanho }] → arquivos para ler (chave primeiro, depois entradas e fontes centrais)
+  const ok = lista.filter(f => !BIN_EXT.test(f.caminho) && !f.caminho.split('/').some(seg => SKIP.test(seg)) && (f.tamanho || 0) < 200000);
+  const nome = f => f.caminho.split('/').pop();
+  const prof = f => f.caminho.split('/').length;
+  const chave = ok.filter(f => CHAVE.some(r => r.test(nome(f))) && prof(f) <= 3 && !(/\.sql$/i.test(f.caminho) && (f.tamanho || 0) > 30000)).sort((a, b) => prof(a) - prof(b)).slice(0, 10);
+  const ent = ok.filter(f => ENTRADA.test(f.caminho) && !chave.includes(f)).slice(0, 5);
+  const fonte = ok.filter(f => LANG[(f.caminho.split('.').pop() || '').toLowerCase()] && !chave.includes(f) && !ent.includes(f) && !/(^|\/)(test|tests|__tests__|spec|docs?|examples?)\//i.test(f.caminho) && !/\.(test|spec)\./i.test(f.caminho))
+    .sort((a, b) => prof(a) - prof(b) || (b.tamanho || 0) - (a.tamanho || 0)).slice(0, 8);
+  return [...chave, ...ent, ...fonte];
+}
+function arvoreResumo(lista, max = 160) {
+  const pastas = {};
+  for (const f of lista) { const parts = f.caminho.split('/'); const k = parts.length > 1 ? parts.slice(0, Math.min(2, parts.length - 1)).join('/') + '/' : '(raiz)'; pastas[k] = (pastas[k] || 0) + 1; }
+  const linhas = Object.entries(pastas).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([k, n]) => `${k} — ${n} arquivo(s)`);
+  const raiz = lista.filter(f => !f.caminho.includes('/')).map(f => f.caminho).slice(0, 40);
+  return { total_arquivos: lista.length, pastas: linhas, arquivos_na_raiz: raiz, amostra: lista.slice(0, max).map(f => f.caminho) };
+}
+async function ghJson(url, ms = 10000) {
+  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'NOVA-assistente', Accept: 'application/vnd.github+json' } });
+    if (r.status === 404) { const e = new Error('404'); e.code = 404; throw e; }
+    if (r.status === 403 || r.status === 429) { const e = new Error('limite'); e.code = 403; throw e; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(to); }
+}
+async function ghTexto(url, ms = 10000) {
+  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), ms);
+  try { const r = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'NOVA-assistente' } }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.text(); }
+  finally { clearTimeout(to); }
+}
+async function lerGithub(dono, nome) {
+  const base = `https://api.github.com/repos/${encodeURIComponent(dono)}/${encodeURIComponent(nome)}`;
+  const info = await ghJson(base);
+  const ramo = info.default_branch || 'main';
+  const [langs, arv, commits] = await Promise.all([
+    ghJson(base + '/languages').catch(() => ({})),
+    ghJson(`${base}/git/trees/${encodeURIComponent(ramo)}?recursive=1`).catch(() => ({ tree: [] })),
+    ghJson(base + '/commits?per_page=12').catch(() => []),
+  ]);
+  const lista = (arv.tree || []).filter(x => x.type === 'blob').map(x => ({ caminho: x.path, tamanho: x.size || 0 }));
+  const escolhidos = escolherArquivos(lista);
+  let total = 0; const arquivos = [];
+  for (const f of escolhidos) {
+    if (total > 42000) break;
+    try {
+      const t = await ghTexto(`https://raw.githubusercontent.com/${encodeURIComponent(dono)}/${encodeURIComponent(nome)}/${encodeURIComponent(ramo)}/${f.caminho.split('/').map(encodeURIComponent).join('/')}`);
+      const lim = /^readme/i.test(f.caminho.split('/').pop()) ? 9000 : 4500;
+      arquivos.push({ caminho: f.caminho, conteudo: cut(t, lim) }); total += Math.min(t.length, lim);
+    } catch (_) {}
+  }
+  const somaL = Object.values(langs).reduce((a, b) => a + b, 0) || 1;
+  return {
+    origem: 'github', repositorio: `${dono}/${nome}`, link: info.html_url, descricao: info.description || '', site: info.homepage || '', topicos: info.topics || [],
+    estrelas: info.stargazers_count, forks: info.forks_count, issues_abertas: info.open_issues_count, licenca: info.license && info.license.name, arquivado: !!info.archived,
+    criado: info.created_at, atualizado: info.pushed_at, ramo_principal: ramo, privado: !!info.private,
+    linguagens: Object.entries(langs).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([l, b]) => `${l} ${Math.round(100 * b / somaL)}%`),
+    estrutura: arvoreResumo(lista), arvore_incompleta: !!arv.truncated,
+    commits_recentes: (Array.isArray(commits) ? commits : []).slice(0, 12).map(c => ({ data: c.commit && c.commit.author && c.commit.author.date, autor: c.commit && c.commit.author && c.commit.author.name, mensagem: String(c.commit && c.commit.message || '').split('\n')[0].slice(0, 120) })),
+    arquivos_lidos: arquivos,
+  };
+}
+async function listarLocal(dir, rel = '', out = [], prof = 0) {
+  if (out.length > 4000 || prof > 8) return out;
+  let ents = []; try { ents = await fsp.readdir(path.join(dir, rel), { withFileTypes: true }); } catch (_) { return out; }
+  for (const e of ents) {
+    if (e.isSymbolicLink()) continue;
+    const r = rel ? rel + '/' + e.name : e.name;
+    if (e.isDirectory()) { if (!SKIP.test(e.name) && !/^\./.test(e.name)) await listarLocal(dir, r, out, prof + 1); }
+    else if (e.isFile()) { let t = 0; try { t = (await fsp.stat(path.join(dir, r))).size; } catch (_) {} out.push({ caminho: r, tamanho: t }); }
+  }
+  return out;
+}
+async function lerLocal(dir) {
+  const lista = await listarLocal(dir);
+  const p = await profile(dir).catch(() => ({}));
+  const arquivos = []; let total = 0;
+  for (const f of escolherArquivos(lista)) {
+    if (total > 42000) break;
+    try { const t = await fsp.readFile(path.join(dir, f.caminho), 'utf8'); const lim = /^readme/i.test(f.caminho.split('/').pop()) ? 9000 : 4500; arquivos.push({ caminho: f.caminho, conteudo: cut(t, lim) }); total += Math.min(t.length, lim); } catch (_) {}
+  }
+  let commits = [], remoto = '';
+  try { const l = await git(dir, ['log', '-12', '--date=short', '--pretty=format:%ad|%an|%s']); if (l.code === 0) commits = l.out.trim().split('\n').filter(Boolean).map(x => { const [data, autor, ...m] = x.split('|'); return { data, autor, mensagem: m.join('|').slice(0, 120) }; }); } catch (_) {}
+  try { const o = await git(dir, ['remote', 'get-url', 'origin']); if (o.code === 0) remoto = o.out.trim().replace(/\/\/[^@/]+@/, '//'); } catch (_) {}
+  return { origem: 'pasta', pasta: dir, remoto, linguagens: p.linguagens || [], frameworks: p.frameworks || [], banco: p.banco || [], comando_teste: p.comando_teste || '',
+    estrutura: arvoreResumo(lista), commits_recentes: commits, arquivos_lidos: arquivos };
+}
+async function repositorio_ler({ url, pasta } = {}) {
+  if (pasta && !url) return lerLocal(dirOk(pasta));
+  const r = parseRepoUrl(url || pasta);
+  if (!/github\.com/i.test(r.url)) throw new Error('Por enquanto eu leio direto só do GitHub. Para GitLab/Bitbucket, baixe com git_clonar e analise a pasta.');
+  try { return await lerGithub(r.dono, r.nome); }
+  catch (e) {
+    // privado (ou o GitHub limitou): usa a cópia já baixada, se houver
+    const local = path.join(tools.resolvePath('documentos'), 'Projetos', r.nome);
+    if (fs.existsSync(path.join(local, '.git'))) { const d = await lerLocal(local); d.aviso = 'Li a cópia que já está no seu computador (' + local + '), porque o GitHub não liberou a leitura direta.'; return d; }
+    if (e.code === 404) throw new Error(`Não consegui ler ${r.dono}/${r.nome} pelo GitHub: ou ele é privado, ou o nome está errado. Se for privado, ofereça baixar com git_clonar (pede autorização) e depois analisar a pasta.`);
+    if (e.code === 403) throw new Error('O GitHub limitou as consultas por agora (limite de 60 por hora sem login). Tente de novo mais tarde, ou baixe com git_clonar e analise a pasta.');
+    throw new Error('Não consegui acessar o GitHub agora: ' + e.message);
+  }
+}
+
+const TOOLS = { repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
   terminal_executar, projeto_testar, dev_agentes };
-module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl } };
+module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl, escolherArquivos, arvoreResumo } };

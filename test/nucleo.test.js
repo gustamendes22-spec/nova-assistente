@@ -267,3 +267,28 @@ test('ação: detecta quando a IA promete fazer e não chama ferramenta', () => 
   for (const t of ['Ok, vou perguntar ao Claude agora.', 'Certo, já vou tocar suas curtidas.', 'Um momento, Gustavo.', 'Estou perguntando ao Claude.']) assert.ok(p(t), t);
   for (const t of ['Pronto, toquei suas curtidas.', 'Quer que eu pergunte ao Claude?', 'Posso perguntar ao Claude. Tudo bem?', 'Não consigo, você precisa instalar o Git.', 'Estou bem, e você?', 'Vou te avisar quando terminar.']) assert.ok(!p(t), t);
 });
+
+test('repositório: análise só de leitura (escolhe arquivos-chave, não altera nada)', async () => {
+  const { escolherArquivos } = dev._t;
+  const lista = ['README.md', 'package.json', 'src/index.js', 'src/util/x.js', 'node_modules/a/index.js', 'dist/app.js', 'test/a.test.js', 'logo.png', 'docs/guia.md']
+    .map(c => ({ caminho: c, tamanho: 100 }));
+  const esc = escolherArquivos(lista).map(f => f.caminho);
+  assert.deepEqual(esc.slice(0, 2), ['README.md', 'package.json']);
+  assert.ok(esc.includes('src/index.js'));
+  for (const fora of ['node_modules/a/index.js', 'dist/app.js', 'test/a.test.js', 'logo.png']) assert.ok(!esc.includes(fora), fora);
+  // pasta local: lê sem mudar nada
+  const proj = path.join(ROOT, 'proj-analise');
+  fs.mkdirSync(path.join(proj, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'README.md'), '# Loja\nSistema de vendas.');
+  fs.writeFileSync(path.join(proj, 'package.json'), JSON.stringify({ name: 'loja', dependencies: { express: '4' } }));
+  fs.writeFileSync(path.join(proj, 'src', 'server.js'), 'require("express")().listen(3000)');
+  const antes = fs.readdirSync(proj, { recursive: true }).sort().join('|');
+  const d = await dev.TOOLS.repositorio_ler({ pasta: proj });
+  assert.equal(d.origem, 'pasta');
+  assert.ok(d.arquivos_lidos.some(a => a.caminho === 'README.md' && /Sistema de vendas/.test(a.conteudo)));
+  assert.ok(d.arquivos_lidos.some(a => a.caminho === 'src/server.js'));
+  assert.equal(d.estrutura.total_arquivos, 3);
+  assert.equal(fs.readdirSync(proj, { recursive: true }).sort().join('|'), antes, 'não pode criar nem apagar arquivos');
+  await assert.rejects(dev.TOOLS.repositorio_ler({ pasta: FORA }), /permiss/i);
+  await assert.rejects(dev.TOOLS.repositorio_ler({ url: 'https://exemplo.com/x' }), /reconheci/i);
+});

@@ -7,12 +7,12 @@
   const push = p => sysCall('hud_popup', p).catch(() => null);
 
   // ferramentas internas que não viram popup
-  const SKIP = /^(ui_|entalhe_|hud_|atividade_agora$|sugestao_vista$|rotina_por_frase$|pesquisas_status$|telegram_status$|memoria_buscar$|memoria_listar$|buscar_imagens$|imagens_navegar$|status_pc$|spotify_tocando$|claude_status$|saude$|rotinas_analisar$|ia_local$|planejar_tarefa$|etapa_concluida$)/;
+  const SKIP = /^(ui_|entalhe_|hud_|atividade_agora$|sugestao_vista$|rotina_por_frase$|pesquisas_status$|telegram_status$|memoria_buscar$|memoria_listar$|buscar_imagens$|imagens_navegar$|fechar_relatorio$|status_pc$|spotify_tocando$|claude_status$|saude$|rotinas_analisar$|ia_local$|planejar_tarefa$|etapa_concluida$)/;
   const ICON = { abrir_programa: '🚀', abrir_site: '🌐', abrir: '📂', mostrar_no_explorador: '📂', listar_pasta: '📂', buscar_arquivos: '🔎', criar_pasta: '📁',
     mover: '➜', mover_varios: '🗂️', copiar: '⧉', renomear: '✏️', enviar_para_lixeira: '🗑️', ler_arquivo_texto: '📄', escrever_arquivo_texto: '💾', criar_pdf: '📑',
     instalar_programa: '⬇️', desinstalar_programa: '🧹', procurar_programa_instalavel: '🔎', criar_lembrete: '⏰', criar_timer: '⏱️', obter_clima: '🌦️',
     spotify_tocar: '🎵', spotify_controle: '🎛️', spotify_abrir: '🎵', controlar_midia: '🎛️', ver_tela: '👁️', clicar_na_tela: '🖱️', claude_programar: '🧑‍💻',
-    memoria_salvar: '🧠', memoria_apagar: '🧠', pesquisar_web: '🛰️', pesquisa_em_segundo_plano: '🛰️', mostrar_imagens: '🖼️', noticias: '📰', cotacao: '💹',
+    memoria_salvar: '🧠', memoria_apagar: '🧠', pesquisar_web: '🛰️', pesquisa_em_segundo_plano: '🛰️', mostrar_imagens: '🖼️', analisar_repositorio: '🧬', noticias: '📰', cotacao: '💹',
     rotina_criar: '⚙️', rotina_executar: '⚙️', telegram_enviar: '📱', telegram_enviar_arquivo: '📱', gerar_relatorio: '🩺', info_sistema: '💻', espaco_em_disco: '💽',
     modo_foco: '🎯', projeto_analisar: '🧬', codigo_buscar: '🔍', codigo_ler: '📜', codigo_editar: '🛠️', codigo_criar_arquivo: '📄', git_status: '🌿', git_log: '🌿', git_diff: '🧾', git_ponto_recuperacao: '🛟', git_area_isolada: '🧪', git_clonar: '⬇️', claude_perguntar: '✳️', claude_continuar_sessao: '🧑‍💻', git_publicar: '🚀', projeto_testar: '🧪', terminal_executar: '⌨️', dev_agentes: '🤖', memoria_editar: '🧠', memoria_exportar: '🧠', despertar: '🌅', gerar_senha: '🔐', sortear: '🎲', desligar_pc: '⏻', fechar_programa: '✖️' };
   const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
@@ -44,6 +44,7 @@
       case 'codigo_ler': case 'codigo_editar': case 'codigo_criar_arquivo': return base(a.caminho);
       case 'claude_perguntar': return String(a.pergunta || '').slice(0, 60);
       case 'git_publicar': return a.mensagem;
+      case 'analisar_repositorio': return String(a.url || a.pasta || '').replace(/^https?:\/\/(www\.)?github\.com\//, '');
       case 'git_clonar': return String(a.url || '').replace(/^https?:\/\/(www\.)?/, '');
       case 'projeto_analisar': case 'projeto_testar': case 'git_status': case 'git_diff': case 'git_log': case 'git_ponto_recuperacao': return base(a.pasta);
       case 'memoria_salvar': return a.fato || a.texto;

@@ -161,6 +161,30 @@
   .brief .bprog { position:absolute; left:0; bottom:0; height:2px; width:0; background:linear-gradient(90deg, var(--c2), var(--c)); box-shadow:0 0 8px var(--c); }
   .brief.lendo .bprog { animation:avanca var(--dur, 8s) linear forwards; }
   .brief.espera { opacity:.72; }
+  /* relatório (análise de repositório): painel grande no centro, com rolagem */
+  .rel { position:absolute; left:24px; right:452px; margin:0 auto; max-width:1000px; top:6vh; height:84vh; display:flex; flex-direction:column; z-index:8; padding:0; border-radius:18px;
+    border:1.5px solid rgba(110,225,255,.75); animation:materializa .7s cubic-bezier(.2,.9,.25,1.05) both; }
+  .rel { background:rgba(6,32,100,.84) !important; backdrop-filter:blur(22px) saturate(1.3) !important; }
+  .rel.sai { animation:someH .4s ease forwards; }
+  .rel .rh { flex:none; display:flex; align-items:center; gap:12px; padding:14px 18px 12px; border-bottom:1px solid rgba(110,225,255,.3); background:linear-gradient(90deg, rgba(56,214,255,.16), transparent); }
+  .rel .rh .ic { width:38px; height:38px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:18px; border:1px solid rgba(110,225,255,.6); background:radial-gradient(circle, rgba(110,225,255,.35), transparent 70%); }
+  .rel .rh .tt { flex:1; min-width:0; } .rel .rh .tt b { display:block; font-size:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rel .rh .tt small { font-size:11.5px; opacity:.7; letter-spacing:.03em; }
+  .rel .rh a { color:var(--c); font-size:12px; cursor:pointer; text-decoration:none; border:1px solid rgba(110,225,255,.4); padding:4px 10px; border-radius:12px; }
+  .rel .rh a:hover { background:rgba(56,214,255,.2); }
+  .rel .fechar { position:static; flex:none; }
+  .rel .rb { flex:1; min-height:0; overflow-y:auto; padding:6px 26px 26px; font-size:14px; line-height:1.55; scrollbar-width:thin; scrollbar-color:rgba(110,225,255,.5) transparent; }
+  .rel .rb h2 { font-size:12px; letter-spacing:.22em; text-transform:uppercase; color:var(--c); margin:22px 0 8px; padding-bottom:5px; border-bottom:1px solid rgba(110,225,255,.22); text-shadow:0 0 10px rgba(56,214,255,.6); }
+  .rel .rb h3 { font-size:14px; margin:14px 0 4px; color:#bff2ff; }
+  .rel .rb p { margin:6px 0; } .rel .rb ul, .rel .rb ol { margin:6px 0; padding-left:22px; } .rel .rb li { margin:3px 0; }
+  .rel .rb li::marker { color:var(--c); }
+  .rel .rb code { font-family:Consolas, monospace; font-size:12.5px; background:rgba(0,20,60,.45); border:1px solid rgba(110,225,255,.2); padding:1px 5px; border-radius:5px; }
+  .rel .rb pre { background:rgba(0,16,48,.6); border:1px solid rgba(110,225,255,.2); border-radius:8px; padding:10px 12px; overflow-x:auto; }
+  .rel .rb pre code { background:none; border:none; padding:0; }
+  .rel .rb strong { color:#fff; }
+  .rel .esperando { flex:1; display:grid; place-items:center; } .rel .esperando .loading { font-size:14px; }
+  .rel .scan { position:absolute; left:0; right:0; height:22%; top:-22%; pointer-events:none; background:linear-gradient(180deg, transparent, rgba(110,225,255,.14), transparent); animation:scanR 2.4s linear infinite; }
+  @keyframes scanR { to { top:110%; } }
 </style>
 </head>
 <body>
@@ -303,7 +327,7 @@ function controleImagens(it) {
 // (testa o que está embaixo do ponteiro a cada movimento, em vez de mouseenter/leave, que pisca
 //  quando a janela troca entre "ignorar" e "capturar" o mouse e fazia o clique cair na tela de trás)
 let ultimo = { x: -1, y: -1 };
-function sobre(x, y) { const el = x < 0 ? null : document.elementFromPoint(x, y); return !!(el && el.closest('.card, .holo, .seta, .fita, #galTop')); }
+function sobre(x, y) { const el = x < 0 ? null : document.elementFromPoint(x, y); return !!(el && el.closest('.card, .holo, .seta, .fita, #galTop, .rel')); }
 function recheca() { capture(sobre(ultimo.x, ultimo.y)); }
 addEventListener('mousemove', e => { ultimo = { x: e.clientX, y: e.clientY }; recheca(); }, { passive: true });
 document.addEventListener('mouseleave', () => { ultimo = { x: -1, y: -1 }; capture(false); });
@@ -344,11 +368,47 @@ function renderBrief(it) {
   clearTimeout(c.timer); c.timer = setTimeout(() => renderBrief({ id: it.id, estado: 'fechar' }), 120000);   // segurança: some sozinho
 }
 
+
+// ---- relatório (markdown simples → HTML) ----
+function md(t) {
+  const linhas = String(t || '').replace(/\r/g, '').split('\n'); let h = '', lista = null, code = false, buf = [];
+  const inl = x => esc(x).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
+  const fechaLista = () => { if (lista) { h += `</${lista}>`; lista = null; } };
+  for (const l of linhas) {
+    if (/^```/.test(l)) { if (code) { h += `<pre><code>${esc(buf.join('\n'))}</code></pre>`; buf = []; code = false; } else { fechaLista(); code = true; } continue; }
+    if (code) { buf.push(l); continue; }
+    let m;
+    if ((m = l.match(/^#{1,2}\s+(.*)/))) { fechaLista(); h += `<h2>${inl(m[1])}</h2>`; }
+    else if ((m = l.match(/^#{3,6}\s+(.*)/))) { fechaLista(); h += `<h3>${inl(m[1])}</h3>`; }
+    else if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { if (lista !== 'ul') { fechaLista(); h += '<ul>'; lista = 'ul'; } h += `<li>${inl(m[1])}</li>`; }
+    else if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { if (lista !== 'ol') { fechaLista(); h += '<ol>'; lista = 'ol'; } h += `<li>${inl(m[1])}</li>`; }
+    else if (!l.trim()) fechaLista();
+    else { fechaLista(); h += `<p>${inl(l)}</p>`; }
+  }
+  fechaLista(); if (code) h += `<pre><code>${esc(buf.join('\n'))}</code></pre>`;
+  return h;
+}
+let relAtual = null;
+function relFechar() { if (!relAtual) return; const el = relAtual.el; clearTimeout(relAtual.timer); relAtual = null; el.classList.add('sai'); setTimeout(() => { el.remove(); recheca(); }, 420); }
+function renderRelatorio(it) {
+  if (it.tipo === 'relatorio_fechar' || it.estado === 'fechar') { if (!it.id || (relAtual && relAtual.id === it.id)) relFechar(); return; }
+  if (!relAtual || relAtual.id !== it.id) { if (relAtual) { relAtual.el.remove(); } const el = document.createElement('div'); el.className = 'card rel'; document.body.appendChild(el); relAtual = { id: it.id, el }; }
+  const el = relAtual.el;
+  el.innerHTML = `${corners}<div class="rh"><div class="ic">🧬</div><div class="tt"><div class="lbl">◈ ANÁLISE DE REPOSITÓRIO · SOMENTE LEITURA</div><b>${esc(it.titulo || '')}</b><small>${esc(it.sub || '')}</small></div>
+    ${it.link ? `<a data-u="${esc(it.link)}">Abrir no GitHub ↗</a>` : ''}<span class="fechar" title="Fechar">✕</span></div>` +
+    (it.carregando ? `<div class="esperando"><div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;${esc(it.sub || 'analisando…')}</div></div><i class="scan"></i>`
+      : `<div class="rb">${md(it.texto)}</div>`);
+  el.querySelector('.fechar').addEventListener('click', relFechar);
+  const a = el.querySelector('.rh a'); if (a) a.addEventListener('click', () => window.open(a.dataset.u, '_blank'));
+  clearTimeout(relAtual.timer); relAtual.timer = setTimeout(() => { if (sobre(ultimo.x, ultimo.y)) return; relFechar(); }, it.carregando ? 240000 : 20 * 60000);
+}
+
 function handle(it) {
   if (it.tipo === 'fechar') return remove(it.alvo);
   if (it.tipo === 'imagens') return renderImagens(it);
   if (it.tipo === 'imagens_ctl') return controleImagens(it);
   if (it.tipo === 'brief') return renderBrief(it);
+  if (it.tipo === 'relatorio' || it.tipo === 'relatorio_fechar') return renderRelatorio(it);
   if (it.tipo === 'plano') return renderPlano(it);
   return renderAcao(it);
 }
