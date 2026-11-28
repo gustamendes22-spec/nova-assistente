@@ -182,8 +182,14 @@ function pageText(html) {
 }
 async function buscar_na_web({ consulta, paginas = 4 } = {}) {
   consulta = String(consulta || '').trim(); if (!consulta) throw new Error('Diga o que buscar.');
-  let res = [], fonte = 'duckduckgo';
-  try { res = parseDDG(await getText('https://html.duckduckgo.com/html/?kl=br-pt&q=' + encodeURIComponent(consulta))); } catch (_) {}
+  let res = [], fonte = 'you.com';
+  try { // busca gratuita sem chave da You.com (ideia do OpenJarvis); depois DuckDuckGo e Bing
+    const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 12000);
+    const r = await fetch('https://api.you.com/v1/agents/search?count=10&query=' + encodeURIComponent(consulta), { signal: ctrl.signal, headers: { Accept: 'application/json', 'User-Agent': 'nova-assistente/1.5 (Windows)' } }).finally(() => clearTimeout(to));
+    if (r.ok) { const j = await r.json(); const R = (j && j.results) || {};
+      res = [...(R.web || []), ...(R.news || [])].filter(x => x && /^https?:/.test(x.url || '')).slice(0, 12).map(x => ({ titulo: ent(x.title || ''), url: x.url, trecho: ent((x.snippets || []).join(' ') || x.description || '').slice(0, 1500) })); }
+  } catch (_) {}
+  if (res.length < 3) { fonte = 'duckduckgo'; try { res = parseDDG(await getText('https://html.duckduckgo.com/html/?kl=br-pt&q=' + encodeURIComponent(consulta))); } catch (_) {} }
   if (res.length < 3) { try { const b = parseBing(await getText('https://www.bing.com/search?setlang=pt-BR&cc=BR&q=' + encodeURIComponent(consulta))); if (b.length > res.length) { res = b; fonte = 'bing'; } } catch (_) {} }
   if (!res.length) throw new Error('A busca na internet não respondeu agora (sem conexão ou bloqueada).');
   const n = Math.max(0, Math.min(6, paginas | 0));

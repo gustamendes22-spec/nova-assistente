@@ -938,6 +938,8 @@ async function processInput(raw){
 
   // search
   m = n.match(/^(pesquis\w*|procur\w*|busc\w*|googl\w*)( no google)?( por| sobre| o que e)? (.+)$/);
+  // com a chave do Gemini, a própria NOVA pesquisa (e salva arquivos); só abre o Google se pedirem "no google"/"no navegador"
+  if (m && cfg.key && !/^googl/.test(m[1]) && !m[2] && !/(no navegador|no chrome|no edge|abre o google)/.test(n)) m = null;
   if (m){
     const q = raw.split(/\s+/).slice(raw.split(/\s+/).length - m[4].split(' ').length).join(' ');
     return openUrl(`a pesquisa “${q}”`, 'https://www.google.com/search?q='+encodeURIComponent(q), `Pesquisando ${q}.`);
