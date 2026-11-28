@@ -20,14 +20,20 @@ let hooks = {};
 function setHooks(h) { hooks = { ...hooks, ...h }; }
 async function ui_publicar({ estado }) { ui = { ...ui, ...(estado || {}), ts: Date.now() }; return { ok: true }; }
 async function ui_estado() { return { ...ui, cerebro_ativo: Date.now() - ui.ts < 6000 }; }
+const brainAlive = () => Date.now() - ui.ts < 6000;
 async function ui_comando({ cmd, dados }) {
   if (cmd === 'abrir_nova') { hooks.openUI && hooks.openUI(); return { ok: true }; }
   cmds.push({ cmd: String(cmd), dados: dados || null, ts: Date.now() });
   if (cmds.length > 20) cmds.shift();
-  if (Date.now() - ui.ts > 6000 && hooks.openUI) hooks.openUI(); // NOVA fechada: abre
-  return { ok: true };
+  if (!brainAlive()) { if (hooks.wakeBrain) hooks.wakeBrain(); else if (hooks.openUI) hooks.openUI(); } // NOVA fechada: liga escondida
+  return { ok: true, acordando: !brainAlive() };
 }
-async function ui_comandos() { const out = cmds.filter(c => Date.now() - c.ts < 15000); cmds.length = 0; return { comandos: out }; }
+async function ui_janela({ acao }) {
+  if (acao === 'mostrar') { hooks.openUI && hooks.openUI(); return { ok: true }; }
+  const n = hooks.hideBrain ? await hooks.hideBrain() : 0;
+  return { escondida: n > 0 };
+}
+async function ui_comandos() { const out = cmds.filter(c => Date.now() - c.ts < 45000); cmds.length = 0; return { comandos: out }; }
 async function entalhe_mouse({ ignorar }) { hooks.notchMouse && hooks.notchMouse(!!ignorar); return { ok: true }; }
 async function entalhe_tamanho({ aberto }) { hooks.notchSize && hooks.notchSize(!!aberto); return { ok: true }; }
 async function entalhe_mostrar({ mostrar }) { hooks.notchShow && hooks.notchShow(mostrar !== false); return { ok: true }; }
@@ -170,7 +176,7 @@ async function agendar_desligamento({ minutos, acao = 'desligar' }) {
 }
 async function cancelar_desligamento() { if (!IS_WIN) throw new Error('Só no Windows.'); try { await run('shutdown', ['/a']); } catch (_) { return { aviso: 'Não havia desligamento agendado.' }; } return { cancelado: true }; }
 
-const TOOLS = { ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
+const TOOLS = { ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
-module.exports = { TOOLS, setHooks };
+module.exports = { TOOLS, setHooks, brainAlive };

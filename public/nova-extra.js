@@ -325,9 +325,9 @@
     for (const fc of calls) {
       const { id, name, args = {} } = fc;
       let response;
-      const conf = CONFIRM[name];
+      const conf = CONFIRM[name] && CONFIRM[name](args);
       if (conf) {
-        const [txt] = conf(args);
+        const [txt] = conf;
         const ok = await askConfirm(txt + '\n(diga "sim" ou "não", ou clique)');
         if (!ok) { responses.push({ id, name, response: { cancelado: 'O usuário NÃO autorizou.' } }); continue; }
       }

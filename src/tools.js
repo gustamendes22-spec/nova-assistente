@@ -238,9 +238,13 @@ async function ler_arquivo_texto({ caminho }) {
 }
 
 async function escrever_arquivo_texto({ caminho, conteudo, adicionar = false }) {
-  const p = safe(caminho);
+  let p = safe(caminho);
   if (!TEXT_EXT.test(p)) throw new Error('Só escrevo arquivos de texto (txt, md, csv, json…).');
   await fsp.mkdir(path.dirname(p), { recursive: true });
+  if (!adicionar && fs.existsSync(p)) { // nunca sobrescreve: cria "nome (2).txt"
+    const ext = path.extname(p), b = p.slice(0, p.length - ext.length);
+    for (let i = 2; fs.existsSync(p); i++) p = `${b} (${i})${ext}`;
+  }
   if (adicionar) await fsp.appendFile(p, String(conteudo ?? ''), 'utf8');
   else await fsp.writeFile(p, String(conteudo ?? ''), 'utf8');
   return { salvo: p };

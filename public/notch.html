@@ -94,7 +94,12 @@ const ST = { idle: 'Pronta', listening: 'Ouvindo…', thinking: 'Pensando…', s
 document.body.addEventListener('mouseenter', () => { clearTimeout(leaveT); if (!big) { big = true; sys('entalhe_tamanho', { aberto: true }).catch(() => {}); document.body.classList.add('big'); refreshBig(); } });
 document.body.addEventListener('mouseleave', () => { clearTimeout(leaveT); leaveT = setTimeout(() => { big = false; document.body.classList.remove('big'); sys('entalhe_tamanho', { aberto: false }).catch(() => {}); }, 450); });
 
-$('bTalk').onclick = () => sys('ui_comando', { cmd: 'ouvir' });
+let waking = 0;
+$('bTalk').onclick = () => {
+  if (S.cerebro_ativo && S.bloqueada) return sys('ui_comando', { cmd: 'abrir_nova' });
+  if (!S.cerebro_ativo) waking = Date.now();
+  sys('ui_comando', { cmd: 'ouvir' });
+};
 $('bOpen').onclick = () => sys('ui_comando', { cmd: 'abrir_nova' });
 $('bWater').onclick = () => sys('ui_comando', { cmd: 'agua' }).then(() => { S.agua = (S.agua || 0) + 1; drawWater(); });
 document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => sys('controlar_midia', { acao: b.dataset.m }).then(() => setTimeout(pollMusic, 900)).catch(() => {}));
@@ -103,15 +108,20 @@ document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => sys('contro
 async function pollState() {
   try { S = await sys('ui_estado'); } catch (_) { S = { cerebro_ativo: false }; }
   const on = S.cerebro_ativo;
-  const ex = on ? (S.expr || 'repouso') : 'dormindo';
+  const ex = on ? (S.expr || 'repouso') : (Date.now() - waking < 30000 ? 'pensando' : 'dormindo');
   mini.set(ex); face.set(ex); mini.level(S.nivel || 0); face.level(S.nivel || 0);
   if (S.cor) { mini.cor(S.cor); face.cor(S.cor); document.documentElement.style.setProperty('--c', S.cor); }
   const nome = (S.nome || 'Nova').toUpperCase();
   $('pillName').textContent = nome; $('nm').textContent = nome.split('').join('.');
-  const st = on ? (S.rotulo || ST[S.state] || 'Pronta') : 'Dormindo · passe o mouse';
-  const cap = on ? (S.state === 'listening' ? (S.ouvido || '') : (S.legenda || '')) : 'A janela da NOVA está fechada. Clique em Falar ou Abrir NOVA.';
-  $('st').textContent = st; $('cap').textContent = cap;
-  $('pillSt').textContent = on && (S.state === 'speaking' || S.state === 'listening') && cap ? cap : (music && music.tocando && (!on || S.state === 'idle') ? '♪ ' + music.tocando : st);
+  const acordando = !on && Date.now() - waking < 30000;
+  const busca = on && (S.pesquisas || []).length ? '🔎 Pesquisando: ' + S.pesquisas[0] : '';
+  const st = on ? (S.bloqueada ? '🔒 Bloqueada · clique em Falar para desbloquear' : S.micErro ? '🎙 Microfone bloqueado · abra a NOVA e libere o microfone' : (S.rotulo || ST[S.state] || 'Pronta'))
+    : acordando ? 'Ligando a NOVA…' : 'Desligada · clique em Falar';
+  const cap = on ? (S.state === 'listening' ? (S.ouvido || '') : (S.legenda || '')) : acordando ? 'Já vou te ouvir, só um instante.' : 'Clique em Falar para ligar. Depois é só dizer “' + (S.nome || 'Nova') + ', …”.';
+  $('st').textContent = st + (busca && st.length < 40 ? ' · ' + busca : ''); $('cap').textContent = cap;
+  $('pillSt').textContent = on && (S.state === 'speaking' || S.state === 'listening') && cap ? cap
+    : busca && S.state !== 'speaking' ? busca
+    : (music && music.tocando && (!on || S.state === 'idle') ? '♪ ' + music.tocando : st);
   drawWater(); drawTimers();
 }
 setInterval(pollState, 400); pollState();

@@ -96,19 +96,73 @@ function findBrowser() {
   return candidates.find(p => { try { return fs.existsSync(p); } catch (_) { return false; } });
 }
 
-function openUI() {
-  if (!srv) return;
-  const browser = findBrowser();
-  if (browser) {
-    const profile = path.join(app.getPath('userData'), 'janela');
-    const child = spawn(browser, [
-      `--app=${srv.url}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
-      '--window-size=1400,860', '--disable-features=Translate,IntensiveWakeUpThrottling', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
-    ], { detached: true, stdio: 'ignore' });
-    child.on('error', e => log('erro ao abrir navegador: ' + e.message));
-    child.unref();
-    return;
+/* ---------------- janela principal: visível ou escondida (só o entalhe) ---------------- */
+const WIN_TITLE = 'Assistente de voz';
+const WINCTL_PS = `Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices; using System.Collections.Generic;
+public class NovaW { public delegate bool EP(IntPtr h, IntPtr p);
+ [DllImport("user32.dll")] public static extern bool EnumWindows(EP f, IntPtr p);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+ [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+ public static List<IntPtr> Find(string t){ var l=new List<IntPtr>(); EnumWindows((h,p)=>{ var s=new StringBuilder(512); GetWindowText(h,s,512); var c=new StringBuilder(256); GetClassName(h,c,256);
+   if(s.ToString().Contains(t) && c.ToString().StartsWith("Chrome_WidgetWin")) l.Add(h); return true; }, IntPtr.Zero); return l; } }
+'@
+$l=[NovaW]::Find($env:NOVA_T); $n=0
+foreach($h in $l){ $n++
+ if($env:NOVA_A -eq 'hide'){ [void][NovaW]::ShowWindow($h,0) }
+ elseif($env:NOVA_A -eq 'show'){ [void][NovaW]::ShowWindow($h,5); [void][NovaW]::ShowWindow($h,9); [void][NovaW]::SetWindowPos($h,[IntPtr]::Zero,[int]$env:NOVA_X,[int]$env:NOVA_Y,[int]$env:NOVA_W,[int]$env:NOVA_H,0x0040); [void][NovaW]::SetForegroundWindow($h) } }
+"N=$n"`;
+function winctl(action) {
+  return new Promise(res => {
+    if (process.platform !== 'win32') return res(0);
+    const { screen } = require('electron');
+    const wa = screen.getPrimaryDisplay().workArea;
+    const w = Math.min(1400, wa.width - 40), h = Math.min(860, wa.height - 40);
+    const env = { ...process.env, NOVA_T: WIN_TITLE, NOVA_A: action, NOVA_X: String(wa.x + Math.round((wa.width - w) / 2)), NOVA_Y: String(wa.y + Math.round((wa.height - h) / 2)), NOVA_W: String(w), NOVA_H: String(h) };
+    const enc = Buffer.from(WINCTL_PS, 'utf16le').toString('base64');
+    require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], { windowsHide: true, env, timeout: 15000 }, (e, out) => {
+      res(+((String(out || '').match(/N=(\d+)/) || [])[1] || 0));
+    });
+  });
+}
+const BROWSER_FLAGS = ['--no-first-run', '--no-default-browser-check', '--disable-features=Translate,IntensiveWakeUpThrottling', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--autoplay-policy=no-user-gesture-required'];
+let spawningUntil = 0, hideLoopId = 0;
+function spawnBrain(hidden) {
+  const browser = findBrowser(); if (!browser) return false;
+  if (Date.now() < spawningUntil) return true;
+  spawningUntil = Date.now() + 20000;
+  const profile = path.join(app.getPath('userData'), 'janela');
+  const args = [`--app=${srv.url}${hidden ? '?fundo=1' : ''}`, `--user-data-dir=${profile}`, ...BROWSER_FLAGS,
+    ...(hidden ? ['--window-position=-32000,-32000', '--window-size=1000,700'] : ['--window-size=1400,860'])];
+  const child = spawn(browser, args, { detached: true, stdio: 'ignore' });
+  child.on('error', e => log('erro ao abrir navegador: ' + e.message));
+  child.unref();
+  if (hidden) { // assim que a janela aparecer (fora da tela), esconde de vez
+    let tries = 0; const my = ++hideLoopId;
+    const loop = async () => { if (++tries > 15 || my !== hideLoopId) return; const n = await winctl('hide'); if (!n) setTimeout(loop, 1000); };
+    setTimeout(loop, 1200);
   }
+  return true;
+}
+// NOVA rodando escondida, só com o entalhe (ouvindo "Nova …")
+function wakeBrain() {
+  if (!srv || extras.brainAlive()) return;
+  if (!spawnBrain(true)) openUI();
+}
+async function hideBrain() { return winctl('hide'); }
+async function openUI() {
+  if (!srv) return;
+  hideLoopId++; // cancela o "esconder" de uma abertura em segundo plano
+  if (extras.brainAlive() || Date.now() < spawningUntil) {
+    const n = await winctl('show');
+    if (n) return;
+    if (Date.now() < spawningUntil) { setTimeout(() => winctl('show'), 2500); return; }
+  }
+  if (spawnBrain(false)) return;
   // Sem Edge/Chrome: abre numa janela própria (a voz pode não funcionar aqui)
   if (fallbackWin && !fallbackWin.isDestroyed()) { fallbackWin.show(); fallbackWin.focus(); return; }
   fallbackWin = new BrowserWindow({ width: 1400, height: 860, icon: ICON, backgroundColor: '#020814', autoHideMenuBar: true });
@@ -208,11 +262,14 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+N', openUI);
   globalShortcut.register('Control+Alt+Space', () => extras.TOOLS.ui_comando({ cmd: 'ouvir' }));
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
-  extras.setHooks({ openUI, notchSize, notchShow });
+  extras.setHooks({ openUI, wakeBrain, hideBrain, notchSize, notchShow });
   createNotch();
   watchFullscreen();
 
-  if (!process.argv.includes('--hidden')) openUI();
+  // Com o entalhe ligado, a NOVA começa escondida, só com a telinha no topo (ouvindo "Nova …").
+  const c0 = tools.getConfig();
+  if (c0.entalhe !== false && c0.iniciarEscondida !== false) wakeBrain();
+  else if (!process.argv.includes('--hidden')) openUI();
   else notify('NOVA', 'Estou na bandeja. Ctrl+Alt+N para abrir.');
 
   setTimeout(() => checkUpdates(false), 8000);

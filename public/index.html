@@ -1218,9 +1218,9 @@ async function runAgent(sys){
     for (const p of calls){
       const { name, args = {}, id } = p.functionCall;
       let result;
-      const conf = CONFIRM[name];
+      const conf = CONFIRM[name] && CONFIRM[name](args);
       if (conf){
-        const [txt, spoken] = conf(args);
+        const [txt, spoken] = conf;
         const ok = await askConfirm(txt, spoken);
         if (!ok){ responses.push({ functionResponse:{ name, ...(id?{id}:{}), response:{ cancelado:'O usuário NÃO autorizou esta ação. Não tente de novo; pergunte o que ele prefere.' } } }); continue; }
       }

@@ -4,7 +4,7 @@
    sysCall, executeTool, processInput, buildSystemPrompt, TOOL_DECLS, LOCAL_TOOLS, CONFIRM, ACTION_LABEL, DESK, beep, norm, weatherText). */
 (function () {
   const $ = id => document.getElementById(id);
-  const DEF = { personalidade: 'padrao', soExecutar: false, despertar: true, despertarMusica: 'curtidas', despertarPlaylist: '', aguaLembrete: true, aguaMeta: 8, visual: 'orbe', corRobo: '#38d6ff' };
+  const DEF = { ouvirSempre: true, personalidade: 'padrao', soExecutar: false, despertar: true, despertarMusica: 'curtidas', despertarPlaylist: '', aguaLembrete: true, aguaMeta: 8, visual: 'orbe', corRobo: '#38d6ff' };
   for (const k in DEF) if (cfg[k] === undefined) cfg[k] = DEF[k];
   const store = { get: k => { try { return JSON.parse(localStorage.getItem('nova.' + k)); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem('nova.' + k, JSON.stringify(v)); } catch (_) {} } };
   const todayStr = () => new Date().toLocaleDateString('sv');
@@ -29,6 +29,7 @@
       'NOTAS rápidas (anotar, listar_notas). TEXTOS RÁPIDOS: salvar_texto_rapido e copiar_texto_rapido ("copia meu pix" = copiar_texto_rapido com nome pix; se não existir, peça o texto e salve). ' +
       'Cotação de moedas (cotacao), notícias (noticias), estado do PC (status_pc: "como está meu PC", "por que está lento"), fechar programa travado (fechar_programa), desligar/reiniciar depois (agendar_desligamento, cancelar_desligamento). ' +
       'Modo foco/Pomodoro (modo_foco), água (beber_agua), gerar senha forte (gerar_senha: nunca fale a senha em voz alta, ela já vai para a área de transferência), cara ou coroa, dado e sorteios (sortear). ' +
+      'PESQUISAS NA INTERNET: para qualquer coisa atual (preços, notícias, lojas, horários) use pesquisar_web; para pesquisas grandes ou que viram arquivo ("pesquisa preços e monta uma lista no bloco de notas na área de trabalho") use pesquisa_em_segundo_plano com salvar_arquivo=true. NUNCA diga "estou pesquisando" ou "vou pesquisar" sem chamar uma dessas ferramentas na mesma resposta; nunca diga que salvou um arquivo sem o resultado confirmar. ' +
       'Você tem um rostinho de robô no topo da tela: use expressao para mostrar emoções quando combinar (feliz, rindo, carinho, descolado, surpreso, bravo, chorando, conseguiu).';
     return s;
   };
@@ -198,6 +199,119 @@
     return _pi(raw);
   };
 
+  /* ---------------- modo escondido (só o entalhe) e escuta contínua ---------------- */
+  const FUNDO = /[?&]fundo=1/.test(location.search);
+  let micErro = false;
+  if (typeof rec !== 'undefined' && rec) rec.addEventListener('error', e => { if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) micErro = true; });
+  if (typeof rec !== 'undefined' && rec) rec.addEventListener('result', () => { micErro = false; });
+  function autoListen() {
+    if (typeof rec === 'undefined' || !rec || window.NovaLocked || (window.Live && Live.on)) return;
+    if (cfg.ouvirSempre !== false && !continuous) $('btnContinuous').click();
+  }
+  setTimeout(autoListen, 2500);
+  setInterval(autoListen, 20000); // depois de desbloquear, ou se algo desligou a escuta
+  if (DESK) {
+    const b = document.createElement('button'); b.id = 'btnHide'; b.textContent = '⤒ Só o entalhe'; b.title = 'Esconde esta janela; a NOVA continua no topo da tela, ouvindo';
+    b.onclick = () => sysCall('ui_janela', { acao: 'esconder' }).then(r => { if (!r.escondida) addMsg('Não consegui esconder a janela.', 'sys'); }).catch(e => addMsg(e.message, 'sys'));
+    const dock = $('btnSettings') && $('btnSettings').parentNode; if (dock) dock.insertBefore(b, $('btnSettings'));
+  }
+
+  // no modo sempre ouvindo, depois de uma pergunta da NOVA dá para responder sem dizer o nome
+  const _speak = speak;
+  speak = function (text) {
+    return _speak(text).then(r => {
+      if (continuous && !(window.Live && Live.on) && /\?\s*$/.test(String(text || ''))) {
+        oneShot = true; setState('listening', 'Pode responder');
+        setTimeout(() => { if (oneShot && state === 'listening') { oneShot = false; setState('idle'); } }, 9000);
+      }
+      return r;
+    });
+  };
+  Object.assign(CONFIRM, { pesquisa_em_segundo_plano: a => a.salvar_arquivo ? [`Pesquisar na internet e salvar o resultado em “${destino(a)}”?\n\n${String(a.tarefa).slice(0, 300)}`, 'Posso pesquisar e salvar o arquivo na área de trabalho?'] : null });
+
+  /* ---------------- pesquisa na internet (agora ou em segundo plano) ---------------- */
+  const JOBS = [];
+  async function grounded(prompt, timeoutMs) {
+    if (!cfg.key) throw new Error('Sem a chave do Gemini nas configurações.');
+    let models = [cfg.model || DEFAULTS.model], last;
+    try { models = models.concat((await listFlashModels()).filter(m => m !== models[0]).slice(0, 3)); } catch (_) {}
+    for (const m of models) {
+      for (let i = 0; i < 2; i++) {
+        const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(cfg.key)}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
+            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: .3, maxOutputTokens: 8192 } }) });
+          const j = await r.json();
+          if (!r.ok) { const e = new Error(j.error?.message || 'HTTP ' + r.status); e.status = r.status; throw e; }
+          const c = j.candidates?.[0] || {};
+          const text = (c.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+          if (!text) throw Object.assign(new Error('A pesquisa voltou vazia.'), { status: 503 });
+          const fontes = (c.groundingMetadata?.groundingChunks || []).map(g => g.web && g.web.title).filter(Boolean);
+          return { text, fontes: [...new Set(fontes)].slice(0, 8) };
+        } catch (e) {
+          last = e.name === 'AbortError' ? Object.assign(new Error('A pesquisa demorou demais.'), { status: 503 }) : e;
+          if (!isBusy(last) && !isGone(last)) throw last;
+          if (isGone(last)) break;
+          await sleep(1500);
+        } finally { clearTimeout(to); }
+      }
+    }
+    throw last || new Error('Não consegui pesquisar agora.');
+  }
+  const hojeBR = () => new Date().toLocaleDateString('pt-BR');
+  const fileName = s => String(s || 'pesquisa').normalize('NFC').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'pesquisa';
+  function destino(a) {
+    const desk = window.NOVA_DESKTOP?.folders?.desktop;
+    const ext = /^(md|csv)$/.test(a.formato) ? a.formato : 'txt';
+    const nome = fileName(a.nome_arquivo || a.tarefa).replace(/\.(txt|md|csv)$/i, '');
+    return desk ? `${desk}\\${nome}.${ext}` : `${nome}.${ext}`;
+  }
+  async function runJob(job, a) {
+    try {
+      const fmt = a.formato === 'csv' ? 'CSV com cabeçalho (separado por ponto e vírgula)' : a.formato === 'md' ? 'Markdown' : 'texto simples bem organizado (sem markdown, use linhas e traços)';
+      const prompt = `Data de hoje: ${hojeBR()}. Usuário no Brasil (${cfg.city}). Pesquise na internet AGORA e faça a tarefa abaixo com informações atuais e reais.\n` +
+        `Tarefa: ${a.tarefa}\n\nRegras: se envolver preços, liste produto, preço em R$, loja e link quando houver, e avise que preços mudam. Não invente dados; se não achar algo, diga.\n` +
+        `Responda EXATAMENTE neste formato:\nRESUMO: (1 ou 2 frases curtas para falar em voz alta, ex.: o menor preço encontrado)\n---\n(o conteúdo completo em ${fmt}${a.salvar_arquivo ? ', pronto para salvar num arquivo' : ''})`;
+      const r = await grounded(prompt, 120000);
+      let resumo = '', corpo = r.text;
+      const m = r.text.match(/RESUMO:\s*([\s\S]*?)\n-{3,}\s*\n([\s\S]*)/i);
+      if (m) { resumo = m[1].trim(); corpo = m[2].trim(); }
+      if (r.fontes.length && a.formato !== 'csv') corpo += `\n\nFontes: ${r.fontes.join(', ')}\nPesquisado pela ${cfg.name} em ${new Date().toLocaleString('pt-BR')}.`;
+      let salvo = null;
+      if (a.salvar_arquivo && DESK) { const w = await sysCall('escrever_arquivo_texto', { caminho: destino(a), conteudo: corpo }); salvo = w.salvo; }
+      job.fim = Date.now(); job.ok = true; job.resumo = resumo; job.salvo = salvo;
+      addMsg(`🔎 Pesquisa concluída: ${job.titulo}${salvo ? '\n💾 ' + salvo : ''}\n\n${corpo.slice(0, 3000)}${corpo.length > 3000 ? '\n…' : ''}`, 'sys');
+      history.push({ role: 'user', parts: [{ text: `[Sistema: a pesquisa em segundo plano "${job.titulo}" terminou. ${salvo ? 'Arquivo salvo em ' + salvo + '. ' : ''}Resultado:\n${corpo.slice(0, 6000)}]` }] }, { role: 'model', parts: [{ text: 'Ok, já tenho o resultado da pesquisa.' }] });
+      if (typeof beep === 'function') beep();
+      window.novaExpr('conseguiu', 4000);
+      window.announce(`${cfg.user ? cfg.user + ', t' : 'T'}erminei a pesquisa ${job.titulo.length < 60 ? 'sobre ' + job.titulo : ''}. ${resumo}${salvo ? ' Salvei o arquivo ' + salvo.split(/[\\/]/).pop() + (/\\Desktop\\|Área de Trabalho/i.test(salvo) ? ' na área de trabalho.' : '.') : ''}${salvo ? ' Quer que eu abra?' : ''}`);
+    } catch (e) {
+      job.fim = Date.now(); job.ok = false; job.erro = e.message;
+      window.novaExpr('chorando', 4000);
+      addMsg(`🔎 A pesquisa “${job.titulo}” falhou: ${e.message}`, 'sys');
+      window.announce(`Não consegui terminar a pesquisa ${job.titulo}. ${e.message}`);
+    }
+  }
+  Object.assign(LOCAL_TOOLS, {
+    pesquisar_web: async a => { const r = await grounded(`Data de hoje: ${hojeBR()}. Usuário no Brasil (${cfg.city}). Pesquise na internet e responda em português, de forma objetiva e com dados atuais: ${a.pergunta}`, 60000); return { resposta: r.text.slice(0, 6000), fontes: r.fontes }; },
+    pesquisa_em_segundo_plano: async a => {
+      if (!a.tarefa) throw new Error('Diga o que pesquisar.');
+      const job = { id: Date.now().toString(36), titulo: String(a.titulo || a.tarefa).slice(0, 80), inicio: Date.now() };
+      JOBS.push(job); if (JOBS.length > 20) JOBS.shift();
+      runJob(job, a);
+      return { iniciada: true, id: job.id, arquivo: a.salvar_arquivo ? destino(a) : undefined, instrucao: 'Diga ao usuário que está pesquisando e que vai avisar (falando) quando terminar. Não diga que terminou.' };
+    },
+    pesquisas_status: async () => ({ pesquisas: JOBS.map(j => ({ titulo: j.titulo, estado: !j.fim ? 'pesquisando há ' + Math.round((Date.now() - j.inicio) / 1000) + ' s' : j.ok ? 'concluída' : 'falhou: ' + j.erro, arquivo: j.salvo || undefined })) }),
+  });
+  TOOL_DECLS.push(
+    { name: 'pesquisar_web', description: 'Pesquisa rápida na internet (Google) e devolve a resposta: notícias, fatos atuais, um preço, horário, resultado de jogo etc. Para pesquisas grandes (comparar vários preços, montar listas, relatórios, salvar arquivo) use pesquisa_em_segundo_plano.', parameters: O({ pergunta: { type: 'STRING' } }, ['pergunta']) },
+    { name: 'pesquisa_em_segundo_plano', description: 'Faz uma pesquisa demorada na internet sem travar a conversa (ex.: pesquisar preços em várias lojas e montar uma lista, comparar produtos, levantar informações) e, se pedido, salva o resultado num arquivo na Área de Trabalho. Quando terminar, a NOVA avisa o usuário falando.',
+      parameters: O({ tarefa: { type: 'STRING', description: 'O que pesquisar e como organizar, bem detalhado' }, titulo: { type: 'STRING', description: 'Título curto, ex.: "preços de notebook"' }, salvar_arquivo: { type: 'BOOLEAN' }, nome_arquivo: { type: 'STRING', description: 'Nome do arquivo sem pasta, ex.: "Preços notebook"' }, formato: { type: 'STRING', enum: ['txt', 'md', 'csv'] } }, ['tarefa']) },
+    { name: 'pesquisas_status', description: 'Mostra o andamento das pesquisas em segundo plano.', parameters: O({}) },
+  );
+  Object.assign(ACTION_LABEL, { pesquisar_web: 'Pesquisando na internet', pesquisa_em_segundo_plano: 'Iniciando pesquisa', pesquisas_status: 'Vendo pesquisas' });
+
   /* ---------------- canal com o entalhe ---------------- */
   let lastPub = '', lastPubT = 0;
   async function publish() {
@@ -208,7 +322,7 @@
       legenda: ($('caption') && !$('caption').classList.contains('fade') ? $('caption').textContent : '').slice(-160),
       ouvido: heardEl ? heardEl.textContent.slice(-140) : '',
       timers: timers.filter(t => t.el.isConnected).map(t => ({ rotulo: t.label, fim: t.end })),
-      agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, cor: cfg.corRobo, personalidade: cfg.personalidade,
+      bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, cor: cfg.corRobo, personalidade: cfg.personalidade,
     };
     const j = JSON.stringify(est);
     if (j === lastPub && Date.now() - lastPubT < 2500) return;
@@ -219,7 +333,7 @@
     if (!DESK) return;
     let r; try { r = await sysCall('ui_comandos', {}); } catch (_) { return; }
     for (const c of r.comandos || []) {
-      if (c.cmd === 'ouvir') { if (window.Live && Live.on) continue; window.focus(); if (state !== 'listening') startListening(); }
+      if (c.cmd === 'ouvir') { if (window.Live && Live.on) continue; if (state !== 'listening') startListening(); }
       else if (c.cmd === 'parar') { speechSynthesis.cancel(); setState('idle'); }
       else if (c.cmd === 'agua') { const a = beber(1); addMsg(`💧 Água: ${a.n} de ${cfg.aguaMeta} copos hoje.`, 'sys'); }
       else if (c.cmd === 'falar' && c.dados && c.dados.texto) processInput(String(c.dados.texto));
@@ -246,6 +360,7 @@
   box.innerHTML = `
     <label>Personalidade</label>
     <select id="cfgPers">${Object.entries(PERS).map(([k, v]) => `<option value="${k}">${v.nome}</option>`).join('')}</select>
+    <div class="check"><input type="checkbox" id="cfgOuvirSempre"><span>Sempre ouvindo: diga “${cfg.name}, …” a qualquer hora (mesmo com a janela escondida)</span></div>
     <div class="check"><input type="checkbox" id="cfgSoExec"><span>Modo só executar (faz sem conversar, responde só “Feito”)</span></div>
     <label>Visual da tela principal</label>
     <select id="cfgVisual"><option value="orbe">Esfera de plasma (HUD)</option><option value="robo">Rostinho de robô</option></select>
@@ -262,7 +377,7 @@
   const anchor = $('claudeBox') || $('cfgMusicApp');
   if (anchor) anchor.parentNode.insertBefore(box, anchor);
   function fill() {
-    $('cfgPers').value = cfg.personalidade; $('cfgSoExec').checked = !!cfg.soExecutar; $('cfgVisual').value = cfg.visual; $('cfgCorRobo').value = cfg.corRobo;
+    $('cfgPers').value = cfg.personalidade; $('cfgOuvirSempre').checked = cfg.ouvirSempre !== false; $('cfgSoExec').checked = !!cfg.soExecutar; $('cfgVisual').value = cfg.visual; $('cfgCorRobo').value = cfg.corRobo;
     if ($('cfgEntalhe')) $('cfgEntalhe').checked = cfg.entalhe !== false;
     $('cfgDespertar').checked = cfg.despertar !== false; $('cfgDespMusica').value = cfg.despertarMusica; $('cfgDespPlaylist').value = cfg.despertarPlaylist || '';
     $('cfgDespPlaylist').style.display = cfg.despertarMusica === 'playlist' ? '' : 'none';
@@ -271,7 +386,7 @@
   $('cfgDespMusica').onchange = () => { $('cfgDespPlaylist').style.display = $('cfgDespMusica').value === 'playlist' ? '' : 'none'; };
   $('btnSettings').addEventListener('click', fill);
   $('cfgSave').addEventListener('click', () => {
-    cfg.personalidade = $('cfgPers').value; cfg.soExecutar = $('cfgSoExec').checked; cfg.visual = $('cfgVisual').value; cfg.corRobo = $('cfgCorRobo').value;
+    cfg.personalidade = $('cfgPers').value; cfg.ouvirSempre = $('cfgOuvirSempre').checked; setTimeout(autoListen, 300); cfg.soExecutar = $('cfgSoExec').checked; cfg.visual = $('cfgVisual').value; cfg.corRobo = $('cfgCorRobo').value;
     if ($('cfgEntalhe')) { const on = $('cfgEntalhe').checked; if (on !== (cfg.entalhe !== false)) sysCall('entalhe_mostrar', { mostrar: on }).catch(() => {}); cfg.entalhe = on; }
     cfg.despertar = $('cfgDespertar').checked; cfg.despertarMusica = $('cfgDespMusica').value; cfg.despertarPlaylist = $('cfgDespPlaylist').value.trim();
     cfg.aguaLembrete = $('cfgAgua').checked; cfg.aguaMeta = Math.max(1, Math.min(20, +$('cfgAguaMeta').value || 8));
