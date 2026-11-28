@@ -34,11 +34,13 @@ function createNotch() {
   notchWin.on('closed', () => { notchWin = null; });
 }
 
-/* ---------------- popups do HUD (ações e imagens), por cima de tudo, no canto direito ---------------- */
+/* ---------------- popups do HUD (ações no canto direito, imagens espalhadas pela tela), por cima de tudo ---------------- */
 function hudBounds() {
   const { screen } = require('electron');
   const wa = screen.getPrimaryDisplay().workArea;
-  const w = 440; return { x: wa.x + wa.width - w - 12, y: wa.y + 70, width: w, height: Math.max(300, wa.height - 90) };
+  // ocupa a área de trabalho inteira (transparente e sem capturar o mouse): os avisos ficam no canto direito
+  // e as imagens abrem em janelas grandes espalhadas pela tela
+  return { x: wa.x, y: wa.y, width: wa.width, height: wa.height };
 }
 function createHud() {
   if (!srv || (hudWin && !hudWin.isDestroyed())) return;
@@ -76,19 +78,21 @@ public class NovaFs { [StructLayout(LayoutKind.Sequential)] public struct R { pu
  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n); }
 '@
-while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$false
+while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$false; $nv=$false
  if($h -ne [IntPtr]::Zero -and $h -ne [NovaFs]::GetShellWindow() -and $h -ne [NovaFs]::GetDesktopWindow() -and [NovaFs]::GetWindowRect($h,[ref]$r)){
-  $w=[NovaFs]::GetSystemMetrics(0); $hh=[NovaFs]::GetSystemMetrics(1); if($r.L -le 0 -and $r.T -le 0 -and $r.Ri -ge $w -and $r.B -ge $hh){ $fs=$true; $tt=New-Object System.Text.StringBuilder 256; [void][NovaFs]::GetWindowText($h,$tt,256); if($tt.ToString().Contains('Assistente de voz')){ $fs=$false } } }
- if($fs){'FS'}else{'NO'}; Start-Sleep -Milliseconds 1500 }`;
+  $tt=New-Object System.Text.StringBuilder 256; [void][NovaFs]::GetWindowText($h,$tt,256); $nv=$tt.ToString().Contains('Assistente de voz')
+  $w=[NovaFs]::GetSystemMetrics(0); $hh=[NovaFs]::GetSystemMetrics(1); if(-not $nv -and $r.L -le 0 -and $r.T -le 0 -and $r.Ri -ge $w -and $r.B -ge $hh){ $fs=$true } }
+ if($fs){'FS'}elseif($nv){'NV'}else{'NO'}; Start-Sleep -Milliseconds 1200 }`;
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
   let buf = '';
   child.stdout.on('data', d => {
     buf += d; const lines = buf.split(/\r?\n/); buf = lines.pop();
     const last = lines.filter(Boolean).pop(); if (!last) return;
-    const fs2 = last.trim() === 'FS';
+    const st = last.trim(), fs2 = st === 'FS', nv = st === 'NV';
+    // a tela principal da NOVA já mostra o status: o entalhe some enquanto ela está na frente
+    if (notchWin && !notchWin.isDestroyed() && !notchHidden) { const esconder = fs2 || nv; if (esconder && notchWin.isVisible()) notchWin.hide(); else if (!esconder && !notchWin.isVisible()) notchWin.showInactive(); }
     if (fs2 !== fsHidden) {
       fsHidden = fs2;
-      if (notchWin && !notchWin.isDestroyed() && !notchHidden) { if (fsHidden) notchWin.hide(); else notchWin.showInactive(); }
       if (hudWin && !hudWin.isDestroyed()) { if (fsHidden) hudWin.hide(); else hudWin.showInactive(); }
     }
   });
