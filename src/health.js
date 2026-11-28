@@ -80,7 +80,7 @@ async function gerar_relatorio({ registro = '', estado = null } = {}) {
     '== Estado da janela ==', JSON.stringify(estado || {}, null, 1), '',
     '== Configuração (sem segredos) ==', JSON.stringify(redact(c), null, 1), '',
     '== Registro da conversa (últimas mensagens) ==', String(registro).slice(-20000), '',
-    '== nova.log (últimas linhas) ==', log.replace(/(key|token)=[^&\s]+/gi, '$1=[oculto]'),
+    '== nova.log (últimas linhas) ==', log.replace(/(key|token)=[^&\s]+/gi, '$1=[oculto]').replace(/gsk_[A-Za-z0-9]{8,}/g, 'gsk_[oculto]'),
   ].join('\n');
   const desk = tools.knownFolders().desktop;
   try { fs.mkdirSync(desk, { recursive: true }); } catch (_) {}
@@ -90,5 +90,22 @@ async function gerar_relatorio({ registro = '', estado = null } = {}) {
   fs.writeFileSync(p, txt, 'utf8');
   return { salvo: p };
 }
-const TOOLS = { saude, gerar_relatorio, ia_local };
+
+// Groq (IA na nuvem, grátis e rápida): a chave vem do navegador a cada pedido e não fica salva aqui
+async function groq_chat({ chave, corpo, listar } = {}) {
+  chave = String(chave || '').trim();
+  if (!/^gsk_[A-Za-z0-9]{20,}$/.test(chave)) throw new Error('Chave do Groq inválida (ela começa com gsk_).');
+  const url = 'https://api.groq.com/openai/v1/' + (listar ? 'models' : 'chat/completions');
+  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 40000);
+  let r, j = {};
+  try {
+    r = await fetch(url, { method: listar ? 'GET' : 'POST', signal: ctrl.signal,
+      headers: { Authorization: 'Bearer ' + chave, 'Content-Type': 'application/json' }, body: listar ? undefined : JSON.stringify(corpo || {}) });
+    try { j = await r.json(); } catch (_) {}
+  } catch (e) { throw new Error('Groq: sem conexão (' + (e.name === 'AbortError' ? 'demorou demais' : e.message) + ')'); }
+  finally { clearTimeout(to); }
+  if (!r.ok) throw new Error(`Groq HTTP ${r.status}: ${String((j.error && j.error.message) || '').replace(/gsk_\w+/g, 'gsk_…').slice(0, 300)}`);
+  return j;
+}
+const TOOLS = { saude, gerar_relatorio, ia_local, groq_chat };
 module.exports = { TOOLS, ollamaInfo };

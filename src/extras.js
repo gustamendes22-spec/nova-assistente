@@ -290,7 +290,42 @@ async function buscar_imagens({ consulta, quantidade }) {
   return { consulta: q, fonte, imagens: imgs };
 }
 
-const TOOLS = { buscar_na_web, buscar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
+// baixa imagens da busca para uma pasta (nunca sobrescreve)
+async function baixar_imagens({ consulta, quantidade, pasta }) {
+  const fs = require('fs'), path = require('path');
+  const q = String(consulta || '').trim(); if (!q) throw new Error('Imagens de quê?');
+  const n = Math.max(1, Math.min(15, Number(quantidade) || 6));
+  const nomePasta = String(q).replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Imagens';
+  const destino = pasta ? tools.resolvePath(pasta) : path.join(tools.knownFolders().desktop, 'Imagens - ' + nomePasta);
+  tools.checkAllowed(destino);
+  fs.mkdirSync(destino, { recursive: true });
+  const r = await buscar_imagens({ consulta: q, quantidade: Math.min(12, n + 4) });
+  const salvos = [];
+  for (const im of r.imagens) {
+    if (salvos.length >= n) break;
+    for (const url of [im.imagem, im.thumb]) {
+      if (!/^https?:\/\//.test(url || '')) continue;
+      try {
+        const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 12000);
+        let resp; try { resp = await fetch(url, { signal: ctrl.signal, redirect: 'follow', headers: { 'User-Agent': UA, Referer: im.pagina || '' } }); } finally { clearTimeout(to); }
+        const ct = (resp.headers.get('content-type') || '').toLowerCase();
+        if (!resp.ok || !/^image\/(jpeg|jpg|png|webp|gif)/.test(ct)) continue;
+        const buf = Buffer.from(await resp.arrayBuffer());
+        if (buf.length < 2000 || buf.length > 15e6) continue;
+        const ext = ct.includes('png') ? '.png' : ct.includes('webp') ? '.webp' : ct.includes('gif') ? '.gif' : '.jpg';
+        const baseNome = (String(im.titulo || nomePasta).replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50) || nomePasta);
+        let f = path.join(destino, baseNome + ext), k = 2;
+        while (fs.existsSync(f)) f = path.join(destino, `${baseNome} (${k++})${ext}`);
+        fs.writeFileSync(f, buf, { flag: 'wx' });
+        salvos.push(f); break;
+      } catch (_) {}
+    }
+  }
+  if (!salvos.length) throw new Error('Não consegui baixar nenhuma imagem (os sites bloquearam ou não achei imagens).');
+  return { pasta: destino, baixadas: salvos.length, arquivos: salvos.map(f => path.basename(f)) };
+}
+
+const TOOLS = { buscar_na_web, buscar_imagens, baixar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
 module.exports = { TOOLS, setHooks, brainAlive, _t: { parseBingImages, parseDDG, parseBing, pageText } };

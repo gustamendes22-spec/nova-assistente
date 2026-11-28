@@ -84,6 +84,11 @@
   };
   TOOL_DECLS.push({ name: 'mostrar_imagens', description: 'Mostra na tela um painel com imagens de algo (produto, lugar, animal, pessoa pública, objeto...). Use quando o usuário pedir para ver/mostrar fotos ou imagens, ou disser "como é", "me mostra".', parameters: { type: 'OBJECT', properties: { consulta: { type: 'STRING', description: 'O que buscar, curto, ex.: "SSD NVMe Kingston NV2"' }, quantidade: { type: 'NUMBER' } }, required: ['consulta'] } });
   ACTION_LABEL.mostrar_imagens = 'Mostrando imagens';
+  // baixar as imagens para uma pasta (pede confirmação, nunca sobrescreve)
+  TOOL_DECLS.push({ name: 'baixar_imagens', description: 'Baixa imagens da internet sobre um assunto e salva numa pasta do computador (padrão: Área de Trabalho\\Imagens - <assunto>). Use quando o usuário pedir para baixar/salvar/guardar imagens ou fotos.', parameters: { type: 'OBJECT', properties: { consulta: { type: 'STRING', description: 'O que buscar, curto' }, quantidade: { type: 'NUMBER', description: 'Quantas (padrão 6, máx. 15)' }, pasta: { type: 'STRING', description: 'Pasta de destino, se o usuário disser' } }, required: ['consulta'] } });
+  ACTION_LABEL.baixar_imagens = 'Baixando imagens';
+  CONFIRM.baixar_imagens = a => [`Baixar ${a.quantidade || 6} imagens de “${a.consulta}” para ${a.pasta || 'a Área de Trabalho (pasta “Imagens - ' + a.consulta + '”)'}?`, `Posso baixar ${a.quantidade || 6} imagens de ${a.consulta}?`];
+  ICON.baixar_imagens = '⬇️';
 
   let depth = 0, seq = 0;
   async function comPopup(name, args, fn) {
@@ -109,6 +114,13 @@
     depth++;
     try { return await comPopup(name, args, () => _exec(name, args)); }
     finally { depth--; }
+  };
+
+  // com o Live ligado, o que for digitado vai para a conversa ao vivo (e não para o Gemini comum)
+  const _pi = processInput;
+  processInput = function (text, ...rest) {
+    if (window.Live && Live.on && Live.ws && Live.ws.readyState === 1 && window.liveSendText && text && String(text).trim() && !window.__novaRemote) { window.liveSendText(String(text).trim()); return; }
+    return _pi.call(this, text, ...rest);
   };
 
   // atalhos que não passam pela IA (ex.: "abre o Excel") também ganham popup

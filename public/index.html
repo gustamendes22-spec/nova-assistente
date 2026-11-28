@@ -1186,7 +1186,7 @@ async function geminiWithFallback(sys, contents, withTools){
   }
   const others = (await listFlashModels()).filter(m => m !== cfg.model && m !== first);
   let last;
-  for (const m of others.slice(0, 5)){
+  for (const m of others.slice(0, cfg.groqKey ? 1 : 5)){   // com o Groq de reserva, não perde tempo testando muitos modelos
     try {
       const out = await geminiRequest(sys, contents, m, withTools);
       backupModel = { name: m, until: Date.now() + 10*60*1000 };
@@ -1268,7 +1268,7 @@ function buildSystemPrompt(live){
 
 let history = [];
 async function askAI(text){
-  if (!cfg.key){
+  if (!cfg.key && !cfg.groqKey){
     return reply('Não entendi esse comando. Para conversar livremente' + (DESK ? ' e eu mexer no computador por você' : '') + ', abra Configurar e cole a sua chave gratuita do Gemini.');
   }
   history.push({role:'user', parts:[{text}]});
@@ -1352,6 +1352,7 @@ if (!DESK){
 <script src="nova-extra.js"></script>
 <script src="mascot.js"></script>
 <script src="nova-kobi.js"></script>
+<script src="nova-groq.js"></script>
 <script src="nova-pro.js"></script>
 <script src="nova-hud.js"></script>
 <script type="module">

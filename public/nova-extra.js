@@ -429,6 +429,7 @@
     setState('idle');
   }
   window.liveStop = liveStop;
+  window.liveSendText = t => { Live.last = Date.now(); addMsg(t, 'user'); send({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); };
 
   // "Nova, …" → abre o Live só para essa conversa; depois de um tempo em silêncio volta a esperar o nome
   window.novaLiveWake = text => {
