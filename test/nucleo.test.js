@@ -261,3 +261,9 @@ test('modo Claude: pergunta pela assinatura (sem chave da API), sessão da web e
   assert.match(claude._t.erroAmigavel('Invalid API key · Please run /login'), /claude_login/);
   assert.doesNotMatch(claude._t.erroAmigavel('Error: max turns reached'), /logado/);
 });
+
+test('ação: detecta quando a IA promete fazer e não chama ferramenta', () => {
+  const { prometeuSemFazer: p } = require('../public/nova-acao.js');
+  for (const t of ['Ok, vou perguntar ao Claude agora.', 'Certo, já vou tocar suas curtidas.', 'Um momento, Gustavo.', 'Estou perguntando ao Claude.']) assert.ok(p(t), t);
+  for (const t of ['Pronto, toquei suas curtidas.', 'Quer que eu pergunte ao Claude?', 'Posso perguntar ao Claude. Tudo bem?', 'Não consigo, você precisa instalar o Git.', 'Estou bem, e você?', 'Vou te avisar quando terminar.']) assert.ok(!p(t), t);
+});

@@ -332,16 +332,27 @@
   // transcrições na tela
   let uB = null, bB = null, uT = '', bT = '';
   const cleanT = t => String(t || '').replace(/<\/?(ctrl\d+|noise|unk|silence|pad|music|laugh\w*|breath\w*|cough)>/gi, '').replace(/\[(noise|music|silence|inaudible)\]/gi, '');
-  function liveUser(t) { t = cleanT(t); if (!t.trim() && !uT) return; Live.last = Date.now(); Live.awaiting = true; uT += t;
+  function liveUser(t) { t = cleanT(t); if (!t.trim() && !uT) return; clearTimeout(Live.promessaT); Live.last = Date.now(); Live.awaiting = true; uT += t;
     if (uT.trim().split(/\s+/).length >= 3) { Live.waitSince = Date.now(); Live.waitText = uT.trim(); } if (!uB) { uB = addMsg('', 'user'); uB.classList.add('live'); } uB.textContent = uT.trim(); heardEl.innerHTML = '“<em>' + escapeHtml(uT.trim()) + '</em>”'; logEl.scrollTop = logEl.scrollHeight;
     if (pendingConfirm) { const n = norm(uT); if (/\b(sim|pode|confirmo|claro|isso|manda)\b/.test(n)) pendingConfirm(true); else if (/\b(nao|cancela|deixa|para)\b/.test(n)) pendingConfirm(false); } }
   function liveBot(t) { t = cleanT(t); if (!t.trim() && !bT) return; Live.last = Date.now(); Live.awaiting = false; bT += t; if (!bB) { bB = addMsg('', 'bot'); bB.classList.add('live'); } bB.textContent = bT.trim(); logEl.scrollTop = logEl.scrollHeight; }
   function liveTurnDone() { Live.last = Date.now(); if (bT) Live.awaiting = false;
     if (Live.auto && uT && /^\s*(tchau|valeu|obrigad[oa]|brigad[oa]|e so isso|é só isso|so isso|pode ir|ate mais|até mais|nada nao|nada não)\b/i.test(uT.trim())) Live.bye = true;
-    if (window.novaGuard && uT && bT) window.novaGuard(uT, bT); uB = bB = null; uT = bT = ''; }
+    if (window.novaGuard && uT && bT) window.novaGuard(uT, bT);
+    // a IA disse que ia fazer algo ("vou perguntar ao Claude…") mas não chamou nenhuma ferramenta: cobra na hora
+    if (bT && !Live.turnoComFerramenta && window.novaPrometeuSemFazer && window.novaPrometeuSemFazer(bT) && Live.on && !Live.cobrou) {
+      const falado = bT; clearTimeout(Live.promessaT);
+      Live.promessaT = setTimeout(() => {
+        if (!Live.on || Live.turnoComFerramenta || Live.busyTools || pendingConfirm) return;
+        Live.cobrou = true; Live.awaiting = true; Live.waitSince = Date.now(); Live.waitText = falado;
+        send({ clientContent: { turns: [{ role: 'user', parts: [{ text: '[Sistema: você disse que ia fazer isso, mas nenhuma ferramenta foi chamada. Chame a ferramenta AGORA, sem perguntar de novo e sem avisar que vai fazer.]' }] }], turnComplete: true } });
+      }, 1200);
+    }
+    if (uT) { Live.turnoComFerramenta = false; Live.cobrou = false; }
+    uB = bB = null; uT = bT = ''; }
 
   async function handleToolCalls(calls) {
-    Live.last = Date.now(); Live.busyTools = true; Live.awaiting = true;
+    Live.last = Date.now(); Live.busyTools = true; Live.awaiting = true; Live.turnoComFerramenta = true; clearTimeout(Live.promessaT);
     try { return await handleToolCallsInner(calls); } finally { Live.busyTools = false; Live.last = Date.now(); }
   }
   async function handleToolCallsInner(calls) {
