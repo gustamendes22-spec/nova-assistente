@@ -36,13 +36,19 @@ Electron (main.js) ── bandeja, janelas, CDP/F11, atualização automática
 
 **Escolha de IA:** Gemini (chave do usuário), Groq gratuito e Ollama local, nesta ordem de fallback. Nenhum serviço pago novo foi adicionado. O modelo em uso aparece no HUD.
 
-## 3. Roteiro (próximas etapas, em ordem de impacto)
+## 3. Roteiro (o que falta da especificação, em ordem combinada)
 
-1. **Política de ferramentas no servidor**: lista de ações que exigem confirmação, verificada também no servidor (hoje só o app pergunta).
-2. **API de ganchos** (`nova.on('antesFerramenta', …)`) para substituir as reescritas em cadeia de funções globais.
-3. **Adaptadores de agentes de programação**: Gemini CLI, Codex e Aider. Hoje são só detectados por `dev_agentes`. O Claude Code já está integrado.
-4. **Automação de interface do Windows** (UI Automation) e preenchimento de formulários no navegador, sempre com confirmação.
-5. **Revisão de alterações na Central**: aprovar ou desfazer o diff de uma tarefa (voltar ao ponto de recuperação) com um clique.
+**Próximo (combinado):** modo Claude pelo Claude Code com a assinatura do usuário (Sonnet/Opus, liga/desliga, "pergunta pro Claude…", avisar se ANTHROPIC_API_KEY estiver definida); continuar sessões do Claude Code na web (`claude --teleport`); publicar na main só com autorização (mostra o diff antes do commit/push).
+
+1. **Orquestração:** validar o resultado de cada etapa automaticamente; replanejar sozinha quando uma etapa falhar; tarefas em segundo plano.
+2. **Programação:** aprovar ou desfazer as alterações de uma tarefa na Central (voltar ao ponto de recuperação); adaptadores para Gemini CLI, Codex e Aider.
+3. **Provedores:** escolher a IA pelo tipo de tarefa (simples → Groq/local; complexa → Claude Code), sempre priorizando o gratuito.
+4. **Windows:** controle de janelas e botões de programas (UI Automation) e preenchimento de formulários no navegador, com confirmação.
+5. **Memória:** tela na Central para revisar, editar e apagar memórias.
+6. **Segurança:** confirmação também no servidor (política de ferramentas); API de ganchos no lugar das reescritas de funções.
+7. **Testes e otimização (fases 4–5):** levar os testes de interface para o CI; dividir o index.html em módulos; medir o desempenho.
+
+**A validar no PC real:** retomada de tarefa após reiniciar, download de repositório privado (login do GitHub), câmera, tela cheia e IA real.
 
 ## 4. Como testar
 
