@@ -282,6 +282,9 @@
     <label>Nome do assistente (também é a palavra de ativação do modo contínuo)</label>
     <input id="cfgName" placeholder="Nova">
 
+    <label>Outras palavras que o reconhecedor costuma ouvir no lugar do nome (separe por vírgula)</label>
+    <input id="cfgWakeExtra" placeholder="ex.: logo, nora, novo">
+
     <label>Como ele deve te chamar</label>
     <input id="cfgUser" placeholder="ex.: chefe, Lucas…">
 
@@ -536,7 +539,9 @@ if (!SR){
   addMsg('Este navegador não reconhece voz. Use o Chrome ou o Edge no computador. Você ainda pode digitar abaixo.','sys');
 } else {
   rec = new SR();
-  rec.lang = 'pt-BR'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  rec.lang = 'pt-BR'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 5;
+  // reforça o nome como palavra provável (navegadores que suportam "phrases")
+  try { if (window.SpeechRecognitionPhrase && 'phrases' in rec) rec.phrases = [new SpeechRecognitionPhrase(cfg.name || 'Nova', 5)]; } catch(_){}
 
   rec.onstart = () => { recActive = true; if (!continuous) setState('listening'); };
   rec.onend = () => {
@@ -565,23 +570,27 @@ if (!SR){
       clearTimeout(pttTimer); pttTimer = setTimeout(pttFinish, PTT_PAUSE_MS);
       return;
     }
-    let interim = '', finalText = '';
+    let interim = '', finalText = '', alts = [];
     for (let i=e.resultIndex;i<e.results.length;i++){
       const r = e.results[i];
-      if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
+      if (r.isFinal){ finalText += r[0].transcript; for (let k=1;k<r.length;k++) alts.push(r[k].transcript.trim()); }
+      else interim += r[0].transcript;
     }
     if (interim) heardEl.innerHTML = '<em>' + escapeHtml(interim) + '</em>';
-    if (finalText) handleHeard(finalText.trim());
+    if (finalText) handleHeard(finalText.trim(), [finalText.trim(), ...alts]);
   };
 }
 
-function handleHeard(text){
+function handleHeard(text, alts){
   heardEl.innerHTML = '“<em>' + escapeHtml(text) + '</em>”';
   if (continuous && !oneShot){
-    const n = norm(text), w = norm(cfg.name);
-    const idx = n.indexOf(w);
-    if (idx === -1) return;                       // ignore everything without the wake word
-    const after = text.slice(Math.min(text.length, idx + cfg.name.length)).replace(/^[\s,.!?]+/,'');
+    // ativação tolerante (nova-wake.js): aceita "logo", "novo"… no começo da frase e olha as outras interpretações
+    let after;
+    const m = window.novaWake ? window.novaWake.achar(alts || [text], cfg.name, cfg.wakeExtra) : null;
+    if (m) after = m.depois;
+    else if (!window.novaWake){ const n = norm(text), w = norm(cfg.name), idx = n.indexOf(w); if (idx === -1) return; after = text.slice(Math.min(text.length, idx + cfg.name.length)).replace(/^[\s,.!?]+/,''); }
+    else return;                                  // ignore everything without the wake word
+    if (m && m.como !== 'exata') heardEl.innerHTML = '“<em>' + escapeHtml(m.ouvido) + '</em>” → entendi como “' + escapeHtml(cfg.name) + '”';
     if (window.novaLiveWake && window.novaLiveWake(after)) return;   // chamou a Nova → conversa no modo Live
     if (!after){ oneShot = true; setState('listening'); speak('Sim?'); return; }
     return processInput(after);
@@ -1310,7 +1319,7 @@ function clearLog(){ logEl.innerHTML=''; history=[]; }
 $('btnClear').onclick = clearLog;
 
 function openSettings(){
-  $('cfgName').value = cfg.name; $('cfgUser').value = cfg.user; $('cfgKey').value = cfg.key;
+  $('cfgName').value = cfg.name; $('cfgWakeExtra').value = cfg.wakeExtra || ''; $('cfgUser').value = cfg.user; $('cfgKey').value = cfg.key;
   $('cfgModel').value = cfg.model; $('cfgCity').value = cfg.city; $('cfgRate').value = cfg.rate;
   $('cfgConfirm').checked = !!cfg.confirm;
   $('cfgProactive').checked = cfg.proactive !== false;
@@ -1324,6 +1333,7 @@ function openSettings(){
 }
 function readSettings(){
   cfg.name = $('cfgName').value.trim() || DEFAULTS.name;
+  cfg.wakeExtra = $('cfgWakeExtra').value.trim();
   cfg.user = $('cfgUser').value.trim();
   cfg.key = $('cfgKey').value.trim();
   cfg.model = $('cfgModel').value.trim() || DEFAULTS.model;
@@ -1371,6 +1381,7 @@ if (!DESK){
 <script src="nova-groq.js"></script>
 <script src="nova-pro.js"></script>
 <script src="nova-hud.js"></script>
+<script src="nova-wake.js"></script>
 <script src="nova-agent.js"></script>
 <script src="nova-dev.js"></script>
 <script src="nova-mind.js"></script>

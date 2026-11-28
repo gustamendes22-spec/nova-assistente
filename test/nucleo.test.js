@@ -196,3 +196,18 @@ test('rosto: cadastro nunca é apagado pelo aprendizado, e não "deriva" para ou
   assert.strictEqual(cfg.security.profiles[0].descriptors.length, 3);
   assert.strictEqual(cfg.security.profiles[0].aprendidos.length, 0);
 });
+
+test('voz: palavra de ativação tolerante a erros do reconhecedor', () => {
+  const W = require('../public/nova-wake.js');
+  const A = (alts, extra) => W.achar(alts, 'Nova', extra);
+  assert.strictEqual(A(['Nova, abre o Spotify']).depois, 'abre o Spotify');
+  assert.strictEqual(A(['logo abre o Spotify']).depois, 'abre o Spotify');          // troca comum no começo
+  assert.strictEqual(A(['novo toca minhas curtidas']).depois, 'toca minhas curtidas');
+  assert.strictEqual(A(['ok que horas são', 'Nova que horas são']).depois, 'que horas são');   // 2ª interpretação
+  assert.strictEqual(A(['eu vou logo para casa']), null);                            // "logo" no meio não ativa
+  assert.strictEqual(A(['nossa que calor']), null);
+  assert.strictEqual(A(['bom dia pessoal']), null);
+  assert.strictEqual(A(['Lula toca música'], 'lula, nora').depois, 'toca música');   // palavra cadastrada pelo usuário
+  assert.strictEqual(W.achar(['Jarvis liga a luz'], 'Jarvis').depois, 'liga a luz');
+  assert.strictEqual(W.achar(['logo liga a luz'], 'Jarvis'), null);                  // trocas de "Nova" não valem para outro nome
+});
