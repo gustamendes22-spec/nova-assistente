@@ -8,7 +8,8 @@ const crypto = require('crypto');
 const tools = require('./tools');
 const security = require('./security');
 const spotify = require('./spotify');
-Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./claude').TOOLS, require('./screen').TOOLS, require('./extras').TOOLS, require('./activity').TOOLS, require('./telegram').TOOLS, require('./health').TOOLS);
+Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./claude').TOOLS, require('./screen').TOOLS, require('./extras').TOOLS, require('./activity').TOOLS, require('./telegram').TOOLS, require('./health').TOOLS, require('./audit').TOOLS, require('./dev').TOOLS, require('./agenttasks').TOOLS);
+const audit = require('./audit');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -37,11 +38,12 @@ function startServer({ port, onLog = () => {}, version = '' }) {
           let result;
           if (security.isSecurityAction(j.name)) result = await security.actions[j.name](j.args || {});
           else if (security.isLocked() && !/^(ui_estado|ui_publicar|ui_comando|ui_comandos|entalhe_\w+)$/.test(j.name)) { res.writeHead(423, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'A NOVA está bloqueada. Desbloqueie com o rosto ou a senha mestre.' })); }
-          else { result = await tools.runTool(j.name, j.args); try { require('./activity').noteTool(j.name, j.args); } catch (_) {} }
+          else { result = await tools.runTool(j.name, j.args); try { require('./activity').noteTool(j.name, j.args); } catch (_) {} audit.registrar(j.name, j.args, true); }
           if (!/^(eventos|seg_status|ui_\w+|entalhe_\w+|musica_atual)$/.test(name)) onLog(`ok ${name}`);
           res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ result }));
         } catch (e) {
           onLog(`erro ${name}: ${e.message}`);
+          if (!security.isSecurityAction(name)) audit.registrar(name, (() => { try { return JSON.parse(body || '{}').args; } catch (_) { return {}; } })(), false, e.message);
           res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message }));
         }
       });

@@ -1,0 +1,53 @@
+// Registro de auditoria: toda ação que a NOVA executa no computador fica anotada (sem segredos),
+// num arquivo por mês em userData/auditoria/AAAA-MM.jsonl. Só fica no computador do usuário.
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+let electron = null;
+try { electron = require('electron'); if (typeof electron === 'string') electron = null; } catch (_) { electron = null; }
+let DIR = null;
+function dir() { return DIR ||= path.join(electron && electron.app ? electron.app.getPath('userData') : path.join(os.tmpdir(), 'nova-test'), 'auditoria'); }
+function setDir(d) { DIR = d; }
+
+// ferramentas de leitura de estado/polling que não precisam ir para o registro
+const QUIET = /^(ui_\w+|entalhe_\w+|hud_popup|eventos|seg_status|musica_atual|status_pc|memoria_vetores_pendentes|memoria_definir_vetores|pesquisas_status|claude_status|telegram_status|spotify_status|spotify_tocando|atividade_agora|saude|groq_chat|auditoria_listar|tarefa_agente_\w+|listar_\w+|memoria_listar|memoria_buscar|memoria_do_dia|projeto_listar)$/;
+const SECRET_KEY = /(chave|key|token|senha|password|secret|descritor|descritores|vec|vetor|corpo)/i;
+const SECRET_VAL = /\b(gsk_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|xox[bap]-[A-Za-z0-9-]{10,})\b/g;
+
+function clean(v, d = 0) {
+  if (v == null || d > 4) return v;
+  if (typeof v === 'string') return v.replace(SECRET_VAL, '[segredo]').slice(0, 240);
+  if (typeof v === 'number' || typeof v === 'boolean') return v;
+  if (Array.isArray(v)) return v.slice(0, 10).map(x => clean(x, d + 1));
+  if (typeof v === 'object') { const o = {}; for (const k of Object.keys(v).slice(0, 20)) o[k] = SECRET_KEY.test(k) ? '[omitido]' : clean(v[k], d + 1); return o; }
+  return String(v).slice(0, 60);
+}
+
+function registrar(nome, args, ok, erro) {
+  if (!nome || QUIET.test(nome)) return;
+  try {
+    const d = dir(); fs.mkdirSync(d, { recursive: true });
+    const now = new Date();
+    const f = path.join(d, `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}.jsonl`);
+    const row = { t: now.toISOString(), acao: nome, args: clean(args || {}), ok: !!ok, ...(erro ? { erro: String(erro).replace(SECRET_VAL, '[segredo]').slice(0, 200) } : {}) };
+    fs.appendFileSync(f, JSON.stringify(row) + '\n');
+  } catch (_) {}
+}
+
+async function auditoria_listar({ limite = 40, filtro = '' } = {}) {
+  const d = dir(); let files = [];
+  try { files = fs.readdirSync(d).filter(f => /^\d{4}-\d{2}\.jsonl$/.test(f)).sort().reverse(); } catch (_) {}
+  const out = [], q = String(filtro || '').toLowerCase();
+  for (const f of files) {
+    const lines = fs.readFileSync(path.join(d, f), 'utf8').split('\n').filter(Boolean).reverse();
+    for (const l of lines) {
+      if (q && !l.toLowerCase().includes(q)) continue;
+      try { out.push(JSON.parse(l)); } catch (_) {}
+      if (out.length >= Math.min(200, +limite || 40)) return { acoes: out, pasta: d };
+    }
+  }
+  return { acoes: out, pasta: d };
+}
+
+module.exports = { registrar, setDir, clean, TOOLS: { auditoria_listar } };

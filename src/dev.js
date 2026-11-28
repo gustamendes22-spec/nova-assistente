@@ -1,0 +1,326 @@
+// Camada de desenvolvimento da NOVA: entende projetos (linguagens, frameworks, banco, estrutura, Git),
+// busca e lê código com número de linha, edita com segurança (só em repositório Git e com ponto de
+// recuperação antes), roda testes/comandos (sempre com confirmação na interface) e lista os agentes de
+// programação disponíveis no PC (Claude Code, Gemini CLI, Codex, Aider…).
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const os = require('os');
+const { execFile, spawn } = require('child_process');
+const tools = require('./tools');
+const memory = require('./memory');
+
+const IS_WIN = process.platform === 'win32';
+let electron = null;
+try { electron = require('electron'); if (typeof electron === 'string') electron = null; } catch (_) { electron = null; }
+let REG = null;
+function regFile() { return REG ||= path.join(electron && electron.app ? electron.app.getPath('userData') : path.join(os.tmpdir(), 'nova-test'), 'projetos.json'); }
+function setRegFile(f) { REG = f; }
+function readReg() { try { return JSON.parse(fs.readFileSync(regFile(), 'utf8')) || {}; } catch (_) { return {}; } }
+function writeReg(r) { try { fs.mkdirSync(path.dirname(regFile()), { recursive: true }); fs.writeFileSync(regFile(), JSON.stringify(r, null, 1)); } catch (_) {} }
+
+const SKIP = /^(node_modules|\.git|vendor|dist|build|out|target|bin|obj|\.next|\.nuxt|coverage|__pycache__|\.venv|venv|env|\.idea|\.vscode|storage|cache|\.cache|logs?|tmp|temp|packages)$/i;
+const BIN_EXT = /\.(png|jpe?g|gif|webp|ico|bmp|svg|pdf|zip|rar|7z|gz|exe|dll|so|dylib|bin|woff2?|ttf|eot|mp[34]|wav|avi|mov|mkv|db|sqlite|lock|map|min\.js|psd|ai|docx?|xlsx?|pptx?)$/i;
+const LANG = { js: 'JavaScript', mjs: 'JavaScript', cjs: 'JavaScript', jsx: 'JavaScript (React)', ts: 'TypeScript', tsx: 'TypeScript (React)', php: 'PHP', py: 'Python', java: 'Java', kt: 'Kotlin',
+  cs: 'C#', vb: 'VB.NET', go: 'Go', rs: 'Rust', rb: 'Ruby', c: 'C', h: 'C/C++', cpp: 'C++', swift: 'Swift', dart: 'Dart', vue: 'Vue', svelte: 'Svelte', html: 'HTML', css: 'CSS', scss: 'SCSS', sql: 'SQL', sh: 'Shell', ps1: 'PowerShell', bat: 'Batch' };
+
+function dirOk(pasta) {
+  if (!pasta) throw new Error('Diga a pasta do projeto.');
+  const d = tools.checkAllowed(tools.resolvePath(pasta));
+  if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) throw new Error(`A pasta ${d} não existe.`);
+  return d;
+}
+function run(cmd, args, cwd, timeout = 60000, input) {
+  return new Promise(resolve => {
+    const c = execFile(cmd, args, { cwd, windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (err, out, errOut) => {
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: String(out || ''), err: String(errOut || (err && !out ? err.message : '') || ''), timeout: !!(err && err.killed) });
+    });
+    if (input != null) { c.stdin.on('error', () => {}); c.stdin.end(input); }
+  });
+}
+const git = (dir, args, t) => run('git', ['-c', 'core.quotepath=false', '-c', 'color.ui=never', ...args], dir, t || 30000);
+async function gitRoot(dir) { const r = await git(dir, ['rev-parse', '--show-toplevel']); return r.code === 0 ? path.resolve(r.out.trim()) : null; }
+const cut = (s, n) => (s = String(s || '')).length > n ? s.slice(0, n) + `\n… (cortado, ${s.length - n} caracteres a mais)` : s;
+
+/* ---------------- análise de projeto ---------------- */
+async function walk(root, { maxFiles = 6000, deadline = Date.now() + 12000 } = {}) {
+  const files = [], dirs = [];
+  const q = [[root, 0]];
+  while (q.length && files.length < maxFiles && Date.now() < deadline) {
+    const [d, depth] = q.shift();
+    let es; try { es = await fsp.readdir(d, { withFileTypes: true }); } catch (_) { continue; }
+    for (const e of es) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) { if (!SKIP.test(e.name) && !e.name.startsWith('.') && depth < 8) { q.push([full, depth + 1]); dirs.push(path.relative(root, full)); } }
+      else if (e.isFile()) files.push(path.relative(root, full));
+    }
+  }
+  return { files, dirs, cortado: q.length > 0 };
+}
+function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } }
+function readTxt(f, n = 20000) { try { return fs.readFileSync(f, 'utf8').slice(0, n); } catch (_) { return ''; } }
+
+const FW = [
+  [/"react"/, 'React'], [/"next"/, 'Next.js'], [/"vue"/, 'Vue'], [/"nuxt"/, 'Nuxt'], [/"svelte"/, 'Svelte'], [/"@angular\/core"/, 'Angular'], [/"express"/, 'Express'],
+  [/"@nestjs\/core"/, 'NestJS'], [/"fastify"/, 'Fastify'], [/"electron"/, 'Electron'], [/"vite"/, 'Vite'], [/"tailwindcss"/, 'Tailwind'], [/"jquery"/, 'jQuery'], [/"bootstrap"/, 'Bootstrap'],
+  [/"prisma"|"@prisma\/client"/, 'Prisma'], [/"sequelize"/, 'Sequelize'], [/"typeorm"/, 'TypeORM'], [/"mongoose"/, 'Mongoose'], [/"mysql2?"/, 'MySQL (driver)'], [/"pg"/, 'PostgreSQL (driver)'],
+  [/"jest"/, 'Jest'], [/"vitest"/, 'Vitest'], [/"mocha"/, 'Mocha'], [/"playwright"|"@playwright\/test"/, 'Playwright'],
+];
+const PHPFW = [[/laravel\/framework/, 'Laravel'], [/symfony\//, 'Symfony'], [/codeigniter/i, 'CodeIgniter'], [/slim\/slim/, 'Slim'], [/phpunit\/phpunit/, 'PHPUnit'], [/doctrine\//, 'Doctrine']];
+const PYFW = [[/django/i, 'Django'], [/flask/i, 'Flask'], [/fastapi/i, 'FastAPI'], [/sqlalchemy/i, 'SQLAlchemy'], [/pytest/i, 'pytest'], [/pandas/i, 'pandas']];
+
+async function profile(dir) {
+  const { files, dirs, cortado } = await walk(dir);
+  const ext = {};
+  for (const f of files) { const e = path.extname(f).slice(1).toLowerCase(); if (LANG[e]) ext[LANG[e]] = (ext[LANG[e]] || 0) + 1; }
+  const linguagens = Object.entries(ext).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([l, n]) => `${l} (${n})`);
+  const has = rx => files.some(f => rx.test(f.replace(/\\/g, '/')));
+  const frameworks = new Set(), scripts = {}, deps = [];
+  const pkg = readJson(path.join(dir, 'package.json'));
+  if (pkg) {
+    const all = JSON.stringify({ ...pkg.dependencies, ...pkg.devDependencies });
+    for (const [rx, n] of FW) if (rx.test(all)) frameworks.add(n);
+    Object.assign(scripts, pkg.scripts || {});
+    deps.push(...Object.keys(pkg.dependencies || {}).slice(0, 25));
+  }
+  const composer = readTxt(path.join(dir, 'composer.json'));
+  if (composer) for (const [rx, n] of PHPFW) if (rx.test(composer)) frameworks.add(n);
+  const py = readTxt(path.join(dir, 'requirements.txt')) + readTxt(path.join(dir, 'pyproject.toml'));
+  if (py) for (const [rx, n] of PYFW) if (rx.test(py)) frameworks.add(n);
+  if (has(/\.csproj$/)) frameworks.add('.NET');
+  if (has(/(^|\/)pom\.xml$/)) frameworks.add('Maven');
+  if (has(/(^|\/)build\.gradle(\.kts)?$/)) frameworks.add('Gradle');
+  if (has(/(^|\/)go\.mod$/)) frameworks.add('Go modules');
+  if (has(/(^|\/)Cargo\.toml$/)) frameworks.add('Cargo');
+  if (has(/(^|\/)artisan$/)) frameworks.add('Laravel');
+  if (has(/(^|\/)(Dockerfile|docker-compose\.ya?ml)$/)) frameworks.add('Docker');
+  // banco de dados (só nomes, nunca valores de .env)
+  const banco = new Set();
+  const envKeys = readTxt(path.join(dir, '.env.example')) || readTxt(path.join(dir, '.env'));
+  const conn = (envKeys.match(/^DB_CONNECTION\s*=\s*(\w+)/m) || [])[1];
+  if (conn) banco.add(conn);
+  if (/DATABASE_URL/.test(envKeys)) banco.add('DATABASE_URL configurada');
+  if (has(/\.sql$/)) banco.add('arquivos .sql');
+  if (has(/(^|\/)migrations?\//i)) banco.add('migrations');
+  if (has(/schema\.prisma$/)) banco.add('Prisma schema');
+  const pastas = [...new Set(dirs.filter(d => !d.includes(path.sep) && !d.includes('/')))].slice(0, 25);
+  const entrada = ['index.php', 'public/index.php', 'artisan', 'main.py', 'app.py', 'manage.py', 'src/main.js', 'src/index.js', 'index.js', 'server.js', 'src/main.ts', 'src/index.ts', 'Program.cs', 'main.go']
+    .filter(f => fs.existsSync(path.join(dir, f)));
+  if (pkg && pkg.main) entrada.unshift(pkg.main);
+  const testes = has(/(^|\/)(tests?|__tests__|spec)\//i) || has(/\.(test|spec)\.[jt]sx?$/) || has(/Test\.php$/) || has(/test_.*\.py$/);
+  // Git
+  let g = null; const root = await gitRoot(dir);
+  if (root) {
+    const [br, st, lg] = await Promise.all([git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']), git(dir, ['status', '--porcelain']), git(dir, ['log', '-5', '--pretty=format:%h %ad %s', '--date=short'])]);
+    const remote = await git(dir, ['remote', 'get-url', 'origin']);
+    g = { raiz: root, branch: br.out.trim(), alteracoes_pendentes: st.out.split('\n').filter(Boolean).length, ultimos_commits: lg.out.split('\n').filter(Boolean), remoto: remote.code === 0 ? remote.out.trim().replace(/\/\/[^@/]+@/, '//') : null };
+  }
+  const readme = readTxt(path.join(dir, 'README.md'), 1500) || readTxt(path.join(dir, 'readme.md'), 1500);
+  return {
+    nome: (pkg && pkg.name) || path.basename(dir), pasta: dir, arquivos: files.length, cortado, linguagens, frameworks: [...frameworks], banco: [...banco],
+    pastas_principais: pastas, entrada: [...new Set(entrada)].slice(0, 6), scripts: Object.fromEntries(Object.entries(scripts).slice(0, 15)), dependencias: deps,
+    tem_testes: testes, comando_teste: testCommand(dir, pkg, files), git: g, readme_inicio: readme ? readme.replace(/\s+/g, ' ').slice(0, 500) : undefined,
+  };
+}
+function testCommand(dir, pkg, files) {
+  if (pkg && pkg.scripts && pkg.scripts.test && !/no test specified/.test(pkg.scripts.test)) return 'npm test';
+  if (fs.existsSync(path.join(dir, 'vendor', 'bin', 'phpunit')) || fs.existsSync(path.join(dir, 'phpunit.xml')) || fs.existsSync(path.join(dir, 'phpunit.xml.dist'))) return IS_WIN ? 'vendor\\bin\\phpunit' : 'vendor/bin/phpunit';
+  if (fs.existsSync(path.join(dir, 'artisan'))) return 'php artisan test';
+  if ((files || []).some(f => /(^|[\\/])(test_.*|.*_test)\.py$/.test(f)) || fs.existsSync(path.join(dir, 'pytest.ini'))) return 'python -m pytest -q';
+  if ((files || []).some(f => /\.csproj$/.test(f))) return 'dotnet test';
+  if (fs.existsSync(path.join(dir, 'go.mod'))) return 'go test ./...';
+  if (fs.existsSync(path.join(dir, 'Cargo.toml'))) return 'cargo test';
+  return null;
+}
+
+async function projeto_analisar({ pasta, nome }) {
+  const dir = dirOk(pasta);
+  const p = await profile(dir);
+  if (nome) p.nome = String(nome).slice(0, 60);
+  const reg = readReg();
+  const key = p.nome.toLowerCase();
+  reg[key] = { nome: p.nome, pasta: dir, linguagens: p.linguagens, frameworks: p.frameworks, banco: p.banco, comando_teste: p.comando_teste, atualizado: new Date().toISOString() };
+  writeReg(reg);
+  // memória do projeto (uma entrada por projeto, atualizada)
+  try {
+    const txt = `Projeto ${p.nome} (pasta ${dir}): ${p.linguagens.slice(0, 4).join(', ')}${p.frameworks.length ? '; frameworks: ' + p.frameworks.join(', ') : ''}${p.banco.length ? '; banco: ' + p.banco.join(', ') : ''}${p.comando_teste ? '; testes: ' + p.comando_teste : ''}.`;
+    await memory.TOOLS.memoria_salvar({ texto: txt, categoria: 'projeto', projeto: p.nome });
+  } catch (_) {}
+  return p;
+}
+async function projeto_listar() {
+  const reg = readReg();
+  return { projetos: Object.values(reg).sort((a, b) => (b.atualizado || '').localeCompare(a.atualizado || '')).map(x => ({ ...x, existe: fs.existsSync(x.pasta) })) };
+}
+function projectDir(pasta) {
+  // aceita o nome de um projeto já analisado no lugar da pasta
+  const reg = readReg(), k = String(pasta || '').toLowerCase().trim();
+  if (reg[k]) return dirOk(reg[k].pasta);
+  return dirOk(pasta);
+}
+
+/* ---------------- busca e leitura de código ---------------- */
+async function codigo_buscar({ pasta, termo, regex = false, extensoes, max = 40, diferenciar_maiusculas = false }) {
+  const dir = projectDir(pasta);
+  if (!termo) throw new Error('Diga o que procurar no código.');
+  let rx;
+  try { rx = regex ? new RegExp(termo, diferenciar_maiusculas ? '' : 'i') : new RegExp(String(termo).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), diferenciar_maiusculas ? '' : 'i'); }
+  catch (e) { throw new Error('Expressão inválida: ' + e.message); }
+  const exts = extensoes ? String(extensoes).split(/[,\s]+/).filter(Boolean).map(e => '.' + e.replace(/^\./, '').toLowerCase()) : null;
+  const { files } = await walk(dir, { deadline: Date.now() + 8000 });
+  const out = []; let lidos = 0; const deadline = Date.now() + 12000;
+  for (const f of files) {
+    if (out.length >= Math.min(200, +max || 40) || Date.now() > deadline) break;
+    if (BIN_EXT.test(f) || (exts && !exts.includes(path.extname(f).toLowerCase()))) continue;
+    const full = path.join(dir, f);
+    let st; try { st = fs.statSync(full); } catch (_) { continue; }
+    if (st.size > 1.5e6) continue;
+    const txt = readTxt(full, 1.5e6); lidos++;
+    if (!rx.test(txt)) continue;
+    const lines = txt.split(/\r?\n/);
+    for (let i = 0; i < lines.length && out.length < (+max || 40); i++) if (rx.test(lines[i])) out.push({ arquivo: f, linha: i + 1, trecho: lines[i].trim().slice(0, 200) });
+  }
+  return { pasta: dir, termo, encontrados: out.length, resultados: out, arquivos_lidos: lidos };
+}
+async function codigo_ler({ caminho, inicio = 1, fim }) {
+  const p = tools.checkAllowed(tools.resolvePath(caminho));
+  if (BIN_EXT.test(p)) throw new Error('Esse arquivo não é de texto.');
+  const txt = readTxt(p, 3e6);
+  const lines = txt.split(/\r?\n/);
+  const a = Math.max(1, +inicio || 1), b = Math.min(lines.length, +fim || a + 299, a + 399);
+  return { caminho: p, total_linhas: lines.length, de: a, ate: b, conteudo: lines.slice(a - 1, b).map((l, i) => `${String(a + i).padStart(5)}| ${l}`).join('\n'), continua: b < lines.length };
+}
+
+/* ---------------- Git: estado, diferenças, pontos de recuperação, área isolada ---------------- */
+async function repo(pasta) { const d = projectDir(pasta); const r = await gitRoot(d); if (!r) throw new Error('Essa pasta não é um repositório Git.'); return r; }
+async function git_status({ pasta }) {
+  const r = await repo(pasta);
+  const [br, st, ab] = await Promise.all([git(r, ['rev-parse', '--abbrev-ref', 'HEAD']), git(r, ['status', '--porcelain']), git(r, ['rev-list', '--left-right', '--count', '@{u}...HEAD'])]);
+  const [atras, frente] = ab.code === 0 ? ab.out.trim().split(/\s+/).map(Number) : [null, null];
+  return { repositorio: r, branch: br.out.trim(), alterados: st.out.split('\n').filter(Boolean).slice(0, 80), total_alterados: st.out.split('\n').filter(Boolean).length, commits_a_enviar: frente, commits_a_receber: atras };
+}
+async function git_log({ pasta, quantidade = 15, arquivo }) {
+  const r = await repo(pasta);
+  const args = ['log', `-${Math.min(100, +quantidade || 15)}`, '--pretty=format:%h|%ad|%an|%s', '--date=short'];
+  if (arquivo) args.push('--', String(arquivo));
+  const l = await git(r, args);
+  return { repositorio: r, commits: l.out.split('\n').filter(Boolean).map(x => { const [h, d, a, ...s] = x.split('|'); return { hash: h, data: d, autor: a, mensagem: s.join('|') }; }) };
+}
+const REF = /^[\w./~^@{}-]{1,80}$/;
+async function git_diff({ pasta, de, para, arquivo, resumo = false }) {
+  const r = await repo(pasta);
+  for (const x of [de, para]) if (x && !REF.test(x)) throw new Error('Referência inválida: ' + x);
+  const args = ['diff', ...(de ? [de] : []), ...(para ? [para] : [])];
+  const stat = await git(r, [...args, '--stat', ...(arquivo ? ['--', arquivo] : [])]);
+  if (resumo) return { repositorio: r, resumo: cut(stat.out, 6000) };
+  const d = await git(r, [...args, '-U3', ...(arquivo ? ['--', arquivo] : [])]);
+  return { repositorio: r, resumo: cut(stat.out, 3000), diferencas: cut(d.out, 24000), comparando: de ? `${de}${para ? ' → ' + para : ' → arquivos atuais'}` : 'alterações ainda não commitadas' };
+}
+async function git_ponto_recuperacao({ pasta, descricao = '' }) {
+  const r = await repo(pasta);
+  const head = (await git(r, ['rev-parse', 'HEAD'])).out.trim();
+  if (!head) throw new Error('O repositório ainda não tem nenhum commit.');
+  // "git stash create" guarda o estado atual (com alterações não commitadas) SEM mexer nos arquivos
+  const sc = await git(r, ['stash', 'create', `NOVA: ${String(descricao).slice(0, 80)}`]);
+  const sha = sc.out.trim() || head;
+  const nome = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
+  const ref = `refs/nova/pontos/${nome}`;
+  const u = await git(r, ['update-ref', '-m', `NOVA: ${String(descricao).slice(0, 80)}`, ref, sha]);
+  if (u.code !== 0) throw new Error('Não consegui criar o ponto de recuperação: ' + u.err.trim());
+  return { criado: true, repositorio: r, ponto: nome, commit: sha.slice(0, 10), incluiu_alteracoes_pendentes: !!sc.out.trim(), como_voltar: `git stash apply ${ref}  (ou: git checkout ${ref} -- .)` };
+}
+async function git_pontos_listar({ pasta }) {
+  const r = await repo(pasta);
+  const l = await git(r, ['for-each-ref', '--sort=-refname', '--format=%(refname:short)|%(objectname:short)|%(contents:subject)', 'refs/nova/pontos/']);
+  return { repositorio: r, pontos: l.out.split('\n').filter(Boolean).slice(0, 30).map(x => { const [ref, c, ...m] = x.split('|'); return { ponto: ref.replace(/^nova\/pontos\//, ''), commit: c, descricao: m.join('|') }; }) };
+}
+async function git_area_isolada({ pasta, nome }) {
+  const r = await repo(pasta);
+  const n = String(nome || 'tarefa').toLowerCase().normalize('NFD').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'tarefa';
+  const branch = `nova/${n}`;
+  const dest = path.join(path.dirname(r), `${path.basename(r)}-nova-${n}`);
+  tools.checkAllowed(dest);
+  if (fs.existsSync(dest)) throw new Error(`Já existe ${dest}.`);
+  const w = await git(r, ['worktree', 'add', '-b', branch, dest], 120000);
+  if (w.code !== 0) throw new Error('Não consegui criar a área isolada: ' + (w.err || w.out).trim().slice(0, 300));
+  return { criada: true, pasta: dest, branch, original: r, aviso: 'As alterações nesta pasta não mexem na pasta original. Depois de revisar, dá para juntar com git merge ' + branch + '.' };
+}
+
+/* ---------------- edição segura de código ---------------- */
+const lastCheckpoint = new Map();   // repositório → horário do último ponto automático
+async function ensureCheckpoint(root, motivo) {
+  const t = lastCheckpoint.get(root.toLowerCase());
+  if (t && Date.now() - t < 60 * 60e3) return null;
+  const r = await git_ponto_recuperacao({ pasta: root, descricao: motivo });
+  lastCheckpoint.set(root.toLowerCase(), Date.now());
+  return r;
+}
+async function codigo_editar({ caminho, procurar, substituir = '', todas = false }) {
+  const p = tools.checkAllowed(tools.resolvePath(caminho));
+  if (procurar == null || procurar === '') throw new Error('Diga o trecho exato a substituir (procurar).');
+  if (!fs.existsSync(p)) throw new Error(`Não encontrei ${p}.`);
+  const root = await gitRoot(path.dirname(p));
+  if (!root) throw new Error('Por segurança só edito código dentro de um repositório Git (assim dá para desfazer). Para outro arquivo, crie um novo com escrever_arquivo_texto.');
+  const txt = fs.readFileSync(p, 'utf8');
+  const n = txt.split(procurar).length - 1;
+  if (!n) throw new Error('Não achei esse trecho exato no arquivo. Leia o arquivo com codigo_ler e copie o trecho igualzinho.');
+  if (n > 1 && !todas) throw new Error(`O trecho aparece ${n} vezes. Inclua mais linhas ao redor para ficar único, ou use todas=true.`);
+  const ponto = await ensureCheckpoint(root, 'antes de editar ' + path.basename(p));
+  const novo = todas ? txt.split(procurar).join(substituir) : txt.replace(procurar, () => substituir);
+  fs.writeFileSync(p, novo, 'utf8');
+  const d = await git(root, ['diff', '-U2', '--', p]);
+  return { editado: p, substituicoes: todas ? n : 1, ponto_recuperacao: ponto ? ponto.ponto : 'já existe um ponto recente', diferenca: cut(d.out, 4000) };
+}
+async function codigo_criar_arquivo({ caminho, conteudo = '' }) {
+  const p = tools.checkAllowed(tools.resolvePath(caminho));
+  if (fs.existsSync(p)) throw new Error(`Já existe ${p}. Para mudar um arquivo existente use codigo_editar.`);
+  await fsp.mkdir(path.dirname(p), { recursive: true });
+  await fsp.writeFile(p, String(conteudo), 'utf8');
+  return { criado: p, linhas: String(conteudo).split('\n').length };
+}
+
+/* ---------------- terminal e testes (a interface sempre pede confirmação) ---------------- */
+const PERIGO = [/\bformat\s+[a-z]:/i, /\brm\s+-[a-z]*r[a-z]*f?\s+(\/|~|[a-z]:\\?)(\s|$)/i, /\b(del|erase)\s+.*\/s.*\s[a-z]:\\?(\s|$)/i, /\brd\s+\/s\s+\/q\s+[a-z]:\\?(\s|$)/i,
+  /\bdiskpart\b/i, /\bbcdedit\b/i, /\breg\s+delete\s+hk(lm|ey_local_machine)/i, /\bshutdown\b/i, /\bcipher\s+\/w/i, /\bvssadmin\s+delete/i, /\bgit\s+push\b.*(--force|-f\b)/i,
+  /\bgit\s+push\b/i, /\bnpm\s+publish\b/i, /\bInvoke-WebRequest\b.*\|\s*iex/i, /\b(curl|wget)\b.*\|\s*(sh|bash|iex)/i, /Remove-Item\s+.*-Recurse.*\s[a-z]:\\?(\s|$)/i];
+async function terminal_executar({ pasta, comando, tempo_max = 120 }) {
+  const dir = projectDir(pasta || '~');
+  const cmd = String(comando || '').trim();
+  if (!cmd) throw new Error('Diga o comando.');
+  if (cmd.length > 1000) throw new Error('Comando longo demais.');
+  if (PERIGO.some(rx => rx.test(cmd))) throw new Error('Esse comando pode causar dano sério ou publicar algo (formatar, apagar disco, git push, publicar pacote…). Por segurança, não executo; rode você mesmo se tiver certeza.');
+  const t0 = Date.now();
+  const r = IS_WIN ? await run('cmd.exe', ['/d', '/s', '/c', cmd], dir, Math.min(600, +tempo_max || 120) * 1000) : await run('/bin/sh', ['-c', cmd], dir, Math.min(600, +tempo_max || 120) * 1000);
+  return { pasta: dir, comando: cmd, codigo_saida: r.code, ok: r.code === 0, segundos: Math.round((Date.now() - t0) / 100) / 10, saida: cut(r.out, 12000), erros: cut(r.err, 6000), tempo_esgotado: r.timeout || undefined };
+}
+async function projeto_testar({ pasta, comando }) {
+  const dir = projectDir(pasta);
+  const cmd = comando || testCommand(dir, readJson(path.join(dir, 'package.json')), (await walk(dir, { maxFiles: 3000, deadline: Date.now() + 5000 })).files);
+  if (!cmd) throw new Error('Não identifiquei como rodar os testes deste projeto. Diga o comando.');
+  const r = await terminal_executar({ pasta: dir, comando: cmd, tempo_max: 600 });
+  const all = r.saida + '\n' + r.erros;
+  const m = all.match(/(\d+)\s+(passed|passing|passaram)/i), f = all.match(/(\d+)\s+(failed|failing|falharam)/i);
+  return { ...r, resumo: r.ok ? 'Testes passaram' : 'Há testes falhando ou erro ao rodar', passaram: m ? +m[1] : undefined, falharam: f ? +f[1] : undefined };
+}
+
+/* ---------------- agentes de programação disponíveis ---------------- */
+function which(bin) {
+  return new Promise(res => execFile(IS_WIN ? 'where.exe' : 'which', [bin], { windowsHide: true, timeout: 5000 }, (e, out) => res(!e && String(out).trim() ? String(out).trim().split(/\r?\n/)[0] : null)));
+}
+async function dev_agentes() {
+  const [claude, gemini, codex, aider, gitBin, node, php, python] = await Promise.all(['claude', 'gemini', 'codex', 'aider', 'git', 'node', 'php', 'python'].map(which));
+  return {
+    agentes: [
+      { id: 'claude', nome: 'Claude Code', instalado: !!claude, uso: 'claude_programar (edita, testa e resume; integração completa)' },
+      { id: 'nativo', nome: 'NOVA (ferramentas próprias)', instalado: true, uso: 'projeto_analisar, codigo_buscar, codigo_ler, codigo_editar, git_*, projeto_testar — funciona com Gemini, Groq ou Ollama' },
+      { id: 'gemini', nome: 'Gemini CLI', instalado: !!gemini, uso: gemini ? 'detectado; integração direta ainda não ativada' : 'não instalado' },
+      { id: 'codex', nome: 'Codex CLI', instalado: !!codex, uso: codex ? 'detectado; integração direta ainda não ativada' : 'não instalado' },
+      { id: 'aider', nome: 'Aider', instalado: !!aider, uso: aider ? 'detectado; integração direta ainda não ativada' : 'não instalado' },
+    ],
+    ferramentas: { git: !!gitBin, node: !!node, php: !!php, python: !!python },
+  };
+}
+
+const TOOLS = { projeto_analisar, projeto_listar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
+  terminal_executar, projeto_testar, dev_agentes };
+module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand } };

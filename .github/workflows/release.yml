@@ -20,6 +20,10 @@ jobs:
           cache: npm
       - run: npm ci
 
+      # 0) testes automáticos no Windows de verdade: se falharem, não gera versão
+      - name: Testes
+        run: npm test
+
       # 1) cria UM rascunho da versão (evita versões duplicadas)
       - name: Criar o rascunho da versão
         shell: bash

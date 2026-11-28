@@ -48,6 +48,10 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
   const exe = await findClaude();
   if (!exe) throw new Error('Não encontrei o Claude Code neste computador. Instale pelo site code.claude.com (no Windows, no PowerShell: irm https://claude.ai/install.ps1 | iex), abra um terminal, rode "claude" uma vez para fazer login, e tente de novo.');
 
+  // antes de deixar o Claude mexer: ponto de recuperação no Git (não altera nenhum arquivo)
+  let ponto = null, gitRaiz = null;
+  try { const dev = require('./dev'); gitRaiz = await dev.gitRoot(dir); if (gitRaiz) ponto = (await dev.TOOLS.git_ponto_recuperacao({ pasta: gitRaiz, descricao: 'antes do Claude Code: ' + tarefa.slice(0, 60) })).ponto; } catch (_) {}
+
   const projeto = path.basename(dir);
   const c = cfg();
   const modo = c.claudeModo || 'editar_e_testar';
@@ -69,7 +73,7 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
   const spawnArgs = useShell ? args.map(a => /[\s(),*]/.test(a) ? `"${a}"` : a) : args;
   const child = spawn(useShell ? `"${exe}"` : exe, spawnArgs, { cwd: dir, windowsHide: true, shell: useShell, env: { ...process.env } });
 
-  const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev };
+  const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, ponto, gitRaiz, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev };
   jobs.unshift(job); if (jobs.length > 20) jobs.pop();
   job.child = child;
   let out = '', err = '';
@@ -85,7 +89,7 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
     let j = null; try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch (_) { try { j = JSON.parse(out); } catch (_) {} }
     finish(job, j, (code && !j) ? (err.trim().split('\n').slice(-3).join(' ') || `código ${code}`) : null, code);
   });
-  return { iniciado: true, id: job.id, projeto, pasta: dir, modo, aviso: 'O Claude Code está trabalhando em segundo plano. Eu aviso quando terminar.' };
+  return { iniciado: true, id: job.id, projeto, pasta: dir, modo, ponto_recuperacao: ponto || (gitRaiz ? undefined : 'sem Git: não há como desfazer automaticamente'), aviso: 'O Claude Code está trabalhando em segundo plano. Eu aviso quando terminar.' };
 }
 
 function kill(child) {
@@ -112,6 +116,8 @@ async function finish(job, j, errMsg, code) {
     return;
   }
   job.status = 'concluido';
+  // o que mudou (para revisão)
+  if (job.gitRaiz) { try { const dev = require('./dev'); job.alteracoes = (await dev.TOOLS.git_diff({ pasta: job.gitRaiz, resumo: true })).resumo.trim().split('\n').slice(-1)[0]; } catch (_) {} }
   tools.pushEvent('claude', `O Claude terminou no projeto ${job.projeto}. ${job.resumo || 'Tarefa concluída.'}`, { id: job.id, ok: true });
   // memória automática
   try {
@@ -121,7 +127,7 @@ async function finish(job, j, errMsg, code) {
 }
 
 async function claude_status({ id } = {}) {
-  const pub = j => ({ id: j.id, projeto: j.projeto, status: j.status, tarefa: j.tarefa, inicio: j.inicio, fim: j.fim, resumo: j.resumo, erro: j.erro, custo_estimado_usd: j.custo_usd,
+  const pub = j => ({ id: j.id, projeto: j.projeto, status: j.status, tarefa: j.tarefa, inicio: j.inicio, fim: j.fim, resumo: j.resumo, erro: j.erro, custo_estimado_usd: j.custo_usd, ponto_recuperacao: j.ponto, alteracoes: j.alteracoes,
     ...(id ? { resposta_completa: j.resposta_completa } : {}) });
   if (id) { const j = jobs.find(x => x.id === id); if (!j) throw new Error('Tarefa não encontrada.'); return pub(j); }
   return { claude_instalado: !!(await findClaude()), tarefas: jobs.slice(0, 8).map(pub) };

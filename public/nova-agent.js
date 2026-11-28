@@ -30,15 +30,29 @@
       b.onclick = () => cancelar(); chatEl.appendChild(b);
     }
     logEl.scrollTop = logEl.scrollHeight;
+    salvar();
     // no HUD (canto da tela, aparece mesmo com a NOVA escondida)
     push({ id: plan.id, tipo: 'plano', objetivo: plan.objetivo, fim: !!plan.fim, cancelado: !!plan.cancelado, etapas: plan.etapas.map(e => ({ texto: e.texto, estado: e.estado })) });
   }
 
+  // histórico/retomada: guarda o plano no app (sobrevive a reiniciar)
+  let saveT = null;
+  function salvar(imediato) {
+    if (typeof DESK === 'undefined' || !DESK || !plan) return;
+    const p = plan;
+    const row = { id: p.id, pedido: p.pedido, objetivo: p.objetivo, inicio: new Date(p.inicio).toISOString(), ia: window.__iaAtual || '',
+      status: p.fim ? (p.cancelado ? 'interrompida' : (p.etapas.some(e => e.estado === 'ok') || !p.etapas.some(e => e.estado === 'erro') ? 'concluida' : 'falhou')) : 'rodando',
+      fim: p.fim ? new Date().toISOString() : undefined, etapas: p.etapas, acoes: p.acoes || [], resposta: p.resposta };
+    clearTimeout(saveT);
+    const go = () => sysCall('tarefa_agente_salvar', { tarefa: row }).catch(() => {});
+    if (imediato) go(); else saveT = setTimeout(go, 400);
+  }
   function encerrar(cancelado) {
     if (!plan) return;
     plan.fim = true; plan.cancelado = !!cancelado;
+    if (!cancelado && plan.etapas.some(e => e.estado === 'pendente' || e.estado === 'rodando') && !plan.etapas.every(e => e.estado !== 'pendente')) plan.parcial = true;
     plan.etapas.forEach(e => { if (e.estado === 'rodando') e.estado = cancelado ? 'pendente' : 'pendente'; });
-    render();
+    render(); salvar(true);
     plan = null; chatEl = null; window.__agentPlan = null;   // __agentMax só zera quando o laço terminar (falta o resumo final)
   }
   function cancelar() {
@@ -54,7 +68,7 @@
     const etapas = (Array.isArray(a.etapas) ? a.etapas : []).map(x => String(x || '').trim()).filter(Boolean).slice(0, 12);
     if (etapas.length < 2) throw new Error('Mande pelo menos 2 etapas curtas.');
     if (plan && !plan.fim) { plan.fim = true; render(); chatEl = null; }   // replanejar
-    plan = { id: 'plan' + Date.now().toString(36), objetivo: String(a.objetivo || 'Tarefa').slice(0, 160), etapas: etapas.map(t => ({ texto: t.slice(0, 140), estado: 'pendente' })), inicio: Date.now() };
+    plan = { id: 'plan' + Date.now().toString(36), pedido: String(window.__ultimoPedido || '').slice(0, 1000), acoes: [], objetivo: String(a.objetivo || 'Tarefa').slice(0, 160), etapas: etapas.map(t => ({ texto: t.slice(0, 140), estado: 'pendente' })), inicio: Date.now() };
     plan.etapas[0].estado = 'rodando';
     window.__agentPlan = plan; window.__agentMax = 40;
     render();
@@ -72,7 +86,7 @@
     if (next) next.estado = 'rodando';
     const faltam = plan.etapas.filter(x => x.estado === 'pendente' || x.estado === 'rodando').length;
     render();
-    if (!faltam) { const p = plan; encerrar(false); return { ok: true, faltam: 0, instrucao: 'Todas as etapas concluídas. Agora responda ao usuário com um resumo curto do que foi feito' + (p.etapas.some(x => x.estado === 'erro') ? ' e do que falhou.' : '.') }; }
+    if (!faltam) { const p = plan; lastDone = p; encerrar(false); return { ok: true, faltam: 0, instrucao: 'Todas as etapas concluídas. Agora responda ao usuário com um resumo curto do que foi feito' + (p.etapas.some(x => x.estado === 'erro') ? ' e do que falhou.' : '.') }; }
     return { ok: true, faltam, proxima: next ? `${plan.etapas.indexOf(next) + 1}. ${next.texto}` : null };
   };
 
@@ -92,9 +106,30 @@
   // quando o laço termina (resposta final, erro ou limite), fecha o plano
   const _ra = runAgent;
   runAgent = async function (...args) {
-    try { return await _ra.apply(this, args); }
-    finally { if (plan) encerrar(!!window.__agentCancel); window.__agentMax = null; }
+    let out;
+    try { out = await _ra.apply(this, args); return out; }
+    finally {
+      if (plan) { const falta = plan.etapas.some(e => e.estado === 'pendente' || e.estado === 'rodando'); plan.resposta = out; encerrar(!!window.__agentCancel || falta); }
+      else if (lastDone && out) { lastDone.resposta = out; sysCall('tarefa_agente_ver', { id: lastDone.id }).then(t => sysCall('tarefa_agente_salvar', { tarefa: { ...t, resposta: String(out).slice(0, 800) } })).catch(() => {}); }
+      lastDone = null; window.__agentMax = null;
+    }
   };
+  let lastDone = null;
+  // registra cada ação feita durante a tarefa (histórico de execução)
+  const _ex = executeTool;
+  executeTool = async function (name, args) {
+    const p = plan;
+    if (!p || name === 'planejar_tarefa' || name === 'etapa_concluida') return _ex(name, args);
+    try {
+      const r = await _ex(name, args);
+      const resumo = r && typeof r === 'object' ? (r.cancelado ? 'cancelado pelo usuário' : r.erro || r.aviso || r.salvo || r.criado || r.editado || r.movido || (r.encontrados != null ? r.encontrados + ' encontrado(s)' : '') || 'ok') : String(r || 'ok');
+      (p.acoes ||= []).push({ t: new Date().toISOString(), ferramenta: name, ok: !(r && (r.cancelado || r.erro)), resumo: String(resumo).slice(0, 150) });
+      salvar();
+      return r;
+    } catch (e) { (p.acoes ||= []).push({ t: new Date().toISOString(), ferramenta: name, ok: false, resumo: e.message.slice(0, 150) }); salvar(); throw e; }
+  };
+  const _ak = askAI;
+  askAI = function (text, ...rest) { window.__ultimoPedido = text; return _ak.call(this, text, ...rest); };
 
   // o plano já aparece no cartão: não polui o registro
   const _la = logAction;
@@ -115,6 +150,37 @@
     if (plan && /^\s*(nova[, ]+)?(para|pare|parar|cancela|cancelar|chega)( (a |essa )?tarefa| tudo| isso)?[.!]?\s*$/i.test(String(text || ''))) { cancelar(); addMsg('⏹ Tarefa interrompida.', 'sys'); return; }
     return _pi.call(this, text, ...rest);
   };
+
+  // retomar tarefa que ficou pela metade (a NOVA ou o PC reiniciou no meio)
+  let retomar = null;
+  async function checarPendente() {
+    if (typeof DESK === 'undefined' || !DESK || window.NovaLocked) return;
+    try {
+      const r = await sysCall('tarefa_agente_pendente', {});
+      const t = r && r.pendente; if (!t || plan) return;
+      const feitas = (t.etapas || []).filter(e => e.estado === 'ok').length;
+      retomar = t;
+      window.announce(`Ficou uma tarefa pela metade: ${t.objetivo}. ${feitas} de ${(t.etapas || []).length} etapas prontas. Quer que eu continue de onde parei?`);
+    } catch (_) {}
+  }
+  window.novaChecarTarefaPendente = checarPendente;
+  const _pi2 = processInput;
+  processInput = function (text, ...rest) {
+    if (retomar) {
+      const t = retomar, n = String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+      if (/^(sim|pode|continua|continue|claro|bora|manda|isso|ok|quero|retoma)/.test(n)) {
+        retomar = null;
+        sysCall('tarefa_agente_marcar', { id: t.id, status: 'interrompida' }).catch(() => {});
+        const etapas = (t.etapas || []).map((e, i) => `${i + 1}. [${e.estado}] ${e.texto}${e.resultado ? ' → ' + e.resultado : ''}`).join('\n');
+        return _pi2.call(this, `Retome a tarefa que foi interrompida. Pedido original: "${t.pedido || t.objetivo}". Situação das etapas:\n${etapas}\nAções já executadas: ${(t.acoes || []).slice(-12).map(a => a.ferramenta + (a.ok ? ' ✓' : ' ✗')).join(', ') || 'nenhuma'}.\nConfira o estado atual antes de refazer algo (pode já estar feito), chame planejar_tarefa só com o que falta e continue.`, ...rest);
+      }
+      if (/^(nao|deixa|esquece|cancela|descarta|agora nao)/.test(n)) { retomar = null; sysCall('tarefa_agente_marcar', { id: t.id, status: 'descartada' }).catch(() => {}); addMsg('Tudo bem, descartei aquela tarefa.', 'bot'); return; }
+      retomar = null; sysCall('tarefa_agente_marcar', { id: t.id, status: 'interrompida' }).catch(() => {});
+    }
+    return _pi2.call(this, text, ...rest);
+  };
+  window.addEventListener('nova-visivel', () => setTimeout(checarPendente, 12000));
+  setTimeout(() => { if (window.__novaVisivel !== false) checarPendente(); }, 15000);
 
   // estilo do cartão no chat
   const css = document.createElement('style');

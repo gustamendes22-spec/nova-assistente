@@ -72,6 +72,8 @@
     const parts = ['ONLINE'];
     if (window.Live && Live.on) parts.push('AO VIVO');
     if (window.currentProfile) parts.push((window.currentProfile.apelido || window.currentProfile.nome || '').toUpperCase());
+    if (window.__agentPlan) { const e = window.__agentPlan.etapas; parts.push(`TAREFA ${e.filter(x => x.estado === 'ok' || x.estado === 'erro').length}/${e.length}`); }
+    if (window.__iaAtual) parts.push(String(window.__iaAtual).toUpperCase());
     if (window.NOVA_DESKTOP && NOVA_DESKTOP.version) parts.push('v' + NOVA_DESKTOP.version);
     $('sysLine').textContent = parts.filter(Boolean).join(' · ');
   }

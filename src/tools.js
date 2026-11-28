@@ -87,13 +87,29 @@ function resolvePath(input) {
   }
   return path.resolve(p);
 }
+// Caminho real (segue links simbólicos e junctions). Para algo que ainda não existe, resolve o
+// ancestral mais próximo que existe e completa o resto — assim um link dentro de uma pasta liberada
+// não consegue levar a NOVA para fora dela.
+function realOf(p) {
+  let cur = p; const rest = [];
+  for (let i = 0; i < 80; i++) {
+    try { const r = fs.realpathSync.native(cur); return rest.length ? path.join(r, ...rest.reverse()) : r; }
+    catch (_) { const parent = path.dirname(cur); if (parent === cur) return p; rest.push(path.basename(cur)); cur = parent; }
+  }
+  return p;
+}
+function rootsReal() { return config.allowedRoots.map(r => { const a = path.resolve(r); return [a, realOf(a)]; }); }
 function checkAllowed(p) {
-  if (BLOCKED.some(rx => rx.test(p))) throw new Error('Essa pasta é protegida do sistema e eu não mexo nela.');
-  // tolerância a links do Windows (pastas do OneDrive etc.)
-  let real = p;
-  try { real = fs.realpathSync.native(p); } catch (_) {}
-  const ok = config.allowedRoots.some(r => isInside(p, path.resolve(r)) || isInside(real, path.resolve(r)));
-  if (!ok) throw new Error(`Não tenho permissão para a pasta ${p}. Libere em "Pastas permitidas" no ícone da NOVA na bandeja.`);
+  p = path.resolve(p);
+  const real = realOf(p);
+  if (BLOCKED.some(rx => rx.test(p) || rx.test(real))) throw new Error('Essa pasta é protegida do sistema e eu não mexo nela.');
+  const roots = rootsReal();
+  const inRoot = x => roots.some(([a, r]) => isInside(x, a) || isInside(x, r));
+  // o caminho pedido E o destino real precisam estar dentro de uma pasta liberada
+  if (!inRoot(p) || !inRoot(real)) {
+    if (inRoot(p)) throw new Error(`${p} é um atalho (link/junction) que aponta para fora das pastas permitidas (${real}). Por segurança, não sigo esse atalho.`);
+    throw new Error(`Não tenho permissão para a pasta ${p}. Libere em "Pastas permitidas" no ícone da NOVA na bandeja.`);
+  }
   return p;
 }
 const safe = input => checkAllowed(resolvePath(input));
@@ -594,5 +610,5 @@ async function runTool(name, args) {
   return fn(args || {});
 }
 
-module.exports = { runTool, loadConfig, saveConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
+module.exports = { realOf, runTool, loadConfig, saveConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
   setHooks, pushEvent, startScheduler, mdToHtml, parseWingetTable };

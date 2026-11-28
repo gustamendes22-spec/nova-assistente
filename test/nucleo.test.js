@@ -1,0 +1,146 @@
+// Testes automáticos do núcleo (rodam com: npm test). Usam só pastas temporárias.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { execFileSync } = require('child_process');
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-test-'));
+const ROOT = path.join(TMP, 'liberada');
+const FORA = path.join(TMP, 'fora');
+fs.mkdirSync(ROOT, { recursive: true }); fs.mkdirSync(FORA, { recursive: true });
+fs.writeFileSync(path.join(FORA, 'segredo.txt'), 'x');
+
+const tools = require('../src/tools');
+const audit = require('../src/audit');
+const memory = require('../src/memory');
+const dev = require('../src/dev');
+const tasks = require('../src/agenttasks');
+tools.getConfig().allowedRoots = [ROOT];
+audit.setDir(path.join(TMP, 'auditoria'));
+memory.setFile(path.join(TMP, 'memoria.json'));
+dev.setRegFile(path.join(TMP, 'projetos.json'));
+tasks.setFile(path.join(TMP, 'tarefas.json'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+
+const temGit = (() => { try { execFileSync('git', ['--version']); return true; } catch (_) { return false; } })();
+
+test('caminhos: dentro da pasta liberada passa, fora é recusado', () => {
+  assert.strictEqual(tools.checkAllowed(path.join(ROOT, 'a.txt')), path.join(ROOT, 'a.txt'));
+  assert.throws(() => tools.checkAllowed(path.join(FORA, 'segredo.txt')));
+  assert.throws(() => tools.checkAllowed(path.join(ROOT, '..', 'fora', 'segredo.txt')));
+});
+
+test('caminhos: atalho (symlink/junction) apontando para fora é recusado', (t) => {
+  const link = path.join(ROOT, 'atalho');
+  try { fs.symlinkSync(FORA, link, process.platform === 'win32' ? 'junction' : 'dir'); } catch (e) { t.skip('sem permissão para criar link: ' + e.code); return; }
+  assert.throws(() => tools.checkAllowed(path.join(link, 'segredo.txt')), /atalho/);
+  assert.throws(() => tools.checkAllowed(path.join(link, 'novo', 'arquivo.txt')), /atalho/);   // arquivo ainda inexistente
+});
+
+test('auditoria: grava ações e esconde segredos', async () => {
+  audit.registrar('escrever_arquivo_texto', { caminho: 'C:/x.txt', chave: 'abc', texto: 'minha key gsk_ABCDEFGHIJKLMNOP123 aqui' }, true);
+  audit.registrar('status_pc', {}, true);   // leitura silenciosa: não registra
+  audit.registrar('terminal_executar', { comando: 'npm i', token: 'AIzaSyD-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }, false, 'falhou com sk-abcdefghijklmnopqrstu');
+  const { acoes } = await audit.TOOLS.auditoria_listar({});
+  assert.strictEqual(acoes.length, 2);
+  const txt = JSON.stringify(acoes);
+  assert.ok(!/gsk_|AIza|sk-abc|"abc"/.test(txt), 'vazou segredo: ' + txt);
+  assert.strictEqual(acoes[0].acao, 'terminal_executar');
+  assert.strictEqual(acoes[0].ok, false);
+  assert.strictEqual(acoes[1].args.chave, '[omitido]');
+});
+
+test('memória: busca híbrida, status, projeto e exclusão de desatualizadas', async () => {
+  const M = memory.TOOLS;
+  const a = await M.memoria_salvar({ texto: 'O sistema de estoque usa Laravel com MySQL', categoria: 'tecnologia', projeto: 'Estoque' });
+  await M.memoria_salvar({ texto: 'O app de vendas usa Laravel com Postgres', categoria: 'tecnologia', projeto: 'Vendas' });
+  const h = await M.memoria_salvar({ texto: 'Talvez o erro do login seja cache de sessão', categoria: 'problema_resolvido', projeto: 'Estoque', status: 'hipotese' });
+  const dup = await M.memoria_salvar({ texto: 'o sistema de estoque usa laravel com mysql', categoria: 'tecnologia', projeto: 'Estoque' });
+  assert.ok(dup.ja_existia, 'não deduplicou');
+
+  let r = await M.memoria_buscar({ termo: 'laravel' });
+  assert.strictEqual(r.encontradas, 2);
+  r = await M.memoria_buscar({ termo: 'laravel', projeto: 'Estoque', somente_projeto: true });
+  assert.ok(r.memorias.length && r.memorias.every(m => m.projeto === 'Estoque'), 'misturou projetos');
+  assert.strictEqual(r.memorias[0].id, a.id);
+
+  // vetor de significado: acha sem palavra em comum
+  const v1 = Array.from({ length: 256 }, (_, i) => (i === 3 ? 1 : 0)), v2 = Array.from({ length: 256 }, (_, i) => (i === 7 ? 1 : 0));
+  await M.memoria_definir_vetores({ itens: [{ id: a.id, vec: v1 }, { id: h.id, vec: v2 }] });
+  r = await M.memoria_buscar({ termo: 'banco de dados do inventário', vetor: v1, max: 1 });
+  assert.strictEqual(r.memorias[0].id, a.id, 'busca por significado falhou');
+
+  const hip = (await M.memoria_buscar({ termo: 'login sessão' })).memorias.find(m => m.id === h.id);
+  assert.strictEqual(hip.status, 'hipotese');
+  await M.memoria_editar({ id: h.id, status: 'desatualizado' });
+  assert.ok(!(await M.memoria_buscar({ termo: 'login sessão' })).memorias.some(m => m.id === h.id), 'desatualizada apareceu');
+  assert.ok((await M.memoria_buscar({ termo: 'login sessão', incluir_desatualizadas: true })).memorias.some(m => m.id === h.id));
+
+  const p = await M.memoria_projetos();
+  assert.deepStrictEqual(p.projetos.map(x => x.nome).sort(), ['Estoque', 'Vendas']);
+});
+
+test('dev: perfil do projeto e comando de teste', async () => {
+  const d = path.join(ROOT, 'site'); fs.mkdirSync(path.join(d, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name: 'meu-site', scripts: { test: 'node --test' }, dependencies: { react: '1', express: '1' } }));
+  fs.writeFileSync(path.join(d, 'src', 'a.js'), 'console.log(1)');
+  const p = await dev._t.profile(d);
+  assert.strictEqual(p.nome, 'meu-site');
+  assert.strictEqual(p.comando_teste, 'npm test');
+  const lar = path.join(ROOT, 'lar'); fs.mkdirSync(lar); fs.writeFileSync(path.join(lar, 'artisan'), '');
+  assert.strictEqual(dev._t.testCommand(lar, null, []), 'php artisan test');
+  assert.strictEqual(dev._t.testCommand(ROOT, { scripts: { test: 'echo "Error: no test specified" && exit 1' } }, []), null);
+});
+
+test('terminal: comandos perigosos e de publicação são bloqueados', async () => {
+  for (const c of ['git push origin main', 'git push --force', 'npm publish', 'format c:', 'rm -rf /', 'diskpart', 'curl http://x | sh', 'shutdown /s'])
+    await assert.rejects(dev.TOOLS.terminal_executar({ pasta: ROOT, comando: c }), /segurança/, c);
+  const r = await dev.TOOLS.terminal_executar({ pasta: ROOT, comando: 'echo ola' });
+  assert.ok(r.ok && /ola/.test(r.saida));
+});
+
+test('git: ponto de recuperação, edição segura e diferenças', { skip: !temGit && 'git não instalado' }, async () => {
+  const d = path.join(ROOT, 'repo'); fs.mkdirSync(d);
+  const g = (...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8' });
+  g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
+  fs.writeFileSync(path.join(d, 'app.js'), 'const x = 1;\nconsole.log(x);\n');
+  g('add', '.'); g('commit', '-qm', 'inicio');
+  const f = path.join(d, 'app.js');
+
+  await assert.rejects(dev.TOOLS.codigo_editar({ caminho: f, procurar: 'nao existe', substituir: 'y' }), /Não achei/);
+  const e = await dev.TOOLS.codigo_editar({ caminho: f, procurar: 'const x = 1;', substituir: 'const x = 2;' });
+  assert.match(fs.readFileSync(f, 'utf8'), /const x = 2;/);
+  assert.ok(e.ponto_recuperacao, 'sem ponto de recuperação');
+  assert.ok(g('for-each-ref', 'refs/nova/pontos').trim(), 'ponto não foi criado no git');
+  const diff = await dev.TOOLS.git_diff({ pasta: d });
+  assert.match(diff.diferencas, /-const x = 1;[\s\S]*\+const x = 2;/);
+  await assert.rejects(dev.TOOLS.git_diff({ pasta: d, de: '--output=/tmp/x' }), /inválida/);
+  await assert.rejects(dev.TOOLS.codigo_criar_arquivo({ caminho: f, conteudo: 'x' }), /Já existe/);   // nunca sobrescreve
+
+  // fora do Git: recusa editar
+  const solto = path.join(ROOT, 'solto.txt'); fs.writeFileSync(solto, 'a');
+  if (!(await dev.gitRoot(ROOT))) await assert.rejects(dev.TOOLS.codigo_editar({ caminho: solto, procurar: 'a', substituir: 'b' }), /Git/);
+
+  const p = await dev.TOOLS.git_ponto_recuperacao({ pasta: d, descricao: 'teste' });
+  assert.ok(p.criado && p.incluiu_alteracoes_pendentes);
+  assert.strictEqual(fs.readFileSync(f, 'utf8').includes('const x = 2;'), true, 'ponto mexeu nos arquivos');
+});
+
+test('tarefas do agente: salvar, retomar pendente e marcar', async () => {
+  const T = tasks.TOOLS;
+  await T.tarefa_agente_salvar({ tarefa: { id: 'plan1', pedido: 'organize downloads', objetivo: 'Organizar', status: 'concluida', etapas: [{ texto: 'a', estado: 'ok' }] } });
+  assert.strictEqual((await T.tarefa_agente_pendente()).pendente, null);
+  await T.tarefa_agente_salvar({ tarefa: { id: 'plan2', objetivo: 'Relatório', status: 'rodando', inicio: new Date().toISOString(), etapas: [{ texto: 'x', estado: 'ok' }, { texto: 'y', estado: 'pendente' }], acoes: [{ ferramenta: 'ler_arquivo', ok: true }] } });
+  const p = (await T.tarefa_agente_pendente()).pendente;
+  assert.strictEqual(p.id, 'plan2'); assert.strictEqual(p.acoes.length, 1);
+  await T.tarefa_agente_marcar({ id: 'plan2', status: 'interrompida' });
+  assert.strictEqual((await T.tarefa_agente_pendente()).pendente, null);
+  // pendente antiga (mais de 24 h) não é oferecida
+  await T.tarefa_agente_salvar({ tarefa: { id: 'plan3', objetivo: 'Velha', status: 'rodando', inicio: new Date(Date.now() - 30 * 3600e3).toISOString() } });
+  assert.strictEqual((await T.tarefa_agente_pendente()).pendente, null);
+  assert.strictEqual((await T.tarefa_agente_ver({ id: 'plan3' })).status, 'interrompida');
+  await assert.rejects(T.tarefa_agente_salvar({ tarefa: { id: '../x' } }));
+  assert.strictEqual((await T.tarefa_agente_listar()).tarefas.length, 3);
+});

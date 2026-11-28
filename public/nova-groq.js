@@ -96,7 +96,7 @@
   async function groqGenerate(sys, contents, withTools, tries = 0) {
     const model = await pickModel();
     if (!model) throw new Error('Groq HTTP 429: todos os modelos do Groq atingiram o limite grátis por agora.');
-    st.lastModel = model;
+    st.lastModel = model; window.__iaAtual = 'Groq · ' + model.replace(/^.*\//, '');
     const corpo = { model, messages: toMessages(sys, contents), temperature: withTools ? 0.4 : 0.8, max_tokens: 1500 };
     if (withTools && typeof TOOL_DECLS !== 'undefined') { corpo.tools = pickTools(contents); corpo.tool_choice = 'auto'; }
     if (/gpt-oss/.test(model)) corpo.reasoning_effort = 'low';

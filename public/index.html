@@ -1095,9 +1095,10 @@ if (DESK) TOOL_DECLS.push(
   { name:'memoria_salvar', description:'Guarda na memória de longo prazo algo importante para lembrar em conversas futuras: decisões técnicas, problemas e como foram resolvidos, tecnologias usadas em cada projeto, preferências do usuário, fatos sobre projetos e sobre ele. Salve sem perguntar quando o usuário disser algo assim.',
     parameters:{ type:'OBJECT', properties:{ texto:{ type:'STRING', description:'Fato completo e autoexplicativo, ex.: "No projeto loja-online usamos Next.js 15 + Supabase; escolhido por causa do login pronto."' },
       categoria:{ type:'STRING', enum:['decisao_tecnica','problema_resolvido','tecnologia','preferencia','projeto','pessoal','outro'] },
-      projeto:{ type:'STRING', description:'Nome do projeto (nome da pasta), se for sobre um projeto' } }, required:['texto','categoria'] } },
+      projeto:{ type:'STRING', description:'Nome do projeto (nome da pasta), se for sobre um projeto' },
+      status:{ type:'STRING', enum:['confirmado','hipotese'], description:'hipotese = suspeita ainda não confirmada (ex.: "talvez o erro seja o cache")' } }, required:['texto','categoria'] } },
   { name:'memoria_buscar', description:'Procura na memória de longo prazo (decisões, problemas anteriores, tecnologias, preferências). Use antes de responder sobre projetos, histórico ou "o que a gente decidiu".',
-    parameters:{ type:'OBJECT', properties:{ termo:{ type:'STRING' }, projeto:{ type:'STRING' } } } },
+    parameters:{ type:'OBJECT', properties:{ termo:{ type:'STRING' }, projeto:{ type:'STRING' }, somente_projeto:{ type:'BOOLEAN', description:'true = não misturar com memórias de outros projetos' } } } },
   { name:'memoria_listar', description:'Lista as memórias guardadas (opcionalmente por categoria ou projeto).', parameters:{ type:'OBJECT', properties:{ categoria:{ type:'STRING' }, projeto:{ type:'STRING' } } } },
   { name:'memoria_apagar', description:'Apaga uma memória pelo id (quando o usuário pedir para esquecer algo).', parameters:{ type:'OBJECT', properties:{ id:{ type:'STRING' } }, required:['id'] } },
 );
@@ -1169,6 +1170,7 @@ async function geminiRequest(sys, contents, model, withTools){
     err.status = 503; throw err;
   } finally { clearTimeout(to); }
   if (!r.ok){ const e = new Error(j.error?.message || ('HTTP '+r.status)); e.status = r.status; throw e; }
+  window.__iaAtual = 'Gemini · ' + String(model||cfg.model||DEFAULTS.model).replace(/^models\//,'');
   return j.candidates?.[0]?.content?.parts || [];
 }
 async function callGeminiOnce(sys, contents, model){
@@ -1370,6 +1372,7 @@ if (!DESK){
 <script src="nova-pro.js"></script>
 <script src="nova-hud.js"></script>
 <script src="nova-agent.js"></script>
+<script src="nova-dev.js"></script>
 <script src="nova-mind.js"></script>
 <script src="nova-boot.js"></script>
 <script type="module">

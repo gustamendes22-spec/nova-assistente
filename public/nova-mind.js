@@ -7,6 +7,7 @@
   const store = { get: k => { try { return localStorage.getItem('nova.' + k); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem('nova.' + k, v); } catch (_) {} } };
   const dkey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const once = (k, per) => { const kk = 'once.' + k, v = per || dkey(); if (store.get(kk) === v) return false; store.set(kk, v); return true; };
+  let projCache = null, projT = 0;
   const timeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const present = () => !window.NovaLocked && window.__novaVisivel !== false;
@@ -62,18 +63,35 @@
     }
     const r = await _exec(name, args);
     if (name === 'memoria_salvar' && r && r.salvo) syncSoon();
+    if (/^(memoria_salvar|memoria_editar|projeto_analisar)$/.test(name)) projCache = null;   // projeto novo passa a ser reconhecido na hora
     return r;
   };
 
   /* ---------------- lembrar sozinha do que tem a ver com o pedido ---------------- */
   window.NOVA_MEM_REL = '';
+  // nomes de projetos conhecidos (memória + projetos analisados), cache de 5 min
+  async function projetos() {
+    if (projCache && Date.now() - projT < (projCache.length ? 300000 : 30000)) return projCache;
+    const nomes = new Set();
+    try { const a = await sysCall('memoria_projetos', {}); (a.projetos || []).forEach(p => p.nome && nomes.add(p.nome)); } catch (_) {}
+    try { const b = await sysCall('projeto_listar', {}); (b.projetos || []).forEach(p => p.nome && nomes.add(p.nome)); } catch (_) {}
+    projCache = [...nomes]; projT = Date.now(); return projCache;
+  }
+  const nrm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  function projetoCitado(text, nomes) {
+    const t = ' ' + nrm(text).replace(/[^a-z0-9]+/g, ' ') + ' ';
+    return nomes.filter(n => n.length >= 3).sort((a, b) => b.length - a.length)
+      .find(n => { const k = nrm(n).replace(/[^a-z0-9]+/g, ' ').trim(); return k.length >= 3 && t.includes(' ' + k + ' '); }) || '';
+  }
+  window.__novaProjetoCitado = projetoCitado;
   async function recall(text) {
     window.NOVA_MEM_REL = '';
     const t = String(text || '').trim();
     if (t.length < 8 || window.NovaLocked) return;
     try {
       const v = await timeout(embed([t], 'RETRIEVAL_QUERY'), 2500);
-      const r = await timeout(sysCall('memoria_buscar', { termo: t, max: 6, ...(v && v[0] ? { vetor: v[0] } : {}) }), 2500);
+      const proj = projetoCitado(t, await timeout(projetos(), 1500).catch(() => []) || []);
+      const r = await timeout(sysCall('memoria_buscar', { termo: t, max: 6, ...(proj ? { projeto: proj, somente_projeto: true } : {}), ...(v && v[0] ? { vetor: v[0] } : {}) }), 2500);
       const recent = String(window.NOVA_MEM || '');
       const items = ((r && r.memorias) || []).filter(m => !recent.includes(m.texto));
       if (items.length) window.NOVA_MEM_REL = items.map(m => `- [${m.categoria}${m.projeto ? ' · ' + m.projeto : ''}, ${m.data}] ${m.texto}`).join('\n');
