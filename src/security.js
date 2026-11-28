@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const tools = require('./tools');
 
 const FACE_THRESHOLD = 0.52;     // distância máxima entre descritores (menor = mais rígido); o padrão do face-api é 0.6
+const LEARN_MAX = 0.46;          // só aprende leituras com boa certeza
 let locked = false;
 let currentProfileId = null;
 let fails = 0, blockedUntil = 0;
@@ -69,7 +70,8 @@ const actions = {
     const lista = (Array.isArray(descritores) ? descritores : []).filter(validDescriptor).slice(0, 8);
     if (validDescriptor(descritor)) lista.unshift(descritor);
     if (!lista.length) throw new Error('Rosto inválido.');
-    const bestFor = q => { let best = null, bestD = 9; for (const p of sec().profiles) for (const d of (p.descriptors || [])) { const x = dist(q, d); if (x < bestD) { bestD = x; best = p; } } return { best, bestD }; };
+    // compara com o cadastro (fixo) + o que aprendeu nos últimos acessos
+    const bestFor = q => { let best = null, bestD = 9; for (const p of sec().profiles) for (const d of [...(p.descriptors || []), ...(p.aprendidos || [])]) { const x = dist(q, d); if (x < bestD) { bestD = x; best = p; } } return { best, bestD }; };
     const res = lista.map(bestFor).sort((a, b) => a.bestD - b.bestD);
     // aceita se a média passar, ou se a maioria das leituras passar para a mesma pessoa
     const mean = res[0];
@@ -79,17 +81,21 @@ const actions = {
     if (!pass) { failed(); return { ok: false, distancia: d0, limite: FACE_THRESHOLD }; }
     const best = mean.best;
     fails = 0; locked = false; currentProfileId = best.id;
-    // aprende com o acesso: guarda esta leitura (luz/óculos/ângulo de hoje), até 30 por pessoa
-    if (d0 > 0.3 && d0 <= FACE_THRESHOLD) { best.descriptors = [...(best.descriptors || []), lista[0]].slice(-30); try { tools.saveConfig(); } catch (_) {} }
+    // aprende com o acesso (luz/óculos/ângulo de hoje), mas SEPARADO do cadastro: o cadastro nunca é apagado,
+    // e só aprende leituras que também ficam perto do cadastro original (evita "deriva" para outro rosto)
+    const dCad = Math.min(9, ...(best.descriptors || []).map(d => dist(lista[0], d)));
+    if (d0 > 0.25 && d0 <= LEARN_MAX && dCad <= FACE_THRESHOLD) { best.aprendidos = [...(best.aprendidos || []), lista[0]].slice(-12); try { tools.saveConfig(); } catch (_) {} }
     return { ok: true, perfil: publicProfile(best), distancia: d0 };
   },
-  seg_cadastrar_rosto({ perfil_id, nome, descritores }) {
+  seg_cadastrar_rosto({ perfil_id, nome, descritores, substituir }) {
     requireUnlocked();
     if (!Array.isArray(descritores) || descritores.length < 3 || !descritores.every(validDescriptor)) throw new Error('Preciso de pelo menos 3 capturas do rosto.');
     const s = sec();
     let p = perfil_id ? profileById(perfil_id) : null;
     if (!p) { p = { id: 'P' + Date.now().toString(36), nome: String(nome || 'Pessoa'), apelido: '', cidade: '', notas: '', descriptors: [] }; s.profiles.push(p); }
-    p.descriptors = [...(p.descriptors || []), ...descritores.slice(0, 12)].slice(-30);   // soma ao cadastro anterior (mais ângulos e luzes)
+    // recadastro substitui tudo (inclusive o que foi aprendido); senão soma ao cadastro (mais ângulos e luzes)
+    if (substituir) { p.descriptors = descritores.slice(0, 15); p.aprendidos = []; }
+    else p.descriptors = [...(p.descriptors || []), ...descritores.slice(0, 15)].slice(-30);
     tools.saveConfig();
     return { ok: true, perfil: publicProfile(p) };
   },

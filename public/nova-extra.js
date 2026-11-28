@@ -207,13 +207,13 @@
     }
     return st;
   }
-  async function doEnroll(perfil_id, nome) {
+  async function doEnroll(perfil_id, nome, substituir) {
     $('secFace').classList.add('on');
     try {
       await faceReady;
       const ds = await FaceAuth.enroll({ video: $('secVideo'), canvas: $('secCanvas'), onStatus: t => { $('secStat').textContent = t; } });
       if (!ds) { $('secStat').textContent = 'Não consegui capturar o rosto. Tente com mais luz.'; return; }
-      const r = await sysCall('seg_cadastrar_rosto', { perfil_id, nome, descritores: ds });
+      const r = await sysCall('seg_cadastrar_rosto', { perfil_id, nome, descritores: ds, substituir: !!substituir });
       $('secStat').textContent = `Rosto de ${r.perfil.nome} cadastrado!`;
       speak(`Pronto. Agora eu reconheço ${r.perfil.nome}.`);
     } catch (e) { $('secStat').textContent = e.message; }
@@ -242,7 +242,8 @@
       applyProfile(r.perfil); setBrand(); $('secStat').textContent = 'Perfil salvo.';
     } catch (e) { $('secStat').textContent = e.message; }
   };
-  $('secEnroll').onclick = () => doEnroll(window.currentProfile && window.currentProfile.id);
+  // recadastrar o próprio rosto começa do zero (apaga leituras antigas que podiam estar atrapalhando)
+  $('secEnroll').onclick = () => doEnroll(window.currentProfile && window.currentProfile.id, undefined, true);
   $('secAddPerson').onclick = () => {
     const n = ($('secPName').value || '').trim();
     $('secStat').textContent = 'Digite o nome da nova pessoa no campo "Nome" e clique de novo.';

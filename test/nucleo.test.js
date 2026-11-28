@@ -168,3 +168,31 @@ test('git_clonar: baixa de verdade, nunca sobrescreve e reaproveita a cópia', {
   const r2 = await dev.TOOLS.git_clonar({ url: 'github.com/octocat/Hello-World', pasta: dest });
   assert.ok(r2.ja_existia); assert.strictEqual(r2.pasta, r.pasta);
 });
+
+test('rosto: cadastro nunca é apagado pelo aprendizado, e não "deriva" para outro rosto', async () => {
+  const security = require('../src/security');
+  const A = security.actions;
+  const cfg = tools.getConfig(); cfg.security = { profiles: [] };
+  // vetores de rosto sintéticos: base + pequeno ruído
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
+  const base = Array.from({ length: 128 }, () => rnd() * 0.2);
+  const perto = (v, r) => v.map(x => x + rnd() * r);
+  const outro = Array.from({ length: 128 }, () => rnd() * 0.2);
+  A.seg_definir_senha({ senha: '1234', nome: 'Gustavo' });
+  const id = cfg.security.profiles[0].id;
+  A.seg_cadastrar_rosto({ perfil_id: id, descritores: [1, 2, 3, 4, 5].map(() => perto(base, 0.03)) });
+  const cadastro = JSON.stringify(cfg.security.profiles[0].descriptors);
+
+  assert.ok(A.seg_desbloquear_rosto({ descritor: perto(base, 0.04) }).ok, 'não reconheceu o próprio rosto');
+  // 60 desbloqueios com leituras variadas: o cadastro original continua intacto
+  for (let i = 0; i < 60; i++) A.seg_desbloquear_rosto({ descritor: perto(base, 0.12) });
+  assert.strictEqual(JSON.stringify(cfg.security.profiles[0].descriptors), cadastro, 'o aprendizado apagou o cadastro');
+  const nApr = (cfg.security.profiles[0].aprendidos || []).length;
+  assert.ok(nApr > 0 && nApr <= 12, 'aprendidos: ' + nApr);
+  assert.strictEqual(A.seg_desbloquear_rosto({ descritor: outro }).ok, false, 'reconheceu outra pessoa');
+
+  // recadastro substitui tudo e zera o aprendido
+  A.seg_cadastrar_rosto({ perfil_id: id, descritores: [1, 2, 3].map(() => perto(base, 0.03)), substituir: true });
+  assert.strictEqual(cfg.security.profiles[0].descriptors.length, 3);
+  assert.strictEqual(cfg.security.profiles[0].aprendidos.length, 0);
+});

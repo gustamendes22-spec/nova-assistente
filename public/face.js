@@ -85,7 +85,7 @@ async function scan({ video, canvas, onStatus, requireBlink = true, timeoutMs = 
 }
 
 /** Captura várias amostras do rosto para cadastro (sem exigir piscada). */
-async function enroll({ video, canvas, onStatus, samples = 10 }) {
+async function enroll({ video, canvas, onStatus, samples = 15 }) {
   onStatus && onStatus('Carregando reconhecimento facial…');
   await load();
   await openCam(video);
