@@ -8,14 +8,16 @@
 <style>
   :root { --c:rgb(var(--c56-214-255)); --bg:rgb(var(--c5-8-12)); --line:rgba(var(--c56-214-255),.22); --muted:#8aa3b5; }
   html,body { margin:0; height:100%; background:transparent; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; color:rgb(var(--c232-246-255)); user-select:none; }
-  #pill { position:absolute; left:50%; top:0; transform:translateX(-50%); width:330px; height:52px; background:var(--bg); border:1px solid var(--line); border-top:none;
-    border-radius:0 0 26px 26px; display:flex; align-items:center; gap:10px; padding:0 14px 0 8px; box-sizing:border-box; box-shadow:0 6px 24px rgba(0,0,0,.5);
-    transition:width .25s, height .25s, border-radius .25s; overflow:hidden; }
-  #pill canvas#mini { width:46px; height:46px; flex:none; }
-  #pillTxt { flex:1; min-width:0; font-size:13px; line-height:1.25; }
-  #pillTxt b { display:block; font-size:11px; letter-spacing:.18em; color:var(--c); font-weight:600; }
-  #pillTxt span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:rgb(var(--c207-233-247)); }
-  #pillTime { font-size:15px; font-variant-numeric:tabular-nums; color:#fff; flex:none; }
+  /* pílula compacta: 240×34 (antes 330×52). Abre ao parar o mouse em cima; a janela cresce antes da animação
+     e só encolhe depois que ela termina (antes as duas coisas brigavam e dava aquela travada) */
+  #pill { position:absolute; left:50%; top:0; transform:translateX(-50%); width:240px; height:34px; background:var(--bg); border:1px solid var(--line); border-top:none;
+    border-radius:0 0 17px 17px; display:flex; align-items:center; gap:7px; padding:0 12px 0 6px; box-sizing:border-box; box-shadow:0 4px 14px rgba(0,0,0,.45);
+    transition:width .22s cubic-bezier(.2,.8,.2,1), height .22s cubic-bezier(.2,.8,.2,1), border-radius .22s; overflow:hidden; will-change:width,height; }
+  #pill canvas#mini { width:26px; height:26px; flex:none; }
+  #pillTxt { flex:1; min-width:0; font-size:12px; line-height:1.2; display:flex; align-items:baseline; gap:6px; }
+  #pillTxt b { flex:none; font-size:9.5px; letter-spacing:.16em; color:var(--c); font-weight:600; }
+  #pillTxt span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:rgb(var(--c207-233-247)); }
+  #pillTime { font-size:12.5px; font-variant-numeric:tabular-nums; color:#fff; flex:none; opacity:.9; }
   body.big #pill { width:710px; height:462px; border-radius:0 0 30px 30px; align-items:flex-start; padding:0; }
   body.big #pill > .small { display:none; }
   #panel { display:none; width:100%; height:100%; padding:14px 16px 16px; box-sizing:border-box; }
@@ -56,7 +58,7 @@
 </head>
 <body>
 <div id="pill">
-  <canvas id="mini" width="92" height="92" class="small"></canvas>
+  <canvas id="mini" width="52" height="52" class="small"></canvas>
   <div id="pillTxt" class="small"><b id="pillName">NOVA</b><span id="pillSt">Pronta</span></div>
   <div id="pillTime" class="small">--:--</div>
   <div id="panel">
@@ -81,6 +83,7 @@
 <script src="mascot.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+const txt = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 async function sys(name, args = {}) {
   const r = await fetch('/api/tool', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-nova-token': window.NOVA_TOKEN }, body: JSON.stringify({ name, args }) });
@@ -88,13 +91,30 @@ async function sys(name, args = {}) {
   if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
   return j.result;
 }
-const mini = Mascot.create($('mini')), face = Mascot.create($('face'));
+const mini = Mascot.create($('mini'), { intervalo: 40 }), face = Mascot.create($('face'));
 let S = { cerebro_ativo: false }, big = false, leaveT = null;
 const ST = { idle: 'Pronta', listening: 'Ouvindo…', thinking: 'Pensando…', speaking: 'Falando' };
 
 /* ---- abrir/fechar ao passar o mouse ---- */
-document.body.addEventListener('mouseenter', () => { clearTimeout(leaveT); if (!big) { big = true; sys('entalhe_tamanho', { aberto: true }).catch(() => {}); document.body.classList.add('big'); refreshBig(); pollMusic(); } });
-document.body.addEventListener('mouseleave', () => { clearTimeout(leaveT); leaveT = setTimeout(() => { big = false; document.body.classList.remove('big'); sys('entalhe_tamanho', { aberto: false }).catch(() => {}); }, 450); });
+// só abre se o mouse PARAR em cima (~0,25 s): passar por cima indo para as abas do navegador não abre mais
+let enterT = null, fechandoT = null;
+document.body.addEventListener('mouseenter', () => {
+  clearTimeout(leaveT); clearTimeout(fechandoT);
+  if (big) return;
+  enterT = setTimeout(async () => {
+    big = true;
+    try { await sys('entalhe_tamanho', { aberto: true }); } catch (_) {}   // primeiro a janela cresce…
+    requestAnimationFrame(() => { if (big) { document.body.classList.add('big'); refreshBig(); } });   // …depois anima
+  }, 250);
+});
+document.body.addEventListener('mouseleave', () => {
+  clearTimeout(enterT); clearTimeout(leaveT);
+  if (!big) return;
+  leaveT = setTimeout(() => {
+    big = false; document.body.classList.remove('big');
+    fechandoT = setTimeout(() => { if (!big) sys('entalhe_tamanho', { aberto: false }).catch(() => {}); }, 240);   // encolhe a janela depois da animação
+  }, 400);
+});
 
 let waking = 0;
 $('bTalk').onclick = () => {
@@ -113,26 +133,27 @@ async function pollState() {
   const on = S.cerebro_ativo;
   const ex = on ? (S.expr || 'repouso') : (Date.now() - waking < 30000 ? 'pensando' : 'dormindo');
   mini.set(ex); face.set(ex); mini.level(S.nivel || 0); face.level(S.nivel || 0);
-  if (S.cor) { mini.cor(S.cor); face.cor(S.cor); document.documentElement.style.setProperty('--c', S.cor); }
+  { const cor = S.cor && !(S.tema === 'ouro' && /^#38d6ff$/i.test(S.cor)) ? S.cor : (S.tema === 'ouro' ? '#ffb43c' : S.cor);   // no tema dourado o robozinho acompanha
+    if (cor) { mini.cor(cor); face.cor(cor); document.documentElement.style.setProperty('--c', cor); } }
   const nome = (S.nome || 'Nova').toUpperCase();
-  $('pillName').textContent = nome; $('nm').textContent = nome.split('').join('.');
+  txt('pillName', nome); txt('nm', nome.split('').join('.'));
   const acordando = !on && Date.now() - waking < 30000;
   const busca = on && (S.pesquisas || []).length ? '🔎 Pesquisando: ' + S.pesquisas[0] : '';
   const st = on ? (S.bloqueada ? '🔒 Bloqueada · diga “Nova” ou clique em Falar' : S.micErro ? '🎙 Microfone bloqueado · abra a NOVA e libere o microfone' : (S.rotulo || ST[S.state] || 'Pronta'))
     : acordando ? 'Ligando a NOVA…' : 'Desligada · clique em Falar';
   const cap = on ? (S.state === 'listening' ? (S.ouvido || '') : (S.legenda || '')) : acordando ? 'Já vou te ouvir, só um instante.' : 'Clique em Falar para ligar. Depois é só dizer “' + (S.nome || 'Nova') + ', …”.';
-  $('st').textContent = st + (busca && st.length < 40 ? ' · ' + busca : ''); $('cap').textContent = cap;
-  $('pillSt').textContent = on && (S.state === 'speaking' || S.state === 'listening') && cap ? cap
+  txt('st', st + (busca && st.length < 40 ? ' · ' + busca : '')); txt('cap', cap);
+  txt('pillSt', on && (S.state === 'speaking' || S.state === 'listening') && cap ? cap
     : busca && S.state !== 'speaking' ? busca
-    : (music && music.tocando && (!on || S.state === 'idle') ? '♪ ' + music.tocando : st);
-  drawWater(); drawTimers();
+    : (music && music.tocando && (!on || S.state === 'idle') ? '♪ ' + music.tocando : st));
+  if (big) { drawWater(); drawTimers(); }
 }
 setInterval(pollState, 400); pollState();
 
 /* ---- relógio ---- */
 function tick() {
   const n = new Date(), hm = n.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  $('pillTime').textContent = hm; $('clk').textContent = hm;
+  txt('pillTime', hm); txt('clk', hm);
   $('dt').textContent = n.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 setInterval(tick, 1000); tick();

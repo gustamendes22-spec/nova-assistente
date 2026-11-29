@@ -500,3 +500,73 @@ test('git: configurar nome/e-mail dos commits (valida, não troca o existente se
     if (velho.XDG !== undefined) process.env.XDG_CONFIG_HOME = velho.XDG; if (velho.G !== undefined) process.env.GIT_CONFIG_GLOBAL = velho.G;
   }
 });
+
+test('linha do tempo: busca por texto e por horário (junta amostras da mesma janela)', async () => {
+  const activity = require('../src/activity');
+  const d = path.join(TMP, 'atividade'); fs.mkdirSync(d, { recursive: true }); activity.setDir(d);
+  const ontem = new Date(Date.now() - 864e5); const k = activity._t.dayKey(ontem);
+  const at = (h, m) => { const x = new Date(ontem); x.setHours(h, m, 0, 0); return x.getTime(); };
+  const rows = [
+    { t: at(14, 58), p: 'code.exe', w: 'main.js - nova - Visual Studio Code' },
+    { t: at(15, 2), p: 'msedge.exe', w: 'Passagens baratas para Recife - Microsoft Edge' },
+    { t: at(15, 3), p: 'msedge.exe', w: 'Passagens baratas para Recife - Microsoft Edge' },
+    { t: at(15, 4), p: 'msedge.exe', w: 'Passagens baratas para Recife - Microsoft Edge' },
+    { t: at(15, 30), p: 'excel.exe', w: 'vendas.xlsx - Excel' },
+    { t: at(16, 10), tool: 'abrir_site', a: 'x' },
+  ];
+  fs.writeFileSync(path.join(d, k + '.jsonl'), rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+  const r1 = await activity.TOOLS.atividade_buscar({ dia: 'ontem', de: '15' });
+  assert.equal(r1.periodo, '15:00–15:59');
+  assert.deepEqual(r1.trechos.map(t => t.programa), ['Edge', 'Excel']);
+  assert.equal(r1.trechos[0].janela, 'Passagens baratas para Recife');
+  assert.equal(r1.trechos[0].inicio, '15:02'); assert.equal(r1.trechos[0].minutos, 3);
+  const r2 = await activity.TOOLS.atividade_buscar({ texto: 'passagens recife' });
+  assert.equal(r2.encontrados, 1); assert.equal(r2.trechos[0].dia, k);
+  const r3 = await activity.TOOLS.atividade_buscar({ texto: 'nada disso' });
+  assert.equal(r3.encontrados, 0); assert.ok(r3.aviso);
+});
+
+test('vigias: preço, texto, endereço local bloqueado, e-mail só avisa dos novos', async () => {
+  const vig = require('../src/vigias');
+  const cfg = tools.getConfig(); cfg.vigias = [];
+  assert.deepEqual(vig._t.precos('Cartão 10x R$ 129,90 · à vista R$ 1.199,00 ou R$ 1.299', 'à vista'), [1199, 1299]);
+  assert.equal(vig._t.textoDaPagina('<p>Oi<script>x()</script> <b>R&#36; 5</b></p>'), 'Oi R$ 5');
+  assert.throws(() => vig._t.urlPublica('http://192.168.0.1/admin'), /rede local/);
+  assert.throws(() => vig._t.urlPublica('file:///C:/x'), /http/);
+  let pagina = '<h1>Notebook</h1> à vista R$ 4.500,00';
+  const avisos = [];
+  vig.setHooks({ fetch: async () => ({ ok: true, arrayBuffer: async () => Buffer.from(pagina) }), hud: it => avisos.push(it.texto),
+    emailListar: async () => ({ emails: [{ id: 10, de: 'Banco', assunto: 'Fatura' }] }) });
+  const c = await vig.TOOLS.vigia_criar({ tipo: 'site', url: 'https://loja.exemplo.com/notebook', valor: 4000, nome: 'Notebook' });
+  assert.equal(c.preco_encontrado, 'R$ 4.500,00'); assert.equal(c.condicao, 'preco_abaixo');
+  const v = cfg.vigias[0];
+  v.ultima_vez = 0; await vig._t.ciclo(); assert.equal(avisos.length, 0); assert.equal(v.ativo, true);
+  pagina = 'à vista R$ 3.899,90'; v.ultima_vez = 0; await vig._t.ciclo();
+  assert.equal(avisos.length, 1); assert.match(avisos[0], /3\.899,90/); assert.equal(v.ativo, false, 'avisou uma vez e parou');
+  // e-mail: os que já estão na caixa não contam
+  await vig.TOOLS.vigia_criar({ tipo: 'email', de: 'banco' });
+  const ve = cfg.vigias[1]; assert.equal(ve.ultimo_id, 10);
+  ve.ultima_vez = 0; await vig._t.ciclo(); assert.equal(avisos.length, 1);
+  vig.setHooks({ emailListar: async () => ({ emails: [{ id: 11, de: 'Banco', assunto: 'Pix recebido' }, { id: 10, de: 'Banco', assunto: 'Fatura' }] }) });
+  ve.ultima_vez = 0; await vig._t.ciclo(); assert.equal(avisos.length, 2); assert.match(avisos[1], /Pix recebido/);
+  assert.equal((await vig.TOOLS.vigias_listar()).vigias.length, 2);
+  await vig.TOOLS.vigia_apagar({ nome: 'notebook' }); assert.equal(cfg.vigias.length, 1);
+  cfg.vigias = [];
+});
+
+test('habilidades: salva em arquivo, lê frases e instruções, não sobrescreve nem repete frase', async () => {
+  const hab = require('../src/habilidades');
+  const d = path.join(TMP, 'habilidades'); hab.setDir(d);
+  const r = await hab.TOOLS.habilidade_salvar({ nome: 'Modo estudo', frases: 'modo estudo; hora de estudar', instrucoes: 'Abre o Notion e toca lofi.' });
+  assert.equal(r.arquivo, 'modo-estudo.md');
+  fs.writeFileSync(path.join(d, 'manual.md'), '# Bom dia trabalho\r\nquando eu disser: começar o dia\r\n---\r\nAbre o e-mail.\r\nDepois o Teams.\r\n');
+  const l = (await hab.TOOLS.habilidades_listar()).habilidades;
+  const est = l.find(h => h.nome === 'Modo estudo'), man = l.find(h => h.arquivo === 'manual.md');
+  assert.deepEqual(est.frases, ['modo estudo', 'hora de estudar']);
+  assert.equal(man.instrucoes, 'Abre o e-mail.\nDepois o Teams.'); assert.deepEqual(man.frases, ['começar o dia']);
+  await assert.rejects(hab.TOOLS.habilidade_salvar({ nome: 'Outra', frases: 'Hora de estudar', instrucoes: 'xxxxxx' }), /já é usada/);
+  const r2 = await hab.TOOLS.habilidade_salvar({ nome: 'Modo estudo', frases: 'estudar agora', instrucoes: 'Outra versão.' });
+  assert.equal(r2.arquivo, 'modo-estudo-2.md', 'não sobrescreve');
+  assert.equal(fs.readFileSync(path.join(d, 'modo-estudo.md'), 'utf8').includes('Notion'), true);
+  assert.ok(fs.existsSync(path.join(d, 'LEIA-ME.txt')));
+});

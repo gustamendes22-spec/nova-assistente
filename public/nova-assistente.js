@@ -1,0 +1,142 @@
+/* NOVA — linha do tempo, vigias e habilidades (lado da tela/IA).
+   - linha_do_tempo: "o que eu estava fazendo ontem às 15h?", "qual site sobre passagens eu abri?" (diário local: programa + janela)
+   - vigias: "me avisa quando chegar e-mail do banco", "quando esse produto ficar abaixo de R$ 1.000"
+   - habilidades: receitas em texto (pasta de habilidades) que viram comandos — "Nova, modo estudo" */
+(function () {
+  if (typeof sysCall !== 'function' || typeof TOOL_DECLS === 'undefined') return;
+  const push = p => sysCall('hud_popup', p).catch(() => null);
+  const n = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[?.!,;:"“”]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+  /* ---------------- linha do tempo ---------------- */
+  LOCAL_TOOLS.linha_do_tempo = async a => {
+    const r = await sysCall('atividade_buscar', a);
+    const dia = String(r.dias_pesquisados || '');
+    const fmtDia = d => { const x = new Date(d + 'T12:00'); return isNaN(x) ? d : x.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }); };
+    push({ tipo: 'lista', id: 'linha', icone: '🕘', rotulo: '◈ LINHA DO TEMPO', titulo: a.texto ? `“${a.texto}”` : (r.periodo ? `${fmtDia(dia)} · ${r.periodo}` : fmtDia(dia)),
+      sub: r.encontrados ? `${r.encontrados} trecho${r.encontrados > 1 ? 's' : ''}${r.encontrados > r.trechos.length ? ` (mostrando ${r.trechos.length})` : ''}` : (r.aviso || 'nada encontrado'),
+      itens: (r.trechos || []).map(t => ({ n: t.inicio, titulo: t.janela && t.janela !== '(privado)' ? t.janela : t.programa, sub: `${a.texto || !r.periodo ? fmtDia(t.dia) + ' · ' : ''}${t.inicio}–${t.fim} · ${t.programa}${t.minutos > 1 ? ' · ' + t.minutos + ' min' : ''}` })),
+      rodape: 'Fica só no seu PC · programa e título da janela', duracao: 3 * 60000 });
+    return r;
+  };
+  TOOL_DECLS.push({ name: 'linha_do_tempo', description: 'Linha do tempo do que o usuário fazia no PC (programa e título da janela; guardado 30 dias, só no PC). Use para "o que eu estava fazendo ontem às 15h", "qual site sobre X eu abri", "quando eu mexi na planilha Y", "o que eu fiz de manhã".',
+    parameters: { type: 'OBJECT', properties: {
+      texto: { type: 'STRING', description: 'Palavras para procurar no programa/título da janela (ex.: "passagem", "planilha vendas")' },
+      dia: { type: 'STRING', description: 'hoje, ontem, anteontem, segunda…domingo (a última), DD/MM ou AAAA-MM-DD' },
+      de: { type: 'STRING', description: 'Hora inicial HH:MM (ex.: "15:00"; só "15" = 15h–15h59)' },
+      ate: { type: 'STRING', description: 'Hora final HH:MM' },
+      dias: { type: 'NUMBER', description: 'Com texto e sem dia: quantos dias para trás (padrão 7, máx. 30)' } } } });
+  ACTION_LABEL.linha_do_tempo = 'Vendo a linha do tempo';
+
+  /* ---------------- vigias ---------------- */
+  LOCAL_TOOLS.vigia_criar = a => sysCall('vigia_criar', a);
+  LOCAL_TOOLS.vigias_listar = async () => {
+    const r = await sysCall('vigias_listar', {});
+    const desc = v => v.tipo === 'email' ? `e-mail ${v.de ? 'de ' + v.de : ''}${v.busca ? ' “' + v.busca + '”' : ''}` : v.condicao === 'preco_abaixo' ? `preço abaixo de R$ ${v.valor}${v.ultimo_preco ? ' · agora ' + v.ultimo_preco : ''}` : v.condicao === 'mudou' ? 'quando a página mudar' : `${v.condicao === 'contem' ? 'quando aparecer' : 'quando sumir'} “${v.texto}”`;
+    push({ tipo: 'lista', id: 'vigias', icone: '👁', rotulo: '◈ VIGIAS', titulo: r.vigias.length ? `${r.vigias.filter(v => v.ativa).length} ativa(s)` : 'Nenhuma vigia', sub: 'conferem sozinhas e avisam aqui',
+      itens: r.vigias.map(v => ({ titulo: v.nome, sub: `${desc(v)} · a cada ${v.a_cada_min} min${v.concluida ? ' · ✓ avisou' : !v.ativa ? ' · pausada' : ''}${v.erro ? ' · ⚠ ' + v.erro : ''}`,
+        botoes: [{ rotulo: v.ativa ? 'Pausar' : 'Retomar', cmd: 'vigia_alternar', dados: { id: v.id, ativa: !v.ativa } }, { rotulo: 'Apagar', cmd: 'vigia_apagar', dados: { id: v.id } }] })),
+      duracao: 3 * 60000 });
+    return r;
+  };
+  LOCAL_TOOLS.vigia_apagar = a => sysCall('vigia_apagar', a);
+  LOCAL_TOOLS.vigia_pausar = a => sysCall('vigia_pausar', a);
+  LOCAL_TOOLS.vigia_conferir_agora = a => sysCall('vigia_conferir_agora', a);
+  TOOL_DECLS.push(
+    { name: 'vigia_criar', description: 'Cria uma vigia que confere sozinha e AVISA o usuário: e-mail novo de alguém/assunto (tipo "email"), ou uma página da internet (tipo "site"): preço abaixo de um valor, texto que aparece/some, ou página que muda. Use para "me avisa quando…", "fica de olho em…", "vigia esse produto".',
+      parameters: { type: 'OBJECT', properties: {
+        tipo: { type: 'STRING', description: '"email" ou "site"' }, nome: { type: 'STRING', description: 'Nome curto (ex.: "Notebook Dell")' },
+        url: { type: 'STRING', description: 'site: endereço completo da página' },
+        condicao: { type: 'STRING', description: 'site: "preco_abaixo", "contem", "nao_contem" ou "mudou"' },
+        valor: { type: 'NUMBER', description: 'preco_abaixo: valor em reais' }, texto: { type: 'STRING', description: 'contem/nao_contem: texto a procurar (ex.: "esgotado")' },
+        perto_de: { type: 'STRING', description: 'preco_abaixo (opcional): pega o primeiro preço depois deste trecho, ex.: "à vista"' },
+        de: { type: 'STRING', description: 'email: remetente (nome ou endereço)' }, busca: { type: 'STRING', description: 'email: palavras do assunto/corpo' },
+        intervalo_min: { type: 'NUMBER', description: 'De quanto em quanto tempo conferir (site ≥ 15 min, padrão 60; e-mail ≥ 5, padrão 10)' },
+        repetir: { type: 'BOOLEAN', description: 'site: continuar avisando depois do primeiro aviso' } }, required: ['tipo'] } },
+    { name: 'vigias_listar', description: 'Mostra as vigias (o que a NOVA está vigiando e avisando).', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'vigia_apagar', description: 'Apaga uma vigia.', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' }, nome: { type: 'STRING' } } } },
+    { name: 'vigia_pausar', description: 'Pausa (ativa=false) ou retoma (ativa=true) uma vigia.', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' }, nome: { type: 'STRING' }, ativa: { type: 'BOOLEAN' } } } },
+    { name: 'vigia_conferir_agora', description: 'Confere uma vigia agora (ex.: "como está o preço daquele produto?").', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' }, nome: { type: 'STRING' } } } });
+  Object.assign(ACTION_LABEL, { vigia_criar: 'Criando vigia', vigias_listar: 'Vendo vigias', vigia_apagar: 'Apagando vigia', vigia_pausar: 'Ajustando vigia', vigia_conferir_agora: 'Conferindo' });
+
+  const H = (window.__novaCmdHandlers ||= {});
+  H.vigia_alternar = d => sysCall('vigia_pausar', d).then(() => LOCAL_TOOLS.vigias_listar()).catch(e => addMsg('⚠ ' + e.message, 'sys'));
+  H.vigia_apagar = d => sysCall('vigia_apagar', d).then(() => LOCAL_TOOLS.vigias_listar()).catch(e => addMsg('⚠ ' + e.message, 'sys'));
+
+  /* ---------------- habilidades ---------------- */
+  let HAB = [], habT = 0;
+  async function carregarHab(forcar) {
+    if (!forcar && Date.now() - habT < 20000) return HAB;
+    try { HAB = (await sysCall('habilidades_listar', {})).habilidades || []; habT = Date.now(); } catch (_) {}
+    return HAB;
+  }
+  setTimeout(() => carregarHab(true), 3000);
+  const acharHab = txt => {
+    const t = n(txt).replace(new RegExp('^(' + n((typeof cfg !== 'undefined' && cfg.name) || 'nova') + '|nova)\\s+'), '');
+    return HAB.find(h => h.frases.some(f => { const fr = n(f); return fr && (t === fr || t === 'ativa ' + fr || t === 'ativar ' + fr || t === 'modo ' + fr || t.startsWith(fr + ' ')); }));
+  };
+  window.__novaHab = { achar: t => acharHab(t), carregar: () => carregarHab(true) };   // usado nos testes
+  const promptHab = (h, extra) => `Execute a habilidade "${h.nome}" criada pelo usuário. Instruções escritas por ele:\n"""\n${h.instrucoes}\n"""${extra ? `\nO que ele disse junto: "${extra}".` : ''}\nCumpra usando suas ferramentas, na ordem que fizer sentido; se faltar algo, pergunte. Ao terminar, diga em uma frase curta o que fez.`;
+  LOCAL_TOOLS.habilidade_executar = async a => {
+    await carregarHab(true);
+    const h = HAB.find(x => n(x.nome) === n(a.nome)) || HAB.find(x => a.nome && (n(x.nome).includes(n(a.nome)) || x.frases.some(f => n(f) === n(a.nome))));
+    if (!h) return { erro: 'Habilidade não encontrada.', disponiveis: HAB.map(x => x.nome) };
+    return { habilidade: h.nome, instrucoes_do_usuario: h.instrucoes, instrucao: 'Agora cumpra essas instruções com as ferramentas (ações arriscadas continuam pedindo confirmação).' };
+  };
+  LOCAL_TOOLS.habilidades_listar = async () => {
+    const l = await carregarHab(true);
+    push({ tipo: 'lista', id: 'habilidades', icone: '✦', rotulo: '◈ HABILIDADES', titulo: l.length ? `${l.length} habilidade(s)` : 'Nenhuma habilidade ainda', sub: 'diga a frase para usar',
+      itens: l.map(h => ({ titulo: h.nome, sub: '“' + h.frases.join('” · “') + '”', extra: h.instrucoes.slice(0, 140), botoes: [{ rotulo: 'Usar', cmd: 'hab_usar', dados: { nome: h.nome } }, { rotulo: 'Apagar', cmd: 'hab_apagar', dados: { arquivo: h.arquivo, nome: h.nome } }] })),
+      botoes: [{ rotulo: '📂 Abrir pasta', cmd: 'hab_pasta' }], duracao: 3 * 60000 });
+    return { habilidades: l.map(h => ({ nome: h.nome, frases: h.frases })) };
+  };
+  LOCAL_TOOLS.habilidade_criar = async a => { const r = await sysCall('habilidade_salvar', a); await carregarHab(true); return r; };
+  LOCAL_TOOLS.habilidade_apagar = async a => { const r = await sysCall('habilidade_apagar', a); await carregarHab(true); return r; };
+  LOCAL_TOOLS.habilidades_pasta = () => sysCall('habilidades_pasta', {});
+  TOOL_DECLS.push(
+    { name: 'habilidade_executar', description: 'Executa uma habilidade do usuário (receita em texto que ele criou). Use quando ele disser o nome/frase de uma habilidade da lista HABILIDADES.', parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' } }, required: ['nome'] } },
+    { name: 'habilidade_criar', description: 'Cria uma habilidade nova (comando personalizado em texto): nome, frases que ativam e instruções do que fazer. Use para "cria uma habilidade/comando…", "quando eu disser X, faça Y" quando Y precisar de decisão da IA (para sequência fixa de ações, prefira rotina_criar).',
+      parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' }, frases: { type: 'STRING', description: 'Frases que ativam, separadas por ";"' }, instrucoes: { type: 'STRING', description: 'O que fazer, com as palavras do usuário' } }, required: ['nome', 'instrucoes'] } },
+    { name: 'habilidades_listar', description: 'Mostra as habilidades (comandos em texto) do usuário.', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'habilidade_apagar', description: 'Apaga uma habilidade (vai para a Lixeira).', parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' } }, required: ['nome'] } },
+    { name: 'habilidades_pasta', description: 'Abre a pasta das habilidades no Explorador (para editar os arquivos).', parameters: { type: 'OBJECT', properties: {} } });
+  Object.assign(ACTION_LABEL, { habilidade_executar: 'Usando habilidade', habilidade_criar: 'Criando habilidade', habilidades_listar: 'Vendo habilidades', habilidade_apagar: 'Apagando habilidade', habilidades_pasta: 'Abrindo a pasta' });
+  if (typeof CONFIRM !== 'undefined') {
+    CONFIRM.habilidade_criar = a => [`Criar a habilidade “${a.nome}”\nAtiva com: ${a.frases || a.nome}\n\n${a.instrucoes}`, 'Posso criar essa habilidade?'];
+    CONFIRM.habilidade_apagar = a => [`Apagar a habilidade “${a.nome}” (vai para a Lixeira).`, 'Posso apagar?'];
+  }
+  H.hab_usar = d => processInput(d.nome);
+  H.hab_apagar = d => (typeof askConfirm === 'function' ? askConfirm(`Apagar a habilidade “${d.nome}” (vai para a Lixeira)?`) : Promise.resolve(true))
+    .then(ok => ok && sysCall('habilidade_apagar', d).then(() => LOCAL_TOOLS.habilidades_listar())).catch(e => addMsg('⚠ ' + e.message, 'sys'));
+  H.hab_pasta = () => sysCall('habilidades_pasta', {}).catch(() => {});
+
+  // atalho: a frase da habilidade vai direto, sem depender da IA adivinhar
+  if (typeof processInput === 'function') {
+    const _pi = processInput;
+    processInput = async function (raw, ...rest) {
+      if (!window.NovaLocked && raw && String(raw).length < 120) {
+        await carregarHab();
+        const h = acharHab(raw);
+        if (h) {
+          const fr = h.frases.map(n).find(f => f && n(raw).includes(f));
+          const extra = fr && n(raw).split(fr)[1] && n(raw).split(fr)[1].trim() ? String(raw).trim() : '';
+          window.__mostrarComo = String(raw);
+          return _pi.call(this, promptHab(h, extra), ...rest);
+        }
+      }
+      return _pi.call(this, raw, ...rest);
+    };
+  }
+
+  /* ---------------- regras para a IA ---------------- */
+  if (typeof buildSystemPrompt === 'function') {
+    const _b = buildSystemPrompt;
+    buildSystemPrompt = function (...a) {
+      let s = _b.apply(this, a);
+      s += ' LINHA DO TEMPO: "o que eu estava fazendo às X", "qual site/arquivo sobre Y eu abri", "quando mexi em Z" → linha_do_tempo (para o resumo geral do dia, atividade_resumo).' +
+        ' VIGIAS: "me avisa quando chegar e-mail de…", "fica de olho no preço…", "avisa quando aparecer/sumir…" → vigia_criar (site precisa do endereço; se ele não deu, pergunte). Depois de criar vigia de preço, diga o preço que encontrou para ele confirmar. Listar/pausar/apagar: vigias_listar, vigia_pausar, vigia_apagar.' +
+        ' HABILIDADES: comandos em texto criados pelo usuário → habilidade_executar pelo nome; criar → habilidade_criar.';
+      if (HAB.length) s += ' HABILIDADES DISPONÍVEIS: ' + HAB.slice(0, 20).map(h => `${h.nome} (“${h.frases.slice(0, 2).join('”, “')}”)`).join('; ') + '.';
+      return s;
+    };
+  }
+})();

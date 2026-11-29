@@ -75,7 +75,28 @@
       if (l.length) falas.push(`E ${l.length} lembrete${l.length > 1 ? 's' : ''}: ${semPonto(l[0].texto)} às ${String(l[0].quando).slice(-8, -3)}.`);
     } catch (_) {}
     if (!linhas.length) { linhas.push({ t: 'Agenda livre hoje', s: 'Nenhuma tarefa ou lembrete marcado' }); falas.push('Sua agenda de hoje está livre.'); }
+    // mensagens: e-mails não lidos (Gmail, só leitura) e conversas do WhatsApp das últimas horas — cada um com seu tempo-limite
+    const [em, zap, ontem] = await Promise.all([
+      comTempo(sysCall('email_status', {}).then(st => st && st.conectado ? sysCall('email_listar', { apenas_nao_lidos: true, quantidade: 3, dias: 3 }) : null), 9000).catch(() => null),
+      comTempo(sysCall('whatsapp_mensagens', { horas: 12, quantidade: 30 }), 6000).catch(() => null),
+      new Date().getHours() < 12 ? comTempo(sysCall('atividade_resumo', { dia: 'ontem' }), 4000).catch(() => null) : null,
+    ]);
+    const nomeDe = d => semPonto(String(d || '').replace(/<[^>]*>/g, '').replace(/"/g, '').trim()).slice(0, 40);
+    if (em && em.nao_lidos_na_caixa) {
+      (em.emails || []).slice(0, 2).forEach(e => linhas.push({ t: curto(e.assunto, 60), s: '✉ ' + nomeDe(e.de) }));
+      const e0 = (em.emails || [])[0];
+      falas.push(`No e-mail, ${em.nao_lidos_na_caixa} não lido${em.nao_lidos_na_caixa > 1 ? 's' : ''}${e0 ? `; o mais recente é de ${nomeDe(e0.de)}, sobre ${curto(e0.assunto, 70)}` : ''}.`);
+    }
+    if (zap && (zap.conversas || []).length) {
+      const cs = zap.conversas.slice(0, 3).map(c => nomeDe(c.de));
+      linhas.push({ t: cs.join(', '), s: '💬 WhatsApp · ' + zap.conversas.length + ' conversa' + (zap.conversas.length > 1 ? 's' : '') });
+      falas.push(`No WhatsApp, mensagens de ${cs.length > 1 ? cs.slice(0, -1).join(', ') + ' e ' + cs[cs.length - 1] : cs[0]}.`);
+    }
     const chips = [];
+    if (ontem && ontem.minutos_ativos > 30 && (ontem.programas || [])[0]) {
+      const h = Math.floor(ontem.minutos_ativos / 60), m = ontem.minutos_ativos % 60;
+      chips.push(`Ontem: ${h ? h + 'h' : ''}${m ? String(m).padStart(h ? 2 : 1, '0') + (h ? '' : ' min') : ''} no PC · ${ontem.programas[0].programa}`);
+    }
     try {
       const c = (await sysCall('cotacao', { moedas: 'USD-BRL,EUR-BRL' })).cotacoes || [];
       const real = v => 'R$ ' + (+v).toFixed(2).replace('.', ',');
@@ -83,7 +104,7 @@
       const usd = c.find(x => !/euro/i.test(x.moeda)); if (usd) falas.push(`O dólar está em ${(+usd.compra).toFixed(2).replace('.', ',')} reais.`);
     } catch (_) {}
     const d = new Date();
-    return { sub: d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }), conteudo: { linhas, chips }, fala: falas.join(' ') };
+    return { sub: d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }), conteudo: { linhas: linhas.slice(0, 6), chips }, fala: falas.join(' ') };
   }
 
   const BLOCOS = [
@@ -108,11 +129,12 @@
     if (rodando) return false;
     rodando = true; abortar = false; document.body.classList.add('briefing');
     ls.set('nova.abertura.ultima', String(Date.now()));
+    if (new Date().getHours() < 13) ls.set('nova.bomdia', new Date().toDateString());   // já deu o resumo hoje: "bom dia" vira só cumprimento
     window.__aberturaFeita = true;
     try {
       // os 4 popups aparecem já, carregando
       for (const b of BLOCOS) { push({ tipo: 'brief', id: b.id, canto: b.canto, icone: b.icone, titulo: b.titulo, carregando: true, conteudo: {} }); await sleep(140); }
-      const res = await Promise.all(BLOCOS.map(b => comTempo(b.fn(), 12000).catch(() => null)));
+      const res = await Promise.all(BLOCOS.map(b => comTempo(b.fn(), 16000).catch(() => null)));
       BLOCOS.forEach((b, i) => {
         const r = res[i];
         push({ tipo: 'brief', id: b.id, canto: b.canto, icone: b.icone, titulo: b.titulo, sub: r ? r.sub : 'sem conexão', estado: 'espera',
@@ -154,7 +176,13 @@
     const _pi = processInput;
     processInput = async function (raw) {
       const n = String(raw || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[?.!,]+/g, '').trim();
-      if (!window.NovaLocked && /^(\S+\s+)?(resumo do dia|resumo de abertura|briefing|meu resumo|novidades do dia|o que tem de novo)$/.test(n)) {
+      const hojeK = new Date().toDateString();
+      if (!window.NovaLocked && !rodando && /^(\S+\s+)?bom dia(\s+\S+)?$/.test(n) && new Date().getHours() < 13 && ls.get('nova.bomdia') !== hojeK) {
+        ls.set('nova.bomdia', hojeK);
+        try { addMsg(raw, 'user'); } catch (_) {}
+        return abertura(true);
+      }
+      if (!window.NovaLocked && /^(\S+\s+)?(resumo do dia|resumo de abertura|briefing|meu resumo|novidades do dia|o que tem de novo|o que eu perdi)$/.test(n)) {
         try { addMsg(raw, 'user'); } catch (_) {}
         if (rodando) return true;
         return abertura(true);

@@ -15,7 +15,7 @@ let tray = null, srv = null, fallbackWin = null, notchWin = null, hudWin = null,
 const extras = require('./extras');
 
 /* ---------------- entalhe no topo da tela ---------------- */
-const NOTCH = { small: { w: 340, h: 60 }, big: { w: 720, h: 470 } };
+const NOTCH = { small: { w: 250, h: 40 }, big: { w: 720, h: 470 } };
 function notchBounds(big) {
   const { screen } = require('electron');
   const wa = screen.getPrimaryDisplay().bounds;
@@ -405,7 +405,11 @@ app.whenReady().then(async () => {
   const telegram = require('./telegram');
   telegram.setHooks({ notify });
   telegram.start();
-  app.on('will-quit', () => activity.stop());
+  // vigias: e-mail (somente leitura, pela conexão do Gmail que já existe) e páginas da internet
+  const vigias = require('./vigias');
+  vigias.setHooks({ hud: it => extras.TOOLS.hud_popup(it), emailListar: a => require('./email').TOOLS.email_listar(a) });
+  vigias.start();
+  app.on('will-quit', () => { activity.stop(); vigias.stop(); });
   createNotch(); createHud();
   watchFullscreen();
 

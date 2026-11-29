@@ -47,7 +47,7 @@ function record(sample) {
   try { fs.appendFileSync(path.join(dir(), k + '.jsonl'), JSON.stringify({ t: Date.now(), p: current.p, w: current.w }) + '\n'); } catch (_) {}
 }
 function noteTool(name, args) {
-  if (/^(ui_|entalhe_|eventos|seg_|musica_atual|atividade_agora|buscar_na_web|saude|listar_|ver_tela|memoria_|claude_status|spotify_tocando|spotify_status|pesquisas_status|ia_local)/.test(name)) return;
+  if (/^(ui_|entalhe_|eventos|habilidades_listar|vigias_listar|atividade_buscar|seg_|musica_atual|atividade_agora|buscar_na_web|saude|listar_|ver_tela|memoria_|claude_status|spotify_tocando|spotify_status|pesquisas_status|ia_local)/.test(name)) return;
   const a = A(); if (a.ligado === false || Date.now() < (a.pausado_ate || 0)) return;
   const x = args || {};
   const arg = x.nome || x.url || x.caminho || x.o_que && (x.o_que + (x.busca ? ':' + x.busca : '')) || x.acao || '';
@@ -118,6 +118,60 @@ async function atividade_resumo({ dia } = {}) {
   const k = resolveDay(dia);
   const a = A();
   return { dia: k, ligado: a.ligado !== false, pausado: Date.now() < (a.pausado_ate || 0), ...summarize(readDay(k)) };
+}
+/* ---------------- linha do tempo: "o que eu estava fazendo ontem às 15h?", "qual site sobre X eu abri?" ---------------- */
+const DIAS_SEM = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'];
+function resolveDia2(dia) {
+  const n = norm(dia || '');
+  if (!n || n === 'hoje') return dayKey();
+  if (n === 'ontem') return dayKey(new Date(Date.now() - 864e5));
+  if (n === 'anteontem') return dayKey(new Date(Date.now() - 2 * 864e5));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(n)) return n;
+  let m = n.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+  if (m) { const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : new Date().getFullYear(); return `${y}-${pad(+m[2])}-${pad(+m[1])}`; }
+  const i = DIAS_SEM.findIndex(d => n.startsWith(d));   // "segunda" = a última segunda-feira (hoje não conta)
+  if (i >= 0) { const d = new Date(); do d.setDate(d.getDate() - 1); while (d.getDay() !== i); return dayKey(d); }
+  return dayKey();
+}
+const hhmm = t => new Date(t).toTimeString().slice(0, 5);
+const minutosDe = h => { const m = String(h || '').match(/^(\d{1,2})(?::|h)?(\d{2})?$/); return m ? Math.min(1439, +m[1] * 60 + (+m[2] || 0)) : null; };
+const limpaTitulo = w => String(w || '').replace(/\s+[-–—|]\s+(Microsoft Edge|Google Chrome|Visual Studio Code|Mozilla Firefox|Pessoal - Microsoft.*)$/i, '');
+// junta amostras seguidas da mesma janela num trecho (início–fim)
+function trechos(rows) {
+  const out = [];
+  for (const r of rows) {
+    if (!r.p || /^(lockapp|searchhost|shellexperiencehost|startmenuexperiencehost)$/i.test(r.p)) continue;
+    const app = pretty(String(r.p).replace(/\.exe$/i, '')), w = r.w === '(privado)' ? '(privado)' : limpaTitulo(r.w).slice(0, 110);
+    const u = out[out.length - 1];
+    if (u && u.programa === app && u.janela === w && r.t - u._fim < 3 * 60000) { u._fim = r.t; continue; }
+    out.push({ programa: app, janela: w, _ini: r.t, _fim: r.t });
+  }
+  return out.map(x => ({ inicio: hhmm(x._ini), fim: hhmm(x._fim + 60000), minutos: Math.max(1, Math.round((x._fim - x._ini) / 60000) + 1), programa: x.programa, janela: x.janela }));
+}
+async function atividade_buscar({ texto, dia, de, ate, dias = 7, quantidade = 15 } = {}) {
+  const lim = Math.max(1, Math.min(40, +quantidade || 15));
+  const termos = norm(texto || '').split(/\s+/).filter(w => w.length > 1);
+  // com texto e sem dia: procura nos últimos N dias (até 30, o tempo que o diário guarda)
+  const chaves = dia || !termos.length ? [resolveDia2(dia)] : Array.from({ length: Math.max(1, Math.min(30, +dias || 7)) }, (_, i) => dayKey(new Date(Date.now() - i * 864e5)));
+  let m0 = minutosDe(de), m1 = minutosDe(ate);
+  if (m0 != null && m1 == null) { m1 = Math.min(1439, m0 + 59); }      // "às 15h" = das 15:00 às 15:59
+  const res = [];
+  for (const k of chaves) {
+    let rows = readDay(k).filter(r => !r.tool);
+    if (m0 != null) rows = rows.filter(r => { const d = new Date(r.t), mm = d.getHours() * 60 + d.getMinutes(); return mm >= m0 && mm <= m1; });
+    let tr = trechos(rows);
+    if (termos.length) tr = tr.filter(t => { const h = norm(t.programa + ' ' + t.janela); return termos.every(w => h.includes(w)); });
+    tr.forEach(t => res.push({ dia: k, ...t }));
+  }
+  // mais recentes primeiro quando é busca por texto; em ordem do dia quando é por horário
+  if (termos.length) res.sort((a, b) => (b.dia + b.inicio).localeCompare(a.dia + a.inicio));
+  const a = A();
+  return {
+    dias_pesquisados: chaves.length === 1 ? chaves[0] : `${chaves[chaves.length - 1]} a ${chaves[0]}`,
+    periodo: m0 != null ? `${pad(Math.floor(m0 / 60))}:${pad(m0 % 60)}–${pad(Math.floor(m1 / 60))}:${pad(m1 % 60)}` : undefined,
+    encontrados: res.length, trechos: res.slice(0, lim),
+    aviso: a.ligado === false ? 'O diário de atividade está desligado.' : (!res.length ? 'Nada registrado nesse período/busca (o diário guarda só programa e título da janela, por 30 dias).' : undefined),
+  };
 }
 async function atividade_agora() {
   if (!current || Date.now() - current.t > 90000) return { programa: null };
@@ -217,5 +271,5 @@ function onFirstActivity() { for (const r of R()) if (r.ativa && r.quando.tipo =
 function routineForPhrase(text) { const n = norm(text).replace(/[?.!,]/g, ''); return R().find(r => r.ativa && r.quando.tipo === 'comando' && n === norm(r.quando.frase).replace(/[?.!,]/g, '')); }
 async function rotina_por_frase({ texto }) { const r = routineForPhrase(texto); return r ? { rotina: r } : { rotina: null }; }
 
-const TOOLS = { atividade_resumo, atividade_agora, atividade_pausar, atividade_retomar, atividade_config, atividade_apagar, rotinas_analisar, sugestao_vista, rotina_criar, rotinas_listar, rotina_apagar, rotina_ativar, rotina_executar, rotina_por_frase };
-module.exports = { TOOLS, start, stop, noteTool, record, setFire, setDir, analyze, summarize, SAFE, _t: { checkRoutines, onFirstActivity, dayKey } };
+const TOOLS = { atividade_resumo, atividade_buscar, atividade_agora, atividade_pausar, atividade_retomar, atividade_config, atividade_apagar, rotinas_analisar, sugestao_vista, rotina_criar, rotinas_listar, rotina_apagar, rotina_ativar, rotina_executar, rotina_por_frase };
+module.exports = { TOOLS, start, stop, noteTool, record, setFire, setDir, analyze, summarize, SAFE, _t: { checkRoutines, onFirstActivity, dayKey, trechos, resolveDia2 } };

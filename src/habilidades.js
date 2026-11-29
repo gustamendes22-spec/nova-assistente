@@ -1,0 +1,86 @@
+// NOVA — habilidades em arquivo: cada habilidade é um texto simples (.md) numa pasta, escrito por você (ou pela NOVA, a seu pedido).
+// Formato:
+//   # Modo estudo
+//   quando eu disser: modo estudo; hora de estudar
+//   ---
+//   Abre o Notion, toca a playlist "Lofi" no Spotify e me lembra de beber água daqui a 1 hora.
+// Diferente das rotinas (sequência fixa de ações), aqui a IA lê as instruções e decide como cumprir — dá para pedir coisas como
+// "se for depois das 18h, …", "resume meus e-mails e…". As ações perigosas continuam pedindo confirmação como sempre.
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+let electron = null;
+try { electron = require('electron'); if (typeof electron === 'string') electron = null; } catch (_) { electron = null; }
+let DIR = null;
+function dir() {
+  if (!DIR) DIR = path.join(electron && electron.app ? electron.app.getPath('userData') : path.join(os.tmpdir(), 'nova-test'), 'habilidades');
+  try { fs.mkdirSync(DIR, { recursive: true }); } catch (_) {}
+  const leia = path.join(DIR, 'LEIA-ME.txt');
+  if (!fs.existsSync(leia)) try {
+    fs.writeFileSync(leia, [
+      'HABILIDADES DA NOVA',
+      '',
+      'Cada arquivo .md nesta pasta é uma habilidade. Escreva assim:',
+      '',
+      '# Modo estudo',
+      'quando eu disser: modo estudo; hora de estudar',
+      '---',
+      'Abre o Notion, toca a playlist "Lofi" no Spotify e me lembra de beber água daqui a 1 hora.',
+      '',
+      'Depois é só dizer "Nova, modo estudo". Várias frases: separe com ponto e vírgula.',
+      'Você também pode pedir por voz: "Nova, cria uma habilidade chamada modo estudo: quando eu disser ..., faça ...".',
+      'As instruções são lidas pela IA; ações arriscadas continuam pedindo confirmação.',
+    ].join('\r\n'));
+  } catch (_) {}
+  return DIR;
+}
+function setDir(d) { DIR = d; }
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[?.!,;:"“”]+/g, ' ').replace(/\s+/g, ' ').trim();
+const slug = s => norm(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'habilidade';
+
+function ler(arquivo) {
+  const txt = fs.readFileSync(path.join(dir(), arquivo), 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
+  const [cab, ...resto] = txt.split(/\n-{3,}\s*\n/);
+  const nome = ((cab.match(/^#\s*(.+)$/m) || [])[1] || arquivo.replace(/\.md$/i, '')).trim();
+  const fr = (cab.match(/^\s*(?:quando eu (?:disser|falar)|frases?|gatilhos?)\s*:\s*(.+)$/im) || [])[1] || nome;
+  const frases = fr.split(/[;|]/).map(x => x.trim()).filter(Boolean).slice(0, 8);
+  const instrucoes = (resto.join('\n---\n') || cab.replace(/^#.*$/m, '').replace(/^\s*(?:quando eu (?:disser|falar)|frases?|gatilhos?)\s*:.*$/im, '')).trim();
+  return { arquivo, nome, frases, instrucoes: instrucoes.slice(0, 4000) };
+}
+async function habilidades_listar() {
+  let fsx = []; try { fsx = fs.readdirSync(dir()).filter(f => /\.md$/i.test(f)); } catch (_) {}
+  const lista = [];
+  for (const f of fsx) { try { const h = ler(f); if (h.instrucoes) lista.push(h); } catch (_) {} }
+  return { pasta: dir(), habilidades: lista };
+}
+async function habilidade_salvar({ nome, frases, instrucoes } = {}) {
+  nome = String(nome || '').replace(/[\r\n#]/g, ' ').trim().slice(0, 60);
+  instrucoes = String(instrucoes || '').trim().slice(0, 4000);
+  if (!nome) throw new Error('Diga o nome da habilidade.');
+  if (instrucoes.length < 5) throw new Error('Diga o que a habilidade deve fazer.');
+  const fr = (Array.isArray(frases) ? frases : String(frases || nome).split(/[;|]/)).map(x => String(x).replace(/[\r\n]/g, ' ').trim()).filter(Boolean).slice(0, 8);
+  // frase repetida em outra habilidade confundiria qual executar
+  const existentes = (await habilidades_listar()).habilidades;
+  for (const h of existentes) for (const f of h.frases) if (fr.some(x => norm(x) === norm(f))) throw new Error(`A frase "${f}" já é usada pela habilidade "${h.nome}".`);
+  // nunca sobrescreve: se o nome já existe, cria "nome-2.md"
+  let base = slug(nome), arq = base + '.md', i = 2;
+  while (fs.existsSync(path.join(dir(), arq))) arq = `${base}-${i++}.md`;
+  fs.writeFileSync(path.join(dir(), arq), `# ${nome}\r\nquando eu disser: ${fr.join('; ')}\r\n---\r\n${instrucoes.replace(/\r?\n/g, '\r\n')}\r\n`, { flag: 'wx' });
+  return { salva: nome, arquivo: arq, frases: fr, pasta: dir() };
+}
+const acha = async a => { const l = (await habilidades_listar()).habilidades; return l.find(h => h.arquivo === a.arquivo) || l.find(h => norm(h.nome) === norm(a.nome)) || l.find(h => a.nome && norm(h.nome).includes(norm(a.nome))); };
+async function habilidade_apagar(a = {}) {
+  const h = await acha(a); if (!h) throw new Error('Habilidade não encontrada.');
+  const alvo = path.join(dir(), path.basename(h.arquivo));
+  if (!(electron && electron.shell)) throw new Error('Só funciona dentro do app.');
+  await electron.shell.trashItem(alvo);   // vai para a Lixeira (dá para recuperar); só arquivos da pasta de habilidades
+  return { apagada: h.nome, para: 'Lixeira' };
+}
+async function habilidades_pasta() {
+  const d = dir();
+  if (electron && electron.shell) { await electron.shell.openPath(d); return { aberta: d }; }
+  return { pasta: d };
+}
+const TOOLS = { habilidades_listar, habilidade_salvar, habilidade_apagar, habilidades_pasta };
+module.exports = { TOOLS, setDir, _t: { ler, norm } };
