@@ -145,3 +145,7 @@ html.ouro #fx { opacity:.55; }
 html.ouro .brand, html.ouro .clock b, html.ouro .wbig b { text-shadow:0 0 12px rgba(255,170,40,.75) !important; }
 /* núcleo maior no dourado (a esfera holográfica tem mais detalhe) */
 html.ouro canvas#orb { width:min(60vh,560px) !important; height:min(60vh,560px) !important; }
+
+/* modo leve: sem desfoque de fundo (recalculado a cada quadro da animação) e sem animações decorativas em loop */
+html.leve *, html.leve *::before, html.leve *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html.leve #jvRings *, html.leve #jvHandle, html.leve #wbig, html.leve #wbig * { animation-play-state: paused !important; }

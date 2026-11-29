@@ -58,15 +58,17 @@ function createHud() {
   hudWin.on('closed', () => { hudWin = null; clearInterval(hudCursorT); });
   // manda a posição do mouse para o HUD saber quando está sobre um botão (✕ etc.) e capturar o clique.
   // No Windows o repasse de mousemove (forward) para janelas transparentes falha às vezes; isto não depende dele.
-  const { screen } = require('electron'); let ult = '', ocupado = 0, foraDesde = 0;
+  const { screen } = require('electron'); let ult = '', ocupado = 0, foraDesde = 0, ultConf = 0;
   clearInterval(hudCursorT);
   hudCursorT = setInterval(() => {
     if (!hudWin || hudWin.isDestroyed() || !hudWin.isVisible()) return;
     const p = screen.getCursorScreenPoint(), b = hudWin.getBounds();
     const dentro = p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height;
     const k = dentro ? (p.x - b.x) + ',' + (p.y - b.y) : '-1,-1';
-    if (k === ult && !dentro && !hudCapt) return;          // parado dentro: confere de novo (algo pode ter aparecido/sumido sob o mouse)
-    ult = k; hudMain = true;
+    if (k === ult && !dentro && !hudCapt) return;
+    // parado dentro sem capturar: confere de novo só a cada ~250ms (algo pode ter aparecido sob o mouse)
+    if (k === ult && !hudCapt && Date.now() - ultConf < 250) return;
+    ult = k; hudMain = true; ultConf = Date.now();
     if (ocupado) {   // HUD travado: nunca deixa a tela inteira presa capturando o mouse
       if (Date.now() - ocupado > 1500) { ocupado = 0; if (hudCapt) { hudCapt = false; hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
       return;

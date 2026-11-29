@@ -512,9 +512,24 @@ function drawOuro(C, R, hue, ry, rx, lvl){
 let ORB_BK = null, orbLast = 0;
 // anima só com a janela na tela (aberta em segundo plano o navegador não pausa sozinho) e no máximo ~30 quadros/s
 window.novaAnimar = () => !document.hidden && window.__novaVisivel !== false;
+// quadros por segundo conforme o momento: ela falando/ouvindo = fluido; parada = calmo; na bateria ou com
+// outro programa na frente = mais econômico (a ventoinha não dispara à toa). cfg.desempenho: auto | leve | maximo
+let orbBateria = false, orbMexeu = performance.now();
+try { navigator.getBattery && navigator.getBattery().then(b => { const f = () => { orbBateria = !b.charging; }; f(); b.addEventListener('chargingchange', f); }); } catch (_) {}
+['pointermove', 'keydown'].forEach(ev => addEventListener(ev, () => { orbMexeu = performance.now(); }, { passive: true }));
+window.novaOrbFps = () => {
+  const modo = (typeof cfg !== 'undefined' && cfg.desempenho) || 'auto';
+  const ativo = state !== 'idle' || (window.orbFx && (window.orbFx.charge > 0 || window.orbFx.boost > .05));
+  if (modo === 'maximo') return 30;
+  if (modo === 'leve') return ativo ? 15 : 6;
+  if (ativo) return orbBateria ? 20 : 30;
+  const parado = performance.now() - orbMexeu > 90000;
+  if (!document.hasFocus()) return parado ? 6 : 10;
+  return orbBateria ? 10 : parado ? 10 : 15;
+};
 function drawOrb(now = 0){
   requestAnimationFrame(drawOrb);
-  if (!window.novaAnimar() || now - orbLast < 32 || !cv.getClientRects().length) return;
+  if (!window.novaAnimar() || now - orbLast < 1000 / window.novaOrbFps() - 2 || !cv.getClientRects().length) return;
   const dtk = Math.min(4, (now - orbLast) / 16.7) || 1; orbLast = now;
   const W = cv.width, H = cv.height, C = W/2;
   t += 0.016 * dtk;
