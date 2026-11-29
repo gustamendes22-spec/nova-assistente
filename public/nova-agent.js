@@ -172,6 +172,7 @@
         retomar = null;
         sysCall('tarefa_agente_marcar', { id: t.id, status: 'interrompida' }).catch(() => {});
         const etapas = (t.etapas || []).map((e, i) => `${i + 1}. [${e.estado}] ${e.texto}${e.resultado ? ' → ' + e.resultado : ''}`).join('\n');
+        window.__mostrarComo = `${text} — retomando: ${t.objetivo}`;
         return _pi2.call(this, `Retome a tarefa que foi interrompida. Pedido original: "${t.pedido || t.objetivo}". Situação das etapas:\n${etapas}\nAções já executadas: ${(t.acoes || []).slice(-12).map(a => a.ferramenta + (a.ok ? ' ✓' : ' ✗')).join(', ') || 'nenhuma'}.\nConfira o estado atual antes de refazer algo (pode já estar feito), chame planejar_tarefa só com o que falta e continue.`, ...rest);
       }
       if (/^(nao|deixa|esquece|cancela|descarta|agora nao)/.test(n)) { retomar = null; sysCall('tarefa_agente_marcar', { id: t.id, status: 'descartada' }).catch(() => {}); addMsg('Tudo bem, descartei aquela tarefa.', 'bot'); return; }
