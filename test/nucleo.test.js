@@ -600,3 +600,27 @@ test('projeto novo: cria pasta com Git/README, cadastra, e o prompt sai no forma
     await assert.rejects(dev.TOOLS.projeto_github_criar({ pasta: r.pasta }), /já está ligado/);
   } finally { process.env.HOME = velho.HOME; if (velho.G !== undefined) process.env.GIT_CONFIG_GLOBAL = velho.G; }
 });
+
+test('documentos: PDF por página, Word, planilha com totais por coluna, CSV brasileiro', async () => {
+  const docs = require('../src/documentos');
+  const d = path.join(ROOT, 'docs'); fs.mkdirSync(d, { recursive: true });
+  fs.copyFileSync(path.join(__dirname, 'fixtures', 'contrato.pdf'), path.join(d, 'contrato.pdf'));
+  fs.copyFileSync(path.join(__dirname, 'fixtures', 'rel.docx'), path.join(d, 'rel.docx'));
+  const ExcelJS = require('exceljs'); const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Vendas');
+  ws.addRow(['Produto', 'Qtd', 'Valor']); ws.addRow(['A', 2, 10.5]); ws.addRow(['B', 3, 20]); ws.addRow(['C', 1, { formula: 'B4*5', result: 5 }]);
+  await wb.xlsx.writeFile(path.join(d, 'vendas.xlsx'));
+  fs.writeFileSync(path.join(d, 'gastos.csv'), 'Item;Valor\nMercado;250,40\nLuz;1.120,00\n');
+  const pdf = await docs.TOOLS.ler_documento({ caminho: path.join(d, 'contrato.pdf') });
+  assert.equal(pdf.paginas, 2); assert.match(pdf.texto, /R\$ 1\.500,00/); assert.match(pdf.texto, /página 2[\s\S]*multa de 10%/);
+  const p2 = await docs.TOOLS.ler_documento({ caminho: path.join(d, 'contrato.pdf'), pagina_inicio: 2 });
+  assert.equal(p2.lidas, '2-2'); assert.doesNotMatch(p2.texto, /ALUGUEL/);
+  const w = await docs.TOOLS.ler_documento({ caminho: path.join(d, 'rel.docx') });
+  assert.match(w.texto, /Vendas subiram 12%/);
+  const x = await docs.TOOLS.ler_documento({ caminho: path.join(d, 'vendas.xlsx') });
+  const col = x.planilhas[0].colunas_numericas;
+  assert.deepEqual(col.find(c => c.coluna === 'Qtd').soma, 6); assert.equal(col.find(c => c.coluna === 'Valor').soma, 35.5, 'usa o resultado da fórmula');
+  const c = await docs.TOOLS.ler_documento({ caminho: path.join(d, 'gastos.csv') });
+  assert.equal(c.planilhas[0].colunas_numericas[0].soma, 1370.4);
+  await assert.rejects(docs.TOOLS.ler_documento({ caminho: path.join(FORA, 'segredo.txt') }), /liberad|permitid|fora/i);
+  await assert.rejects(docs.TOOLS.ler_documento({ caminho: path.join(d, 'x.doc') }), /Não encontrei/);
+});

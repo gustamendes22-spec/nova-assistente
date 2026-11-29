@@ -472,7 +472,7 @@
           continue;
         }
         logAction(name, args, r);
-        if (r && r.__imagem) { send({ realtimeInput: { video: { mimeType: r.__imagem.mime, data: r.__imagem.data } } }); r = { ...r, __imagem: undefined, imagem: 'A imagem da tela foi enviada no vídeo agora; analise-a.' }; }
+        if (r && r.__imagem) { send({ realtimeInput: { video: { mimeType: r.__imagem.mime, data: r.__imagem.data } } }); r = { ...r, __imagem: undefined, imagem: 'A imagem (tela ou câmera) foi enviada no vídeo agora; analise-a.' }; }
         response = (r && typeof r === 'object' && !Array.isArray(r)) ? r : { resultado: r };
       }
       catch (e) { response = { erro: e.message }; addMsg('⚠ ' + e.message, 'sys'); }
