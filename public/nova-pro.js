@@ -335,7 +335,7 @@
     <label>IA local (Ollama) quando o Gemini estiver sem cota</label>
     <select id="cfgIaLocal"><option value="auto">Usar automaticamente se estiver instalada</option><option value="nunca">Nunca usar</option></select>
     <div id="tgBox" style="margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:12px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-family:Orbitron;font-size:12px;letter-spacing:.15em;color:#2aabee">TELEGRAM</b><span id="tgStatus" style="font-size:12px;color:var(--muted)"></span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-family:Orbitron;font-size:12px;letter-spacing:.15em;color:rgb(var(--c42-171-238))">TELEGRAM</b><span id="tgStatus" style="font-size:12px;color:var(--muted)"></span></div>
       <p class="sub" style="margin:8px 0 0;font-size:12px">Para falar com a NOVA pelo celular: no Telegram, abra o <b>@BotFather</b>, mande <code>/newbot</code>, escolha um nome e copie o <b>token</b>. Cole aqui e clique em Conectar; depois mande para o seu bot o código que vai aparecer.</p>
       <label>Token do bot</label><input id="cfgTgToken" placeholder="123456789:AA…" autocomplete="off">
       <div class="check"><input type="checkbox" id="cfgTgAvisos"><span>Mandar meus avisos para o Telegram quando eu estiver usando por lá</span></div>

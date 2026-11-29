@@ -11,8 +11,8 @@
 
   /* barra de botões escondida: aparece ao levar o mouse até embaixo */
   body.limpa .controls.dock { position:fixed; left:50%; bottom:16px; z-index:30; margin:0; max-width:94vw; padding:9px 12px;
-    background:rgba(3,14,52,.78); border:1px solid var(--hudline); border-radius:16px; backdrop-filter:blur(10px);
-    box-shadow:0 0 26px rgba(111,227,255,.28), inset 0 0 22px rgba(111,227,255,.08);
+    background:rgba(var(--c3-14-52),.78); border:1px solid var(--hudline); border-radius:16px; backdrop-filter:blur(10px);
+    box-shadow:0 0 26px rgba(var(--c111-227-255),.28), inset 0 0 22px rgba(var(--c111-227-255),.08);
     transform:translate(-50%, 160%); opacity:0; pointer-events:none; transition:transform .35s cubic-bezier(.2,.9,.3,1.1), opacity .25s; }
   body.limpa.dock-on .controls.dock { transform:translate(-50%, 0); opacity:1; pointer-events:auto; }
   #jvHandle { display:none; }
@@ -35,7 +35,7 @@
   #jvRings .r3 { animation:jvSpin 24s linear infinite; }
   #jvRings .r4 { animation:jvSpin 90s linear infinite reverse; }
   #jvRings.ativo .r1 { animation-duration:14s; } #jvRings.ativo .r2 { animation-duration:9s; } #jvRings.ativo .r3 { animation-duration:6s; }
-  #jvRings.ativo { filter:drop-shadow(0 0 6px rgba(111,227,255,.9)); }
+  #jvRings.ativo { filter:drop-shadow(0 0 6px rgba(var(--c111-227-255),.9)); }
   #jvRings text { font-family:Orbitron, sans-serif; font-size:9px; letter-spacing:4px; fill:var(--hud); opacity:.75; }
   @keyframes jvSpin { to { transform:rotate(360deg); } }
 
@@ -50,7 +50,7 @@
   /* clima com cara de HUD */
   body.limpa #pWeather { overflow:hidden; }
   body.limpa #pWeather .wbig::after { content:""; position:absolute; left:0; right:0; top:0; height:40%; pointer-events:none;
-    background:linear-gradient(180deg, transparent, rgba(111,227,255,.10), transparent); animation:jvScan 5s ease-in-out infinite; }
+    background:linear-gradient(180deg, transparent, rgba(var(--c111-227-255),.10), transparent); animation:jvScan 5s ease-in-out infinite; }
   @keyframes jvScan { from { transform:translateY(-100%); } to { transform:translateY(260%); } }
 
   /* durante o resumo de abertura os popups dos cantos assumem: esconde o painel do clima e o aviso rápido */
@@ -58,8 +58,8 @@
   body.briefing #pWeather, body.briefing #jvToast { opacity:0 !important; pointer-events:none; }
   /* aviso rápido (no lugar da Central de avisos fixa) */
   #jvToast { position:fixed; top:92px; right:28px; width:min(300px,30vw); z-index:25; padding:12px 14px 12px 16px; display:none;
-    background:rgba(6,24,96,.72); border:1px solid var(--hudline); border-left:3px solid var(--hud); border-radius:10px; backdrop-filter:blur(8px);
-    box-shadow:0 0 22px rgba(111,227,255,.3); color:rgba(230,245,255,.95); font-size:13px; line-height:1.4;
+    background:rgba(var(--c6-24-96),.72); border:1px solid var(--hudline); border-left:3px solid var(--hud); border-radius:10px; backdrop-filter:blur(8px);
+    box-shadow:0 0 22px rgba(var(--c111-227-255),.3); color:rgba(var(--c230-245-255),.95); font-size:13px; line-height:1.4;
     opacity:0; transform:translateX(30px); transition:opacity .35s, transform .35s; cursor:pointer; }
   body.limpa #jvToast { display:block; }
   #jvToast.on { opacity:1; transform:none; }

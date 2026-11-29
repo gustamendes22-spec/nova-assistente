@@ -5,6 +5,7 @@
   if (typeof geminiWithFallback !== 'function') return;
   const PREF = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b'];
   const BAD = /guard|whisper|orpheus|tts|safeguard|embed|vision-preview|compound/i;
+  window.novaDiagIA = (...a) => { try { window.novaDiag && window.novaDiag('ia', a.join(' ').slice(0, 160)); } catch (_) {} };
   const st = { models: null, at: 0, offUntil: 0, warned: 0, lastModel: '', modelOff: {} };
   const has = () => !!(cfg.groqKey && /^gsk_/.test(cfg.groqKey));
   const call = (args) => sysCall('groq_chat', { chave: cfg.groqKey, ...args });
@@ -35,7 +36,29 @@
     return o;
   }
   // o plano grátis do Groq aceita poucos tokens por minuto: manda só as ferramentas que combinam com o pedido
-  const CORE = ['planejar_tarefa', 'etapa_concluida', 'abrir_programa', 'abrir_site', 'pesquisar_web', 'pesquisa_em_segundo_plano', 'spotify_tocar', 'controlar_midia', 'escrever_arquivo_texto', 'mostrar_imagens', 'imagens_navegar', 'analisar_repositorio', 'holograma', 'holograma_controle', 'criar_imagem', 'foto_em_3d', 'modo_trabalho', 'trabalhar_no_projeto', 'ler_emails', 'ler_email', 'ver_whatsapp'];
+  // sempre disponíveis (curto: o plano grátis do Groq aceita ~8 mil tokens por minuto no total do pedido)
+  const CORE = ['planejar_tarefa', 'abrir_programa', 'abrir_site', 'pesquisar_web', 'controlar_midia'];
+  // tira descrições longas dos parâmetros (cada caractere conta no limite por minuto do Groq)
+  function enxuga(x) {
+    if (Array.isArray(x)) return x.map(enxuga);
+    if (!x || typeof x !== 'object') return x;
+    const o = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'description' && typeof v === 'string' ? v.slice(0, 60) : enxuga(v);
+    return o;
+  }
+  // instruções enxutas para o Groq: das regras de ferramentas, só as que falam das ferramentas escolhidas para este pedido
+  function sysCompacto(sys, nomes, limite) {
+    const linhas = String(sys).split('\n'); const out = [];
+    for (const l of linhas) {
+      if (l.length < 400) { out.push(l); continue; }
+      const frases = l.split(/(?<=[.;])\s+(?=[A-ZÁÉÍÓÚ"“(])/);
+      const keep = frases.filter(f => { const ts = f.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g); return ts ? ts.some(t => nomes.has(t)) : f.length < 160; });
+      if (keep.length) out.push(keep.join(' '));
+    }
+    let r = out.join('\n');
+    if (r.length > limite) { const mem = r.indexOf('MEMÓRIAS'); r = mem > 0 ? r.slice(0, Math.max(limite - 1200, mem)).slice(0, limite - 1200) + '\n' + r.slice(mem, mem + 1200) : r.slice(0, limite); }
+    return r;
+  }
+  let compacto = false;
   function pickTools(contents) {
     const lastUser = [...contents].reverse().find(c => c.role === 'user' && (c.parts || []).some(p => p.text));
     const t = norm(((lastUser && lastUser.parts) || []).map(p => p.text || '').join(' ') + ' ' + (window.__agentPlan ? window.__agentPlan.etapas.map(e => e.texto).join(' ') : ''));
@@ -45,16 +68,16 @@
       const nm = norm(d.name.replace(/_/g, ' ')), hay = nm + ' ' + norm(d.description || '');
       let s = 0; for (const w of words) { const st6 = w.slice(0, 6); if (nm.includes(w.slice(0, 5))) s += 3; else if (hay.includes(st6)) s += 1; }
       return { n: d.name, s };
-    }).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, window.__agentPlan ? 11 : 7).map(x => x.n);
-    const names = new Set([...CORE, ...scored, ...used]);
+    }).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, compacto ? 5 : (window.__agentPlan ? 10 : 8)).map(x => x.n);
+    const names = new Set([...(compacto ? CORE.slice(0, 2) : CORE), ...scored, ...used, ...(window.__agentPlan ? ['etapa_concluida'] : [])]);
     return TOOL_DECLS.filter(d => names.has(d.name)).map(d => ({ type: 'function', function: {
-      name: d.name, description: String(d.description || '').slice(0, 160), parameters: sc(d.parameters || { type: 'OBJECT', properties: {} }) } }));
+      name: d.name, description: String(d.description || '').slice(0, compacto ? 90 : 130), parameters: enxuga(sc(d.parameters || { type: 'OBJECT', properties: {} })) } }));
   }
 
   // histórico do Gemini → mensagens OpenAI
-  function toMessages(sys, contents) {
+  function toMessages(sys, contents, maxHist = 14) {
     const isUT = c => c.role === 'user' && (c.parts || []).some(p => p.text);
-    let recent = contents.slice(-14);
+    let recent = contents.slice(-maxHist);
     while (recent.length && !isUT(recent[0])) recent = recent.slice(1);
     // tarefa longa (modo agente): mantém o pedido original + as etapas mais recentes, começando numa chamada de ferramenta
     if (!recent.length || recent.length < 3 && contents.length > 14) {
@@ -81,7 +104,7 @@
             const fr = p.functionResponse;
             let pc = pend.find(x => !x.used && (fr.id ? x.id === fr.id : x.name === fr.name)) || pend.find(x => !x.used && x.name === fr.name);
             if (!pc) continue; pc.used = true;
-            msgs.push({ role: 'tool', tool_call_id: pc.id, content: JSON.stringify(fr.response || {}).slice(0, 2500) });
+            msgs.push({ role: 'tool', tool_call_id: pc.id, content: JSON.stringify(fr.response || {}).slice(0, maxHist < 10 ? 1200 : 2200) });
           } else if (p.text) texts.push(p.text);
           else if (p.inlineData) texts.push('[A captura da tela não está disponível neste modelo; diga ao usuário que para ver a tela precisa do Gemini.]');
         }
@@ -94,16 +117,24 @@
   }
 
   async function groqGenerate(sys, contents, withTools, tries = 0) {
+    if (tries === 0) st.grande = false;
     const model = await pickModel();
     if (!model) throw new Error('Groq HTTP 429: todos os modelos do Groq atingiram o limite grátis por agora.');
     st.lastModel = model; window.__iaAtual = 'Groq · ' + model.replace(/^.*\//, '');
-    const corpo = { model, messages: toMessages(sys, contents), temperature: withTools ? 0.4 : 0.8, max_tokens: 1500 };
-    if (withTools && typeof TOOL_DECLS !== 'undefined') { corpo.tools = pickTools(contents); corpo.tool_choice = 'auto'; }
+    compacto = tries > 0 && st.grande;
+    const tools = withTools && typeof TOOL_DECLS !== 'undefined' ? pickTools(contents) : null;
+    const nomes = new Set((tools || []).map(t => t.function.name));
+    const corpo = { model, messages: toMessages(sysCompacto(sys, nomes, compacto ? 3500 : 6000), contents, compacto ? 6 : 14), temperature: withTools ? 0.4 : 0.8, max_tokens: compacto ? 700 : 1024 };
+    if (tools) { corpo.tools = tools; corpo.tool_choice = 'auto'; }
+    window.novaDiagIA && window.novaDiagIA('groq', model, JSON.stringify(corpo).length);
     if (/gpt-oss/.test(model)) corpo.reasoning_effort = 'low';
     let j;
     try { j = await call({ corpo }); }
     catch (e) {
       // o limite do Groq é por modelo: se um estourou, tenta o próximo
+      window.novaDiagIA && window.novaDiagIA('groq-erro', model, e.message);
+      // pedido grande demais para o limite por minuto: tenta de novo mais enxuto (mesmo modelo), depois troca de modelo
+      if (/HTTP 413|too large|tokens per minute|TPM/i.test(e.message) && !/per day|TPD/i.test(e.message) && !st.grande && tries < 3) { st.grande = true; return groqGenerate(sys, contents, withTools, tries + 1); }
       if (/HTTP 429|HTTP 413|rate limit|too large/i.test(e.message) && !cfg.groqModelo && tries < 3) {
         st.modelOff[model] = Date.now() + (/per day|TPD|RPD|daily/i.test(e.message) ? 3600e3 : 60e3);
         return groqGenerate(sys, contents, withTools, tries + 1);
@@ -138,15 +169,19 @@
   const hasImage = contents => (contents || []).some(c => (c.parts || []).some(p => p.inlineData));
   const quotaErr = e => e && (e.status === 429 || /quota|exceeded|resource.?exhausted/i.test(e.message || ''));
   st.geminiOffUntil = 0;
+  // a partir da 2.15: o Groq é a IA principal do chat (o Live continua no Gemini); muda uma vez, depois vale o que ele escolher
+  if (!cfg.groqPrincipalV215) { cfg.groqPrincipalV215 = true; cfg.iaPrincipal = 'groq'; try { saveCfg(); } catch (_) {} }
   const _g = geminiWithFallback;
   geminiWithFallback = async function (sys, contents, withTools) {
     const groqOk = has() && Date.now() > st.offUntil && !hasImage(contents);   // o Groq não enxerga imagens (ver a tela fica com o Gemini)
     // sem cota no Gemini há pouco: nem tenta de novo, vai direto no Groq
     const geminiOff = Date.now() < st.geminiOffUntil;
-    if (groqOk && (cfg.iaPrincipal === 'groq' || !cfg.key || geminiOff)) {
+    if (groqOk && ((cfg.iaPrincipal || 'groq') === 'groq' || !cfg.key || geminiOff)) {
+      let eg;
       try { return await groqGenerate(sys, contents, withTools); }
-      catch (e) { noteErr(e); if (!cfg.key) throw e; }
-      return _g(sys, contents, withTools);
+      catch (e) { eg = e; noteErr(e); if (!cfg.key) throw e; }
+      try { return await _g(sys, contents, withTools); }
+      catch (e2) { if (quotaErr(e2)) st.geminiOffUntil = Date.now() + 15 * 60e3; throw new Error(`Groq: ${String(eg.message).replace(/^Groq:?\s*/, '').slice(0, 140)} · Gemini: ${quotaErr(e2) ? 'sem cota' : String(e2.message).slice(0, 100)}`); }
     }
     try { return await _g(sys, contents, withTools); }
     catch (e) {
@@ -156,7 +191,7 @@
         const r = await groqGenerate(sys, contents, withTools);
         if (Date.now() - st.warned > 10 * 60e3) { st.warned = Date.now(); addMsg(`⚡ O Gemini está ${/quota|cota|exceeded/i.test(e.message) ? 'sem cota' : 'ocupado ou sem cota'}; usando o Groq (${st.lastModel}).`, 'sys'); }
         return r;
-      } catch (e2) { noteErr(e2); throw e; }
+      } catch (e2) { noteErr(e2); throw new Error(`Gemini: ${quotaErr(e) ? 'sem cota' : String(e.message).slice(0, 100)} · Groq: ${String(e2.message).replace(/^Groq:?\s*/, '').slice(0, 140)}`); }
     }
   };
 
@@ -164,18 +199,18 @@
   const box = document.createElement('div');
   box.innerHTML = `
     <div style="margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:12px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-family:Orbitron;font-size:12px;letter-spacing:.15em;color:#f55036">GROQ · SEGUNDA IA</b><span id="groqStatus" style="font-size:12px;color:var(--muted)"></span></div>
-      <p class="sub" style="margin:8px 0 0;font-size:12px">Grátis e muito rápida. Entra sozinha quando o Gemini estiver ocupado ou sem cota. Crie a chave em <b>console.groq.com/keys</b> (login com Google) e cole aqui.</p>
+      <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-family:Orbitron;font-size:12px;letter-spacing:.15em;color:#f55036">GROQ · IA PRINCIPAL</b><span id="groqStatus" style="font-size:12px;color:var(--muted)"></span></div>
+      <p class="sub" style="margin:8px 0 0;font-size:12px">Grátis e muito rápida: responde no chat normal; o Gemini fica de reserva e com o modo ao vivo e o “ver a tela”. Crie a chave em <b>console.groq.com/keys</b> (login com Google) e cole aqui.</p>
       <label>Chave do Groq</label><input id="cfgGroqKey" type="password" placeholder="gsk_…" autocomplete="off">
       <label>IA principal</label>
-      <select id="cfgIaPrincipal"><option value="gemini">Gemini (Groq de reserva) — recomendado</option><option value="groq">Groq (Gemini de reserva) — respostas mais rápidas</option></select>
+      <select id="cfgIaPrincipal"><option value="groq">Groq (Gemini de reserva) — recomendado</option><option value="gemini">Gemini (Groq de reserva)</option></select>
       <div class="check"><input type="checkbox" id="cfgInternoGroq"><span>Usar o Groq nas tarefas internas (pesquisas, memória) para poupar a cota do Gemini</span></div>
       <div class="row" style="margin-top:10px"><button type="button" id="groqTest">Testar Groq</button></div>
     </div>`;
   const anchor = $('claudeBox') || $('cfgMusicApp');
   if (anchor) anchor.parentNode.insertBefore(box, anchor);
   $('btnSettings').addEventListener('click', () => {
-    $('cfgGroqKey').value = cfg.groqKey || ''; $('cfgIaPrincipal').value = cfg.iaPrincipal || 'gemini'; $('cfgInternoGroq').checked = cfg.internoGroq !== false;
+    $('cfgGroqKey').value = cfg.groqKey || ''; $('cfgIaPrincipal').value = cfg.iaPrincipal || 'groq'; $('cfgInternoGroq').checked = cfg.internoGroq !== false;
     $('groqStatus').textContent = has() ? (st.lastModel ? 'ligado · ' + st.lastModel : 'chave salva') : 'não configurado';
   });
   $('groqTest').onclick = async () => {

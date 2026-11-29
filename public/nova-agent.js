@@ -186,7 +186,7 @@
   const css = document.createElement('style');
   css.textContent = `.msg.agentPlan{min-width:min(420px,90%)} .apHead{font-weight:700;letter-spacing:.04em;margin-bottom:2px}
   .apObj{opacity:.75;font-size:.9em;margin-bottom:6px} .apStep{display:flex;gap:8px;align-items:flex-start;font-size:.92em;padding:2px 0;opacity:.75}
-  .apStep.rodando{opacity:1;color:#7be7ff} .apStep.ok{opacity:.9} .apStep.ok .apIc{color:#3dffa8} .apStep.erro .apIc{color:#ff5470}
+  .apStep.rodando{opacity:1;color:rgb(var(--c123-231-255))} .apStep.ok{opacity:.9} .apStep.ok .apIc{color:#3dffa8} .apStep.erro .apIc{color:#ff5470}
   .apStep.rodando .apIc{display:inline-block;animation:apSpin 1s linear infinite} @keyframes apSpin{to{transform:rotate(360deg)}}
   .apIc{width:1em;flex:none;text-align:center;font-weight:700} .apStop{margin-top:8px;font-size:12px;padding:4px 10px;border-radius:8px;border:1px solid rgba(255,84,112,.5);background:transparent;color:#ff8da0;cursor:pointer}`;
   document.head.appendChild(css);

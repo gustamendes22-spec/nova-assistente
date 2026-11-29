@@ -6,6 +6,9 @@
   const $ = id => document.getElementById(id);
   const DEF = { ouvirSempre: true, liveChamado: true, liveSilencio: 25, popups: true, imagensPesquisa: true, personalidade: 'padrao', soExecutar: false, despertar: true, despertarMusica: 'curtidas', despertarPlaylist: '', aguaLembrete: true, aguaMeta: 8, visual: 'orbe', corRobo: '#38d6ff' };
   for (const k in DEF) if (cfg[k] === undefined) cfg[k] = DEF[k];
+  // tema: preto e dourado (padrão) ou azul; vale para esta janela, os painéis flutuantes e a barrinha do topo
+  window.novaAplicarTema = () => { const t = cfg.tema || 'ouro'; document.documentElement.classList.toggle('ouro', t === 'ouro'); try { localStorage.setItem('nova.tema', t); } catch (_) {} };
+  window.novaAplicarTema();
   const store = { get: k => { try { return JSON.parse(localStorage.getItem('nova.' + k)); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem('nova.' + k, JSON.stringify(v)); } catch (_) {} } };
   const todayStr = () => new Date().toLocaleDateString('sv');
 
@@ -417,7 +420,7 @@
       legenda: ($('caption') && !$('caption').classList.contains('fade') ? $('caption').textContent : '').slice(-160),
       ouvido: heardEl ? heardEl.textContent.slice(-140) : '',
       timers: timers.filter(t => t.el.isConnected).map(t => ({ rotulo: t.label, fim: t.end })),
-      bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, cor: cfg.corRobo, personalidade: cfg.personalidade,
+      tema: cfg.tema || 'ouro', bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, cor: cfg.corRobo, personalidade: cfg.personalidade,
     };
     const j = JSON.stringify(est);
     if (j === lastPub && Date.now() - lastPubT < 2500) return;
@@ -463,6 +466,8 @@
     <div class="check"><input type="checkbox" id="cfgPopups"><span>Mostrar popups do que a NOVA está fazendo (na tela, por cima de tudo)</span></div>
     <div class="check"><input type="checkbox" id="cfgImgPesq"><span>Mostrar imagens quando ela pesquisar algo</span></div>
     <div class="check"><input type="checkbox" id="cfgAbertura"><span>Resumo ao abrir: popups nos cantos com clima, novidades da cidade, notícias do mundo e seu dia; ela lê um por um e fecha</span></div>
+    <label>Tema</label>
+    <select id="cfgTema"><option value="ouro">Preto e dourado (Jarvis)</option><option value="azul">Azul</option></select>
     <div class="check"><input type="checkbox" id="cfgLimpa"><span>Tela limpa estilo Jarvis (só núcleo, hora e clima; os botões aparecem ao levar o mouse até embaixo)</span></div>
     <div class="check"><input type="checkbox" id="cfgSoExec"><span>Modo só executar (faz sem conversar, responde só “Feito”)</span></div>
     <label>Visual da tela principal</label>
@@ -480,7 +485,7 @@
   const anchor = $('claudeBox') || $('cfgMusicApp');
   if (anchor) anchor.parentNode.insertBefore(box, anchor);
   function fill() {
-    $('cfgPers').value = cfg.personalidade; $('cfgOuvirSempre').checked = cfg.ouvirSempre !== false; $('cfgLiveChamado').checked = cfg.liveChamado !== false; $('cfgLiveFiltro').value = window.novaFiltroNivel ? window.novaFiltroNivel() : 'normal'; $('cfgPopups').checked = cfg.popups !== false; $('cfgImgPesq').checked = cfg.imagensPesquisa !== false; $('cfgLimpa').checked = cfg.telaLimpa !== false; $('cfgAbertura').checked = cfg.aberturaResumo !== false; $('cfgSoExec').checked = !!cfg.soExecutar; $('cfgVisual').value = cfg.visual; $('cfgCorRobo').value = cfg.corRobo;
+    $('cfgPers').value = cfg.personalidade; $('cfgOuvirSempre').checked = cfg.ouvirSempre !== false; $('cfgLiveChamado').checked = cfg.liveChamado !== false; $('cfgLiveFiltro').value = window.novaFiltroNivel ? window.novaFiltroNivel() : 'normal'; $('cfgPopups').checked = cfg.popups !== false; $('cfgImgPesq').checked = cfg.imagensPesquisa !== false; $('cfgLimpa').checked = cfg.telaLimpa !== false; $('cfgTema').value = cfg.tema || 'ouro'; $('cfgAbertura').checked = cfg.aberturaResumo !== false; $('cfgSoExec').checked = !!cfg.soExecutar; $('cfgVisual').value = cfg.visual; $('cfgCorRobo').value = cfg.corRobo;
     if ($('cfgEntalhe')) $('cfgEntalhe').checked = cfg.entalhe !== false;
     $('cfgDespertar').checked = cfg.despertar !== false; $('cfgDespMusica').value = cfg.despertarMusica; $('cfgDespPlaylist').value = cfg.despertarPlaylist || '';
     $('cfgDespPlaylist').style.display = cfg.despertarMusica === 'playlist' ? '' : 'none';
@@ -489,7 +494,7 @@
   $('cfgDespMusica').onchange = () => { $('cfgDespPlaylist').style.display = $('cfgDespMusica').value === 'playlist' ? '' : 'none'; };
   $('btnSettings').addEventListener('click', fill);
   $('cfgSave').addEventListener('click', () => {
-    cfg.personalidade = $('cfgPers').value; cfg.ouvirSempre = $('cfgOuvirSempre').checked; cfg.liveChamado = $('cfgLiveChamado').checked; cfg.liveFiltro = $('cfgLiveFiltro').value; cfg.popups = $('cfgPopups').checked; cfg.imagensPesquisa = $('cfgImgPesq').checked; cfg.telaLimpa = $('cfgLimpa').checked; cfg.aberturaResumo = $('cfgAbertura').checked; window.novaTelaLimpa && window.novaTelaLimpa(); setTimeout(autoListen, 300); cfg.soExecutar = $('cfgSoExec').checked; cfg.visual = $('cfgVisual').value; cfg.corRobo = $('cfgCorRobo').value;
+    cfg.personalidade = $('cfgPers').value; cfg.ouvirSempre = $('cfgOuvirSempre').checked; cfg.liveChamado = $('cfgLiveChamado').checked; cfg.liveFiltro = $('cfgLiveFiltro').value; cfg.popups = $('cfgPopups').checked; cfg.imagensPesquisa = $('cfgImgPesq').checked; cfg.telaLimpa = $('cfgLimpa').checked; cfg.tema = $('cfgTema').value; window.novaAplicarTema && window.novaAplicarTema(); cfg.aberturaResumo = $('cfgAbertura').checked; window.novaTelaLimpa && window.novaTelaLimpa(); setTimeout(autoListen, 300); cfg.soExecutar = $('cfgSoExec').checked; cfg.visual = $('cfgVisual').value; cfg.corRobo = $('cfgCorRobo').value;
     if ($('cfgEntalhe')) { const on = $('cfgEntalhe').checked; if (on !== (cfg.entalhe !== false)) sysCall('entalhe_mostrar', { mostrar: on }).catch(() => {}); cfg.entalhe = on; }
     cfg.despertar = $('cfgDespertar').checked; cfg.despertarMusica = $('cfgDespMusica').value; cfg.despertarPlaylist = $('cfgDespPlaylist').value.trim();
     cfg.aguaLembrete = $('cfgAgua').checked; cfg.aguaMeta = Math.max(1, Math.min(20, +$('cfgAguaMeta').value || 8));

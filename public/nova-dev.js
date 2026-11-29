@@ -73,13 +73,13 @@
 
   /* ---------- painel: tarefas, projetos e registro de ações ---------- */
   const css = document.createElement('style');
-  css.textContent = `#novaPainel{position:fixed;inset:6% 8%;z-index:60;display:none;flex-direction:column;background:rgba(3,12,30,.96);border:1px solid rgba(111,227,255,.35);border-radius:16px;box-shadow:0 0 40px rgba(56,214,255,.25);color:#e8f6ff;font-family:'Segoe UI',system-ui,sans-serif}
-  #novaPainel.on{display:flex} #novaPainel header{display:flex;gap:8px;align-items:center;padding:14px 18px;border-bottom:1px solid rgba(111,227,255,.2)}
-  #novaPainel header b{letter-spacing:.2em;font-size:12px;color:#7be7ff;margin-right:auto} #novaPainel .tb{background:transparent;border:1px solid rgba(111,227,255,.35);color:#cfefff;border-radius:8px;padding:5px 12px;cursor:pointer;font-size:12px}
-  #novaPainel .tb.on{background:rgba(56,214,255,.18);border-color:#7be7ff} #novaPainel main{overflow:auto;padding:12px 18px;flex:1;font-size:13px}
-  .np-it{border:1px solid rgba(111,227,255,.15);border-radius:10px;padding:10px 12px;margin-bottom:8px} .np-it h4{margin:0 0 4px;font-size:14px} .np-it small{opacity:.65}
-  .np-st{display:inline-block;font-size:10px;letter-spacing:.12em;padding:2px 7px;border-radius:6px;margin-left:6px;border:1px solid currentColor} .np-ok{color:#3dffa8} .np-run{color:#7be7ff} .np-bad{color:#ff5470} .np-mid{color:#ffcf5a}
-  .np-et{opacity:.85;margin:2px 0 0 4px} .np-row{display:flex;gap:10px;font-family:Consolas,monospace;font-size:12px;padding:3px 0;border-bottom:1px solid rgba(111,227,255,.07)}`;
+  css.textContent = `#novaPainel{position:fixed;inset:6% 8%;z-index:60;display:none;flex-direction:column;background:rgba(var(--c3-12-30),.96);border:1px solid rgba(var(--c111-227-255),.35);border-radius:16px;box-shadow:0 0 40px rgba(var(--c56-214-255),.25);color:rgb(var(--c232-246-255));font-family:'Segoe UI',system-ui,sans-serif}
+  #novaPainel.on{display:flex} #novaPainel header{display:flex;gap:8px;align-items:center;padding:14px 18px;border-bottom:1px solid rgba(var(--c111-227-255),.2)}
+  #novaPainel header b{letter-spacing:.2em;font-size:12px;color:rgb(var(--c123-231-255));margin-right:auto} #novaPainel .tb{background:transparent;border:1px solid rgba(var(--c111-227-255),.35);color:rgb(var(--c207-239-255));border-radius:8px;padding:5px 12px;cursor:pointer;font-size:12px}
+  #novaPainel .tb.on{background:rgba(var(--c56-214-255),.18);border-color:rgb(var(--c123-231-255))} #novaPainel main{overflow:auto;padding:12px 18px;flex:1;font-size:13px}
+  .np-it{border:1px solid rgba(var(--c111-227-255),.15);border-radius:10px;padding:10px 12px;margin-bottom:8px} .np-it h4{margin:0 0 4px;font-size:14px} .np-it small{opacity:.65}
+  .np-st{display:inline-block;font-size:10px;letter-spacing:.12em;padding:2px 7px;border-radius:6px;margin-left:6px;border:1px solid currentColor} .np-ok{color:#3dffa8} .np-run{color:rgb(var(--c123-231-255))} .np-bad{color:#ff5470} .np-mid{color:#ffcf5a}
+  .np-et{opacity:.85;margin:2px 0 0 4px} .np-row{display:flex;gap:10px;font-family:Consolas,monospace;font-size:12px;padding:3px 0;border-bottom:1px solid rgba(var(--c111-227-255),.07)}`;
   document.head.appendChild(css);
   const pn = document.createElement('div'); pn.id = 'novaPainel';
   pn.innerHTML = `<header><b>◈ CENTRAL DA NOVA</b><button class="tb" data-t="tarefas">🧭 Tarefas</button><button class="tb" data-t="projetos">🗂 Projetos</button><button class="tb" data-t="acoes">📜 Registro de ações</button><button class="tb" data-t="agentes">🤖 Agentes</button><button class="tb" id="npClose">✕</button></header><main id="npMain"></main>`;

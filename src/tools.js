@@ -599,7 +599,79 @@ async function verificar_atualizacoes() {
   return { versao_atual: hooks.version, verificando: !!hooks.checkUpdates, aviso: hooks.checkUpdates ? 'Se houver versão nova, ela baixa sozinha e pergunta se pode reiniciar.' : 'Atualização automática só funciona na versão instalada.' };
 }
 
+/* ---------------- organizar uma pasta (ex.: Downloads) por tipo de arquivo ----------------
+   Prévia primeiro (simular), depois move de uma vez. Só mexe nos ARQUIVOS soltos da pasta (subpastas ficam onde estão),
+   nunca sobrescreve (se já existir, vira "nome (2).ext"), pula downloads em andamento e arquivos recém-alterados,
+   e guarda um registro para desfazer. */
+const CATEGORIAS = [
+  ['Imagens', /\.(jpe?g|png|gif|webp|bmp|svg|heic|heif|tiff?|ico|avif|raw|cr2|nef)$/i],
+  ['Vídeos', /\.(mp4|mkv|avi|mov|wmv|webm|flv|m4v|3gp|mpe?g)$/i],
+  ['Músicas', /\.(mp3|wav|flac|m4a|aac|ogg|wma|opus|mid)$/i],
+  ['PDFs', /\.pdf$/i],
+  ['Documentos', /\.(docx?|odt|rtf|txt|md|pages|epub)$/i],
+  ['Planilhas', /\.(xlsx?|xlsm|ods|csv|numbers)$/i],
+  ['Apresentações', /\.(pptx?|odp|key)$/i],
+  ['Compactados', /\.(zip|rar|7z|tar|gz|tgz|bz2|xz|iso)$/i],
+  ['Instaladores', /\.(exe|msi|msix|appx|bat|cmd|apk|dmg|pkg|deb|rpm)$/i],
+  ['Código', /\.(js|ts|py|java|c|cpp|cs|php|html?|css|json|xml|ya?ml|sql|sh|ps1|ipynb)$/i],
+  ['Fontes', /\.(ttf|otf|woff2?)$/i],
+  ['Torrents', /\.torrent$/i],
+];
+const EM_ANDAMENTO = /\.(crdownload|part|partial|download|tmp|opdownload)$/i;
+const catDe = nome => (CATEGORIAS.find(([, rx]) => rx.test(nome)) || ['Outros'])[0];
+function livre(dst) {
+  if (!fs.existsSync(dst)) return dst;
+  const ext = path.extname(dst), base = dst.slice(0, dst.length - ext.length);
+  for (let i = 2; i < 1000; i++) { const c = `${base} (${i})${ext}`; if (!fs.existsSync(c)) return c; }
+  throw new Error('Nomes demais repetidos: ' + dst);
+}
+const desfazerFile = () => path.join(configFile ? path.dirname(configFile) : os.tmpdir(), 'organizar-desfazer.json');
+async function organizar_pasta({ pasta = 'downloads', simular = true, por = 'tipo' } = {}) {
+  const dir = safe(pasta);
+  const st = await fsp.stat(dir).catch(() => null); if (!st || !st.isDirectory()) throw new Error('Pasta não encontrada: ' + dir);
+  const ents = await fsp.readdir(dir, { withFileTypes: true });
+  const plano = [], pulados = []; const agora = Date.now();
+  for (const e of ents) {
+    if (!e.isFile()) continue;
+    const nome = e.name, src = path.join(dir, nome);
+    if (/^(desktop\.ini|thumbs\.db)$/i.test(nome) || nome.startsWith('~$') || nome.startsWith('.')) continue;
+    if (EM_ANDAMENTO.test(nome)) { pulados.push({ nome, motivo: 'download em andamento' }); continue; }
+    const s2 = await fsp.stat(src).catch(() => null); if (!s2) continue;
+    if (agora - s2.mtimeMs < 2 * 60e3) { pulados.push({ nome, motivo: 'alterado agora há pouco' }); continue; }
+    const grupo = por === 'data' ? `${new Date(s2.mtimeMs).getFullYear()}-${String(new Date(s2.mtimeMs).getMonth() + 1).padStart(2, '0')}` : catDe(nome);
+    plano.push({ nome, grupo, tamanho: s2.size, src });
+  }
+  const resumo = {}; for (const x of plano) { resumo[x.grupo] = resumo[x.grupo] || { arquivos: 0, bytes: 0, exemplos: [] }; resumo[x.grupo].arquivos++; resumo[x.grupo].bytes += x.tamanho; if (resumo[x.grupo].exemplos.length < 3) resumo[x.grupo].exemplos.push(x.nome); }
+  const grupos = Object.entries(resumo).sort((a, b) => b[1].arquivos - a[1].arquivos).map(([g, v]) => ({ pasta: g, arquivos: v.arquivos, tamanho: human(v.bytes), exemplos: v.exemplos }));
+  if (simular) return { pasta: dir, simulacao: true, total: plano.length, grupos, pulados: pulados.slice(0, 20), subpastas_intocadas: ents.filter(e => e.isDirectory()).length };
+  if (!plano.length) return { pasta: dir, movidos: 0, grupos: [], aviso: 'Nada para organizar: não há arquivos soltos nessa pasta.' };
+  const feitos = [], erros = [];
+  for (const x of plano.slice(0, 5000)) {
+    try {
+      const destDir = path.join(dir, x.grupo); await fsp.mkdir(destDir, { recursive: true });
+      const dst = livre(path.join(destDir, x.nome));
+      await fsp.rename(x.src, dst); feitos.push({ de: x.src, para: dst });
+    } catch (e) { erros.push({ nome: x.nome, erro: e.code === 'EBUSY' || e.code === 'EPERM' ? 'em uso por outro programa' : e.message }); }
+  }
+  try { await fsp.writeFile(desfazerFile(), JSON.stringify({ quando: new Date().toISOString(), pasta: dir, itens: feitos })); } catch (_) {}
+  return { pasta: dir, movidos: feitos.length, grupos, erros: erros.slice(0, 20), total_erros: erros.length, pode_desfazer: true };
+}
+// desfaz a última organização (devolve cada arquivo para onde estava, sem sobrescrever nada)
+async function desfazer_organizacao() {
+  let reg; try { reg = JSON.parse(await fsp.readFile(desfazerFile(), 'utf8')); } catch (_) { throw new Error('Não há organização recente para desfazer.'); }
+  let voltaram = 0; const erros = [];
+  for (const it of (reg.itens || []).reverse()) {
+    try { const para = safe(it.para), de = safe(it.de); if (!fs.existsSync(para)) continue; if (fs.existsSync(de)) { erros.push({ nome: path.basename(de), erro: 'já existe outro arquivo com esse nome' }); continue; } await fsp.rename(para, de); voltaram++; }
+    catch (e) { erros.push({ nome: path.basename(it.de || ''), erro: e.message }); }
+  }
+  // tira as pastas que ficaram vazias
+  for (const g of new Set((reg.itens || []).map(x => path.dirname(x.para)))) { try { if (!(await fsp.readdir(g)).length) await fsp.rmdir(g); } catch (_) {} }
+  await fsp.rm(desfazerFile(), { force: true });
+  return { pasta: reg.pasta, voltaram, erros: erros.slice(0, 20) };
+}
+
 const TOOLS = {
+  organizar_pasta, desfazer_organizacao,
   listar_pasta, buscar_arquivos, abrir, mostrar_no_explorador, criar_pasta, mover, copiar, mover_varios, renomear,
   enviar_para_lixeira, ler_arquivo_texto, escrever_arquivo_texto, listar_programas, abrir_programa, abrir_site, info_sistema,
   criar_pdf, procurar_programa_instalavel, instalar_programa, desinstalar_programa, status_instalacoes,

@@ -277,7 +277,7 @@ async function hud_popup(p) {
   hooks.hudShow && hooks.hudShow();
   return { id: it.id };
 }
-async function ui_hud() { return { itens: hudQ.splice(0) }; }
+async function ui_hud() { return { itens: hudQ.splice(0), tema: ui.tema || 'ouro' }; }
 async function ui_hud_mouse({ capturar }) { hooks.hudMouse && hooks.hudMouse(!!capturar); return { ok: true }; }
 
 const decEnt = s => String(s || '').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');

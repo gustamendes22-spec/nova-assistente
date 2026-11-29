@@ -22,13 +22,13 @@
   const css = document.createElement('style');
   css.textContent = `
   .lock{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;
-    background:radial-gradient(ellipse at 50% 35%,#0b2147 0%,#020814 65%)}
+    background:radial-gradient(ellipse at 50% 35%,rgb(var(--c11-33-71)) 0%,rgb(var(--c2-8-20)) 65%)}
   .lock.on{display:flex}
   .lockcard{text-align:center;width:min(440px,92vw)}
   .lockbrand{font-family:Orbitron;letter-spacing:.45em;color:var(--cyan2);font-size:22px;margin-bottom:6px}
   .locksub{font-size:12px;letter-spacing:.2em;color:var(--muted);margin-bottom:26px}
   .facering{position:relative;width:260px;height:260px;margin:0 auto;border-radius:50%;overflow:hidden;
-    border:2px solid rgba(56,214,255,.6);box-shadow:0 0 40px rgba(56,214,255,.35),inset 0 0 30px rgba(56,214,255,.2);background:#000}
+    border:2px solid rgba(var(--c56-214-255),.6);box-shadow:0 0 40px rgba(var(--c56-214-255),.35),inset 0 0 30px rgba(var(--c56-214-255),.2);background:#000}
   .facering video,.facering canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
   .facering::after{content:"";position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--cyan),transparent);
     box-shadow:0 0 14px var(--cyan);animation:scan 2s linear infinite}
@@ -38,9 +38,9 @@
   .lockrow{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
   .lockpw{display:none;gap:8px;justify-content:center;margin-top:14px}
   .lockpw.on{display:flex}
-  .lockpw input,.sec input,.sec textarea{background:rgba(2,8,20,.7);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font:inherit;font-size:14px;outline:none}
+  .lockpw input,.sec input,.sec textarea{background:rgba(var(--c2-8-20),.7);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font:inherit;font-size:14px;outline:none}
   .lockpw input{width:220px}
-  .sec .face-mini{position:relative;width:160px;height:160px;border-radius:50%;overflow:hidden;margin:12px auto;border:2px solid rgba(56,214,255,.5);background:#000;display:none}
+  .sec .face-mini{position:relative;width:160px;height:160px;border-radius:50%;overflow:hidden;margin:12px auto;border:2px solid rgba(var(--c56-214-255),.5);background:#000;display:none}
   .sec .face-mini.on{display:block}
   .sec .face-mini video,.sec .face-mini canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
   .sec .stat{font-size:13px;color:var(--muted);margin-top:6px;min-height:18px;text-align:center}

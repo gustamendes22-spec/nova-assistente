@@ -3,16 +3,18 @@
 <head>
 <meta charset="utf-8">
 <title>NOVA · entalhe</title>
+<link rel="stylesheet" href="tema.css">
+<script>try{if((localStorage.getItem("nova.tema")||"ouro")==="ouro")document.documentElement.classList.add("ouro")}catch(_){document.documentElement.classList.add("ouro")}</script>
 <style>
-  :root { --c:#38d6ff; --bg:#05080c; --line:rgba(56,214,255,.22); --muted:#8aa3b5; }
-  html,body { margin:0; height:100%; background:transparent; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; color:#e8f6ff; user-select:none; }
+  :root { --c:rgb(var(--c56-214-255)); --bg:rgb(var(--c5-8-12)); --line:rgba(var(--c56-214-255),.22); --muted:#8aa3b5; }
+  html,body { margin:0; height:100%; background:transparent; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; color:rgb(var(--c232-246-255)); user-select:none; }
   #pill { position:absolute; left:50%; top:0; transform:translateX(-50%); width:330px; height:52px; background:var(--bg); border:1px solid var(--line); border-top:none;
     border-radius:0 0 26px 26px; display:flex; align-items:center; gap:10px; padding:0 14px 0 8px; box-sizing:border-box; box-shadow:0 6px 24px rgba(0,0,0,.5);
     transition:width .25s, height .25s, border-radius .25s; overflow:hidden; }
   #pill canvas#mini { width:46px; height:46px; flex:none; }
   #pillTxt { flex:1; min-width:0; font-size:13px; line-height:1.25; }
   #pillTxt b { display:block; font-size:11px; letter-spacing:.18em; color:var(--c); font-weight:600; }
-  #pillTxt span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#cfe9f7; }
+  #pillTxt span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:rgb(var(--c207-233-247)); }
   #pillTime { font-size:15px; font-variant-numeric:tabular-nums; color:#fff; flex:none; }
   body.big #pill { width:710px; height:462px; border-radius:0 0 30px 30px; align-items:flex-start; padding:0; }
   body.big #pill > .small { display:none; }
@@ -23,11 +25,11 @@
   .top .who { flex:1; min-width:0; }
   .who .nm { font-size:12px; letter-spacing:.25em; color:var(--c); }
   .who .st { font-size:12px; color:var(--muted); margin-top:2px; }
-  .who .cap { font-size:14px; margin-top:6px; max-height:40px; overflow:hidden; color:#e8f6ff; }
+  .who .cap { font-size:14px; margin-top:6px; max-height:40px; overflow:hidden; color:rgb(var(--c232-246-255)); }
   .btns { display:flex; flex-direction:column; gap:6px; }
-  button { background:rgba(56,214,255,.08); color:#e8f6ff; border:1px solid var(--line); border-radius:10px; padding:7px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
-  button:hover { background:rgba(56,214,255,.2); }
-  button.main { background:var(--c); color:#021018; border-color:var(--c); font-weight:600; }
+  button { background:rgba(var(--c56-214-255),.08); color:rgb(var(--c232-246-255)); border:1px solid var(--line); border-radius:10px; padding:7px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
+  button:hover { background:rgba(var(--c56-214-255),.2); }
+  button.main { background:var(--c); color:rgb(var(--c2-16-24)); border-color:var(--c); font-weight:600; }
   .grid { flex:1; display:grid; grid-template-columns:1.1fr 1fr 1fr; grid-template-rows:1fr 1fr; gap:10px; min-height:0; }
   .card { background:rgba(255,255,255,.035); border:1px solid rgba(255,255,255,.07); border-radius:14px; padding:10px 12px; overflow:hidden; display:flex; flex-direction:column; min-height:0; }
   .card h4 { margin:0 0 6px; font-size:10.5px; letter-spacing:.18em; color:var(--muted); font-weight:600; }
@@ -47,7 +49,7 @@
   .water { display:flex; gap:3px; margin:6px 0; flex-wrap:wrap; }
   .water i { width:12px; height:16px; border-radius:2px 2px 5px 5px; border:1px solid var(--c); opacity:.35; }
   .water i.on { background:var(--c); opacity:1; }
-  .news a { color:#e8f6ff; text-decoration:none; font-size:12.5px; display:block; padding:3px 0; border-bottom:1px solid rgba(255,255,255,.05); }
+  .news a { color:rgb(var(--c232-246-255)); text-decoration:none; font-size:12.5px; display:block; padding:3px 0; border-bottom:1px solid rgba(255,255,255,.05); }
   .news a:hover { color:var(--c); }
   .off { position:absolute; inset:auto 0 10px; text-align:center; font-size:12px; color:var(--muted); }
 </style>
@@ -107,6 +109,7 @@ document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => sys('contro
 /* ---- estado publicado pela NOVA ---- */
 async function pollState() {
   try { S = await sys('ui_estado'); } catch (_) { S = { cerebro_ativo: false }; }
+  if (S.tema) { document.documentElement.classList.toggle('ouro', S.tema === 'ouro'); try { localStorage.setItem('nova.tema', S.tema); } catch (_) {} }
   const on = S.cerebro_ativo;
   const ex = on ? (S.expr || 'repouso') : (Date.now() - waking < 30000 ? 'pensando' : 'dormindo');
   mini.set(ex); face.set(ex); mini.level(S.nivel || 0); face.level(S.nivel || 0);

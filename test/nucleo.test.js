@@ -406,3 +406,28 @@ test('modo trabalho automático: escolhe a logo certa e não traz de volta o que
   await dev.TOOLS.projeto_cadastrar({ url: 'fulano/autoachado' });
   assert.ok((await dev.TOOLS.projeto_listar()).projetos.some(x => x.nome === 'autoachado'), 'cadastrar de novo traz de volta');
 });
+
+test('organizar pasta: prévia, move por tipo sem sobrescrever, pula downloads em andamento e desfaz', async () => {
+  const dir = path.join(ROOT, 'baixados');
+  fs.mkdirSync(path.join(dir, 'Imagens'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'minha-subpasta'), { recursive: true });
+  const velho = new Date(Date.now() - 3600e3);
+  for (const f of ['foto.jpg', 'nota.pdf', 'setup.exe', 'planilha.xlsx', 'misterio.xyz', 'filme.crdownload']) { fs.writeFileSync(path.join(dir, f), f); fs.utimesSync(path.join(dir, f), velho, velho); }
+  fs.writeFileSync(path.join(dir, 'Imagens', 'foto.jpg'), 'já existia');
+  fs.writeFileSync(path.join(dir, 'novo.png'), 'agora');   // recém-alterado: fica
+  const p = await tools.TOOLS.organizar_pasta({ pasta: dir, simular: true });
+  assert.equal(p.total, 5);
+  assert.deepEqual(p.grupos.map(g => g.pasta).sort(), ['Imagens', 'Instaladores', 'Outros', 'PDFs', 'Planilhas']);
+  assert.ok(fs.existsSync(path.join(dir, 'foto.jpg')), 'prévia não mexe em nada');
+  const r = await tools.TOOLS.organizar_pasta({ pasta: dir, simular: false });
+  assert.equal(r.movidos, 5);
+  assert.equal(fs.readFileSync(path.join(dir, 'Imagens', 'foto.jpg'), 'utf8'), 'já existia', 'não sobrescreve');
+  assert.ok(fs.existsSync(path.join(dir, 'Imagens', 'foto (2).jpg')));
+  assert.ok(fs.existsSync(path.join(dir, 'filme.crdownload')) && fs.existsSync(path.join(dir, 'novo.png')) && fs.existsSync(path.join(dir, 'minha-subpasta')));
+  const d = await tools.TOOLS.desfazer_organizacao();
+  assert.equal(d.voltaram, 5);
+  for (const f of ['foto.jpg', 'nota.pdf', 'setup.exe', 'planilha.xlsx', 'misterio.xyz']) assert.ok(fs.existsSync(path.join(dir, f)), f);
+  assert.ok(!fs.existsSync(path.join(dir, 'PDFs')), 'pasta vazia removida');
+  assert.ok(fs.existsSync(path.join(dir, 'Imagens', 'foto.jpg')), 'o que já existia continua');
+  await assert.rejects(tools.TOOLS.organizar_pasta({ pasta: path.join(FORA, 'x') }));
+});
