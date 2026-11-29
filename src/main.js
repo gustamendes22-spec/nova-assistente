@@ -58,7 +58,7 @@ function createHud() {
   hudWin.on('closed', () => { hudWin = null; clearInterval(hudCursorT); });
   // manda a posição do mouse para o HUD saber quando está sobre um botão (✕ etc.) e capturar o clique.
   // No Windows o repasse de mousemove (forward) para janelas transparentes falha às vezes; isto não depende dele.
-  const { screen } = require('electron'); let ult = '', ocupado = 0, foraDesde = 0, ultConf = 0;
+  const { screen } = require('electron'); let ult = '', ocupado = 0, foraDesde = 0, ultConf = 0, hudVazio = false;
   clearInterval(hudCursorT);
   hudCursorT = setInterval(() => {
     if (!hudWin || hudWin.isDestroyed() || !hudWin.isVisible()) return;
@@ -68,15 +68,17 @@ function createHud() {
     if (k === ult && !dentro && !hudCapt) return;
     // parado dentro sem capturar: confere de novo só a cada ~250ms (algo pode ter aparecido sob o mouse)
     if (k === ult && !hudCapt && Date.now() - ultConf < 250) return;
+    if (hudVazio && !hudCapt && Date.now() - ultConf < 300) return;   // sem painel na tela: confere bem menos
     ult = k; hudMain = true; ultConf = Date.now();
     if (ocupado) {   // HUD travado: nunca deixa a tela inteira presa capturando o mouse
       if (Date.now() - ocupado > 1500) { ocupado = 0; if (hudCapt) { hudCapt = false; hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
       return;
     }
     ocupado = Date.now();
-    hudWin.webContents.executeJavaScript(`window.__cursor ? window.__cursor(${k}) : null`, false).then(on => {
+    hudWin.webContents.executeJavaScript(`window.__cursor ? window.__cursor(${k}) : null`, false).then(r => {
       ocupado = 0;
-      if (typeof on !== 'boolean' || !hudWin || hudWin.isDestroyed()) return;
+      if (typeof r !== 'number' || !hudWin || hudWin.isDestroyed()) return;
+      hudVazio = r === -1; const on = r === 1;
       // só volta a deixar o clique passar depois de ~150ms fora do painel (não troca no meio de um clique)
       if (on) foraDesde = 0; else if (hudCapt) { if (!foraDesde) foraDesde = Date.now(); if (Date.now() - foraDesde < 150) return; }
       if (on === hudCapt) return;

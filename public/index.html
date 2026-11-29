@@ -535,10 +535,11 @@ window.novaOrbFps = () => {
   const modo = (typeof cfg !== 'undefined' && cfg.desempenho) || 'auto';
   const ativo = state !== 'idle' || (window.orbFx && (window.orbFx.charge > 0 || window.orbFx.boost > .05));
   if (modo === 'maximo') return 30;
+  // parada e com você em outro programa: congela (0 = não desenha) até voltar para a tela dela ou chamar "Nova"
+  if (!ativo && !document.hasFocus()) return 0;
   if (modo === 'leve') return ativo ? 15 : 6;
   if (ativo) return orbBateria ? 20 : 30;
   const parado = performance.now() - orbMexeu > 90000;
-  if (!document.hasFocus()) return parado ? 6 : 10;
   return orbBateria ? 10 : parado ? 10 : 15;
 };
 // sem ninguém mexendo (ou com outro programa na frente), as animações decorativas em CSS param:
@@ -547,7 +548,9 @@ setInterval(() => { const q = !document.hasFocus() || (state === 'idle' && perfo
   document.documentElement.classList.toggle('quieto', q); }, 1000);
 function drawOrb(now = 0){
   requestAnimationFrame(drawOrb);
-  if (!window.novaAnimar() || now - orbLast < 1000 / window.novaOrbFps() - 2 || !cv.getClientRects().length) return;
+  const fpsAlvo = window.novaOrbFps();
+  if (!fpsAlvo) { orbLast = now; return; }   // congelado: ao voltar, continua de onde parou (sem pulo)
+  if (!window.novaAnimar() || now - orbLast < 1000 / fpsAlvo - 2 || !cv.getClientRects().length) return;
   const dtReal = Math.min(.5, Math.max(0, (now - orbLast) / 1000));
   const dtk = Math.min(10, (now - orbLast) / 16.7) || 1; orbLast = now;   // até 10: em poucos quadros/s o movimento continua na velocidade real
   const W = ORB_LOG, H = ORB_LOG, C = W/2, esc = cv.width / ORB_LOG;
