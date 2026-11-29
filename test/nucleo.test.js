@@ -450,7 +450,7 @@ test('oficina: rascunho do pedido, prompt, commit local e desfazer (arquivos nov
   // repositório com uma alteração do usuário ainda não salva e um arquivo solto antigo
   const repoDir = path.join(ROOT, 'oficina-repo'); fs.mkdirSync(repoDir, { recursive: true });
   const g = (...a) => require('child_process').execFileSync('git', a, { cwd: repoDir, stdio: 'pipe' }).toString();
-  g('init', '-q'); fs.writeFileSync(path.join(repoDir, 'app.js'), 'v1\n'); g('add', '.'); g('-c', 'user.email=a@b', '-c', 'user.name=t', 'commit', '-qm', 'inicial');
+  g('init', '-q'); g('config', 'user.email', 'teste@nova'); g('config', 'user.name', 'Teste'); fs.writeFileSync(path.join(repoDir, 'app.js'), 'v1\n'); g('add', '.'); g('-c', 'user.email=a@b', '-c', 'user.name=t', 'commit', '-qm', 'inicial');
   fs.writeFileSync(path.join(repoDir, 'app.js'), 'v1 + mudança do usuário\n');
   fs.writeFileSync(path.join(repoDir, 'anotacoes.txt'), 'meu arquivo solto');
   const ponto = await dev.TOOLS.git_ponto_recuperacao({ pasta: repoDir, descricao: 'antes do Claude Code' });

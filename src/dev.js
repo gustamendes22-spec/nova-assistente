@@ -736,7 +736,11 @@ async function git_commit_local({ pasta, mensagem }) {
   if (!st) return { commit: false, aviso: 'Não há alterações para salvar.' };
   const msg = String(mensagem || '').trim().slice(0, 200) || 'Alterações feitas com a NOVA';
   const a = await git(r, ['add', '-A']); if (a.code !== 0) throw new Error('git add falhou: ' + cut(a.err, 300));
-  const c = await git(r, ['commit', '-m', msg]); if (c.code !== 0) throw new Error('git commit falhou: ' + cut(c.err || c.out, 400));
+  const c = await git(r, ['commit', '-m', msg]);
+  if (c.code !== 0) {
+    if (/identity unknown|tell me who you are|user\.email/i.test(c.err + c.out)) throw new Error('O Git deste PC ainda não sabe seu nome e e-mail (precisa uma vez só). Num terminal: git config --global user.name "Seu Nome" e git config --global user.email "seu@email.com" — depois aprove de novo. As alterações continuam lá.');
+    throw new Error('git commit falhou: ' + cut(c.err || c.out, 400));
+  }
   const sha = (await git(r, ['rev-parse', '--short', 'HEAD'])).out.trim();
   return { commit: true, sha, arquivos: st.split('\n').length, mensagem: msg, aviso: 'Salvo só no PC. Para enviar ao GitHub, peça para publicar.' };
 }
