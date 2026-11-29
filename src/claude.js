@@ -88,18 +88,25 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
     `Teste o que for possível. No final, escreva uma linha começando com "RESUMO:" em português do Brasil, com no máximo 2 frases ` +
     `dizendo o que foi feito e como o usuário testa. Depois, se houver decisões técnicas importantes, escreva linhas começando com "DECISAO:" (no máximo 3).`;
 
-  const args = ['-p', '--output-format', 'json', '--permission-mode', modo === 'auto' ? 'auto' : 'acceptEdits'];
+  // stream-json: um evento por linha (cada leitura/edição aparece na hora); o último é o resultado, igual ao json
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', modo === 'auto' ? 'auto' : 'acceptEdits'];
   if (modo === 'editar_e_testar') args.push('--allowedTools', TEST_TOOLS);
   if (prev) args.push('--resume', prev);
   if (modelo()) args.push('--model', modelo());
 
   const child = spawnClaude(exe, args, { cwd: dir });
 
-  const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, ponto, gitRaiz, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev };
+  let soltosAntes = null; try { if (gitRaiz) soltosAntes = (await require('./dev').TOOLS.git_soltos({ pasta: gitRaiz })).arquivos; } catch (_) {}
+  const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, ponto, gitRaiz, soltosAntes, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev };
   jobs.unshift(job); if (jobs.length > 20) jobs.pop();
   job.child = child;
-  let out = '', err = '';
-  child.stdout.on('data', d => { out += d; if (out.length > 4e6) out = out.slice(-4e6); });
+  let out = '', err = '', resto = '';
+  job.passos = []; job.arquivos = []; job.ultimaAcao = 'começando'; job.textoParcial = '';
+  child.stdout.on('data', d => {
+    out += d; if (out.length > 4e6) out = out.slice(-4e6);
+    resto += d; const linhas = resto.split(/\r?\n/); resto = linhas.pop();
+    for (const l of linhas) { if (!l.trim()) continue; let ev; try { ev = JSON.parse(l); } catch (_) { continue; } andamento(job, ev); }
+  });
   child.stderr.on('data', d => { err += d; if (err.length > 1e5) err = err.slice(-1e5); });
   child.stdin.on('error', () => {});
   child.stdin.end(prompt);
@@ -114,6 +121,22 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
   return { iniciado: true, id: job.id, projeto, pasta: dir, modo, ponto_recuperacao: ponto || (gitRaiz ? undefined : 'sem Git: não há como desfazer automaticamente'), aviso: 'O Claude Code está trabalhando em segundo plano. Eu aviso quando terminar.' };
 }
 
+// eventos do stream-json → o que o Claude está fazendo agora (para o painel ao vivo)
+const ROTULO = { Read: 'lendo', Edit: 'editando', MultiEdit: 'editando', Write: 'criando', Bash: 'rodando', Grep: 'procurando', Glob: 'procurando arquivos', LS: 'listando', TodoWrite: 'planejando', WebSearch: 'pesquisando', WebFetch: 'lendo página', Task: 'delegando' };
+function andamento(job, ev) {
+  if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
+    for (const c of ev.message.content) {
+      if (c.type === 'text' && c.text) job.textoParcial = String(c.text).slice(-400);
+      if (c.type !== 'tool_use') continue;
+      const inp = c.input || {}, alvo = inp.file_path || inp.path || inp.pattern || inp.command || inp.query || inp.url || '';
+      const curto = String(alvo).replace(/\\/g, '/').split('/').slice(-2).join('/').slice(0, 90);
+      const passo = { acao: ROTULO[c.name] || c.name, alvo: curto, t: Date.now() };
+      job.passos.push(passo); if (job.passos.length > 40) job.passos.shift();
+      job.ultimaAcao = `${passo.acao} ${curto}`.trim();
+      if (/^(Edit|MultiEdit|Write)$/.test(c.name) && curto && !job.arquivos.includes(curto)) job.arquivos.push(curto);
+    }
+  }
+}
 function kill(child) {
   if (IS_WIN) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
   else child.kill('SIGTERM');
@@ -149,7 +172,8 @@ async function finish(job, j, errMsg, code) {
 }
 
 async function claude_status({ id } = {}) {
-  const pub = j => ({ id: j.id, projeto: j.projeto, status: j.status, tarefa: j.tarefa, inicio: j.inicio, fim: j.fim, resumo: j.resumo, erro: j.erro, custo_estimado_usd: j.custo_usd, ponto_recuperacao: j.ponto, alteracoes: j.alteracoes,
+  const pub = j => ({ id: j.id, projeto: j.projeto, pasta: j.pasta, status: j.status, tarefa: j.tarefa, inicio: j.inicio, fim: j.fim, resumo: j.resumo, erro: j.erro, custo_estimado_usd: j.custo_usd,
+    agora: j.ultimaAcao, passos: (j.passos || []).slice(-10), arquivos_editados: j.arquivos || [], soltos_antes: j.soltosAntes || undefined, ponto: j.ponto, ponto_recuperacao: j.ponto, alteracoes: j.alteracoes,
     ...(id ? { resposta_completa: j.resposta_completa } : {}) });
   if (id) { const j = jobs.find(x => x.id === id); if (!j) throw new Error('Tarefa não encontrada.'); return pub(j); }
   return { claude_instalado: !!(await findClaude()), claude_caminho: await findClaude(), tarefas: jobs.slice(0, 8).map(pub) };
@@ -245,4 +269,4 @@ async function claude_login() {
 }
 
 const TOOLS = { claude_programar, claude_status, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao, claude_login };
-module.exports = { TOOLS, findClaude, _t: { sessaoId, claudeEnv, erroAmigavel } };
+module.exports = { TOOLS, findClaude, _t: { sessaoId, claudeEnv, erroAmigavel, andamento } };

@@ -686,6 +686,82 @@ async function repositorio_ler({ url, pasta } = {}) {
   }
 }
 
-const TOOLS = { repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, projeto_descobrir, projeto_atualizar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
+/* ---------------- oficina (modo trabalho): rascunho do pedido, aprovar e desfazer ---------------- */
+// rascunho do que vai ser pedido ao Claude Code, por projeto; vai sendo preenchido enquanto o usuário conversa com a NOVA
+const RASC_CAMPOS = ['objetivo', 'contexto', 'mudancas', 'arquivos', 'criterios', 'restricoes', 'duvidas'];
+function rascFile() { return path.join(path.dirname(regFile()), 'rascunhos.json'); }
+function lerRasc() { try { return JSON.parse(fs.readFileSync(rascFile(), 'utf8')) || {}; } catch (_) { return {}; } }
+function gravarRasc(r) { try { fs.mkdirSync(path.dirname(rascFile()), { recursive: true }); fs.writeFileSync(rascFile(), JSON.stringify(r, null, 1)); } catch (_) {} }
+const lista = v => (Array.isArray(v) ? v : String(v || '').split(/\n|;\s*/)).map(x => String(x).replace(/^[-•*\d.)\s]+/, '').trim()).filter(Boolean).map(x => x.slice(0, 300));
+async function rascunho_ver({ projeto = 'geral' } = {}) {
+  const r = lerRasc()[String(projeto).toLowerCase()];
+  return r || { projeto, vazio: true };
+}
+// mesclar: listas somam itens novos (sem repetir); "remover" tira itens; texto substitui
+async function rascunho_atualizar({ projeto = 'geral', remover = {}, substituir = false, ...campos } = {}) {
+  const all = lerRasc(), k = String(projeto).toLowerCase();
+  const r = substituir ? { projeto } : (all[k] || { projeto });
+  for (const c of RASC_CAMPOS) {
+    if (campos[c] === undefined) continue;
+    if (c === 'objetivo' || c === 'contexto') { r[c] = String(campos[c] || '').trim().slice(0, 1500); continue; }
+    const novos = lista(campos[c]), atuais = r[c] || [];
+    r[c] = [...atuais, ...novos.filter(n => !atuais.some(a => a.toLowerCase() === n.toLowerCase()))].slice(0, 25);
+  }
+  for (const c of Object.keys(remover || {})) if (Array.isArray(r[c])) { const tira = lista(remover[c]).map(x => x.toLowerCase()); r[c] = r[c].filter(x => !tira.some(t => x.toLowerCase().includes(t))); }
+  r.atualizado = new Date().toISOString(); delete r.vazio;
+  all[k] = r; gravarRasc(all);
+  return r;
+}
+async function rascunho_limpar({ projeto = 'geral', guardar_como_enviado = false } = {}) {
+  const all = lerRasc(), k = String(projeto).toLowerCase(); const r = all[k];
+  if (r && guardar_como_enviado) { (all.__enviados ||= []).unshift({ ...r, enviado: new Date().toISOString() }); all.__enviados = all.__enviados.slice(0, 30); }
+  delete all[k]; gravarRasc(all); return { limpo: true };
+}
+// prompt final para o Claude Code a partir do rascunho
+function promptDoRascunho(r, extra) {
+  const sec = (t, v) => v && (Array.isArray(v) ? v.length : String(v).trim()) ? `\n## ${t}\n${Array.isArray(v) ? v.map(x => '- ' + x).join('\n') : v}\n` : '';
+  return `# Objetivo\n${r.objetivo || '(veja os itens abaixo)'}\n` + sec('Contexto', r.contexto) + sec('O que mudar', r.mudancas) + sec('Arquivos que provavelmente envolvem', r.arquivos) +
+    sec('Pronto quando', r.criterios) + sec('Restrições (respeite)', r.restricoes) + sec('Dúvidas em aberto (decida pelo mais simples e explique no resumo)', r.duvidas) + (extra ? `\n## Ajuste pedido agora\n${extra}\n` : '');
+}
+async function rascunho_prompt({ projeto = 'geral', ajuste } = {}) {
+  const r = lerRasc()[String(projeto).toLowerCase()];
+  if (!r && !ajuste) throw new Error('O rascunho está vazio: conversem sobre o que fazer primeiro.');
+  if (r && !r.objetivo && !(r.mudancas || []).length && !ajuste) throw new Error('O rascunho ainda não tem objetivo nem mudanças.');
+  return { prompt: promptDoRascunho(r || {}, ajuste), rascunho: r || null };
+}
+// aprovar: commit LOCAL de tudo que mudou (não envia ao GitHub)
+async function git_commit_local({ pasta, mensagem }) {
+  const r = await repo(pasta);
+  const st = (await git(r, ['status', '--porcelain'])).out.trim();
+  if (!st) return { commit: false, aviso: 'Não há alterações para salvar.' };
+  const msg = String(mensagem || '').trim().slice(0, 200) || 'Alterações feitas com a NOVA';
+  const a = await git(r, ['add', '-A']); if (a.code !== 0) throw new Error('git add falhou: ' + cut(a.err, 300));
+  const c = await git(r, ['commit', '-m', msg]); if (c.code !== 0) throw new Error('git commit falhou: ' + cut(c.err || c.out, 400));
+  const sha = (await git(r, ['rev-parse', '--short', 'HEAD'])).out.trim();
+  return { commit: true, sha, arquivos: st.split('\n').length, mensagem: msg, aviso: 'Salvo só no PC. Para enviar ao GitHub, peça para publicar.' };
+}
+// desfazer: volta os arquivos ao ponto de recuperação. Antes guarda o estado atual (dá para desfazer o desfazer);
+// arquivos NOVOS criados depois do ponto vão para a Lixeira (nunca apaga direto); arquivos soltos que já existiam ficam.
+async function git_voltar_ponto({ pasta, ponto, novos_desde }) {
+  const r = await repo(pasta);
+  const ref = `refs/nova/pontos/${String(ponto || '').replace(/[^\w-]/g, '')}`;
+  const alvo = (await git(r, ['rev-parse', '--verify', ref])).out.trim();
+  if (!alvo) throw new Error('Não achei esse ponto de recuperação.');
+  const seguranca = await git_ponto_recuperacao({ pasta: r, descricao: 'antes de desfazer (para voltar se precisar)' });
+  const ehStash = (await git(r, ['rev-parse', '--verify', '--quiet', alvo + '^2'])).code === 0;
+  const base = ehStash ? (await git(r, ['rev-parse', alvo + '^1'])).out.trim() : alvo;
+  // arquivos soltos criados depois do ponto
+  const soltosAgora = (await git(r, ['ls-files', '--others', '--exclude-standard'])).out.split('\n').filter(Boolean);
+  const antes = new Set(Array.isArray(novos_desde) ? novos_desde : []);
+  const paraLixeira = Array.isArray(novos_desde) ? soltosAgora.filter(f => !antes.has(f)) : [];
+  const rs = await git(r, ['reset', '--hard', base]); if (rs.code !== 0) throw new Error('Não consegui voltar: ' + cut(rs.err, 300));
+  if (ehStash) { const ap = await git(r, ['stash', 'apply', alvo]); if (ap.code !== 0) throw new Error('Voltei o código, mas não consegui reaplicar suas alterações de antes: ' + cut(ap.err || ap.out, 300) + ` (elas estão guardadas no ponto ${ponto})`); }
+  let lixeira = 0;
+  for (const f of paraLixeira.slice(0, 300)) { try { await tools.TOOLS.enviar_para_lixeira({ caminho: path.join(r, f) }); lixeira++; } catch (_) {} }
+  return { voltou: true, ponto, arquivos_novos_para_lixeira: lixeira, ponto_antes_de_desfazer: seguranca.ponto, aviso: `Se quiser o estado de antes de desfazer, ele ficou guardado no ponto ${seguranca.ponto}.` };
+}
+async function git_soltos({ pasta }) { const r = await repo(pasta); return { arquivos: (await git(r, ['ls-files', '--others', '--exclude-standard'])).out.split('\n').filter(Boolean) }; }
+
+const TOOLS = { rascunho_ver, rascunho_atualizar, rascunho_limpar, rascunho_prompt, git_commit_local, git_voltar_ponto, git_soltos, repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, projeto_descobrir, projeto_atualizar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
   terminal_executar, projeto_testar, dev_agentes };
-module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl, escolherArquivos, arvoreResumo, melhorLogo } };
+module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl, escolherArquivos, arvoreResumo, melhorLogo, promptDoRascunho } };

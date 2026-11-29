@@ -431,3 +431,54 @@ test('organizar pasta: prévia, move por tipo sem sobrescrever, pula downloads e
   assert.ok(fs.existsSync(path.join(dir, 'Imagens', 'foto.jpg')), 'o que já existia continua');
   await assert.rejects(tools.TOOLS.organizar_pasta({ pasta: path.join(FORA, 'x') }));
 });
+
+test('oficina: rascunho do pedido, prompt, commit local e desfazer (arquivos novos para a lixeira, alterações antigas preservadas)', async () => {
+  // rascunho
+  await dev.TOOLS.rascunho_limpar({ projeto: 'Loja' });
+  await dev.TOOLS.rascunho_atualizar({ projeto: 'Loja', objetivo: 'Criar tela de relatório de vendas', mudancas: ['tela nova /relatorios', 'filtro por mês'] });
+  let r = await dev.TOOLS.rascunho_atualizar({ projeto: 'loja', mudancas: ['- filtro por mês', 'exportar CSV'], criterios: 'mostra o total do mês; exporta CSV' });
+  assert.deepEqual(r.mudancas, ['tela nova /relatorios', 'filtro por mês', 'exportar CSV'], 'soma sem repetir');
+  assert.deepEqual(r.criterios, ['mostra o total do mês', 'exporta CSV']);
+  r = await dev.TOOLS.rascunho_atualizar({ projeto: 'Loja', remover: { mudancas: ['exportar'] } });
+  assert.deepEqual(r.mudancas, ['tela nova /relatorios', 'filtro por mês']);
+  const p = await dev.TOOLS.rascunho_prompt({ projeto: 'Loja' });
+  assert.match(p.prompt, /# Objetivo\nCriar tela de relatório de vendas/); assert.match(p.prompt, /## Pronto quando\n- mostra o total do mês/);
+  await assert.rejects(dev.TOOLS.rascunho_prompt({ projeto: 'vazio' }), /vazio/);
+  await dev.TOOLS.rascunho_limpar({ projeto: 'Loja', guardar_como_enviado: true });
+  assert.equal((await dev.TOOLS.rascunho_ver({ projeto: 'Loja' })).vazio, true);
+
+  // repositório com uma alteração do usuário ainda não salva e um arquivo solto antigo
+  const repoDir = path.join(ROOT, 'oficina-repo'); fs.mkdirSync(repoDir, { recursive: true });
+  const g = (...a) => require('child_process').execFileSync('git', a, { cwd: repoDir, stdio: 'pipe' }).toString();
+  g('init', '-q'); fs.writeFileSync(path.join(repoDir, 'app.js'), 'v1\n'); g('add', '.'); g('-c', 'user.email=a@b', '-c', 'user.name=t', 'commit', '-qm', 'inicial');
+  fs.writeFileSync(path.join(repoDir, 'app.js'), 'v1 + mudança do usuário\n');
+  fs.writeFileSync(path.join(repoDir, 'anotacoes.txt'), 'meu arquivo solto');
+  const ponto = await dev.TOOLS.git_ponto_recuperacao({ pasta: repoDir, descricao: 'antes do Claude Code' });
+  const antes = (await dev.TOOLS.git_soltos({ pasta: repoDir })).arquivos;
+  // "Claude" mexe: altera app.js e cria um arquivo novo
+  fs.writeFileSync(path.join(repoDir, 'app.js'), 'v2 do Claude\n'); fs.writeFileSync(path.join(repoDir, 'novo.js'), 'criado pelo Claude');
+  const lixeira = []; const _t = tools.TOOLS.enviar_para_lixeira;
+  tools.TOOLS.enviar_para_lixeira = async ({ caminho }) => { lixeira.push(path.basename(caminho)); fs.renameSync(caminho, caminho + '.lixeira'); return {}; };
+  try {
+    const v = await dev.TOOLS.git_voltar_ponto({ pasta: repoDir, ponto: ponto.ponto, novos_desde: antes });
+    assert.equal(v.voltou, true);
+    assert.equal(fs.readFileSync(path.join(repoDir, 'app.js'), 'utf8'), 'v1 + mudança do usuário\n', 'volta com a alteração do usuário');
+    assert.deepEqual(lixeira, ['novo.js'], 'só o arquivo novo vai para a lixeira');
+    assert.ok(fs.existsSync(path.join(repoDir, 'anotacoes.txt')), 'arquivo solto antigo fica');
+    assert.ok(v.ponto_antes_de_desfazer, 'dá para desfazer o desfazer');
+  } finally { tools.TOOLS.enviar_para_lixeira = _t; }
+  // aprovar = commit local
+  fs.writeFileSync(path.join(repoDir, 'app.js'), 'v3\n');
+  const c = await dev.TOOLS.git_commit_local({ pasta: repoDir, mensagem: 'Tela de relatório' });
+  assert.equal(c.commit, true); assert.match(g('log', '-1', '--format=%s'), /Tela de relatório/);
+  assert.equal((await dev.TOOLS.git_commit_local({ pasta: repoDir })).commit, false);
+});
+
+test('claude: andamento ao vivo a partir do stream-json', () => {
+  const c = require('../src/claude');
+  assert.ok(c._t && c._t.andamento, 'expõe andamento para teste');
+  const job = { passos: [], arquivos: [] };
+  c._t.andamento(job, { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'C:\\proj\\src\\app.js' } }] } });
+  c._t.andamento(job, { type: 'assistant', message: { content: [{ type: 'text', text: 'Vou editar' }, { type: 'tool_use', name: 'Edit', input: { file_path: 'C:\\proj\\src\\app.js' } }] } });
+  assert.equal(job.ultimaAcao, 'editando src/app.js'); assert.deepEqual(job.arquivos, ['src/app.js']); assert.equal(job.passos.length, 2);
+});

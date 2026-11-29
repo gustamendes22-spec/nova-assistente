@@ -519,9 +519,17 @@
       if (sc.turnComplete) liveTurnDone();
     }
     if (m.toolCall && m.toolCall.functionCalls) handleToolCalls(m.toolCall.functionCalls);
-    if (m.goAway) { addMsg('Renovando a conexão ao vivo…', 'sys'); reconnect(); }
+    if (m.sessionResumptionUpdate) { const u = m.sessionResumptionUpdate; if (u.resumable && u.newHandle) { Live.retomada = { h: u.newHandle, t: Date.now() }; try { localStorage.setItem('nova.liveRetomada', JSON.stringify(Live.retomada)); } catch (_) {} } }
+    if (m.goAway) { window.novaDiag && window.novaDiag('live-goaway', JSON.stringify(m.goAway)); if (!retomadaValida()) addMsg('Renovando a conexão ao vivo…', 'sys'); reconnect(); }
   }
   window.novaLiveReconectar = () => { if (!Live.on) return; const old = Live.ws; if (old) { old.onclose = null; old.onmessage = null; try { old.close(); } catch (_) {} } cleanupAudio(); Live.reconnects = 0; setTimeout(() => { if (Live.on) liveStart(); }, 600); };
+  // usa o handle se for recente: até 2 h (limite do Google) dentro da mesma conversa; numa conversa nova (depois de dormir) só até 20 min
+  function retomadaValida() {
+    if (!Live.retomada) { try { Live.retomada = JSON.parse(localStorage.getItem('nova.liveRetomada') || 'null'); } catch (_) {} }
+    const r = Live.retomada; if (!r || !r.h) return false;
+    const idade = Date.now() - r.t; return Live.reconnects > 0 ? idade < 115 * 60e3 : idade < 20 * 60e3;
+  }
+  window.novaLiveEsquecer = () => { Live.retomada = null; try { localStorage.removeItem('nova.liveRetomada'); } catch (_) {} };
   function reconnect() {
     if (!Live.on) return;
     try { Live.ws && Live.ws.close(); } catch (_) {}
@@ -532,7 +540,7 @@
     if (window.NovaLocked) return;
     if (continuous) $('btnContinuous').click();
     speechSynthesis.cancel();
-    Live.on = true; Live.pendingHello = Live.reconnects === 0;
+    Live.on = true; Live.pendingHello = Live.reconnects === 0 && !retomadaValida();
     $('btnLive').textContent = '⚡ Live: on'; $('btnLive').classList.add('live-on');
     setState('thinking', 'Conectando ao vivo');
     const model = await liveModelName();
@@ -546,6 +554,8 @@
       ...(filtroNivel() === 'forte' && !Live.semProativo ? { proactivity: { proactiveAudio: true } } : {}),   // ignora conversa que não é com ela
       ...(filtroNivel() !== 'desligado' && !Live.semVadCfg ? { realtimeInputConfig: { automaticActivityDetection: filtroNivel() === 'forte' ? { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', prefixPaddingMs: 300, silenceDurationMs: 700 } : { silenceDurationMs: 700 } } } : {}),
       contextWindowCompression: { slidingWindow: {} },
+      // retomada: a conexão do Live renova a cada ~10 min; com o "handle" a conversa continua de onde parou (vale 2 h)
+      ...(Live.semRetomada ? {} : { sessionResumption: retomadaValida() ? { handle: Live.retomada.h } : {} }),
     } });
     ws.onmessage = onMessage;
     ws.onclose = ev => {
@@ -556,6 +566,7 @@
       if (/model|not found|not supported/i.test(why) && cfg.liveModel !== '') { cfg.liveModel = ''; }
       if (/realtime_?input_?config|activity_?detection|sensitivity|padding|silence_?duration/i.test(why)) Live.semVadCfg = true;   // servidor não aceitou o ajuste: segue sem ele
       if (/proactiv/i.test(why)) Live.semProativo = true;
+      if (/resum|handle|session/i.test(why)) { Live.retomada = null; try { localStorage.removeItem('nova.liveRetomada'); } catch (_) {} if (/unknown name|invalid json/i.test(why)) Live.semRetomada = true; }
       if (Live.reconnects < 3 && ev.code !== 1008) {
         Live.reconnects++;
         setTimeout(() => { if (Live.on) liveStart(); }, 1200);
