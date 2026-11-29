@@ -168,6 +168,11 @@
   LOCAL_TOOLS.git_configurar_identidade = async a => {
     const r = await sysCall('git_configurar_identidade', { nome: a.nome, email: a.email });
     faltaIdentidade = false;
+    if (r.ok !== false && projetoPendente) {   // continua o projeto que estava esperando
+      const p = projetoPendente; projetoPendente = null;
+      const cr = await LOCAL_TOOLS.projeto_criar(p);
+      return { ...r, projeto_criado_agora: cr };
+    }
     return { ...r, instrucao: ultimoTrabalho ? 'Agora chame aprovar_trabalho_claude para salvar o trabalho do Claude.' : 'Diga em uma frase que configurou.' };
   };
   TOOL_DECLS.push({ name: 'git_configurar_identidade', description: 'Configura o nome e o e-mail que o Git deste PC usa nos commits (git config --global user.name/user.email). Use quando salvar/aprovar falhar porque o Git não sabe o nome e e-mail, com os dados que o usuário DISSER (nunca invente).', parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' }, email: { type: 'STRING' } }, required: ['nome', 'email'] } });
@@ -195,8 +200,17 @@
   const _s = LOCAL_TOOLS.sair_modo_trabalho;
   if (_s) LOCAL_TOOLS.sair_modo_trabalho = async () => { push({ tipo: 'rascunho_fechar' }); return _s(); };
   /* ---------- projeto NOVO: pasta + git + README, abre no modo trabalho e começa a conversa ---------- */
+  let projetoPendente = null;   // pedido de projeto que esperou o nome/e-mail do Git
   LOCAL_TOOLS.projeto_criar = async a => {
-    const r = await sysCall('projeto_criar', { nome: a.nome, descricao: a.descricao || a.objetivo || '' });
+    let r;
+    try { r = await sysCall('projeto_criar', { nome: a.nome, descricao: a.descricao || a.objetivo || '' }); }
+    catch (e) {
+      if (/nome e e-mail/i.test(e.message)) {
+        projetoPendente = { ...a };
+        return { criado: false, falta_identidade_git: true, instrucao: `O projeto "${a.nome}" AINDA NÃO FOI CRIADO (nada foi feito). NÃO diga que criou. Explique que o Git precisa, uma vez só, do nome e do e-mail dele para os commits (pode ser o e-mail do GitHub) e pergunte os dois. Quando ele disser, chame git_configurar_identidade: o projeto é criado automaticamente em seguida.` };
+      }
+      throw e;
+    }
     await LOCAL_TOOLS.trabalhar_no_projeto({ nome: r.nome });
     if (cfg.projetoAtual) { cfg.projetoAtual.novo = true; saveCfg(); }
     const ini = {}; if (a.objetivo || a.descricao) ini.objetivo = a.objetivo || a.descricao;

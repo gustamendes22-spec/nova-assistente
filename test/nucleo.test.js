@@ -624,3 +624,18 @@ test('documentos: PDF por página, Word, planilha com totais por coluna, CSV bra
   await assert.rejects(docs.TOOLS.ler_documento({ caminho: path.join(FORA, 'segredo.txt') }), /liberad|permitid|fora/i);
   await assert.rejects(docs.TOOLS.ler_documento({ caminho: path.join(d, 'x.doc') }), /Não encontrei/);
 });
+
+test('tarefas: marcar e desmarcar, e "hoje" usa a data local', async () => {
+  const ex = require('../src/extras');
+  const c = await ex.TOOLS.criar_tarefa({ texto: 'Teste desmarcar' });
+  const d = new Date(); const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  assert.equal(c.criada.data, local);
+  await ex.TOOLS.concluir_tarefa({ id: c.criada.id });
+  let l = await ex.TOOLS.listar_tarefas({ quando: 'hoje', incluir_feitas: true });
+  assert.equal(l.tarefas.find(t => t.id === c.criada.id).feita, true);
+  const r = await ex.TOOLS.concluir_tarefa({ id: c.criada.id, desfazer: true });
+  assert.equal(r.reaberta, 'Teste desmarcar');
+  l = await ex.TOOLS.listar_tarefas({ quando: 'hoje' });
+  assert.ok(l.tarefas.some(t => t.id === c.criada.id && !t.feita));
+  await ex.TOOLS.apagar_tarefa({ id: c.criada.id });
+});

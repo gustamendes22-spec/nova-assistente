@@ -37,7 +37,8 @@ async function ui_janela({ acao, alternar, valor }) {
 }
 async function ui_comandos() { const out = cmds.filter(c => Date.now() - c.ts < 45000); cmds.length = 0; return { comandos: out }; }
 async function entalhe_mouse({ ignorar }) { hooks.notchMouse && hooks.notchMouse(!!ignorar); return { ok: true }; }
-async function entalhe_tamanho({ aberto }) { hooks.notchSize && hooks.notchSize(!!aberto); return { ok: true }; }
+async function entalhe_tamanho({ aberto, estado }) { hooks.notchSize && hooks.notchSize(estado || (aberto ? 'big' : 'small')); return { ok: true }; }
+async function entalhe_mover({ dx = 0, fim = false, centro = false } = {}) { return hooks.notchMove ? hooks.notchMove(+dx || 0, !!fim, !!centro) : { ok: false }; }
 async function entalhe_mostrar({ mostrar }) { hooks.notchShow && hooks.notchShow(mostrar !== false); return { ok: true }; }
 
 /* ---------------- música tocando (título da janela do Spotify) ---------------- */
@@ -60,7 +61,7 @@ async function musica_atual() {
 
 /* ---------------- tarefas ---------------- */
 const tasks = () => (cfg().tarefas ||= []);
-const hoje = () => new Date().toISOString().slice(0, 10);
+const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };   // data LOCAL (antes era UTC: depois das 21h virava amanhã)
 async function criar_tarefa({ texto, data, hora, prioridade = 'normal', avisar = false }) {
   texto = String(texto || '').trim(); if (!texto) throw new Error('Diga a tarefa.');
   const t = { id: id(), texto: texto.slice(0, 200), data: data || hoje(), hora: hora || '', prioridade: ['alta', 'normal', 'baixa'].includes(prioridade) ? prioridade : 'normal', feita: false, criada: new Date().toISOString() };
@@ -73,14 +74,18 @@ async function criar_tarefa({ texto, data, hora, prioridade = 'normal', avisar =
 }
 async function listar_tarefas({ quando = 'hoje', incluir_feitas = false } = {}) {
   let l = tasks().slice();
-  if (quando === 'hoje') l = l.filter(t => t.data <= hoje() && (!t.feita || t.feita_em?.slice(0, 10) === hoje()));
+  const diaLocal = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  if (quando === 'hoje') l = l.filter(t => t.data <= hoje() && (!t.feita || diaLocal(t.feita_em) === hoje()));
   if (!incluir_feitas) l = l.filter(t => !t.feita);
   const pr = { alta: 0, normal: 1, baixa: 2 };
   l.sort((a, b) => (a.feita - b.feita) || (pr[a.prioridade] - pr[b.prioridade]) || (a.hora || '99').localeCompare(b.hora || '99'));
   return { total: l.length, tarefas: l.map(t => ({ id: t.id, texto: t.texto, data: t.data, hora: t.hora, prioridade: t.prioridade, feita: t.feita })) };
 }
 function findTask(a) { const l = tasks(); return l.find(t => t.id === a.id) || l.find(t => !t.feita && norm(t.texto).includes(norm(a.texto || '@@'))); }
-async function concluir_tarefa(a) { const t = findTask(a); if (!t) throw new Error('Tarefa não encontrada.'); t.feita = true; t.feita_em = new Date().toISOString(); save(); return { concluida: t.texto }; }
+async function concluir_tarefa(a) {
+  if (a && a.desfazer) { const t = tasks().find(x => x.id === a.id) || tasks().find(x => x.feita && norm(x.texto).includes(norm(a.texto || '@@'))); if (!t) throw new Error('Tarefa não encontrada.'); t.feita = false; delete t.feita_em; save(); return { reaberta: t.texto }; }
+  const t = findTask(a); if (!t) throw new Error('Tarefa não encontrada.'); t.feita = true; t.feita_em = new Date().toISOString(); save(); return { concluida: t.texto };
+}
 async function apagar_tarefa(a) { const t = findTask(a); if (!t) throw new Error('Tarefa não encontrada.'); cfg().tarefas = tasks().filter(x => x !== t); save(); return { apagada: t.texto }; }
 
 /* ---------------- notas e textos rápidos ---------------- */
@@ -377,7 +382,7 @@ async function salvar_imagens({ imagens, pasta, assunto }) {
 let shellOpen = null;
 try { const { shell } = require('electron'); if (shell && shell.showItemInFolder) shellOpen = f => shell.showItemInFolder(f); } catch (_) {}
 
-const TOOLS = { diag_voz_salvar, noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mostrar, musica_atual,
+const TOOLS = { diag_voz_salvar, noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mover, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
 module.exports = { TOOLS, setHooks, brainAlive, _t: { parseBingImages, parseDDG, parseBing, pageText } };

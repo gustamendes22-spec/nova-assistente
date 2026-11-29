@@ -8,11 +8,14 @@
 <style>
   :root { --c:rgb(var(--c56-214-255)); --bg:rgb(var(--c5-8-12)); --line:rgba(var(--c56-214-255),.22); --muted:#8aa3b5; }
   html,body { margin:0; height:100%; background:transparent; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; color:rgb(var(--c232-246-255)); user-select:none; }
-  /* pílula compacta: 240×34 (antes 330×52). Abre ao parar o mouse em cima; a janela cresce antes da animação
-     e só encolhe depois que ela termina (antes as duas coisas brigavam e dava aquela travada) */
+  /* pílula compacta 240×34. Abrir/fechar NÃO anima largura/altura (isso redesenhava a janela transparente inteira a cada
+     quadro = travada); a pílula troca de tamanho de uma vez e o painel entra só com opacidade/escala, feito pela placa de vídeo */
   #pill { position:absolute; left:50%; top:0; transform:translateX(-50%); width:240px; height:34px; background:var(--bg); border:1px solid var(--line); border-top:none;
-    border-radius:0 0 17px 17px; display:flex; align-items:center; gap:7px; padding:0 12px 0 6px; box-sizing:border-box; box-shadow:0 4px 14px rgba(0,0,0,.45);
-    transition:width .22s cubic-bezier(.2,.8,.2,1), height .22s cubic-bezier(.2,.8,.2,1), border-radius .22s; overflow:hidden; will-change:width,height; }
+    border-radius:0 0 17px 17px; display:flex; align-items:center; gap:7px; padding:0 12px 0 6px; box-sizing:border-box; box-shadow:0 3px 10px rgba(0,0,0,.4); overflow:hidden; cursor:default; }
+  #pill.arrastando { cursor:grabbing; }
+  /* recolhido (navegador na frente): só uma alcinha fina no topo */
+  body.mini #pill { width:84px; height:8px; padding:0; border-radius:0 0 6px 6px; background:rgba(var(--c56-214-255),.55); border:none; box-shadow:none; }
+  body.mini #pill > * { display:none !important; }
   #pill canvas#mini { width:26px; height:26px; flex:none; }
   #pillTxt { flex:1; min-width:0; font-size:12px; line-height:1.2; display:flex; align-items:baseline; gap:6px; }
   #pillTxt b { flex:none; font-size:9.5px; letter-spacing:.16em; color:var(--c); font-weight:600; }
@@ -21,7 +24,10 @@
   body.big #pill { width:710px; height:462px; border-radius:0 0 30px 30px; align-items:flex-start; padding:0; }
   body.big #pill > .small { display:none; }
   #panel { display:none; width:100%; height:100%; padding:14px 16px 16px; box-sizing:border-box; }
-  body.big #panel { display:flex; flex-direction:column; gap:10px; }
+  body.big #panel { display:flex; flex-direction:column; gap:10px; animation:entra .16s cubic-bezier(.2,.8,.2,1); transform-origin:50% 0; }
+  body.big.saindo #panel { animation:sai .12s ease-in forwards; }
+  @keyframes entra { from { opacity:0; transform:scale(.97) translateY(-6px); } }
+  @keyframes sai { to { opacity:0; transform:scale(.98) translateY(-4px); } }
   .top { display:flex; gap:14px; align-items:center; }
   .top canvas { width:92px; height:92px; flex:none; }
   .top .who { flex:1; min-width:0; }
@@ -45,6 +51,14 @@
   li input { margin-top:2px; accent-color:var(--c); }
   li.alta span::before { content:'● '; color:#ff6b6b; }
   li.feita span { text-decoration:line-through; color:var(--muted); }
+  li.t { cursor:pointer; border-radius:7px; padding:4px 4px; }
+  li.t:hover { background:rgba(255,255,255,.04); }
+  li.t span { flex:1; }
+  li.t .x { opacity:0; border:none; background:none; color:var(--muted); padding:0 4px; font-size:12px; }
+  li.t:hover .x { opacity:.8; }
+  #novaTarefa { margin-top:auto; width:100%; box-sizing:border-box; background:rgba(255,255,255,.04); border:1px solid var(--line); border-radius:9px; color:inherit; font:inherit; font-size:12.5px; padding:7px 9px; outline:none; }
+  #novaTarefa:focus { border-color:var(--c); }
+  .topo-acoes { display:flex; gap:6px; }
   .music .t { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .ctl { display:flex; gap:6px; margin-top:auto; }
   .ctl button { flex:1; padding:6px 0; }
@@ -68,11 +82,12 @@
       <div class="btns">
         <button class="main" id="bTalk">🎙 Falar</button>
         <button id="bOpen">⬜ Abrir NOVA</button>
+        <button id="bRecolher" title="Recolhe o entalhe numa alcinha; passe o mouse para mostrar de novo. Arraste a pílula para mudar de lugar.">⤒ Recolher</button>
       </div>
     </div>
     <div class="grid">
       <div class="card"><h4>AGORA</h4><div class="big-n" id="clk">--:--</div><div class="sub" id="dt"></div><div class="sub" id="wNow" style="margin-top:4px"></div><div class="hours" id="hours"></div></div>
-      <div class="card" style="grid-row:span 2"><h4>SEU DIA</h4><ul id="tasks"><li class="sub">Carregando…</li></ul></div>
+      <div class="card" style="grid-row:span 2"><h4>SEU DIA</h4><ul id="tasks"><li class="sub">Carregando…</li></ul><input id="novaTarefa" placeholder="＋ Nova tarefa (Enter)" maxlength="200"></div>
       <div class="card music"><h4>TOCANDO AGORA</h4><div class="t" id="mT">Nada tocando</div><div class="sub" id="mA"></div>
         <div class="ctl"><button data-m="anterior">⏮</button><button data-m="tocar_pausar">⏯</button><button data-m="proxima">⏭</button></div></div>
       <div class="card"><h4>NOTÍCIAS</h4><div class="news" id="news"><span class="sub">Carregando…</span></div></div>
@@ -98,26 +113,58 @@ const mini = Mascot.create($('mini'), { intervalo: ritmo }), face = Mascot.creat
 let S = { cerebro_ativo: false }, big = false, leaveT = null;
 const ST = { idle: 'Pronta', listening: 'Ouvindo…', thinking: 'Pensando…', speaking: 'Falando' };
 
-/* ---- abrir/fechar ao passar o mouse ---- */
-// só abre se o mouse PARAR em cima (~0,25 s): passar por cima indo para as abas do navegador não abre mais
-let enterT = null, fechandoT = null;
+/* ---- abrir/fechar ao passar o mouse; recolher; arrastar ---- */
+// só abre se o mouse PARAR em cima (~0,3 s): passar por cima indo para as abas do navegador não abre
+let enterT = null, fechandoT = null, recolhido = false, navegador = false, arrastou = false;
+const tam = estado => sys('entalhe_tamanho', { estado }).catch(() => {});
+function recolher(on) {   // on = alcinha fina
+  recolhido = on; clearTimeout(enterT); clearTimeout(leaveT);
+  if (on) { if (big) { big = false; document.body.classList.remove('big', 'saindo'); } document.body.classList.add('mini'); tam('mini'); }
+  else { document.body.classList.remove('mini'); tam('small'); }
+}
+// chamado pelo app quando o navegador vai para a frente / sai da frente
+window.__recolher = on => { navegador = !!on; if (on) { if (!big && !document.activeElement.matches('input')) recolher(true); } else if (recolhido) recolher(false); };
 document.body.addEventListener('mouseenter', () => {
   clearTimeout(leaveT); clearTimeout(fechandoT);
-  if (big) return;
+  if (big) { document.body.classList.remove('saindo'); return; }
   enterT = setTimeout(async () => {
+    if (arrastando) return;
+    if (recolhido) { recolher(false); return; }          // 1º: a alcinha vira pílula
     big = true;
-    try { await sys('entalhe_tamanho', { aberto: true }); } catch (_) {}   // primeiro a janela cresce…
-    requestAnimationFrame(() => { if (big) { document.body.classList.add('big'); refreshBig(); } });   // …depois anima
-  }, 250);
+    await tam('big');                                    // a janela cresce primeiro…
+    requestAnimationFrame(() => { if (big) { document.body.classList.add('big'); refreshBig(); } });   // …depois o painel aparece
+  }, recolhido ? 350 : 300);
 });
 document.body.addEventListener('mouseleave', () => {
   clearTimeout(enterT); clearTimeout(leaveT);
-  if (!big) return;
-  leaveT = setTimeout(() => {
-    big = false; document.body.classList.remove('big');
-    fechandoT = setTimeout(() => { if (!big) sys('entalhe_tamanho', { aberto: false }).catch(() => {}); }, 240);   // encolhe a janela depois da animação
+  const digitando = document.activeElement && document.activeElement.id === 'novaTarefa' && document.activeElement.value;
+  if (big && !digitando) leaveT = setTimeout(() => {
+    document.body.classList.add('saindo');
+    fechandoT = setTimeout(() => { big = false; document.body.classList.remove('big', 'saindo'); if (navegador) recolher(true); else tam('small'); }, 120);
   }, 400);
+  else if (!big && navegador && !recolhido) leaveT = setTimeout(() => recolher(true), 1200);   // navegador na frente: volta a recolher
 });
+$('bRecolher').onclick = () => recolher(true);
+// arrastar a pílula para os lados (a posição fica salva); duplo clique volta ao centro
+let arrastando = false, ultX = 0, acum = 0, rafM = 0;
+$('pill').addEventListener('pointerdown', e => {
+  if (big || recolhido || e.button !== 0) return;
+  arrastando = false; arrastou = false; ultX = e.screenX; acum = 0;
+  $('pill').setPointerCapture(e.pointerId);
+});
+$('pill').addEventListener('pointermove', e => {
+  if (!$('pill').hasPointerCapture(e.pointerId)) return;
+  const dx = e.screenX - ultX; if (!arrastando && Math.abs(dx) < 5) return;
+  if (!arrastando) { arrastando = true; arrastou = true; clearTimeout(enterT); $('pill').classList.add('arrastando'); }
+  acum += dx; ultX = e.screenX;
+  if (!rafM) rafM = requestAnimationFrame(() => { rafM = 0; const d = acum; acum = 0; if (d) sys('entalhe_mover', { dx: d }).catch(() => {}); });
+});
+$('pill').addEventListener('pointerup', e => {
+  if (!$('pill').hasPointerCapture(e.pointerId)) return;
+  $('pill').releasePointerCapture(e.pointerId); $('pill').classList.remove('arrastando');
+  if (arrastando) { arrastando = false; setTimeout(() => sys('entalhe_mover', { dx: acum, fim: true }).catch(() => {}), 40); acum = 0; }
+});
+$('pill').addEventListener('dblclick', () => { if (!big) sys('entalhe_mover', { centro: true }).catch(() => {}); });
 
 let waking = 0;
 $('bTalk').onclick = () => {
@@ -136,7 +183,8 @@ async function pollState() {
   const on = S.cerebro_ativo;
   const ex = on ? (S.expr || 'repouso') : (Date.now() - waking < 30000 ? 'pensando' : 'dormindo');
   mini.set(ex); face.set(ex); mini.level(S.nivel || 0); face.level(S.nivel || 0);
-  { const cor = S.cor && !(S.tema === 'ouro' && /^#38d6ff$/i.test(S.cor)) ? S.cor : (S.tema === 'ouro' ? '#ffb43c' : S.cor);   // no tema dourado o robozinho acompanha
+  { const tema = S.tema || (() => { try { return localStorage.getItem('nova.tema') || 'ouro'; } catch (_) { return 'ouro'; } })();
+    const cor = S.cor && !(tema === 'ouro' && /^#38d6ff$/i.test(S.cor)) ? S.cor : (tema === 'ouro' ? '#ffb43c' : S.cor);   // no tema dourado o robozinho acompanha
     if (cor) { mini.cor(cor); face.cor(cor); document.documentElement.style.setProperty('--c', cor); } }
   const nome = (S.nome || 'Nova').toUpperCase();
   txt('pillName', nome); txt('nm', nome.split('').join('.'));
@@ -144,7 +192,7 @@ async function pollState() {
   const busca = on && (S.pesquisas || []).length ? '🔎 Pesquisando: ' + S.pesquisas[0] : '';
   const st = on ? (S.bloqueada ? '🔒 Bloqueada · diga “Nova” ou clique em Falar' : S.micErro ? '🎙 Microfone bloqueado · abra a NOVA e libere o microfone' : (S.rotulo === 'Aperte Espaço para falar' ? 'Ctrl+Alt+Espaço para falar' : (S.rotulo || ST[S.state] || 'Pronta')))
     : acordando ? 'Ligando a NOVA…' : 'Desligada · clique em Falar';
-  const cap = on ? (S.state === 'listening' ? (S.ouvido || '') : (S.legenda || '')) : acordando ? 'Já vou te ouvir, só um instante.' : 'Clique em Falar para ligar. Depois é só dizer “' + (S.nome || 'Nova') + ', …”.';
+  const cap = on ? (S.state === 'listening' ? (S.ouvido || '') : (S.legenda || '')) : acordando ? 'Já vou te ouvir, só um instante.' : 'Clique em Falar ou aperte Ctrl+Alt+Espaço para falar com ela.';
   txt('st', st + (busca && st.length < 40 ? ' · ' + busca : '')); txt('cap', cap);
   txt('pillSt', on && (S.state === 'speaking' || S.state === 'listening') && cap ? cap
     : busca && S.state !== 'speaking' ? busca
@@ -177,11 +225,29 @@ async function loadTasks() {
   try {
     const r = await sys('listar_tarefas', { quando: 'hoje', incluir_feitas: true });
     const ul = $('tasks');
-    if (!r.tarefas.length) { ul.innerHTML = '<li class="sub">Nenhuma tarefa para hoje. Diga “NOVA, adiciona uma tarefa…”.</li>'; return; }
-    ul.innerHTML = r.tarefas.map(t => `<li class="${t.prioridade === 'alta' ? 'alta' : ''} ${t.feita ? 'feita' : ''}"><input type="checkbox" data-id="${esc(t.id)}" ${t.feita ? 'checked disabled' : ''}><span>${t.hora ? '<b>' + esc(t.hora) + '</b> ' : ''}${esc(t.texto)}</span></li>`).join('');
-    ul.querySelectorAll('input:not([disabled])').forEach(c => c.onchange = () => sys('concluir_tarefa', { id: c.dataset.id }).then(loadTasks).catch(() => {}));
+    if (!r.tarefas.length) { ul.innerHTML = '<li class="sub">Nenhuma tarefa para hoje. Escreva abaixo ou diga “NOVA, adiciona uma tarefa…”.</li>'; return; }
+    ul.innerHTML = r.tarefas.map(t => `<li class="t ${t.prioridade === 'alta' ? 'alta' : ''} ${t.feita ? 'feita' : ''}" data-id="${esc(t.id)}" data-f="${t.feita ? 1 : 0}" title="Clique para ${t.feita ? 'desmarcar' : 'marcar como feita'}"><input type="checkbox" tabindex="-1" ${t.feita ? 'checked' : ''}><span>${t.hora ? '<b>' + esc(t.hora) + '</b> ' : ''}${esc(t.texto)}</span><button class="x" title="Apagar">✕</button></li>`).join('');
+    ul.querySelectorAll('li.t').forEach(li => {
+      li.onclick = e => {
+        if (e.target.classList.contains('x')) return sys('apagar_tarefa', { id: li.dataset.id }).then(loadTasks).catch(() => {});
+        const feita = li.dataset.f === '1';
+        li.classList.toggle('feita', !feita); li.querySelector('input').checked = !feita;   // muda na hora; o arquivo é salvo em seguida
+        sys('concluir_tarefa', { id: li.dataset.id, desfazer: feita }).then(loadTasks).catch(loadTasks);
+      };
+    });
   } catch (e) { $('tasks').innerHTML = `<li class="sub">${/bloquead/i.test(e.message) ? 'NOVA bloqueada.' : 'Não consegui ler as tarefas.'}</li>`; }
 }
+$('novaTarefa').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.target.value = ''; e.target.blur(); return; }
+  if (e.key !== 'Enter') return;
+  const texto = e.target.value.trim(); if (!texto) return;
+  // "14h ligar para o banco" / "ligar para o banco às 14:30" → guarda a hora
+  let hora = ''; const m = texto.match(/(?:^|\s|às\s*)(\d{1,2})(?:[:h](\d{2})?)\s*(?:h\b)?/i);
+  let txt2 = texto;
+  if (m && +m[1] < 24 && /\d\s*h|\d:\d{2}/i.test(m[0])) { hora = String(m[1]).padStart(2, '0') + ':' + (m[2] || '00'); txt2 = texto.replace(m[0], ' ').replace(/\s+(às|as)\s*$/i, '').replace(/\s{2,}/g, ' ').trim() || texto; }
+  e.target.value = '';
+  sys('criar_tarefa', { texto: txt2, hora }).then(loadTasks).catch(err => { e.target.value = texto; e.target.placeholder = '⚠ ' + err.message; });
+});
 
 /* ---- clima com previsão por hora ---- */
 const WMO = { 0: '☀️', 1: '🌤', 2: '⛅', 3: '☁️', 45: '🌫', 48: '🌫', 51: '🌦', 53: '🌦', 55: '🌧', 61: '🌦', 63: '🌧', 65: '🌧', 80: '🌦', 81: '🌧', 82: '⛈', 95: '⛈', 96: '⛈', 99: '⛈', 71: '🌨', 73: '🌨', 75: '❄️' };

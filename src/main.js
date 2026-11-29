@@ -15,17 +15,23 @@ let tray = null, srv = null, fallbackWin = null, notchWin = null, hudWin = null,
 const extras = require('./extras');
 
 /* ---------------- entalhe no topo da tela ---------------- */
-const NOTCH = { small: { w: 250, h: 40 }, big: { w: 720, h: 470 } };
-function notchBounds(big) {
+// mini = alcinha recolhida (com o navegador na frente, para não cobrir as abas); small = pílula; big = painel aberto
+const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 250, h: 40 }, big: { w: 720, h: 470 } };
+let notchEstado = 'small';
+function notchBounds(estado) {
   const { screen } = require('electron');
   const wa = screen.getPrimaryDisplay().bounds;
-  const s = big ? NOTCH.big : NOTCH.small;
-  return { x: Math.round(wa.x + (wa.width - s.w) / 2), y: wa.y, width: s.w, height: s.h };
+  const s = NOTCH[estado === true ? 'big' : estado === false ? 'small' : estado] || NOTCH.small;
+  // posição escolhida arrastando (centro do entalhe, em fração da largura da tela)
+  const f = Math.min(1, Math.max(0, +tools.getConfig().entalheX >= 0 ? +tools.getConfig().entalheX : 0.5));
+  const cx = wa.x + f * wa.width;
+  const x = Math.round(Math.min(wa.x + wa.width - s.w, Math.max(wa.x, cx - s.w / 2)));
+  return { x, y: wa.y, width: s.w, height: s.h };
 }
 function createNotch() {
   if (!srv || (notchWin && !notchWin.isDestroyed())) return;
   if (tools.getConfig().entalhe === false) return;
-  notchWin = new BrowserWindow({ ...notchBounds(false), frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+  notchWin = new BrowserWindow({ ...notchBounds('small'), frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
     fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, focusable: true, show: false, backgroundColor: '#00000000',
     webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   notchWin.setAlwaysOnTop(true, 'floating');
@@ -33,6 +39,7 @@ function createNotch() {
   notchWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   notchWin.loadURL(srv.url + 'notch.html');
   notchWin.once('ready-to-show', () => { if (!notchHidden && !fsHidden) notchWin.showInactive(); });
+  notchWin.webContents.on('did-finish-load', () => { notchEstado = 'small'; const n = notchNav; notchNav = null; notchNavegador(n); });
   notchWin.on('closed', () => { notchWin = null; });
 }
 
@@ -88,7 +95,31 @@ function createHud() {
 }
 function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) hudWin.showInactive(); }
 function hudMouse(capturar) { if (hudWin && !hudWin.isDestroyed() && !hudMain) { hudCapt = !!capturar; if (capturar) hudWin.setIgnoreMouseEvents(false); else hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
-function notchSize(big) { if (notchWin && !notchWin.isDestroyed()) notchWin.setBounds(notchBounds(big)); }
+function notchSize(estado) {
+  if (estado === true) estado = 'big'; else if (estado === false) estado = 'small';
+  notchEstado = estado;
+  if (notchWin && !notchWin.isDestroyed()) notchWin.setBounds(notchBounds(estado));
+}
+// arrastar o entalhe para os lados (dx em pixels desde o último movimento); "centro" volta para o meio
+let notchDrag = null;
+function notchMove(dx, fim, centro) {
+  if (!notchWin || notchWin.isDestroyed()) return { ok: false };
+  const { screen } = require('electron'); const wa = screen.getPrimaryDisplay().bounds;
+  if (centro) { tools.getConfig().entalheX = 0.5; tools.saveConfig(); notchWin.setBounds(notchBounds(notchEstado)); return { ok: true, x: 0.5 }; }
+  const b = notchWin.getBounds();
+  const nx = Math.round(Math.min(wa.x + wa.width - b.width, Math.max(wa.x, b.x + dx)));
+  if (nx !== b.x) notchWin.setBounds({ ...b, x: nx });
+  const f = ((nx + b.width / 2) - wa.x) / wa.width;
+  if (fim) { tools.getConfig().entalheX = Math.round(f * 1000) / 1000; tools.saveConfig(); }
+  return { ok: true, x: f };
+}
+// com o navegador na frente, o entalhe vira uma alcinha fina (não atrapalha abrir abas); passar o mouse mostra de novo
+let notchNav = false;
+function notchNavegador(on) {
+  if (tools.getConfig().entalheRecolherNavegador === false) on = false;
+  if (on === notchNav) return; notchNav = on;
+  if (notchWin && !notchWin.isDestroyed()) notchWin.webContents.executeJavaScript(`window.__recolher && window.__recolher(${on})`, false).catch(() => {});
+}
 function notchShow(show) {
   notchHidden = !show;
   const t = tools.getConfig(); t.entalhe = !!show; tools.saveConfig();
@@ -107,19 +138,24 @@ public class NovaFs { [StructLayout(LayoutKind.Sequential)] public struct R { pu
  [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
  [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();
  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
- [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n); }
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); }
 '@
-while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$false; $nv=$false
+$ultPid=0; $ultNome=''
+while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$false; $nv=$false; $br=$false
  if($h -ne [IntPtr]::Zero -and $h -ne [NovaFs]::GetShellWindow() -and $h -ne [NovaFs]::GetDesktopWindow() -and [NovaFs]::GetWindowRect($h,[ref]$r)){
   $tt=New-Object System.Text.StringBuilder 256; [void][NovaFs]::GetWindowText($h,$tt,256); $nv=$tt.ToString().Contains('Assistente de voz')
+  [uint32]$fp=0; [void][NovaFs]::GetWindowThreadProcessId($h,[ref]$fp); if($fp -ne $ultPid){ $ultPid=$fp; $ultNome=''; try{ $ultNome=(Get-Process -Id $fp -ErrorAction Stop).ProcessName }catch{} }
+  $br = (-not $nv) -and ($ultNome -match '^(chrome|msedge|firefox|brave|opera|opera_gx|vivaldi|arc|zen|librewolf|waterfox)$')
   $w=[NovaFs]::GetSystemMetrics(0); $hh=[NovaFs]::GetSystemMetrics(1); if(-not $nv -and $r.L -le 0 -and $r.T -le 0 -and $r.Ri -ge $w -and $r.B -ge $hh){ $fs=$true } }
- if($fs){'FS'}elseif($nv){'NV'}else{'NO'}; Start-Sleep -Milliseconds 1200 }`;
+ if($fs){'FS'}elseif($nv){'NV'}elseif($br){'BR'}else{'NO'}; Start-Sleep -Milliseconds 1200 }`;
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
   let buf = '';
   child.stdout.on('data', d => {
     buf += d; const lines = buf.split(/\r?\n/); buf = lines.pop();
     const last = lines.filter(Boolean).pop(); if (!last) return;
     const st = last.trim(), fs2 = st === 'FS', nv = st === 'NV';
+    notchNavegador(st === 'BR');
     // a tela principal da NOVA já mostra o status: o entalhe some enquanto ela está na frente
     if (notchWin && !notchWin.isDestroyed() && !notchHidden) { const esconder = fs2 || nv; if (esconder && notchWin.isVisible()) notchWin.hide(); else if (!esconder && !notchWin.isVisible()) notchWin.showInactive(); }
     if (fs2 !== fsHidden) {
@@ -331,6 +367,8 @@ function buildMenu() {
       { label: 'Editar lista (avançado)', click: () => shell.openPath(path.join(app.getPath('userData'), 'config.json')) },
     ] },
     { label: 'Mostrar entalhe no topo da tela', type: 'checkbox', checked: tools.getConfig().entalhe !== false, click: item => notchShow(item.checked) },
+    { label: 'Recolher o entalhe com o navegador na frente', type: 'checkbox', checked: tools.getConfig().entalheRecolherNavegador !== false, click: item => { tools.getConfig().entalheRecolherNavegador = item.checked; tools.saveConfig(); if (!item.checked) notchNavegador(false); } },
+    { label: 'Entalhe de volta ao centro', click: () => notchMove(0, true, true) },
     { label: 'Iniciar junto com o Windows', type: 'checkbox', checked: login.openAtLogin,
       click: item => { app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }); } },
     { label: 'Verificar atualizações', enabled: app.isPackaged, click: () => checkUpdates(true) },
@@ -397,7 +435,7 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+N', openUI);
   globalShortcut.register('Control+Alt+Space', () => extras.TOOLS.ui_comando({ cmd: 'ouvir' }));
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
-  extras.setHooks({ openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchShow, hudShow, hudMouse, isFullscreen: () => fsHidden });
+  extras.setHooks({ openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, isFullscreen: () => fsHidden });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');
   activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));
