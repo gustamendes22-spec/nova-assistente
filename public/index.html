@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="tema.css">
 <script>try{if((localStorage.getItem("nova.tema")||"ouro")==="ouro")document.documentElement.classList.add("ouro")}catch(_){document.documentElement.classList.add("ouro")}</script>
 <style>
+  /* tema dourado: fundo preto só nesta janela (a camada dos painéis e a barrinha do topo são transparentes) */
+  html.ouro body{background:radial-gradient(ellipse 70% 65% at 50% 46%, #2a1704 0%, #120a02 38%, #050301 70%, #000 100%) !important}
   :root{
     --bg:rgb(var(--c2-8-20)); --panel:rgba(var(--c10-24-48),.72); --line:rgba(var(--c80-180-255),.18);
     --cyan:rgb(var(--c56-214-255)); --cyan2:rgb(var(--c123-231-255)); --violet:rgb(var(--c139-123-255)); --warn:#ffb547; --ok:#4dffb0;

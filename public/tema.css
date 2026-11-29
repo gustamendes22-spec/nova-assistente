@@ -141,9 +141,7 @@ html.ouro{
 }
 
 /* ---- ajustes do tema preto e dourado (estilo Jarvis) ---- */
-html.ouro body { background:radial-gradient(ellipse 70% 65% at 50% 46%, #2a1704 0%, #120a02 38%, #050301 70%, #000 100%) !important; }
 html.ouro #fx { opacity:.55; }
 html.ouro .brand, html.ouro .clock b, html.ouro .wbig b { text-shadow:0 0 12px rgba(255,170,40,.75) !important; }
-html.ouro body.hudpg { background:transparent !important; }
 /* núcleo maior no dourado (a esfera holográfica tem mais detalhe) */
 html.ouro canvas#orb { width:min(60vh,560px) !important; height:min(60vh,560px) !important; }
