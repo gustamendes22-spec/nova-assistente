@@ -32,7 +32,7 @@
         extra: p.existe ? (p.usado ? 'usado ' + quando(p.usado) : 'no PC') : (p.auto === 'github' ? 'no GitHub · baixa ao escolher' : 'baixa ao escolher'),
         cmd: 'trabalhar', dados: { nome: p.nome } })),
       rodape: (a ? `atual: ${a.nome}` : `${lista.length} repositório${lista.length === 1 ? '' : 's'}`) + (r.novos ? '' : ' · procurando mais…'),
-      botoes: a ? [{ rotulo: 'Sair do modo trabalho', cmd: 'sair_trabalho' }] : [] });
+      botoes: [{ rotulo: '＋ Novo projeto', cmd: 'novo_projeto' }, ...(a ? [{ rotulo: 'Sair do modo trabalho', cmd: 'sair_trabalho' }] : [])] });
     return lista;
   }
   LOCAL_TOOLS.modo_trabalho = async () => {

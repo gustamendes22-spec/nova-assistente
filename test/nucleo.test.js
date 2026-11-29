@@ -570,3 +570,33 @@ test('habilidades: salva em arquivo, lê frases e instruções, não sobrescreve
   assert.equal(fs.readFileSync(path.join(d, 'modo-estudo.md'), 'utf8').includes('Notion'), true);
   assert.ok(fs.existsSync(path.join(d, 'LEIA-ME.txt')));
 });
+
+test('projeto novo: cria pasta com Git/README, cadastra, e o prompt sai no formato "projeto novo"', { skip: !temGit && 'git não instalado' }, async () => {
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-casa2-'));
+  const velho = { HOME: process.env.HOME, G: process.env.GIT_CONFIG_GLOBAL };
+  process.env.HOME = casa; delete process.env.GIT_CONFIG_GLOBAL;
+  try {
+    const base = path.join(ROOT, 'Projetos');
+    await assert.rejects(dev.TOOLS.projeto_criar({ nome: 'Sem identidade', pasta_base: base }), /nome e e-mail/);
+    await dev.TOOLS.git_configurar_identidade({ nome: 'Gustavo Teste', email: 'g@exemplo.com' });
+    const r = await dev.TOOLS.projeto_criar({ nome: 'Controle de Estoque', descricao: 'Estoque da loja', pasta_base: base });
+    assert.equal(path.basename(r.pasta), 'Controle-de-Estoque');
+    assert.ok(fs.existsSync(path.join(r.pasta, '.git'))); assert.match(fs.readFileSync(path.join(r.pasta, 'README.md'), 'utf8'), /Estoque da loja/);
+    await assert.rejects(dev.TOOLS.projeto_criar({ nome: 'Controle de Estoque', pasta_base: base }), /Já existe/);
+    await dev.TOOLS.rascunho_atualizar({ projeto: 'Controle de Estoque', objetivo: 'Cadastrar produtos e ver o estoque', mudancas: ['cadastro de produtos', 'baixa de estoque'] });
+    const p1 = await dev.TOOLS.rascunho_prompt({ projeto: 'Controle de Estoque' });
+    assert.equal(p1.projeto_novo, true);
+    assert.match(p1.prompt, /# Projeto novo: Controle de Estoque/); assert.match(p1.prompt, /Funcionalidades da primeira versão/);
+    assert.match(p1.prompt, /escolha a opção mais simples/); assert.match(p1.prompt, /Não faça commit, push/); assert.match(p1.prompt, /## Como trabalhar\n1\. Antes de programar/);
+    // depois da primeira versão salva, vira projeto existente
+    fs.writeFileSync(path.join(r.pasta, 'app.js'), 'console.log(1)\n');
+    await dev.TOOLS.git_commit_local({ pasta: r.pasta, mensagem: 'v1' });
+    const p2 = await dev.TOOLS.rascunho_prompt({ projeto: 'Controle de Estoque' });
+    assert.equal(p2.projeto_novo, false); assert.match(p2.prompt, /^# Objetivo/); assert.match(p2.prompt, /O que mudar/); assert.match(p2.prompt, /siga o estilo/);
+    // ligar ao GitHub: só endereço do GitHub
+    await assert.rejects(dev.TOOLS.projeto_github_ligar({ pasta: r.pasta, url: 'https://gitlab.com/a/b' }), /GitHub/);
+    const l = await dev.TOOLS.projeto_github_ligar({ pasta: r.pasta, url: 'github.com/gustavo/estoque' });
+    assert.equal(l.url, 'https://github.com/gustavo/estoque.git');
+    await assert.rejects(dev.TOOLS.projeto_github_criar({ pasta: r.pasta }), /já está ligado/);
+  } finally { process.env.HOME = velho.HOME; if (velho.G !== undefined) process.env.GIT_CONFIG_GLOBAL = velho.G; }
+});

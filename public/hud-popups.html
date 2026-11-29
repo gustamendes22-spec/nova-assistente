@@ -500,7 +500,7 @@ function renderRascunho(it) {
   if (!rascEl) { rascEl = document.createElement('div'); rascEl.className = 'card rasc'; document.body.appendChild(rascEl); }
   const r = it.rascunho || {}, velho = rascAntes; rascAntes = JSON.stringify(r);
   const ehNovo = x => velho && !velho.includes(JSON.stringify(String(x)).slice(1, -1));
-  const SEC = [['objetivo', 'Objetivo'], ['contexto', 'Contexto'], ['mudancas', 'O que mudar'], ['arquivos', 'Arquivos'], ['criterios', 'Pronto quando'], ['restricoes', 'Restrições'], ['duvidas', 'Dúvidas em aberto']];
+  const SEC = [['objetivo', 'Objetivo'], ['contexto', 'Contexto'], ['publico', 'Para quem'], ['mudancas', it.novo ? 'Funcionalidades' : 'O que mudar'], ['tecnologias', 'Tecnologias'], ['arquivos', 'Arquivos'], ['fora_do_escopo', 'Fora do escopo'], ['criterios', 'Pronto quando'], ['restricoes', 'Restrições'], ['duvidas', 'Dúvidas em aberto']];
   const corpo = SEC.map(([k, t]) => { const v = r[k]; if (!v || (Array.isArray(v) && !v.length)) return '';
     return `<div class="sec2"><h5>${t}</h5>${Array.isArray(v) ? `<ul>${v.map(x => `<li class="${ehNovo(x) ? 'novo' : ''}">${esc(x)}</li>`).join('')}</ul>` : `<p class="${ehNovo(v) ? 'novo' : ''}">${esc(v)}</p>`}</div>`; }).join('');
   rascEl.innerHTML = `${corners}<div class="rh2"><div class="tt"><div class="lbl">◈ RASCUNHO DO PEDIDO · CLAUDE CODE</div><b>${esc(it.projeto || '')}</b><small>${esc(it.sub || 'vai se preenchendo enquanto vocês conversam')}</small></div><span class="fechar" title="Esconder">✕</span></div>

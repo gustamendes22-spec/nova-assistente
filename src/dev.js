@@ -688,7 +688,7 @@ async function repositorio_ler({ url, pasta } = {}) {
 
 /* ---------------- oficina (modo trabalho): rascunho do pedido, aprovar e desfazer ---------------- */
 // rascunho do que vai ser pedido ao Claude Code, por projeto; vai sendo preenchido enquanto o usuário conversa com a NOVA
-const RASC_CAMPOS = ['objetivo', 'contexto', 'mudancas', 'arquivos', 'criterios', 'restricoes', 'duvidas'];
+const RASC_CAMPOS = ['objetivo', 'contexto', 'publico', 'mudancas', 'tecnologias', 'arquivos', 'fora_do_escopo', 'criterios', 'restricoes', 'duvidas'];
 function rascFile() { return path.join(path.dirname(regFile()), 'rascunhos.json'); }
 function lerRasc() { try { return JSON.parse(fs.readFileSync(rascFile(), 'utf8')) || {}; } catch (_) { return {}; } }
 function gravarRasc(r) { try { fs.mkdirSync(path.dirname(rascFile()), { recursive: true }); fs.writeFileSync(rascFile(), JSON.stringify(r, null, 1)); } catch (_) {} }
@@ -703,7 +703,7 @@ async function rascunho_atualizar({ projeto = 'geral', remover = {}, substituir 
   const r = substituir ? { projeto } : (all[k] || { projeto });
   for (const c of RASC_CAMPOS) {
     if (campos[c] === undefined) continue;
-    if (c === 'objetivo' || c === 'contexto') { r[c] = String(campos[c] || '').trim().slice(0, 1500); continue; }
+    if (c === 'objetivo' || c === 'contexto' || c === 'publico') { r[c] = String(campos[c] || '').trim().slice(0, 1500); continue; }
     const novos = lista(campos[c]), atuais = r[c] || [];
     r[c] = [...atuais, ...novos.filter(n => !atuais.some(a => a.toLowerCase() === n.toLowerCase()))].slice(0, 25);
   }
@@ -717,17 +717,106 @@ async function rascunho_limpar({ projeto = 'geral', guardar_como_enviado = false
   if (r && guardar_como_enviado) { (all.__enviados ||= []).unshift({ ...r, enviado: new Date().toISOString() }); all.__enviados = all.__enviados.slice(0, 30); }
   delete all[k]; gravarRasc(all); return { limpo: true };
 }
-// prompt final para o Claude Code a partir do rascunho
-function promptDoRascunho(r, extra) {
-  const sec = (t, v) => v && (Array.isArray(v) ? v.length : String(v).trim()) ? `\n## ${t}\n${Array.isArray(v) ? v.map(x => '- ' + x).join('\n') : v}\n` : '';
-  return `# Objetivo\n${r.objetivo || '(veja os itens abaixo)'}\n` + sec('Contexto', r.contexto) + sec('O que mudar', r.mudancas) + sec('Arquivos que provavelmente envolvem', r.arquivos) +
-    sec('Pronto quando', r.criterios) + sec('Restrições (respeite)', r.restricoes) + sec('Dúvidas em aberto (decida pelo mais simples e explique no resumo)', r.duvidas) + (extra ? `\n## Ajuste pedido agora\n${extra}\n` : '');
+// prompt final para o Claude Code a partir do rascunho. Projeto NOVO (pasta recém-criada) e projeto EXISTENTE têm
+// instruções de trabalho diferentes; o que o usuário não decidiu vira padrão sensato (sem custo, sem publicar, com testes).
+function promptDoRascunho(r, extra, info = {}) {
+  const tem = v => v && (Array.isArray(v) ? v.length : String(v).trim());
+  const sec = (t, v, padrao) => { const lista = [...(Array.isArray(v) ? v : tem(v) ? [v] : []), ...(padrao || [])];
+    return lista.length ? `\n## ${t}\n${Array.isArray(v) || padrao ? lista.map(x => '- ' + x).join('\n') : v}\n` : ''; };
+  const novo = !!info.novo;
+  const SEMPRE = ['Sem serviços pagos nem chaves/senhas escritas no código; se algo precisar de chave, leia de variável de ambiente e documente num .env.example',
+    'Não faça commit, push nem crie repositório remoto: o usuário revisa e salva depois'];
+  const cab = novo
+    ? `# Projeto novo: ${info.nome || r.projeto || ''}\nVocê vai criar este sistema do zero nesta pasta (por enquanto ela só tem README.md e .gitignore).\n\n## Objetivo\n${r.objetivo || '(veja os itens abaixo)'}\n`
+    : `# Objetivo\n${r.objetivo || '(veja os itens abaixo)'}\n`;
+  const corpo = sec('Contexto', r.contexto) + sec('Para quem / como vai ser usado', r.publico) +
+    sec(novo ? 'Funcionalidades da primeira versão' : 'O que mudar', r.mudancas) +
+    sec('Tecnologias', r.tecnologias, novo && !tem(r.tecnologias) ? ['Nada decidido: escolha a opção mais simples e popular para esse caso (que rode no Windows sem instalar muita coisa) e justifique em 2 linhas no README'] : null) +
+    (novo ? '' : sec('Arquivos que provavelmente envolvem', r.arquivos)) +
+    sec('Fora do escopo agora (não faça)', r.fora_do_escopo) +
+    sec('Pronto quando', r.criterios, novo ? ['Roda localmente com um comando que está no README', 'Tem testes automáticos da lógica principal, e eles passam'] : ['Os testes que já existem continuam passando']) +
+    sec('Restrições (respeite)', r.restricoes, SEMPRE) +
+    sec('Dúvidas em aberto (decida pelo mais simples e explique no resumo)', r.duvidas);
+  const como = novo
+    ? ['Antes de programar, planeje rápido a estrutura de pastas e as dependências mínimas.',
+       'Faça primeiro uma versão mínima que funcione de ponta a ponta; depois complete as funcionalidades.',
+       'Rode o projeto e os testes você mesmo e corrija o que falhar antes de terminar.',
+       'Escreva o README: o que é, como instalar, como rodar e como testar (em português).',
+       'Mantenha o .gitignore cobrindo dependências, builds e arquivos .env.']
+    : ['Leia os arquivos envolvidos antes de mudar e siga o estilo e os padrões que o projeto já usa.',
+       'Faça mudanças pequenas e focadas no pedido; não refatore nem mexa no que não foi pedido.',
+       'Rode os testes do projeto (e acrescente testes para o que mudou quando fizer sentido).',
+       'Se algo do pedido for arriscado ou ambíguo, escolha o caminho mais seguro e explique no resumo.'];
+  return cab + corpo + `\n## Como trabalhar\n${como.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n` + (extra ? `\n## Ajuste pedido agora\n${extra}\n` : '');
 }
 async function rascunho_prompt({ projeto = 'geral', ajuste } = {}) {
   const r = lerRasc()[String(projeto).toLowerCase()];
   if (!r && !ajuste) throw new Error('O rascunho está vazio: conversem sobre o que fazer primeiro.');
   if (r && !r.objetivo && !(r.mudancas || []).length && !ajuste) throw new Error('O rascunho ainda não tem objetivo nem mudanças.');
-  return { prompt: promptDoRascunho(r || {}, ajuste), rascunho: r || null };
+  // projeto novo = criado pela NOVA e ainda sem código (só o commit inicial)
+  const reg = Object.values(readReg()).find(x => String(x.nome).toLowerCase() === String(projeto).toLowerCase());
+  let novo = false;
+  if (reg && reg.pasta && reg.criado_pela_nova) { try { const n = (await git(reg.pasta, ['rev-list', '--count', 'HEAD'])).out.trim(); const f = (await git(reg.pasta, ['ls-files'])).out.split('\n').filter(Boolean).length; novo = +n <= 1 && f <= 3; } catch (_) {} }
+  return { prompt: promptDoRascunho(r || {}, ajuste, { novo: novo && !ajuste, nome: reg && reg.nome }), rascunho: r || null, projeto_novo: novo };
+}
+/* ---------------- projeto novo: pasta + git + README, já cadastrado no modo trabalho ---------------- */
+const slugProj = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\s.-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60);
+const IDENT = 'O Git deste PC ainda não sabe seu nome e e-mail (precisa uma vez só).';
+async function projeto_criar({ nome, descricao = '', pasta_base } = {}) {
+  const nomeLimpo = String(nome || '').replace(/[\r\n#]/g, ' ').trim().slice(0, 60);
+  const slug = slugProj(nomeLimpo);
+  if (!slug) throw new Error('Diga o nome do projeto.');
+  const base = tools.checkAllowed(pasta_base ? tools.resolvePath(pasta_base) : path.join(tools.resolvePath('documentos'), 'Projetos'));
+  fs.mkdirSync(base, { recursive: true });
+  const dir = path.join(base, slug);
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw new Error(`Já existe uma pasta "${slug}" com arquivos em ${base}. Escolha outro nome (não vou mexer nela).`);
+  // identidade antes de criar qualquer coisa (o primeiro commit precisa dela)
+  const gn = (await git(base, ['config', 'user.name'])).out.trim(), ge = (await git(base, ['config', 'user.email'])).out.trim();
+  if (!gn || !ge) throw new Error(IDENT + ' Me diga o nome e o e-mail que você quer usar nos commits.');
+  fs.mkdirSync(dir, { recursive: true });
+  const desc = String(descricao || '').trim().slice(0, 300);
+  fs.writeFileSync(path.join(dir, 'README.md'), `# ${nomeLimpo}\n\n${desc || 'Projeto criado com a NOVA.'}\n`, { flag: 'wx' });
+  fs.writeFileSync(path.join(dir, '.gitignore'), ['node_modules/', 'dist/', 'build/', '.venv/', 'venv/', '__pycache__/', '*.pyc', '.env', '.env.*', '!.env.example', '*.log', '.DS_Store', 'Thumbs.db', ''].join('\n'), { flag: 'wx' });
+  let r = await git(dir, ['init', '-b', 'main']);
+  if (r.code !== 0) { r = await git(dir, ['init']); if (r.code !== 0) throw new Error('git init falhou: ' + cut(r.err, 300)); await git(dir, ['checkout', '-b', 'main']); }
+  await git(dir, ['add', '-A']);
+  const c = await git(dir, ['commit', '-m', 'Início do projeto']);
+  if (c.code !== 0) throw new Error(/identity unknown|tell me who you are|user\.email/i.test(c.err + c.out) ? IDENT : 'O primeiro commit falhou: ' + cut(c.err || c.out, 300));
+  const cad = await projeto_cadastrar({ pasta: dir, nome: nomeLimpo, descricao: desc });
+  const reg = readReg(); const k = Object.keys(reg).find(x => reg[x].pasta === dir);
+  if (k) { reg[k].criado_pela_nova = true; reg[k].criado = new Date().toISOString(); writeReg(reg); }
+  return { criado: true, nome: nomeLimpo, pasta: dir, projeto: cad.projeto, proximo: 'Abra o projeto no modo trabalho e conversem sobre o sistema; quando o rascunho estiver bom, mande para o Claude Code.' };
+}
+// GitHub: cria um repositório (privado por padrão) com a conta do usuário, se o GitHub CLI (gh) estiver instalado e logado;
+// senão devolve o link da página "novo repositório" já preenchida para ele criar e depois ligar com projeto_github_ligar.
+// Não envia código: o envio é sempre pelo git_publicar (prévia + confirmação).
+async function projeto_github_criar({ pasta, nome, privado = true, descricao = '' } = {}) {
+  const r = await repo(pasta);
+  if ((await git(r, ['remote', 'get-url', 'origin'])).code === 0) throw new Error('Esse projeto já está ligado a um repositório remoto (origin).');
+  const nm = slugProj(nome || path.basename(r)) || path.basename(r);
+  const gh = await which('gh');
+  if (gh) {
+    const st = await run(gh, ['auth', 'status'], r, 15000);
+    if (st.code === 0) {
+      const cr = await run(gh, ['repo', 'create', nm, privado === false ? '--public' : '--private', '--source', r, '--remote', 'origin', ...(descricao ? ['--description', String(descricao).slice(0, 200)] : [])], r, 60000);
+      if (cr.code !== 0) throw new Error('O GitHub não criou o repositório: ' + cut((cr.err || cr.out).trim(), 300));
+      const url = (await git(r, ['remote', 'get-url', 'origin'])).out.trim();
+      await projeto_cadastrar({ pasta: r }).catch(() => {});
+      return { criado: true, url, privado: privado !== false, aviso: 'Repositório criado e ligado. O código ainda não foi enviado: peça para publicar quando quiser (mostro a prévia antes).' };
+    }
+  }
+  return { manual: true, link: `https://github.com/new?name=${encodeURIComponent(nm)}&visibility=${privado === false ? 'public' : 'private'}${descricao ? '&description=' + encodeURIComponent(String(descricao).slice(0, 200)) : ''}`,
+    instrucao: 'O GitHub CLI não está instalado/logado. Abra o link (já vem com o nome e privado), crie o repositório SEM README, e me passe o endereço dele para eu ligar (projeto_github_ligar).' };
+}
+async function projeto_github_ligar({ pasta, url } = {}) {
+  const r = await repo(pasta);
+  const u = parseRepoUrl(url).url.replace(/\.git$/, '') + '.git';
+  if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(u)) throw new Error('Me passe o endereço do repositório no GitHub (github.com/usuario/projeto).');
+  const atual = await git(r, ['remote', 'get-url', 'origin']);
+  if (atual.code === 0) { if (atual.out.trim().replace(/\.git$/, '') === u.replace(/\.git$/, '')) return { ligado: true, url: u, ja_estava: true }; throw new Error('Esse projeto já está ligado a outro repositório (' + atual.out.trim() + ').'); }
+  const a = await git(r, ['remote', 'add', 'origin', u]); if (a.code !== 0) throw new Error('Não consegui ligar: ' + cut(a.err, 200));
+  await projeto_cadastrar({ pasta: r }).catch(() => {});
+  return { ligado: true, url: u, aviso: 'Ligado. Para enviar o código, peça para publicar (mostro a prévia antes).' };
 }
 // aprovar: commit LOCAL de tudo que mudou (não envia ao GitHub)
 async function git_commit_local({ pasta, mensagem }) {
@@ -779,6 +868,6 @@ async function git_voltar_ponto({ pasta, ponto, novos_desde }) {
 }
 async function git_soltos({ pasta }) { const r = await repo(pasta); return { arquivos: (await git(r, ['ls-files', '--others', '--exclude-standard'])).out.split('\n').filter(Boolean) }; }
 
-const TOOLS = { git_configurar_identidade, rascunho_ver, rascunho_atualizar, rascunho_limpar, rascunho_prompt, git_commit_local, git_voltar_ponto, git_soltos, repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, projeto_descobrir, projeto_atualizar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
+const TOOLS = { projeto_criar, projeto_github_criar, projeto_github_ligar, git_configurar_identidade, rascunho_ver, rascunho_atualizar, rascunho_limpar, rascunho_prompt, git_commit_local, git_voltar_ponto, git_soltos, repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, projeto_descobrir, projeto_atualizar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
   terminal_executar, projeto_testar, dev_agentes };
 module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl, escolherArquivos, arvoreResumo, melhorLogo, promptDoRascunho } };

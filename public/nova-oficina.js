@@ -14,7 +14,7 @@
   const dur = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + 's' : Math.floor(s / 60) + 'min ' + (s % 60) + 's'; };
 
   /* ---------- rascunho ---------- */
-  async function mostrarRascunho(r, sub) { return push({ tipo: 'rascunho', projeto: (atual() && atual().nome) || 'Sem projeto aberto', rascunho: r && !r.vazio ? r : {}, sub }); }
+  async function mostrarRascunho(r, sub) { return push({ tipo: 'rascunho', projeto: (atual() && atual().nome) || 'Sem projeto aberto', novo: !!(atual() && atual().novo), rascunho: r && !r.vazio ? r : {}, sub: sub || (atual() && atual().novo ? 'projeto novo · o Claude vai criar do zero' : undefined) }); }
   LOCAL_TOOLS.rascunho_atualizar = async a => {
     const r = await sysCall('rascunho_atualizar', { projeto: proj(), ...a });
     await mostrarRascunho(r);
@@ -22,10 +22,13 @@
   };
   TOOL_DECLS.push({ name: 'rascunho_atualizar', description: 'MODO TRABALHO: anota no RASCUNHO DO PEDIDO (que irá para o Claude Code) o que foi decidido na conversa. Chame sempre que surgir objetivo, mudança, arquivo, critério de pronto, restrição ou dúvida. Listas somam itens; use "remover" para tirar.', parameters: { type: 'OBJECT', properties: {
     objetivo: { type: 'STRING', description: 'O objetivo em 1-2 frases' }, contexto: { type: 'STRING' },
+    publico: { type: 'STRING', description: 'Para quem é / como vai ser usado' },
+    tecnologias: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Linguagem, framework, banco… (o que foi decidido)' },
+    fora_do_escopo: { type: 'ARRAY', items: { type: 'STRING' }, description: 'O que NÃO fazer agora' },
     mudancas: { type: 'ARRAY', items: { type: 'STRING' }, description: 'O que deve mudar/ser criado' }, arquivos: { type: 'ARRAY', items: { type: 'STRING' } },
     criterios: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Como saber que ficou pronto' }, restricoes: { type: 'ARRAY', items: { type: 'STRING' } },
     duvidas: { type: 'ARRAY', items: { type: 'STRING' } },
-    remover: { type: 'OBJECT', properties: { mudancas: { type: 'ARRAY', items: { type: 'STRING' } }, arquivos: { type: 'ARRAY', items: { type: 'STRING' } }, criterios: { type: 'ARRAY', items: { type: 'STRING' } }, restricoes: { type: 'ARRAY', items: { type: 'STRING' } }, duvidas: { type: 'ARRAY', items: { type: 'STRING' } } } } } } });
+    remover: { type: 'OBJECT', properties: { tecnologias: { type: 'ARRAY', items: { type: 'STRING' } }, fora_do_escopo: { type: 'ARRAY', items: { type: 'STRING' } }, mudancas: { type: 'ARRAY', items: { type: 'STRING' } }, arquivos: { type: 'ARRAY', items: { type: 'STRING' } }, criterios: { type: 'ARRAY', items: { type: 'STRING' } }, restricoes: { type: 'ARRAY', items: { type: 'STRING' } }, duvidas: { type: 'ARRAY', items: { type: 'STRING' } } } } } } });
   ACTION_LABEL.rascunho_atualizar = 'Anotando no rascunho';
   LOCAL_TOOLS.rascunho_ver = async () => { const r = await sysCall('rascunho_ver', { projeto: proj() }); await mostrarRascunho(r); return r; };
   TOOL_DECLS.push({ name: 'rascunho_ver', description: 'Mostra/lê o rascunho do pedido atual do modo trabalho.', parameters: { type: 'OBJECT', properties: {} } });
@@ -120,12 +123,14 @@
     const t = ultimoTrabalho; if (!t) throw new Error('Não há trabalho do Claude para aprovar.');
     const r = await sysCall('git_commit_local', { pasta: t.pasta, mensagem: t.objetivo || 'Alterações do Claude Code' });
     ultimoTrabalho = null; push({ tipo: 'lista_fechar', id: 'claude' });
+    if (r.commit && cfg.projetoAtual && cfg.projetoAtual.novo) { cfg.projetoAtual.novo = false; saveCfg(); }   // a 1ª versão existe: daqui em diante é projeto em andamento
     return r;
   }
   async function desfazer() {
     const t = ultimoTrabalho; if (!t || !t.ponto) throw new Error('Não tenho o ponto de recuperação desse trabalho.');
     const r = await sysCall('git_voltar_ponto', { pasta: t.pasta, ponto: t.ponto, novos_desde: t.soltos || undefined });
     ultimoTrabalho = null; push({ tipo: 'lista_fechar', id: 'claude' });
+    if (r.commit && cfg.projetoAtual && cfg.projetoAtual.novo) { cfg.projetoAtual.novo = false; saveCfg(); }   // a 1ª versão existe: daqui em diante é projeto em andamento
     return r;
   }
   LOCAL_TOOLS.aprovar_trabalho_claude = async () => { const r = await aprovar(); return { ...r, instrucao: 'Diga em uma frase que salvou (commit local) e que para mandar ao GitHub é só pedir para publicar.' }; };
@@ -180,7 +185,7 @@
   const _b = buildSystemPrompt;
   buildSystemPrompt = function () {
     const a = atual();
-    return _b.apply(this, arguments) + (a ? `\nOFICINA (modo trabalho, projeto ${a.nome}): você é a parceira de ideias do ${cfg.user || 'usuário'} antes de mandar trabalho ao Claude Code. Discuta de verdade: entenda o objetivo, faça UMA pergunta por vez quando faltar algo (o que, para quem, como saber que ficou pronto), aponte riscos e alternativas curtas; quando precisar, olhe o código (codigo_buscar/codigo_ler/projeto_analisar). A cada decisão chame rascunho_atualizar (sem ler o rascunho em voz alta). Só chame enviar_para_claude quando ele mandar ("manda", "pode mandar", "executa"). Se aprovar falhar porque o Git não sabe nome/e-mail, pergunte os dois e chame git_configurar_identidade e depois aprovar_trabalho_claude. Depois que o Claude terminar: aprovar_trabalho_claude, enviar_para_claude com "ajuste", ou desfazer_trabalho_claude, conforme ele pedir.` : '');
+    return _b.apply(this, arguments) + '\nPROJETO NOVO: "cria um projeto/sistema/repositório novo" → projeto_criar (pergunte só o nome se faltar; o resto se planeja depois). Repositório no GitHub só quando ele pedir → projeto_github_criar (privado por padrão); enviar código → git_publicar com prévia.' + (a ? `\nOFICINA (modo trabalho, projeto ${a.nome}${a.novo ? ', PROJETO NOVO criado do zero: planeje público, funcionalidades da 1ª versão, tecnologias, fora do escopo e critérios antes de mandar' : ''}): você é a parceira de ideias do ${cfg.user || 'usuário'} antes de mandar trabalho ao Claude Code. Discuta de verdade: entenda o objetivo, faça UMA pergunta por vez quando faltar algo (o que, para quem, como saber que ficou pronto), aponte riscos e alternativas curtas; quando precisar, olhe o código (codigo_buscar/codigo_ler/projeto_analisar). A cada decisão chame rascunho_atualizar (sem ler o rascunho em voz alta). Só chame enviar_para_claude quando ele mandar ("manda", "pode mandar", "executa"). Se aprovar falhar porque o Git não sabe nome/e-mail, pergunte os dois e chame git_configurar_identidade e depois aprovar_trabalho_claude. Depois que o Claude terminar: aprovar_trabalho_claude, enviar_para_claude com "ajuste", ou desfazer_trabalho_claude, conforme ele pedir.` : '');
   };
   // ao abrir um projeto, mostra o rascunho que tiver (ou vazio, convidando a conversar)
   const _h = H.trabalhar;
@@ -189,5 +194,34 @@
   if (_t) LOCAL_TOOLS.trabalhar_no_projeto = async a => { const r = await _t(a); setTimeout(async () => { try { mostrarRascunho(await sysCall('rascunho_ver', { projeto: proj() })); } catch (_) {} }, 800); return { ...r, dica: 'O rascunho do pedido está na tela: conversem sobre a ideia e ele vai sendo preenchido.' }; };
   const _s = LOCAL_TOOLS.sair_modo_trabalho;
   if (_s) LOCAL_TOOLS.sair_modo_trabalho = async () => { push({ tipo: 'rascunho_fechar' }); return _s(); };
+  /* ---------- projeto NOVO: pasta + git + README, abre no modo trabalho e começa a conversa ---------- */
+  LOCAL_TOOLS.projeto_criar = async a => {
+    const r = await sysCall('projeto_criar', { nome: a.nome, descricao: a.descricao || a.objetivo || '' });
+    await LOCAL_TOOLS.trabalhar_no_projeto({ nome: r.nome });
+    if (cfg.projetoAtual) { cfg.projetoAtual.novo = true; saveCfg(); }
+    const ini = {}; if (a.objetivo || a.descricao) ini.objetivo = a.objetivo || a.descricao;
+    const rr = await sysCall('rascunho_atualizar', { projeto: r.nome, ...ini });
+    await mostrarRascunho(rr);
+    return { criado: true, projeto: r.nome, pasta: r.pasta,
+      instrucao: 'Projeto criado e aberto (pasta com README e Git; nada foi publicado). Agora planeje o sistema COM ele, uma pergunta por vez: para quem é e o problema que resolve; as funcionalidades da primeira versão (poucas); tecnologias (se ele não souber, sugira a opção mais simples e explique em uma frase); o que fica fora por enquanto; como saber que ficou pronto. Anote tudo com rascunho_atualizar (publico, mudancas, tecnologias, fora_do_escopo, criterios). Quando o rascunho estiver completo, pergunte se pode mandar para o Claude Code.' };
+  };
+  TOOL_DECLS.push({ name: 'projeto_criar', description: 'MODO TRABALHO: cria um PROJETO/SISTEMA NOVO do zero (pasta em Documentos\\Projetos com Git, README e .gitignore), cadastra e abre no modo trabalho para planejar com o usuário e depois mandar ao Claude Code. Use para "cria um projeto novo", "quero fazer um sistema de…", "novo repositório". Não publica nada.',
+    parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING', description: 'Nome do projeto (curto)' }, descricao: { type: 'STRING', description: 'O que é, em 1 frase' }, objetivo: { type: 'STRING' } }, required: ['nome'] } });
+  ACTION_LABEL.projeto_criar = 'Criando o projeto';
+  LOCAL_TOOLS.projeto_github_criar = async a => {
+    const pasta = (atual() && atual().pasta); if (!pasta) throw new Error('Abra o projeto primeiro.');
+    const r = await sysCall('projeto_github_criar', { pasta, nome: a.nome || (atual() && atual().nome), privado: a.privado !== false, descricao: a.descricao || '' });
+    if (r.manual) { try { await sysCall('abrir_site', { url: r.link }); } catch (_) {} return { ...r, aberto_no_navegador: true }; }
+    return r;
+  };
+  TOOL_DECLS.push({ name: 'projeto_github_criar', description: 'MODO TRABALHO: cria o repositório do projeto atual no GitHub do usuário (PRIVADO por padrão) e liga ao projeto. Não envia código (para isso, git_publicar com prévia). Pede confirmação. Use para "cria o repositório no GitHub", "sobe esse projeto pro GitHub".',
+    parameters: { type: 'OBJECT', properties: { privado: { type: 'BOOLEAN', description: 'Padrão true' }, nome: { type: 'STRING' }, descricao: { type: 'STRING' } } } });
+  ACTION_LABEL.projeto_github_criar = 'Criando no GitHub';
+  CONFIRM.projeto_github_criar = a => [`Criar o repositório "${a.nome || (atual() && atual().nome) || ''}" no seu GitHub (${a.privado === false ? 'PÚBLICO' : 'privado'})? O código ainda não será enviado.`, 'Posso criar o repositório no GitHub?'];
+  LOCAL_TOOLS.projeto_github_ligar = a => { const pasta = atual() && atual().pasta; if (!pasta) throw new Error('Abra o projeto primeiro.'); return sysCall('projeto_github_ligar', { pasta, url: a.url }); };
+  TOOL_DECLS.push({ name: 'projeto_github_ligar', description: 'MODO TRABALHO: liga o projeto atual a um repositório do GitHub que o usuário criou (endereço github.com/usuario/projeto).', parameters: { type: 'OBJECT', properties: { url: { type: 'STRING' } }, required: ['url'] } });
+  ACTION_LABEL.projeto_github_ligar = 'Ligando ao GitHub';
+  H.novo_projeto = () => processInput('quero criar um projeto novo');
+
   window.novaOficina = { preparar, enviar, revisar, aprovar, desfazer, estado: () => ({ job, ultimoTrabalho, ajustando }) };
 })();
