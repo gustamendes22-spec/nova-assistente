@@ -91,7 +91,10 @@ async function sys(name, args = {}) {
   if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
   return j.result;
 }
-const mini = Mascot.create($('mini'), { intervalo: 40 }), face = Mascot.create($('face'));
+// o entalhe é uma janela transparente sempre por cima: cada quadro redesenhado custa. Parada/dormindo ela se mexe devagar
+// (~8 quadros/s, ainda pisca e respira); ouvindo/falando/pensando volta a ~25 quadros/s
+const ritmo = ex => /^(repouso|dormindo)$/.test(ex) ? 125 : 40;
+const mini = Mascot.create($('mini'), { intervalo: ritmo }), face = Mascot.create($('face'), { intervalo: ritmo });
 let S = { cerebro_ativo: false }, big = false, leaveT = null;
 const ST = { idle: 'Pronta', listening: 'Ouvindo…', thinking: 'Pensando…', speaking: 'Falando' };
 
@@ -148,7 +151,8 @@ async function pollState() {
     : (music && music.tocando && (!on || S.state === 'idle') ? '♪ ' + music.tocando : st));
   if (big) { drawWater(); drawTimers(); }
 }
-setInterval(pollState, 400); pollState();
+// consulta o estado mais rápido só quando há algo acontecendo (legenda ao vivo); parada, a cada 1,2 s
+(function ciclo() { pollState().finally(() => setTimeout(ciclo, big || (S.cerebro_ativo && S.state && S.state !== 'idle') ? 350 : 1200)); })();
 
 /* ---- relógio ---- */
 function tick() {

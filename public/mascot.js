@@ -19,8 +19,8 @@
     function frame(now) {
       // pausa escondido/fora da tela e limita a ~30 quadros/s
       const parado = (window.novaAnimar && !window.novaAnimar()) || !cv.isConnected || cv.getClientRects().length === 0;
-      if (parado || now - last < (opts.intervalo || 32)) { if (parado) last = now; return requestAnimationFrame(frame); }
-      const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt;
+      if (parado || now - last < (typeof opts.intervalo === 'function' ? opts.intervalo(expr) : (opts.intervalo || 32))) { if (parado) last = now; return requestAnimationFrame(frame); }
+      const dt = Math.min(.2, (now - last) / 1000); last = now; t += dt;   // até 0,2 s: em poucos quadros/s o movimento segue na velocidade real
       const W = cv.width, H = cv.height, S = Math.min(W, H);
       g.clearRect(0, 0, W, H);
       const cx = W / 2, cy = H / 2 + S * .04;

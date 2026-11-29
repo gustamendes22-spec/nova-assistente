@@ -68,7 +68,7 @@ function createHud() {
     if (k === ult && !dentro && !hudCapt) return;
     // parado dentro sem capturar: confere de novo só a cada ~250ms (algo pode ter aparecido sob o mouse)
     if (k === ult && !hudCapt && Date.now() - ultConf < 250) return;
-    if (hudVazio && !hudCapt && Date.now() - ultConf < 300) return;   // sem painel na tela: confere bem menos
+    if (hudVazio && !hudCapt && Date.now() - ultConf < 250) return;   // sem painel na tela: confere no máximo 4x/s (mesmo com o mouse andando)
     ult = k; hudMain = true; ultConf = Date.now();
     if (ocupado) {   // HUD travado: nunca deixa a tela inteira presa capturando o mouse
       if (Date.now() - ocupado > 1500) { ocupado = 0; if (hudCapt) { hudCapt = false; hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
