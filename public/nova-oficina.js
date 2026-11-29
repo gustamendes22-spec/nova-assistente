@@ -69,6 +69,29 @@
   async function atualizarPrevia() { try { const p = await sysCall('rascunho_prompt', { projeto: proj() }); window.__promptPrevia = p.prompt; } catch (_) { window.__promptPrevia = ''; } }
   setInterval(() => { if (atual()) atualizarPrevia(); }, 4000);
 
+  /* ---------- claude_programar dentro do modo trabalho → mesmo caminho do rascunho ----------
+     Antes, se a IA chamasse claude_programar direto, o pedido ia cru (sem o formato organizado) e sem o
+     acompanhamento/revisão. Agora, com um projeto aberto, o pedido entra no rascunho, vira o prompt completo,
+     a confirmação mostra esse prompt, e o andamento + revisão funcionam como no "manda pro Claude". */
+  const mesmaPasta = (x, y) => String(x || '').replace(/[\\/]+$/, '').toLowerCase().replace(/\\/g, '/') === String(y || '').replace(/[\\/]+$/, '').toLowerCase().replace(/\\/g, '/');
+  const noModoTrabalho = a => { const p = atual(); return !!(p && p.pasta && (!a || !a.pasta || mesmaPasta(a.pasta, p.pasta))); };
+  const _confProg = CONFIRM.claude_programar;
+  CONFIRM.claude_programar = a => noModoTrabalho(a) ? null : (_confProg ? _confProg(a) : null);
+  LOCAL_TOOLS.claude_programar = async a => {
+    if (!noModoTrabalho(a)) return sysCall('claude_programar', a);
+    const tarefa = String(a.tarefa || '').trim();
+    if (job) return { erro: 'O Claude já está trabalhando neste projeto. Espere terminar (o andamento está na tela) ou cancele.' };
+    // o pedido entra no rascunho: vira o objetivo se ainda não houver, senão vai como "ajuste pedido agora"
+    let ajuste;
+    try { const r = await sysCall('rascunho_ver', { projeto: proj() }); if (r && r.objetivo) ajuste = tarefa; else await sysCall('rascunho_atualizar', { projeto: proj(), objetivo: tarefa }); }
+    catch (_) { await sysCall('rascunho_atualizar', { projeto: proj(), objetivo: tarefa }); }
+    const p = await preparar(a.continuar ? tarefa : ajuste);
+    const ok = await askConfirm(`Mandar para o Claude Code (projeto ${atual().nome})?\n\n${p.prompt.slice(0, 1400)}${p.prompt.length > 1400 ? '\n…' : ''}`, 'Posso mandar para o Claude?');
+    if (!ok) { preparado = null; return { cancelado: true, instrucao: 'O usuário não autorizou. Pergunte o que mudar no pedido.' }; }
+    const r = await enviar();
+    return { enviado: true, id: r.id, ponto_recuperacao: r.ponto_recuperacao, instrucao: 'Diga em UMA frase que mandou para o Claude e que o andamento está na tela.' };
+  };
+
   /* ---------- acompanhar ---------- */
   function acompanhar() {
     clearInterval(poll);
@@ -190,7 +213,8 @@
   const _b = buildSystemPrompt;
   buildSystemPrompt = function () {
     const a = atual();
-    return _b.apply(this, arguments) + '\nPROJETO NOVO: "cria um projeto/sistema/repositório novo" → projeto_criar (pergunte só o nome se faltar; o resto se planeja depois). Repositório no GitHub só quando ele pedir → projeto_github_criar (privado por padrão); enviar código → git_publicar com prévia.' + (a ? `\nOFICINA (modo trabalho, projeto ${a.nome}${a.novo ? ', PROJETO NOVO criado do zero: planeje público, funcionalidades da 1ª versão, tecnologias, fora do escopo e critérios antes de mandar' : ''}): você é a parceira de ideias do ${cfg.user || 'usuário'} antes de mandar trabalho ao Claude Code. Discuta de verdade: entenda o objetivo, faça UMA pergunta por vez quando faltar algo (o que, para quem, como saber que ficou pronto), aponte riscos e alternativas curtas; quando precisar, olhe o código (codigo_buscar/codigo_ler/projeto_analisar). A cada decisão chame rascunho_atualizar (sem ler o rascunho em voz alta). Só chame enviar_para_claude quando ele mandar ("manda", "pode mandar", "executa"). Se aprovar falhar porque o Git não sabe nome/e-mail, pergunte os dois e chame git_configurar_identidade e depois aprovar_trabalho_claude. Depois que o Claude terminar: aprovar_trabalho_claude, enviar_para_claude com "ajuste", ou desfazer_trabalho_claude, conforme ele pedir.` : '');
+    const emCurso = job ? `\nCLAUDE TRABALHANDO AGORA no projeto ${(atual() && atual().nome) || ''} há ${dur(Date.now() - job.inicio)} (${job.objetivo || 'tarefa'}). Para "quando fica pronto", "como está", "terminou?": chame claude_status e diga o que ele está fazendo e há quanto tempo; não dá para prever o fim exato (costuma levar de alguns minutos a uns 20). Você avisa quando terminar.` : '';
+    return _b.apply(this, arguments) + emCurso + '\nPROJETO NOVO: "cria um projeto/sistema/repositório novo" → projeto_criar (pergunte só o nome se faltar; o resto se planeja depois). Repositório no GitHub só quando ele pedir → projeto_github_criar (privado por padrão); enviar código → git_publicar com prévia.' + (a ? `\nOFICINA (modo trabalho, projeto ${a.nome}${a.novo ? ', PROJETO NOVO criado do zero: planeje público, funcionalidades da 1ª versão, tecnologias, fora do escopo e critérios antes de mandar' : ''}): você é a parceira de ideias do ${cfg.user || 'usuário'} antes de mandar trabalho ao Claude Code. Discuta de verdade: entenda o objetivo, faça UMA pergunta por vez quando faltar algo (o que, para quem, como saber que ficou pronto), aponte riscos e alternativas curtas; quando precisar, olhe o código (codigo_buscar/codigo_ler/projeto_analisar). A cada decisão chame rascunho_atualizar (sem ler o rascunho em voz alta). Só chame enviar_para_claude quando ele mandar ("manda", "pode mandar", "executa"). Se aprovar falhar porque o Git não sabe nome/e-mail, pergunte os dois e chame git_configurar_identidade e depois aprovar_trabalho_claude. Depois que o Claude terminar: aprovar_trabalho_claude, enviar_para_claude com "ajuste", ou desfazer_trabalho_claude, conforme ele pedir.` : '');
   };
   // ao abrir um projeto, mostra o rascunho que tiver (ou vazio, convidando a conversar)
   const _h = H.trabalhar;

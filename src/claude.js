@@ -31,9 +31,30 @@ function findClaude() {
 
 // usa a ASSINATURA do usuário (Pro/Max), nunca a API paga: se houver ANTHROPIC_API_KEY no sistema,
 // o Claude Code cobraria pela API — então ela é retirada do ambiente, a menos que o usuário autorize nas configurações.
+// No Windows o Claude Code roda os comandos dele num "bash". Se apontar para um ATALHO que abre janela
+// (ucrt64.exe, msys2_shell.cmd, git-bash.exe, mintty), cada comando abre uma janela de terminal vazia na sua tela e
+// o trabalho pode travar esperando. Aqui garantimos o bash.exe "de verdade" (Git for Windows ou MSYS2), sem janela.
+let bashCache;
+function bashSemJanela(env) {
+  if (!IS_WIN) return null;
+  if (bashCache !== undefined) return bashCache;
+  const fs = require('fs'), path = require('path');
+  const atual = env.CLAUDE_CODE_GIT_BASH_PATH;
+  if (atual && /^bash\.exe$/i.test(path.basename(atual)) && fs.existsSync(atual)) return (bashCache = atual);
+  const pf = [env.ProgramFiles, env['ProgramFiles(x86)'], env.ProgramW6432].filter(Boolean);
+  const cand = [
+    ...pf.map(p => path.join(p, 'Git', 'bin', 'bash.exe')),
+    env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs', 'Git', 'bin', 'bash.exe'),
+    'C:\\msys64\\usr\\bin\\bash.exe', 'C:\\tools\\msys64\\usr\\bin\\bash.exe',
+  ].filter(Boolean);
+  return (bashCache = cand.find(c => { try { return fs.existsSync(c); } catch (_) { return false; } }) || null);
+}
 function claudeEnv() {
   const env = { ...process.env };
   if (!cfg().claudeUsarApi) { delete env.ANTHROPIC_API_KEY; delete env.ANTHROPIC_AUTH_TOKEN; }
+  const b = bashSemJanela(env);
+  if (b) env.CLAUDE_CODE_GIT_BASH_PATH = b;
+  else if (env.CLAUDE_CODE_GIT_BASH_PATH && !/bash\.exe$/i.test(env.CLAUDE_CODE_GIT_BASH_PATH)) delete env.CLAUDE_CODE_GIT_BASH_PATH;   // atalho com janela: melhor deixar o Claude procurar
   return env;
 }
 function temChaveApi() { return !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN); }

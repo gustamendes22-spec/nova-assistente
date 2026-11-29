@@ -1102,7 +1102,9 @@ async function processInput(raw){
   }
 
   // weather
-  if (/(clima|previsao|temperatura|\btempo\b|chuva|chover|chovendo|calor|frio|guarda.?chuva)/.test(n) && !/(quanto tempo|tempo de|faz tempo|ao mesmo tempo)/.test(n)){
+  // "previsão" sozinha não é clima ("previsão de quando fica pronto?"): precisa ser do tempo/de chuva/para um dia ou lugar
+  if ((/(clima|temperatura|\btempo\b|chuva|chover|chovendo|calor|frio|guarda.?chuva)/.test(n) || /previsao( do tempo| de chuva| (pra|para|em|de hoje|de amanha) ?.*|$)/.test(n))
+      && !/(quanto tempo|tempo de|faz tempo|ao mesmo tempo|pronto|termin|demor|claude|projeto|sistema|entrega|quando vai|quando fica)/.test(n)){
     const w = parseWeather(raw);
     return weather(w.city, w.when);
   }
