@@ -92,7 +92,7 @@ function stop() { clearInterval(timer); timer = null; }
 async function zona_azul_estacionei({ placa, horas } = {}) {
   const z = Z();
   if (placa) z.placa = placaOk(placa);
-  if (!z.placa) throw new Error('Qual é a placa do carro?');
+  if (!z.placa) return { ligado: false, precisa_placa: true, instrucao: 'Pergunte só a placa do carro e, quando ele responder, chame zona_azul_estacionei de novo com a placa.' };
   const h = Math.min(HORAS_MAX, Math.max(0.25, +horas || HORAS_PADRAO));
   // primeira leitura: confirma o login e marca os avisos antigos como já vistos (não avisa do passado)
   let linhas;

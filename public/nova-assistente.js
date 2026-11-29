@@ -138,6 +138,40 @@
     };
   }
 
+  /* zona azul: atalho direto (a resposta "DQZ-1643" sozinha não pode se perder na conversa) */
+  if (typeof processInput === 'function') {
+    const _pz = processInput;
+    const PLACA = /\b([a-z]{3})\s*-?\s*(\d[a-z0-9]\d{2})\b/i;
+    let esperandoPlaca = 0;
+    const falar = t => (typeof reply === 'function' ? reply(t) : addMsg(t, 'bot'));
+    async function ligar(raw, placa) {
+      addMsg(raw, 'user');
+      try {
+        const r = await sysCall('zona_azul_estacionei', placa ? { placa } : {});
+        if (r.precisa_placa) { esperandoPlaca = Date.now(); return falar('Qual é a placa do carro?'); }
+        esperandoPlaca = 0;
+        if (r.precisa_login) return falar('Abri o portal do eFácil numa janela. Faça o login ali (eu não vejo a senha) e depois diga "estacionei" de novo.');
+        const ab = r.avisos_em_aberto_agora || [];
+        return falar(`Pronto, estou de olho na zona azul da placa ${r.placa} até ${r.ate}, conferindo a cada ${r.confere_a_cada_min} minutos.` +
+          (ab.length ? ` Atenção: já existe aviso em aberto (${ab[0].aviso}, ${ab[0].data}${ab[0].local ? ', ' + ab[0].local : ''}).` : ' Nenhum aviso em aberto agora.') +
+          (r.telegram ? ' Se aparecer aviso, também mando no Telegram.' : ' Se quiser o aviso no celular, ligue o Telegram nas configurações.') + ' Quando sair, diga "saí".');
+      } catch (e) { return falar('Não consegui ligar a vigia da zona azul: ' + e.message); }
+    }
+    processInput = async function (raw, ...rest) {
+      const t = n(raw), m = String(raw || '').match(PLACA);
+      if (!window.NovaLocked && !(window.Live && Live.on) && t.length < 80) {
+        if (esperandoPlaca && Date.now() - esperandoPlaca < 5 * 60000 && m && t.replace(PLACA, '').replace(/\b(placa|e|a|eh|é)\b/g, '').trim().length < 12) return ligar(raw, m[1] + '-' + m[2]);
+        if (/^(estacionei|parei o carro|deixei o carro|vigia (a )?zona azul|liga (a )?zona azul)\b/.test(t)) return ligar(raw, m ? m[1] + '-' + m[2] : '');
+        if (/^(sai( da vaga| do estacionamento| da zona azul)?|tirei o carro( da vaga)?|peguei o carro|desliga (a )?zona azul|para (a )?zona azul|pode parar (a )?zona azul)$/.test(t)) {
+          addMsg(raw, 'user'); esperandoPlaca = 0;
+          try { const r = await sysCall('zona_azul_sai', {}); return falar(r.estava_ligado ? 'Certo, parei de vigiar a zona azul.' : 'A vigia da zona azul já estava desligada.'); }
+          catch (e) { return falar('Não consegui desligar: ' + e.message); }
+        }
+      }
+      return _pz.call(this, raw, ...rest);
+    };
+  }
+
   /* ---------------- regras para a IA ---------------- */
   if (typeof buildSystemPrompt === 'function') {
     const _b = buildSystemPrompt;
