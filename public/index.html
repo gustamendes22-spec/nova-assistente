@@ -405,7 +405,7 @@ function actionLink(label, url){
 let state = 'idle'; // idle | listening | thinking | speaking
 function setState(s, label){
   state = s;
-  const labels = {idle: continuous ? 'Aguardando “'+cfg.name+'”' : 'Pronto', listening:'Ouvindo', thinking:'Processando', speaking:'Falando'};
+  const labels = {idle: continuous ? 'Aguardando “'+cfg.name+'”' : (cfg.ouvirSempre === false ? 'Aperte Espaço para falar' : 'Pronto'), listening:'Ouvindo', thinking:'Processando', speaking:'Falando'};
   statusEl.textContent = label || labels[s];
 }
 
@@ -784,11 +784,15 @@ $('btnContinuous').onclick = () => {
   if (continuous){ rec.continuous = true; try{ rec.start(); }catch(e){} addMsg(`Modo contínuo ligado. Diga “${cfg.name}” antes do pedido.`,'sys'); }
   else { try{ rec.stop(); }catch(e){} }
 };
-$('btnTalk').onclick = startListening;
-cv.onclick = startListening;
+const falarAgora = () => (cfg.ouvirSempre === false && window.novaApertarFalar) ? window.novaApertarFalar() : startListening();
+$('btnTalk').onclick = falarAgora;
+cv.onclick = falarAgora;
 $('btnStop').onclick = () => { speechSynthesis.cancel(); setState('idle'); };
 document.addEventListener('keydown', e => {
-  if (e.code==='Space' && document.activeElement.tagName!=='INPUT'){ e.preventDefault(); startListening(); }
+  if (e.code==='Space' && !e.repeat && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable){
+    e.preventDefault();
+    if (cfg.ouvirSempre === false && window.novaApertarFalar) window.novaApertarFalar(); else startListening();   // apertar para falar: liga o Live
+  }
   if (e.key==='Escape'){ speechSynthesis.cancel(); $('settings').classList.remove('open'); }
 });
 $('textForm').onsubmit = e => {

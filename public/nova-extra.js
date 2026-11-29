@@ -639,8 +639,17 @@
     if ((Live.awaiting || !Live.ws || Live.ws.readyState !== 1) && Date.now() - (Live.last || 0) < 60e3) return;
     const limite = (Live.bye ? 3 : (Number(cfg.liveSilencio) || 25)) * 1000;
     if (Date.now() - (Live.last || 0) < limite) return;
-    liveStop(); addMsg(`💤 Live em espera — diga “${cfg.name}” para chamar de novo.`, 'sys'); backToWake();
+    liveStop(); addMsg(cfg.ouvirSempre === false ? '💤 Live desligado — aperte Espaço para falar de novo.' : `💤 Live em espera — diga “${cfg.name}” para chamar de novo.`, 'sys'); backToWake();
   }, 1500);
+  // MODO APERTAR PARA FALAR (cfg.ouvirSempre = false): o microfone fica desligado; Espaço na NOVA (ou Ctrl+Alt+Espaço,
+  // ou "Falar" no entalhe) liga o Live só para a conversa; depois de um tempo em silêncio ele desliga e o microfone também
+  window.novaApertarFalar = () => {
+    if (window.NovaLocked) { window.novaPedidoBloqueada && window.novaPedidoBloqueada(''); return; }   // confere o rosto e depois abre o Live
+    if (Live.on) { liveStop(); addMsg('Modo Live desligado.', 'sys'); setState('idle'); return; }
+    if (!cfg.key) { startListening(); return; }   // sem a chave do Gemini não há Live: escuta uma frase pelo modo normal
+    Live.auto = true; Live.bye = false; Live.firstText = ''; Live.last = Date.now();
+    liveStart();
+  };
   $('btnLive').onclick = () => Live.on ? (liveStop(), addMsg('Modo Live desligado.', 'sys'), backToWake()) : (Live.auto = false, liveStart());
 
   // anuncia algo: no Live, pede para a IA falar; senão, fala com a voz normal

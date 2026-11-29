@@ -170,6 +170,8 @@
   const quotaErr = e => e && (e.status === 429 || /quota|exceeded|resource.?exhausted/i.test(e.message || ''));
   st.geminiOffUntil = 0;
   // a partir da 2.15: o Groq é a IA principal do chat (o Live continua no Gemini); muda uma vez, depois vale o que ele escolher
+  // v2.19: o usuário pediu microfone só ao apertar Espaço (modo ao vivo sob demanda) — muda uma vez; dá para voltar em Configurar
+  if (!cfg.apertarFalarV219) { cfg.apertarFalarV219 = true; cfg.ouvirSempre = false; try { saveCfg(); } catch (_) {} }
   if (!cfg.groqPrincipalV215) { cfg.groqPrincipalV215 = true; cfg.iaPrincipal = 'groq'; try { saveCfg(); } catch (_) {} }
   const _g = geminiWithFallback;
   geminiWithFallback = async function (sys, contents, withTools) {

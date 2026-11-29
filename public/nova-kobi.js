@@ -209,6 +209,8 @@
   if (typeof rec !== 'undefined' && rec) rec.addEventListener('result', () => { micErro = false; });
   function autoListen() {
     if (typeof rec === 'undefined' || !rec || (window.Live && Live.on)) return;   // bloqueada também ouve, mas só o nome (ver handleHeard)
+    // apertar para falar: se a escuta contínua estiver ligada, desliga (microfone só quando ele apertar Espaço)
+    if (cfg.ouvirSempre === false) { if (continuous) $('btnContinuous').click(); return; }
     if (cfg.ouvirSempre !== false && !continuous) $('btnContinuous').click();
   }
   setTimeout(autoListen, 2500);
@@ -431,7 +433,7 @@
     if (!DESK) return;
     let r; try { r = await sysCall('ui_comandos', {}); } catch (_) { return; }
     for (const c of r.comandos || []) {
-      if (c.cmd === 'ouvir') { if (window.Live && Live.on) continue; if (state !== 'listening') startListening(); }
+      if (c.cmd === 'ouvir') { if (window.Live && Live.on) continue; if (cfg.ouvirSempre === false && window.novaApertarFalar) window.novaApertarFalar(); else if (state !== 'listening') startListening(); }
       else if (c.cmd === 'parar') { speechSynthesis.cancel(); setState('idle'); }
       else if (c.cmd === 'agua') { const a = beber(1); addMsg(`💧 Água: ${a.n} de ${cfg.aguaMeta} copos hoje.`, 'sys'); }
       else if (c.cmd === 'falar' && c.dados && c.dados.texto) processInput(String(c.dados.texto));
@@ -459,7 +461,7 @@
   box.innerHTML = `
     <label>Personalidade</label>
     <select id="cfgPers">${Object.entries(PERS).map(([k, v]) => `<option value="${k}">${v.nome}</option>`).join('')}</select>
-    <div class="check"><input type="checkbox" id="cfgOuvirSempre"><span>Sempre ouvindo: diga “${cfg.name}, …” a qualquer hora (mesmo com a janela escondida)</span></div>
+    <div class="check"><input type="checkbox" id="cfgOuvirSempre"><span>Sempre ouvindo: diga “${cfg.name}, …” a qualquer hora (mesmo com a janela escondida). Desligado: o microfone só liga quando você aperta Espaço na NOVA (ou Ctrl+Alt+Espaço), e aí abre o modo ao vivo — mais leve.</span></div>
     <label>Filtro de ruído no modo Live</label>
     <select id="cfgLiveFiltro"><option value="normal">Normal (ignora barulho de fundo)</option><option value="forte">Forte (TV/música por perto; fale mais perto do microfone)</option><option value="desligado">Desligado (capta tudo)</option></select>
     <div class="check"><input type="checkbox" id="cfgLiveChamado"><span>Responder no modo Live quando eu chamar “${cfg.name}” (conversa por voz natural; volta a esperar o nome depois de uns segundos em silêncio)</span></div>
