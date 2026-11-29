@@ -639,3 +639,33 @@ test('tarefas: marcar e desmarcar, e "hoje" usa a data local', async () => {
   assert.ok(l.tarefas.some(t => t.id === c.criada.id && !t.feita));
   await ex.TOOLS.apagar_tarefa({ id: c.criada.id });
 });
+
+test('zona azul: só avisa de aviso novo e não regularizado; login caído avisa uma vez; desliga sozinha', async () => {
+  const za = require('../src/zonaazul');
+  const cfg = tools.getConfig(); delete cfg.zonaAzul;
+  let linhas = [{ aviso: 'AV000170697', data: '20/11/2026 10:00', local: 'Rua A', situacao: 'Regularizado' }, { aviso: 'AV000170001', data: '01/11/2026 09:00', situacao: 'Cancelado' }];
+  let login = false; const tg = [], hud = []; let abriu = 0;
+  za.setHooks({ lerPortal: async ({ placa }) => { assert.equal(placa, 'DQZ-1643'); return login ? { precisaLogin: true } : { linhas }; }, abrirPortal: () => abriu++, hud: it => hud.push(it), telegram: t => tg.push(t), notify: () => {} });
+  assert.throws(() => za._t.placaOk('12'));
+  assert.equal(za._t.placaOk('dqz1643'), 'DQZ-1643'); assert.equal(za._t.placaOk('ABC1D23'), 'ABC-1D23');
+  const r = await za.TOOLS.zona_azul_estacionei({ placa: 'dqz 1643', horas: 2 });
+  assert.equal(r.ligado, true); assert.equal(r.avisos_em_aberto_agora.length, 0);
+  // fiscal registra: aparece na próxima conferida
+  const agora = new Date(); const d = `${String(agora.getDate()).padStart(2, '0')}/${String(agora.getMonth() + 1).padStart(2, '0')}/${agora.getFullYear()} ${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
+  linhas = [{ aviso: 'AV000199999', data: d, local: 'Praça da Matriz', motivo: 'Veiculo estacionado sem e-tiquete ativo', situacao: 'Aguardando' }, ...linhas];
+  await za._t.ciclo(Date.now() + 3 * 60000);
+  assert.equal(tg.length, 1); assert.match(tg[0], /AV000199999/); assert.match(tg[0], /regularizar/i); assert.equal(hud.length, 1);
+  await za._t.ciclo(Date.now() + 6 * 60000);
+  assert.equal(tg.length, 1, 'não repete o mesmo aviso');
+  login = true;
+  await za._t.ciclo(Date.now() + 9 * 60000); await za._t.ciclo(Date.now() + 12 * 60000);
+  assert.equal(tg.length, 2); assert.match(tg[1], /login/i);
+  await za._t.ciclo(Date.now() + 3 * 3600e3);
+  assert.equal(cfg.zonaAzul.ativo, false, 'passou das 2 h: desliga');
+  // sem login ao ligar: abre a janela para ele entrar, não liga
+  const r2 = await za.TOOLS.zona_azul_estacionei({});
+  assert.equal(r2.precisa_login, true); assert.equal(abriu, 1); assert.equal(cfg.zonaAzul.ativo, false);
+  login = false; await za.TOOLS.zona_azul_estacionei({}); assert.equal(cfg.zonaAzul.ativo, true);
+  assert.equal((await za.TOOLS.zona_azul_sai()).estava_ligado, true); assert.equal(cfg.zonaAzul.ativo, false);
+  delete cfg.zonaAzul;
+});

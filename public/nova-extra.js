@@ -698,6 +698,13 @@
             setTimeout(() => { if ((Live.saida || 0) === marca) { addMsg('⏰ ' + frase, 'sys'); try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(frase); u.lang = 'pt-BR'; speechSynthesis.speak(u); } catch (_) {} } }, 7000);
           } else window.announce(frase);
         }
+        else if (e.tipo === 'zona_azul') {
+          // urgente: 10 minutos para regularizar. Bipa três vezes e fala mesmo no Live
+          beep(); setTimeout(beep, 450); setTimeout(beep, 900);
+          addMsg('🚗 ' + e.texto, 'sys');
+          if (Live.on) window.announce(e.texto);
+          else { window.announce(e.texto); }
+        }
         else if (e.tipo === 'claude') { beep(); window.announce(e.texto + (e.ok ? ' Quer que eu abra a pasta ou peça algum ajuste?' : '')); window.refreshMemory && window.refreshMemory(); }
         else window.announce(e.texto);
       }

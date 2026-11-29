@@ -456,7 +456,11 @@ app.whenReady().then(async () => {
   const vigias = require('./vigias');
   vigias.setHooks({ hud: it => extras.TOOLS.hud_popup(it), emailListar: a => require('./email').TOOLS.email_listar(a) });
   vigias.start();
-  app.on('will-quit', () => { activity.stop(); vigias.stop(); });
+  // zona azul (eFácil): só enquanto ele está estacionado; login feito por ele numa janela própria
+  const zona = require('./zonaazul'), portal = require('./zonaportal');
+  zona.setHooks({ lerPortal: portal.lerPortal, abrirPortal: portal.abrirPortal, hud: it => extras.TOOLS.hud_popup(it), notify, telegram: t => telegram.send(t) });
+  zona.start();
+  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); });
   createNotch(); createHud();
   watchFullscreen();
 
