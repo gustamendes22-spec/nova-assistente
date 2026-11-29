@@ -213,6 +213,7 @@
   /* painel de lista (modo trabalho, e-mails, WhatsApp) */
   .lista { position:fixed; top:9vh; left:0; right:0; margin:auto; width:min(680px,46vw); max-height:78vh; display:flex; flex-direction:column; padding:0 !important; z-index:42;
     background:rgba(var(--c6-30-96),.9) !important; backdrop-filter:blur(20px) !important; animation:materializa .55s cubic-bezier(.2,.9,.25,1) both; }
+  .fora { display:none !important; }
   .lista .lh small.erro { color:#ff7a8e !important; opacity:1 !important; font-weight:600; }
   .apertado { filter:brightness(1.6); transform:scale(.96); }
   .lista.sai { animation:someH .22s ease forwards; pointer-events:none; }
@@ -272,7 +273,23 @@ async function call(name, args) {
 }
 let capt = false;
 let viaMain = false;
-function capture(on) { if (on === capt) return; capt = on; if (!viaMain) call('ui_hud_mouse', { capturar: on }).catch(() => {}); }
+// ?nova=1: este HUD roda DENTRO da tela da NOVA (iframe) e mostra só o que foi pedido lá dentro
+const DENTRO = /[?&]nova=1\b/.test(location.search);
+function capture(on) {
+  if (on === capt) return; capt = on;
+  if (DENTRO) { try { parent.__hudNovaCapturar && parent.__hudNovaCapturar(on); } catch (_) {} return; }
+  if (!viaMain) call('ui_hud_mouse', { capturar: on }).catch(() => {});
+}
+// cada aviso pertence à janela que estava na frente quando foi pedido: some quando você troca de programa e volta junto
+let fgAtual = null, donoCtx = null;
+function aplicarDono() { document.querySelectorAll('[data-dono]').forEach(el => el.classList.toggle('fora', !!fgAtual && el.dataset.dono !== fgAtual)); }
+window.__primeiroPlano = h => { fgAtual = h == null ? null : String(h); aplicarDono(); };
+const obsDono = new MutationObserver(ms => {
+  let mudou = false;
+  for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && donoCtx && !n.dataset.dono) { n.dataset.dono = donoCtx; mudou = true; }
+  if (mudou) aplicarDono();
+});
+obsDono.observe(document.body, { childList: true }); obsDono.observe(stack, { childList: true });
 const corners = '<i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>';
 
 function remove(id) {
@@ -418,6 +435,7 @@ function recheca() { capture(sobre(ultimo.x, ultimo.y)); }
 addEventListener('mousemove', e => { ultimo = { x: e.clientX, y: e.clientY }; recheca(); }, { passive: true });
 // posição do mouse enviada pelo processo principal (no Windows o repasse de mousemove nem sempre chega numa janela transparente)
 // resposta para o processo principal: 1 = capturar o clique; 0 = deixar passar; -1 = deixar passar e não há painel nenhum na tela
+window.__sobre = (x, y) => sobre(x, y);
 window.__cursor = (x, y) => { viaMain = true; ultimo = { x, y }; capt = sobre(x, y); return capt ? 1 : [...document.querySelectorAll(PAINEIS)].some(e => e.getClientRects().length) ? 0 : -1; };
 document.addEventListener('mouseleave', () => { if (viaMain) return; ultimo = { x: -1, y: -1 }; capture(false); });
 
@@ -554,6 +572,7 @@ async function renderHolo(it) {
 }
 window.__holo = () => H3;
 function handle(it) {
+  donoCtx = it.dono ? String(it.dono) : null;
   if (it.tipo === 'fechar') return remove(it.alvo);
   if (it.tipo === 'imagens') return renderImagens(it);
   if (it.tipo === 'imagens_ctl') return controleImagens(it);
@@ -567,7 +586,7 @@ function handle(it) {
   return renderAcao(it);
 }
 async function poll() {
-  let r = null; try { r = await call('ui_hud'); } catch (_) {}
+  let r = null; try { r = await call('ui_hud', DENTRO ? { destino: 'nova' } : {}); } catch (_) {}
   { const tm = r && ((r.result && r.result.tema) || r.tema); if (tm && (tm === 'ouro') !== document.documentElement.classList.contains('ouro')) { document.documentElement.classList.toggle('ouro', tm === 'ouro'); try { localStorage.setItem('nova.tema', tm); } catch (_) {} } }
   for (const it of (r && (r.result && r.result.itens || r.itens)) || []) { try { handle(it); } catch (e) { console.warn('hud:', it && it.tipo, e && e.message); } }
   setTimeout(poll, 350);

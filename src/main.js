@@ -115,6 +115,7 @@ function notchMove(dx, fim, centro) {
 }
 // com o navegador na frente, o entalhe vira uma alcinha fina (não atrapalha abrir abas); passar o mouse mostra de novo
 let notchNav = false;
+let fgHwnd = null;   // janela que está na frente agora (identificador do Windows) ou 'nova'
 function notchNavegador(on) {
   if (tools.getConfig().entalheRecolherNavegador === false) on = false;
   if (on === notchNav) return; notchNav = on;
@@ -148,13 +149,21 @@ while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$f
   [uint32]$fp=0; [void][NovaFs]::GetWindowThreadProcessId($h,[ref]$fp); if($fp -ne $ultPid){ $ultPid=$fp; $ultNome=''; try{ $ultNome=(Get-Process -Id $fp -ErrorAction Stop).ProcessName }catch{} }
   $br = (-not $nv) -and ($ultNome -match '^(chrome|msedge|firefox|brave|opera|opera_gx|vivaldi|arc|zen|librewolf|waterfox)$')
   $w=[NovaFs]::GetSystemMetrics(0); $hh=[NovaFs]::GetSystemMetrics(1); if(-not $nv -and $r.L -le 0 -and $r.T -le 0 -and $r.Ri -ge $w -and $r.B -ge $hh){ $fs=$true } }
- if($fs){'FS'}elseif($nv){'NV'}elseif($br){'BR'}else{'NO'}; Start-Sleep -Milliseconds 1200 }`;
+ $st= if($fs){'FS'}elseif($nv){'NV'}elseif($br){'BR'}else{'NO'}; [uint32]$fp2=0; if($h -ne [IntPtr]::Zero){ [void][NovaFs]::GetWindowThreadProcessId($h,[ref]$fp2) }
+ "$st|$([int64]$h)|$fp2"; Start-Sleep -Milliseconds 700 }`;
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
   let buf = '';
   child.stdout.on('data', d => {
     buf += d; const lines = buf.split(/\r?\n/); buf = lines.pop();
     const last = lines.filter(Boolean).pop(); if (!last) return;
-    const st = last.trim(), fs2 = st === 'FS', nv = st === 'NV';
+    const [st, hwnd, dpid] = last.trim().split('|'), fs2 = st === 'FS', nv = st === 'NV';
+    // janela da frente (para os avisos do HUD ficarem só no programa em que foram pedidos). As janelas da própria NOVA
+    // (entalhe, avisos) não contam: clicar nelas não esconde nada
+    const fgNovo = nv ? 'nova' : hwnd;
+    if (hwnd && +dpid !== process.pid && hwnd !== '0' && fgNovo !== fgHwnd) {
+      fgHwnd = fgNovo;
+      if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.executeJavaScript(`window.__primeiroPlano && window.__primeiroPlano(${JSON.stringify(fgHwnd)})`, false).catch(() => {});
+    }
     notchNavegador(st === 'BR');
     // a tela principal da NOVA já mostra o status: o entalhe some enquanto ela está na frente
     if (notchWin && !notchWin.isDestroyed() && !notchHidden) { const esconder = fs2 || nv; if (esconder && notchWin.isVisible()) notchWin.hide(); else if (!esconder && !notchWin.isVisible()) notchWin.showInactive(); }
@@ -435,7 +444,7 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+N', openUI);
   globalShortcut.register('Control+Alt+Space', () => extras.TOOLS.ui_comando({ cmd: 'ouvir' }));
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
-  extras.setHooks({ openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, isFullscreen: () => fsHidden });
+  extras.setHooks({ foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, isFullscreen: () => fsHidden });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');
   activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));

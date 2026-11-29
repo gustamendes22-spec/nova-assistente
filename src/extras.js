@@ -276,13 +276,31 @@ async function diag_voz_salvar({ linhas } = {}) {
 }
 /* ---------------- popups do HUD e imagens das pesquisas ---------------- */
 const hudQ = []; let hudSeq = 0;
+// cada janela de aviso fica num lugar só: pedida DENTRO da NOVA → aparece só dentro da tela da NOVA ("nova");
+// pedida com outro programa na frente (ex.: navegador) → aparece por cima dele e só enquanto ele estiver na frente ("dono").
+// Lembretes e vigias continuam aparecendo em qualquer lugar.
+const novaQ = [];
+const destinos = new Map();   // id -> { destino, dono, t }
+const GLOBAL = /^(lembrete)$/;
 async function hud_popup(p) {
   const it = { ...(p || {}), id: (p && p.id) || ('h' + (++hudSeq)), ts: Date.now() };
-  hudQ.push(it); if (hudQ.length > 60) hudQ.splice(0, hudQ.length - 60);
-  hooks.hudShow && hooks.hudShow();
-  return { id: it.id };
+  const ref = it.tipo === 'fechar' ? it.alvo : it.id;
+  const ant = destinos.get(ref);
+  let destino, dono = null;
+  if (ant && Date.now() - ant.t < 10 * 60e3) { destino = ant.destino; dono = ant.dono; }   // atualização de um painel já aberto: mesmo lugar
+  else {
+    destino = it.destino === 'nova' ? 'nova' : 'tela';
+    if (destino === 'tela' && !GLOBAL.test(it.tipo || '') && it.global !== true && hooks.foreground) dono = hooks.foreground() || null;
+  }
+  if (!/fechar$/.test(it.tipo || '')) destinos.set(ref, { destino, dono, t: Date.now() });
+  if (destinos.size > 300) destinos.delete(destinos.keys().next().value);
+  delete it.destino; if (dono) it.dono = dono;
+  const q = destino === 'nova' ? novaQ : hudQ;
+  q.push(it); if (q.length > 60) q.splice(0, q.length - 60);
+  if (destino === 'tela') hooks.hudShow && hooks.hudShow();
+  return { id: it.id, destino };
 }
-async function ui_hud() { return { itens: hudQ.splice(0), tema: ui.tema || 'ouro' }; }
+async function ui_hud({ destino } = {}) { return { itens: (destino === 'nova' ? novaQ : hudQ).splice(0), tema: ui.tema || 'ouro' }; }
 async function ui_hud_mouse({ capturar }) { hooks.hudMouse && hooks.hudMouse(!!capturar); return { ok: true }; }
 
 const decEnt = s => String(s || '').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');

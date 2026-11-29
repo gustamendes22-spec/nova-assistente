@@ -6,6 +6,23 @@
   if (typeof sysCall !== 'function' || typeof TOOL_DECLS === 'undefined') return;
   const $ = id => document.getElementById(id);
 
+  /* ---------------- avisos (popups) no lugar certo ---------------- */
+  // pedido com a NOVA na frente → os avisos aparecem só dentro dela; senão, por cima do programa que estava na frente
+  const fr = document.createElement('iframe');
+  fr.id = 'hudNova'; fr.src = 'hud-popups.html?nova=1'; fr.setAttribute('aria-hidden', 'true');
+  fr.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;background:transparent;pointer-events:none;z-index:70';
+  fr.allowTransparency = true;
+  document.body.appendChild(fr);
+  window.__hudNovaCapturar = on => { fr.style.pointerEvents = on ? 'auto' : 'none'; };
+  addEventListener('mousemove', e => {   // o mouse em cima de um aviso → o aviso recebe o clique
+    try { const w = fr.contentWindow; if (w && w.__sobre && w.__sobre(e.clientX, e.clientY)) fr.style.pointerEvents = 'auto'; } catch (_) {}
+  }, { passive: true });
+  const _sc = sysCall;
+  sysCall = function (name, args, ...r) {
+    if (name === 'hud_popup' && args && !args.destino) args = { ...args, destino: document.hasFocus() && !document.hidden ? 'nova' : 'tela' };
+    return _sc.call(this, name, args, ...r);
+  };
+
   /* ---------------- câmera ---------------- */
   let stream = null, video = null, prev = null, camTimer = null, camAoVivo = false;
   async function abrirCam() {
