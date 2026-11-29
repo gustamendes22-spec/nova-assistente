@@ -937,7 +937,7 @@ async function fixCityWithAI(heard){
     return out.trim().replace(/[."]+$/,'');
   }catch(e){ return null; }
 }
-async function weather(city, when){
+async function weather(city, when, jaPerguntei){
   setState('thinking');
   try{
     let {name, state} = splitState(city);
@@ -947,7 +947,8 @@ async function weather(city, when){
       if (guess){ const s2 = splitState(guess); p = await geocode(s2.name, s2.state); }
     }
     if (!p){
-      pendingWeather = {when};
+      if (jaPerguntei) return reply(`Também não encontrei ${name}. Se quiser o clima, diga “clima em” e o nome da cidade.`);   // pergunta só uma vez
+      pendingWeather = {when, t: Date.now()};
       return reply(`Não encontrei a cidade ${name}. Pode repetir o nome da cidade, ou digitar aqui embaixo?`);
     }
     pendingWeather = null;
@@ -1028,10 +1029,15 @@ async function processInput(raw){
   }
 
   // answering "which city?" for the weather
-  if (pendingWeather && !/^(para|pare|cancela|deixa|esquece)/.test(n)){
+  // só vale como cidade uma resposta curta, logo depois da pergunta, que não seja outra pergunta/pedido
+  // (antes qualquer frase seguinte virava "cidade" — "aonde está o projeto?" → "Não encontrei a cidade…", sem sair disso)
+  if (pendingWeather){
     const pw = pendingWeather; pendingWeather = null;
     let c = raw.replace(/[?.!]+$/,'').replace(/^(e |é |a cidade (é |de )?|em |de |no |na |para |pra )/i,'').trim();
-    if (c && c.split(/\s+/).length <= 8) return weather(c, pw.when);
+    const pareceCidade = c && c.split(/\s+/).length <= 4 && Date.now() - (pw.t || 0) < 120000 && !/[?]/.test(raw)
+      && !/^(para|pare|cancela|deixa|esquece|nao|sim)\b/.test(n)
+      && !/\b(onde|aonde|quando|como|qual|quais|que|quem|porque|por que|esta|estao|abre|abrir|mostra|faz|fazer|cria|criar|projeto|claude|sistema|pronto)\b/.test(n);
+    if (pareceCidade) return weather(c, pw.when, true);
   }
 
   // bloqueio e resumo do dia
