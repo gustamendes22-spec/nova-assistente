@@ -470,6 +470,8 @@
     <select id="cfgTema"><option value="ouro">Preto e dourado (Jarvis)</option><option value="azul">Azul</option></select>
     <label>Desempenho da animação</label>
     <select id="cfgDesempenho"><option value="auto">Automático (economiza quando parada ou na bateria)</option><option value="leve">Leve (notebook mais fresco)</option><option value="maximo">Máximo (sempre fluido)</option></select>
+    <label>Desenho do núcleo</label>
+    <select id="cfgMotorOrb"><option value="gl">Placa de vídeo (mais leve, recomendado)</option><option value="2d">Clássico (processador)</option></select>
     <div class="check"><input type="checkbox" id="cfgLimpa"><span>Tela limpa estilo Jarvis (só núcleo, hora e clima; os botões aparecem ao levar o mouse até embaixo)</span></div>
     <div class="check"><input type="checkbox" id="cfgSoExec"><span>Modo só executar (faz sem conversar, responde só “Feito”)</span></div>
     <label>Visual da tela principal</label>
@@ -487,7 +489,7 @@
   const anchor = $('claudeBox') || $('cfgMusicApp');
   if (anchor) anchor.parentNode.insertBefore(box, anchor);
   function fill() {
-    $('cfgPers').value = cfg.personalidade; $('cfgOuvirSempre').checked = cfg.ouvirSempre !== false; $('cfgLiveChamado').checked = cfg.liveChamado !== false; $('cfgLiveFiltro').value = window.novaFiltroNivel ? window.novaFiltroNivel() : 'normal'; $('cfgPopups').checked = cfg.popups !== false; $('cfgImgPesq').checked = cfg.imagensPesquisa !== false; $('cfgLimpa').checked = cfg.telaLimpa !== false; $('cfgTema').value = cfg.tema || 'ouro'; $('cfgDesempenho').value = cfg.desempenho || 'auto'; $('cfgAbertura').checked = cfg.aberturaResumo !== false; $('cfgSoExec').checked = !!cfg.soExecutar; $('cfgVisual').value = cfg.visual; $('cfgCorRobo').value = cfg.corRobo;
+    $('cfgPers').value = cfg.personalidade; $('cfgOuvirSempre').checked = cfg.ouvirSempre !== false; $('cfgLiveChamado').checked = cfg.liveChamado !== false; $('cfgLiveFiltro').value = window.novaFiltroNivel ? window.novaFiltroNivel() : 'normal'; $('cfgPopups').checked = cfg.popups !== false; $('cfgImgPesq').checked = cfg.imagensPesquisa !== false; $('cfgLimpa').checked = cfg.telaLimpa !== false; $('cfgTema').value = cfg.tema || 'ouro'; $('cfgDesempenho').value = cfg.desempenho || 'auto'; try { $('cfgMotorOrb').value = localStorage.getItem('nova.motorOrb') || 'gl'; } catch (_) {} $('cfgAbertura').checked = cfg.aberturaResumo !== false; $('cfgSoExec').checked = !!cfg.soExecutar; $('cfgVisual').value = cfg.visual; $('cfgCorRobo').value = cfg.corRobo;
     if ($('cfgEntalhe')) $('cfgEntalhe').checked = cfg.entalhe !== false;
     $('cfgDespertar').checked = cfg.despertar !== false; $('cfgDespMusica').value = cfg.despertarMusica; $('cfgDespPlaylist').value = cfg.despertarPlaylist || '';
     $('cfgDespPlaylist').style.display = cfg.despertarMusica === 'playlist' ? '' : 'none';
@@ -496,7 +498,7 @@
   $('cfgDespMusica').onchange = () => { $('cfgDespPlaylist').style.display = $('cfgDespMusica').value === 'playlist' ? '' : 'none'; };
   $('btnSettings').addEventListener('click', fill);
   $('cfgSave').addEventListener('click', () => {
-    cfg.personalidade = $('cfgPers').value; cfg.ouvirSempre = $('cfgOuvirSempre').checked; cfg.liveChamado = $('cfgLiveChamado').checked; cfg.liveFiltro = $('cfgLiveFiltro').value; cfg.popups = $('cfgPopups').checked; cfg.imagensPesquisa = $('cfgImgPesq').checked; cfg.telaLimpa = $('cfgLimpa').checked; cfg.tema = $('cfgTema').value; cfg.desempenho = $('cfgDesempenho').value; window.novaAplicarTema && window.novaAplicarTema(); cfg.aberturaResumo = $('cfgAbertura').checked; window.novaTelaLimpa && window.novaTelaLimpa(); setTimeout(autoListen, 300); cfg.soExecutar = $('cfgSoExec').checked; cfg.visual = $('cfgVisual').value; cfg.corRobo = $('cfgCorRobo').value;
+    cfg.personalidade = $('cfgPers').value; cfg.ouvirSempre = $('cfgOuvirSempre').checked; cfg.liveChamado = $('cfgLiveChamado').checked; cfg.liveFiltro = $('cfgLiveFiltro').value; cfg.popups = $('cfgPopups').checked; cfg.imagensPesquisa = $('cfgImgPesq').checked; cfg.telaLimpa = $('cfgLimpa').checked; cfg.tema = $('cfgTema').value; cfg.desempenho = $('cfgDesempenho').value; try { const mo = $('cfgMotorOrb').value, ant = localStorage.getItem('nova.motorOrb') || 'gl'; if (mo !== ant) { localStorage.setItem('nova.motorOrb', mo); setTimeout(() => location.reload(), 900); } } catch (_) {} window.novaAplicarTema && window.novaAplicarTema(); cfg.aberturaResumo = $('cfgAbertura').checked; window.novaTelaLimpa && window.novaTelaLimpa(); setTimeout(autoListen, 300); cfg.soExecutar = $('cfgSoExec').checked; cfg.visual = $('cfgVisual').value; cfg.corRobo = $('cfgCorRobo').value;
     if ($('cfgEntalhe')) { const on = $('cfgEntalhe').checked; if (on !== (cfg.entalhe !== false)) sysCall('entalhe_mostrar', { mostrar: on }).catch(() => {}); cfg.entalhe = on; }
     cfg.despertar = $('cfgDespertar').checked; cfg.despertarMusica = $('cfgDespMusica').value; cfg.despertarPlaylist = $('cfgDespPlaylist').value.trim();
     cfg.aguaLembrete = $('cfgAgua').checked; cfg.aguaMeta = Math.max(1, Math.min(20, +$('cfgAguaMeta').value || 8));

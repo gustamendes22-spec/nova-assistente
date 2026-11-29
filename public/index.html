@@ -365,6 +365,7 @@
   </div>
 </div>
 
+<script src="orb-gl.js"></script>
 <script>
 /* =========================================================
    Config
@@ -418,7 +419,12 @@ tickClock(); setInterval(tickClock, 1000);
 /* =========================================================
    Orb animation
    ========================================================= */
-const cv = $('orb'), cx = cv.getContext('2d');
+const cv = $('orb');
+// núcleo desenhado na placa de vídeo (WebGL) quando possível; o canvas 2D clássico fica de reserva
+const cx = (() => { let m = 'gl'; try { m = localStorage.getItem('nova.motorOrb') || 'gl'; } catch (_) {}
+  if (m !== '2d' && window.OrbGL) { try { const g = OrbGL.criar(cv); if (g) { window.__orbMotor = 'gl'; return g; } } catch (e) { console.warn('núcleo WebGL:', e.message); } }
+  window.__orbMotor = '2d'; return cv.getContext('2d'); })();
+const novoCaminho = () => cx.novaPath ? cx.novaPath() : new Path2D();
 let t = 0, level = 0, targetLevel = 0;
 // esfera de plasma: filamentos em círculos máximos com ruído, girando em 3D
 const FIL = Array.from({length: 30}, (_, i) => {
@@ -465,14 +471,14 @@ function drawOuro(C, R, hue, ry, rx, lvl){
       let y1 = y*ca - z*sa, z1 = y*sa + z*ca; let x1 = x*cz - y1*sz, y2 = x*sz + y1*cz; return proj(x1, y2, z1); };
     for (const [st, len] of a.dash){
       const u0 = st*Math.PI*2, u1 = u0 + len*Math.PI*2, n = Math.max(3, Math.round(len*90));
-      let p0 = pt(u0); const path = new Path2D(); path.moveTo(p0[0], p0[1]); let zs = p0[2];
+      let p0 = pt(u0); const path = novoCaminho(); path.moveTo(p0[0], p0[1]); let zs = p0[2];
       for (let k=1;k<=n;k++){ const q = pt(u0 + (u1-u0)*k/n); path.lineTo(q[0], q[1]); zs += q[2]; }
       const d = zs/(n+1);
       cx.strokeStyle = `hsla(${hue},100%,${56 + d*16}%,${(.16 + .6*(d+1)/2)*(.7+lvl*.5)})`;
       cx.lineWidth = a.larg*(1 + (d+1)*.45); cx.stroke(path);
     }
     if (a.ticks){
-      cx.lineWidth = 1; const tk = new Path2D();
+      cx.lineWidth = 1; const tk = novoCaminho();
       for (let k=0;k<72;k++){ const u = k/72*Math.PI*2; const p1 = pt(u); if (p1[2] < -.2) continue;
         const ex = (p1[0]-C)/R, ey = (p1[1]-C)/R, L = Math.hypot(ex,ey)||1, m = k%6 ? .035 : .07;
         tk.moveTo(p1[0], p1[1]); tk.lineTo(p1[0] + ex/L*m*R, p1[1] + ey/L*m*R); }
@@ -480,7 +486,7 @@ function drawOuro(C, R, hue, ry, rx, lvl){
     }
   }
   // trilhas de circuito: frente mais forte, com "nós" nas pontas e pulsos de dados correndo
-  const fr = new Path2D(), tr = new Path2D(), nos = new Path2D();
+  const fr = novoCaminho(), tr = novoCaminho(), nos = novoCaminho();
   for (const c of CIRC){
     const P = c.pts.map(q => proj(q[0], q[1], q[2])); const z = P[0][2];
     const alvo = z > 0 ? fr : tr; alvo.moveTo(P[0][0], P[0][1]); for (let k=1;k<P.length;k++) alvo.lineTo(P[k][0], P[k][1]);
@@ -567,7 +573,7 @@ function drawOrb(now = 0){
   cx.lineCap = 'round';
   // agrupa os segmentos por profundidade: poucos traços por quadro em vez de ~2 mil (bem mais leve)
   const NB = 6, bk = ORB_BK || (ORB_BK = []);
-  for (let b=0;b<NB;b++) bk[b] = new Path2D();
+  for (let b=0;b<NB;b++) bk[b] = novoCaminho();
   for (const f of FIL){
     let px = 0, py = 0, pz = 0;
     for (let i=0;i<=SEG;i++){
@@ -610,6 +616,7 @@ function drawOrb(now = 0){
   cg.addColorStop(1,'transparent');
   cx.fillStyle = cg; cx.beginPath(); cx.arc(C,C,R*.75,0,7); cx.fill();
   cx.globalCompositeOperation = 'source-over';
+  if (cx.novaFlush) cx.novaFlush();
 }
 requestAnimationFrame(drawOrb);
 
