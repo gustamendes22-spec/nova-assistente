@@ -28,16 +28,11 @@
   #jvRings { display:none; position:absolute; left:50%; top:50%; pointer-events:none; z-index:1;
     width:calc(min(48vh,440px) * 1.32); height:calc(min(48vh,440px) * 1.32); transform:translate(-50%,-50%); }
   body.limpa #jvRings { display:block; }
-  #jvRings svg { width:100%; height:100%; overflow:visible; }
-  #jvRings .r { transform-origin:300px 300px; transform-box:view-box; }
-  #jvRings .r1 { animation:jvSpin 60s linear infinite; }
-  #jvRings .r2 { animation:jvSpin 38s linear infinite reverse; }
-  #jvRings .r3 { animation:jvSpin 24s linear infinite; }
-  #jvRings .r4 { animation:jvSpin 90s linear infinite reverse; }
-  #jvRings.ativo .r1 { animation-duration:14s; } #jvRings.ativo .r2 { animation-duration:9s; } #jvRings.ativo .r3 { animation-duration:6s; }
-  #jvRings.ativo { filter:drop-shadow(0 0 6px rgba(var(--c111-227-255),.9)); }
+  /* cada anel é uma camada própria girada pela placa de vídeo (sem redesenhar o SVG a cada quadro);
+     o giro é feito junto com o quadro do núcleo (window.__jvGirar), no mesmo ritmo */
+  #jvRings .jvCam { position:absolute; inset:0; will-change:transform; }
+  #jvRings svg { width:100%; height:100%; overflow:visible; display:block; }
   #jvRings text { font-family:Orbitron, sans-serif; font-size:9px; letter-spacing:4px; fill:var(--hud); opacity:.75; }
-  @keyframes jvSpin { to { transform:rotate(360deg); } }
 
   /* moldura nos cantos da tela */
   .jvCorner { display:none; position:fixed; width:46px; height:46px; pointer-events:none; z-index:2; border:0 solid var(--hud); opacity:.55; filter:drop-shadow(0 0 5px var(--hud)); }
@@ -79,18 +74,30 @@
       return `<line x1="${(300 + r1 * Math.cos(a)).toFixed(1)}" y1="${(300 + r1 * Math.sin(a)).toFixed(1)}" x2="${(300 + r2 * Math.cos(a)).toFixed(1)}" y2="${(300 + r2 * Math.sin(a)).toFixed(1)}"/>`;
     }).join('');
     const d = document.createElement('div'); d.id = 'jvRings';
-    d.innerHTML = `<svg viewBox="0 0 600 600" fill="none" stroke="var(--hud)">
-      <defs><path id="jvTxt" d="M300,300 m-232,0 a232,232 0 1,1 464,0 a232,232 0 1,1 -464,0"/></defs>
-      <g class="r r1" stroke-opacity=".55" stroke-width="1.2">${ticks}</g>
-      <g class="r r2"><circle cx="300" cy="300" r="248" stroke-opacity=".35" stroke-dasharray="2 7"/>
+    const sv = (cls, corpo, defs) => `<div class="jvCam ${cls}"><svg viewBox="0 0 600 600" fill="none" stroke="var(--hud)">${defs || ''}<defs><filter id="jvBrilho${cls}" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="0" stdDeviation="3" style="flood-color:var(--hud);flood-opacity:.9"/></filter></defs><g class="g">${corpo}</g></svg></div>`;
+    d.innerHTML =
+      sv('r1', `<g stroke-opacity=".55" stroke-width="1.2">${ticks}</g>`) +
+      sv('r2', `<circle cx="300" cy="300" r="248" stroke-opacity=".35" stroke-dasharray="2 7"/>
         <path d="M300 48 A252 252 0 0 1 518 174" stroke-width="3" stroke-opacity=".85" stroke-linecap="round"/>
-        <path d="M82 426 A252 252 0 0 1 52 300" stroke-width="3" stroke-opacity=".6" stroke-linecap="round"/></g>
-      <g class="r r3"><circle cx="300" cy="300" r="290" stroke-opacity=".18"/>
+        <path d="M82 426 A252 252 0 0 1 52 300" stroke-width="3" stroke-opacity=".6" stroke-linecap="round"/>`) +
+      sv('r3', `<circle cx="300" cy="300" r="290" stroke-opacity=".18"/>
         <path d="M300 10 A290 290 0 0 1 451 52" stroke-width="2" stroke-opacity=".7"/>
-        <path d="M300 590 A290 290 0 0 1 149 548" stroke-width="2" stroke-opacity=".7"/></g>
-      <g class="r r4" stroke="none"><text><textPath href="#jvTxt" startOffset="0">N.O.V.A · NÚCLEO NEURAL · ONLINE · </textPath></text>
-        <text><textPath href="#jvTxt" startOffset="50%">SISTEMA · SEGURO · ESCUTA ATIVA · </textPath></text></g>
-    </svg>`;
+        <path d="M300 590 A290 290 0 0 1 149 548" stroke-width="2" stroke-opacity=".7"/>`) +
+      sv('r4', `<g stroke="none"><text><textPath href="#jvTxt" startOffset="0">N.O.V.A · NÚCLEO NEURAL · ONLINE · </textPath></text>
+        <text><textPath href="#jvTxt" startOffset="50%">SISTEMA · SEGURO · ESCUTA ATIVA · </textPath></text></g>`,
+        `<defs><path id="jvTxt" d="M300,300 m-232,0 a232,232 0 1,1 464,0 a232,232 0 1,1 -464,0"/></defs>`);
+    const cams = ['r1', 'r2', 'r3', 'r4'].map(c => d.querySelector(".jvCam." + c));
+    // brilho quando ativa: filtro dentro do SVG (desenhado uma vez na camada), não em cima da animação
+    const brilho = on => cams.forEach((c, i) => c.querySelector('.g').setAttribute('filter', on ? `url(#jvBrilhor${i + 1})` : ''));
+    // voltas por segundo (sinal = sentido); ativa gira mais rápido nos três primeiros
+    const VEL = [[1 / 60, 1 / 14], [-1 / 38, -1 / 9], [1 / 24, 1 / 6], [-1 / 90, -1 / 90]], ang = [0, 0, 0, 0];
+    let ativoAntes = null;
+    window.__jvGirar = (dt, ativoNucleo) => {
+      if (!document.body.classList.contains('limpa')) return;
+      const ativo = d.classList.contains('ativo');
+      if (ativo !== ativoAntes) { ativoAntes = ativo; brilho(ativo); }
+      for (let i = 0; i < 4; i++) { ang[i] = (ang[i] + VEL[i][ativo ? 1 : 0] * 360 * dt) % 360; cams[i].style.transform = `rotate(${ang[i].toFixed(2)}deg)`; }
+    };
     box.appendChild(d);
     // gira mais rápido enquanto ela ouve, pensa ou fala
     const s = $('status');

@@ -245,11 +245,11 @@
         vx(x0 + gw, y0, c, u1, v0, 0, 0); vx(x0 + gw, y0 + gh, c, u1, v1, 0, 0); vx(x0, y0 + gh, c, u0, v1, 0, 0);
       },
       measureText(t) { ac.font = this.font; return ac.measureText(t); },
-      save() {}, restore() {}, setTransform() {}, translate() {}, scale() {}, rotate() {},
+      _k: 1, setTransform(a) { this._k = +a || 1; }, save() {}, restore() {}, translate() {}, scale() {}, rotate() {},
       // manda o quadro para a placa de vídeo
       novaFlush() {
         if (gl.isContextLost()) return;
-        gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform2f(uRes, canvas.width, canvas.height);
+        gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform2f(uRes, canvas.width / this._k, canvas.height / this._k);
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
         if (!n) return;
         if (atlasSujo) { gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas); gl.generateMipmap(gl.TEXTURE_2D); atlasSujo = false; }
