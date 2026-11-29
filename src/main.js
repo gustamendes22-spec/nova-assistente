@@ -58,20 +58,29 @@ function createHud() {
   hudWin.on('closed', () => { hudWin = null; clearInterval(hudCursorT); });
   // manda a posição do mouse para o HUD saber quando está sobre um botão (✕ etc.) e capturar o clique.
   // No Windows o repasse de mousemove (forward) para janelas transparentes falha às vezes; isto não depende dele.
-  const { screen } = require('electron'); let ult = '';
+  const { screen } = require('electron'); let ult = '', ocupado = 0, foraDesde = 0;
   clearInterval(hudCursorT);
   hudCursorT = setInterval(() => {
     if (!hudWin || hudWin.isDestroyed() || !hudWin.isVisible()) return;
     const p = screen.getCursorScreenPoint(), b = hudWin.getBounds();
     const dentro = p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height;
     const k = dentro ? (p.x - b.x) + ',' + (p.y - b.y) : '-1,-1';
-    if (k === ult && !dentro) return;          // parado dentro: confere de novo (algo pode ter aparecido/sumido sob o mouse)
+    if (k === ult && !dentro && !hudCapt) return;          // parado dentro: confere de novo (algo pode ter aparecido/sumido sob o mouse)
     ult = k; hudMain = true;
+    if (ocupado) {   // HUD travado: nunca deixa a tela inteira presa capturando o mouse
+      if (Date.now() - ocupado > 1500) { ocupado = 0; if (hudCapt) { hudCapt = false; hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
+      return;
+    }
+    ocupado = Date.now();
     hudWin.webContents.executeJavaScript(`window.__cursor ? window.__cursor(${k}) : null`, false).then(on => {
-      if (typeof on !== 'boolean' || !hudWin || hudWin.isDestroyed() || on === hudCapt) return;
+      ocupado = 0;
+      if (typeof on !== 'boolean' || !hudWin || hudWin.isDestroyed()) return;
+      // só volta a deixar o clique passar depois de ~150ms fora do painel (não troca no meio de um clique)
+      if (on) foraDesde = 0; else if (hudCapt) { if (!foraDesde) foraDesde = Date.now(); if (Date.now() - foraDesde < 150) return; }
+      if (on === hudCapt) return;
       hudCapt = on; hudWin.setIgnoreMouseEvents(!on, on ? undefined : { forward: true });
-    }).catch(() => {});
-  }, 70);
+    }).catch(() => { ocupado = 0; });
+  }, 35);
 }
 function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) hudWin.showInactive(); }
 function hudMouse(capturar) { if (hudWin && !hudWin.isDestroyed() && !hudMain) { hudCapt = !!capturar; if (capturar) hudWin.setIgnoreMouseEvents(false); else hudWin.setIgnoreMouseEvents(true, { forward: true }); } }

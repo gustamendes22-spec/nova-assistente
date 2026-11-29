@@ -69,9 +69,12 @@
   /* ---------- acompanhar ---------- */
   function acompanhar() {
     clearInterval(poll);
+    let emCurso = false;
     const tick = async () => {
       if (!job) return clearInterval(poll);
-      let s; try { s = await sysCall('claude_status', { id: job.id }); } catch (_) { return; }
+      if (emCurso) return; emCurso = true;   // uma consulta por vez (senão duas viam "concluído" e revisavam duas vezes)
+      let s; try { s = await sysCall('claude_status', { id: job.id }); } catch (_) { return; } finally { emCurso = false; }
+      if (!job) return;
       if (s.status === 'rodando') {
         const passos = (s.passos || []).slice(-6).reverse();
         return push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE TRABALHANDO', titulo: job.objetivo || s.projeto,
@@ -140,8 +143,31 @@
     catch (e) { addMsg('⚠ ' + e.message, 'sys'); }
   };
   H.rasc_limpar = () => sysCall('rascunho_limpar', { projeto: proj() }).then(() => mostrarRascunho({})).catch(() => {});
-  H.oficina_aprovar = () => aprovar().then(r => fala(r.commit ? `Salvo. Commit ${r.sha} com ${r.arquivos} arquivo${r.arquivos > 1 ? 's' : ''}.` : r.aviso), e => addMsg('⚠ ' + e.message, 'sys'));
-  H.oficina_desfazer = () => desfazer().then(r => fala('Desfeito: voltei ao ponto de antes.' + (r.arquivos_novos_para_lixeira ? ` ${r.arquivos_novos_para_lixeira} arquivo(s) novo(s) foram para a Lixeira.` : '')), e => addMsg('⚠ ' + e.message, 'sys'));
+  // erro de um botão aparece no próprio painel (em vermelho) e é falado — antes ia só para o Registro
+  const avisar = (txt, ok) => push({ tipo: 'lista_aviso', id: 'claude', texto: txt, ok: !!ok });
+  const falhou = e => {
+    const m = String((e && e.message) || e);
+    addMsg('⚠ ' + m, 'sys');
+    if (/não sabe seu nome e e-mail/i.test(m)) {
+      avisar('⚠ O Git precisa do seu nome e e-mail (uma vez só). Diga para a NOVA: "meu nome no Git é … e o e-mail é …"');
+      faltaIdentidade = true;
+      if (window.Live && Live.on && window.liveAnnounce) window.liveAnnounce('Não consegui salvar: o Git deste PC ainda não tem nome e e-mail configurados. Peça o nome e o e-mail dele para usar no Git (uma frase), e quando ele disser chame git_configurar_identidade e depois aprovar_trabalho_claude.');
+      else fala('Não consegui salvar: o Git ainda não sabe seu nome e e-mail. Me diga o nome e o e-mail que quer usar nos commits, que eu configuro e salvo de novo.');
+    } else { avisar('⚠ ' + m.slice(0, 160)); fala('Não deu certo: ' + m.slice(0, 160)); }
+  };
+  let faltaIdentidade = false;
+  H.oficina_aprovar = () => { avisar('salvando…', true); return aprovar().then(r => fala(r.commit ? `Salvo. Commit ${r.sha} com ${r.arquivos} arquivo${r.arquivos > 1 ? 's' : ''}.` : r.aviso), falhou); };
+  H.oficina_desfazer = () => { avisar('desfazendo…', true); return desfazer().then(r => fala('Desfeito: voltei ao ponto de antes.' + (r.arquivos_novos_para_lixeira ? ` ${r.arquivos_novos_para_lixeira} arquivo(s) novo(s) foram para a Lixeira.` : '')), falhou); };
+
+  // identidade do Git (nome/e-mail dos commits) — pedida uma vez, com confirmação
+  LOCAL_TOOLS.git_configurar_identidade = async a => {
+    const r = await sysCall('git_configurar_identidade', { nome: a.nome, email: a.email });
+    faltaIdentidade = false;
+    return { ...r, instrucao: ultimoTrabalho ? 'Agora chame aprovar_trabalho_claude para salvar o trabalho do Claude.' : 'Diga em uma frase que configurou.' };
+  };
+  TOOL_DECLS.push({ name: 'git_configurar_identidade', description: 'Configura o nome e o e-mail que o Git deste PC usa nos commits (git config --global user.name/user.email). Use quando salvar/aprovar falhar porque o Git não sabe o nome e e-mail, com os dados que o usuário DISSER (nunca invente).', parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' }, email: { type: 'STRING' } }, required: ['nome', 'email'] } });
+  ACTION_LABEL.git_configurar_identidade = 'Configurando o Git';
+  CONFIRM.git_configurar_identidade = a => [`Configurar o Git deste PC para assinar os commits como:\n\n${a.nome} <${a.email}>`, 'Posso configurar o Git com esse nome e e-mail?'];
   H.oficina_ajuste = () => { ajustando = true; push({ tipo: 'lista_fechar', id: 'claude' }); mostrarRascunho({}, 'ajuste: diga o que mudar; vai na mesma conversa do Claude'); fala('Certo. O que você quer que ele ajuste?'); };
   H.oficina_diff = async () => {
     const t = ultimoTrabalho; if (!t) return;
@@ -154,7 +180,7 @@
   const _b = buildSystemPrompt;
   buildSystemPrompt = function () {
     const a = atual();
-    return _b.apply(this, arguments) + (a ? `\nOFICINA (modo trabalho, projeto ${a.nome}): você é a parceira de ideias do ${cfg.user || 'usuário'} antes de mandar trabalho ao Claude Code. Discuta de verdade: entenda o objetivo, faça UMA pergunta por vez quando faltar algo (o que, para quem, como saber que ficou pronto), aponte riscos e alternativas curtas; quando precisar, olhe o código (codigo_buscar/codigo_ler/projeto_analisar). A cada decisão chame rascunho_atualizar (sem ler o rascunho em voz alta). Só chame enviar_para_claude quando ele mandar ("manda", "pode mandar", "executa"). Depois que o Claude terminar: aprovar_trabalho_claude, enviar_para_claude com "ajuste", ou desfazer_trabalho_claude, conforme ele pedir.` : '');
+    return _b.apply(this, arguments) + (a ? `\nOFICINA (modo trabalho, projeto ${a.nome}): você é a parceira de ideias do ${cfg.user || 'usuário'} antes de mandar trabalho ao Claude Code. Discuta de verdade: entenda o objetivo, faça UMA pergunta por vez quando faltar algo (o que, para quem, como saber que ficou pronto), aponte riscos e alternativas curtas; quando precisar, olhe o código (codigo_buscar/codigo_ler/projeto_analisar). A cada decisão chame rascunho_atualizar (sem ler o rascunho em voz alta). Só chame enviar_para_claude quando ele mandar ("manda", "pode mandar", "executa"). Se aprovar falhar porque o Git não sabe nome/e-mail, pergunte os dois e chame git_configurar_identidade e depois aprovar_trabalho_claude. Depois que o Claude terminar: aprovar_trabalho_claude, enviar_para_claude com "ajuste", ou desfazer_trabalho_claude, conforme ele pedir.` : '');
   };
   // ao abrir um projeto, mostra o rascunho que tiver (ou vazio, convidando a conversar)
   const _h = H.trabalhar;

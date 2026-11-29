@@ -482,3 +482,21 @@ test('claude: andamento ao vivo a partir do stream-json', () => {
   c._t.andamento(job, { type: 'assistant', message: { content: [{ type: 'text', text: 'Vou editar' }, { type: 'tool_use', name: 'Edit', input: { file_path: 'C:\\proj\\src\\app.js' } }] } });
   assert.equal(job.ultimaAcao, 'editando src/app.js'); assert.deepEqual(job.arquivos, ['src/app.js']); assert.equal(job.passos.length, 2);
 });
+
+test('git: configurar nome/e-mail dos commits (valida, não troca o existente sem pedir)', { skip: !temGit && 'git não instalado' }, async () => {
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-casa-'));
+  const velho = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, XDG: process.env.XDG_CONFIG_HOME, G: process.env.GIT_CONFIG_GLOBAL };
+  process.env.HOME = casa; process.env.USERPROFILE = casa; delete process.env.XDG_CONFIG_HOME; delete process.env.GIT_CONFIG_GLOBAL;
+  try {
+    await assert.rejects(dev.TOOLS.git_configurar_identidade({ nome: 'Gustavo', email: 'nao-é-email' }), /e-mail/);
+    const r = await dev.TOOLS.git_configurar_identidade({ nome: 'Gustavo Teste', email: 'gustavo@exemplo.com' });
+    assert.equal(r.ok, true);
+    const cfg = fs.readFileSync(path.join(casa, '.gitconfig'), 'utf8');
+    assert.match(cfg, /Gustavo Teste/); assert.match(cfg, /gustavo@exemplo\.com/);
+    const r2 = await dev.TOOLS.git_configurar_identidade({ nome: 'Outro', email: 'outro@exemplo.com' });
+    assert.equal(r2.ok, false); assert.match(fs.readFileSync(path.join(casa, '.gitconfig'), 'utf8'), /Gustavo Teste/);
+  } finally {
+    process.env.HOME = velho.HOME; if (velho.USERPROFILE === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = velho.USERPROFILE;
+    if (velho.XDG !== undefined) process.env.XDG_CONFIG_HOME = velho.XDG; if (velho.G !== undefined) process.env.GIT_CONFIG_GLOBAL = velho.G;
+  }
+});

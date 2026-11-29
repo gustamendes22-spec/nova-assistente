@@ -744,6 +744,19 @@ async function git_commit_local({ pasta, mensagem }) {
   const sha = (await git(r, ['rev-parse', '--short', 'HEAD'])).out.trim();
   return { commit: true, sha, arquivos: st.split('\n').length, mensagem: msg, aviso: 'Salvo só no PC. Para enviar ao GitHub, peça para publicar.' };
 }
+// nome/e-mail que o Git usa nos commits (global, uma vez só). Só grava o que o usuário informou; não troca um já existente sem "substituir".
+async function git_configurar_identidade({ nome, email, substituir } = {}) {
+  nome = String(nome || '').replace(/[\r\n"]/g, ' ').trim().slice(0, 80);
+  email = String(email || '').trim().slice(0, 120);
+  if (nome.length < 2) throw new Error('Diga o nome que vai aparecer nos commits.');
+  if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email)) throw new Error('Esse e-mail não parece válido.');
+  const dir = require('os').homedir();
+  const atualN = (await git(dir, ['config', '--global', 'user.name'])).out.trim(), atualE = (await git(dir, ['config', '--global', 'user.email'])).out.trim();
+  if ((atualN || atualE) && !substituir && (atualN !== nome || atualE !== email) && atualN && atualE) return { ok: false, aviso: `O Git já está configurado como ${atualN} <${atualE}>. Para trocar, peça de novo dizendo para substituir.`, atual: { nome: atualN, email: atualE } };
+  const a = await git(dir, ['config', '--global', 'user.name', nome]); if (a.code !== 0) throw new Error('Não consegui configurar o nome: ' + cut(a.err, 200));
+  const b = await git(dir, ['config', '--global', 'user.email', email]); if (b.code !== 0) throw new Error('Não consegui configurar o e-mail: ' + cut(b.err, 200));
+  return { ok: true, nome, email, aviso: 'Git configurado: os próximos commits saem com esse nome e e-mail.' };
+}
 // desfazer: volta os arquivos ao ponto de recuperação. Antes guarda o estado atual (dá para desfazer o desfazer);
 // arquivos NOVOS criados depois do ponto vão para a Lixeira (nunca apaga direto); arquivos soltos que já existiam ficam.
 async function git_voltar_ponto({ pasta, ponto, novos_desde }) {
@@ -766,6 +779,6 @@ async function git_voltar_ponto({ pasta, ponto, novos_desde }) {
 }
 async function git_soltos({ pasta }) { const r = await repo(pasta); return { arquivos: (await git(r, ['ls-files', '--others', '--exclude-standard'])).out.split('\n').filter(Boolean) }; }
 
-const TOOLS = { rascunho_ver, rascunho_atualizar, rascunho_limpar, rascunho_prompt, git_commit_local, git_voltar_ponto, git_soltos, repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, projeto_descobrir, projeto_atualizar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
+const TOOLS = { git_configurar_identidade, rascunho_ver, rascunho_atualizar, rascunho_limpar, rascunho_prompt, git_commit_local, git_voltar_ponto, git_soltos, repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, projeto_descobrir, projeto_atualizar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
   terminal_executar, projeto_testar, dev_agentes };
 module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl, escolherArquivos, arvoreResumo, melhorLogo, promptDoRascunho } };
