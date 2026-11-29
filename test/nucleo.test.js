@@ -462,7 +462,7 @@ test('oficina: rascunho do pedido, prompt, commit local e desfazer (arquivos nov
   try {
     const v = await dev.TOOLS.git_voltar_ponto({ pasta: repoDir, ponto: ponto.ponto, novos_desde: antes });
     assert.equal(v.voltou, true);
-    assert.equal(fs.readFileSync(path.join(repoDir, 'app.js'), 'utf8'), 'v1 + mudança do usuário\n', 'volta com a alteração do usuário');
+    assert.equal(fs.readFileSync(path.join(repoDir, 'app.js'), 'utf8').replace(/\r\n/g, '\n'), 'v1 + mudança do usuário\n', 'volta com a alteração do usuário');
     assert.deepEqual(lixeira, ['novo.js'], 'só o arquivo novo vai para a lixeira');
     assert.ok(fs.existsSync(path.join(repoDir, 'anotacoes.txt')), 'arquivo solto antigo fica');
     assert.ok(v.ponto_antes_de_desfazer, 'dá para desfazer o desfazer');
