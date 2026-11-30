@@ -692,3 +692,33 @@ test('revisão: arquivos novos aparecem no resumo e nas diferenças; conversa co
   assert.deepEqual(job.conversa.map(c => c.de), ['nova', 'claude', 'acao', 'acao', 'erro']);
   assert.match(job.conversa[3].texto, /rodando python -m unittest/);
 });
+
+test('mesa de ideias: debate com falhas resolvidas/aceitas, decisões e passagem para o rascunho', async () => {
+  const id = require('../src/ideias'); id.setArquivo(path.join(TMP, 'ideias.json'));
+  const T = id.TOOLS;
+  await assert.rejects(T.ideia_abrir({}), /Qual é a ideia/);
+  const a = await T.ideia_abrir({ titulo: 'App de agendamento da oficina', descricao: 'Clientes marcam horário pelo celular', projeto: 'oficina' });
+  assert.equal(a.nova, true); assert.equal(a.estado, 'em_debate');
+  assert.equal((await T.ideia_abrir({ titulo: 'app de agendamento da oficina' })).id, a.id, 'mesmo nome retoma');
+  await T.ideia_anotar({ id: a.id, tipo: 'favor', autor: 'nova', texto: 'Tira ligações do balcão' });
+  await T.ideia_anotar({ id: a.id, tipo: 'falha', autor: 'nova', texto: 'Clientes mais velhos podem não usar app' });
+  await T.ideia_anotar({ id: a.id, tipo: 'falha', autor: 'nova', texto: 'Horários duplicados se o balcão também marcar' });
+  await T.ideia_anotar({ id: a.id, tipo: 'falha', autor: 'usuario', texto: 'A sugestão da NOVA de cobrar sinal afasta cliente' });
+  assert.equal((await T.ideia_anotar({ id: a.id, tipo: 'favor', texto: 'tira ligações do balcão' })).repetido, true);
+  let v = await T.ideia_anotar({ id: a.id, resolver: 'horários duplicados', como: 'resolvida', autor: 'usuario', texto: 'O balcão usa o mesmo sistema' });
+  assert.equal(v.falhas.find(f => /duplicados/.test(f.texto)).situacao, 'resolvida');
+  assert.equal(v.respostas[0].sobre, v.falhas.find(f => /duplicados/.test(f.texto)).id);
+  v = await T.ideia_anotar({ id: a.id, resolver: 'mais velhos', como: 'aceita' });
+  await T.ideia_anotar({ id: a.id, tipo: 'decisao', autor: 'usuario', texto: 'Agenda única para app e balcão' });
+  await T.ideia_anotar({ id: a.id, tipo: 'pergunta', texto: 'Quantos boxes atendem por hora?' });
+  v = await T.ideia_ver({ id: a.id });
+  assert.equal(v.falhas_em_aberto, 1); assert.equal(v.falhas.find(f => f.autor === 'usuario').situacao, 'aberta');
+  await assert.rejects(T.ideia_anotar({ id: a.id, tipo: 'xx', texto: 'y' }), /Tipo inválido/);
+  const r = await T.ideia_para_rascunho({ id: a.id });
+  assert.match(r.objetivo, /App de agendamento/); assert.deepEqual(r.mudancas, ['Agenda única para app e balcão']);
+  assert.match(r.restricoes[0], /Limitação aceita: Clientes mais velhos/);
+  assert.ok(r.duvidas.some(d => /boxes/.test(d)) && r.duvidas.some(d => /Ainda sem solução: A sugestão da NOVA/.test(d)));
+  await T.ideia_concluir({ id: a.id, estado: 'virou_pedido' });
+  assert.equal((await T.ideias_listar({ todas: true })).ideias[0].estado, 'virou_pedido');
+  assert.equal((await T.ideias_listar({})).ideias.length, 0, 'sem "todas" mostra só em debate/aprovadas');
+});

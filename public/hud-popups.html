@@ -209,6 +209,10 @@
   .rasc .vazio2 { opacity:.7; font-size:12.5px; padding:6px 0; }
   .rasc .rf2 { display:flex; gap:7px; padding:10px 14px 12px; border-top:1px solid rgba(var(--c110-225-255),.2); flex-wrap:wrap; }
   .rasc .rf2 span { cursor:pointer; padding:7px 12px; border-radius:14px; border:1px solid rgba(var(--c110-225-255),.55); background:rgba(var(--c3-12-32),.6); font-size:12.5px; }
+  .ideias .sec2 h5.fa { color:#7fe3a0; } .ideias .sec2 h5.fl { color:#ff9a7a; } .ideias .sec2 h5.de { color:#9fd0ff; }
+  .ideias li .quem { display:inline-block; font-size:9.5px; letter-spacing:.08em; text-transform:uppercase; padding:0 5px; margin-right:5px; border-radius:6px; border:1px solid rgba(var(--c110-225-255),.4); opacity:.8; vertical-align:1px; }
+  .ideias li .sit { font-size:10.5px; margin-left:5px; opacity:.85; } .ideias li.resolvida > .tx { opacity:.55; text-decoration:line-through; } .ideias li.aceita > .tx { opacity:.8; font-style:italic; }
+  .ideias li .resp { margin:3px 0 2px 4px; padding-left:8px; border-left:2px solid rgba(var(--c110-225-255),.35); font-size:12px; opacity:.85; }
   .rasc .rf2 span.pri { background:var(--c); color:#130b02; border-color:var(--c); font-weight:700; } .rasc .rf2 span:hover { filter:brightness(1.2); }
   /* painel de lista (modo trabalho, e-mails, WhatsApp) */
   .lista { position:fixed; top:9vh; left:0; right:0; margin:auto; width:min(680px,46vw); max-height:78vh; display:flex; flex-direction:column; padding:0 !important; z-index:42;
@@ -418,7 +422,7 @@ function controleImagens(it) {
 // (testa o que está embaixo do ponteiro a cada movimento, em vez de mouseenter/leave, que pisca
 //  quando a janela troca entre "ignorar" e "capturar" o mouse e fazia o clique cair na tela de trás)
 let ultimo = { x: -1, y: -1 };
-const PAINEIS = '.card, .holo, .seta, .fita, #galTop, .rel, .holo3d, .lembrete, .lista, .rasc';
+const PAINEIS = '.card, .holo, .seta, .fita, #galTop, .rel, .holo3d, .lembrete, .lista, .rasc, .ideias';
 // além do elemento sob o ponteiro, confere a caixa de cada painel visível (com folga de 10px): assim a borda,
 // o ✕ do canto e áreas cobertas por camadas transparentes também capturam o clique
 function sobre(x, y) {
@@ -530,6 +534,35 @@ function renderRascunho(it) {
   rascEl.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', () => call('ui_comando', { cmd: b.dataset.c }).catch(() => {})));
   const novo = rascEl.querySelector('.novo'); if (novo) novo.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
+// mesa de ideias: debate da ideia (a favor, falhas/riscos e como ficaram, perguntas, decisões). Divide o lugar com o rascunho.
+let ideiaEl = null, ideiaAntes = '';
+function renderIdeias(it) {
+  if (it.tipo === 'ideias_fechar') { if (ideiaEl) { const e = ideiaEl; ideiaEl = null; ideiaAntes = ''; e.classList.add('sai'); setTimeout(() => { e.remove(); recheca(); }, 240); } return; }
+  if (rascEl) renderRascunho({ tipo: 'rascunho_fechar' });
+  if (!ideiaEl) { ideiaEl = document.createElement('div'); ideiaEl.className = 'card rasc ideias'; document.body.appendChild(ideiaEl); }
+  const i = it.ideia || {}, velho = ideiaAntes; ideiaAntes = JSON.stringify(i);
+  const novo = p => velho && !velho.includes('"' + p.id + '"');
+  const quem = p => `<span class="quem">${p.autor === 'usuario' ? 'você' : 'NOVA'}</span>`;
+  const resp = i.respostas || [];
+  const respDe = f => resp.filter(r => r.sobre === f.id).map(r => `<div class="resp">${quem(r)}${esc(r.texto)}</div>`).join('');
+  const SIT = { aberta: '⚠ em aberto', resolvida: '✓ resolvida', aceita: '• limitação aceita' };
+  const li = (p, extra = '', cls = '') => `<li class="${novo(p) ? 'novo ' : ''}${cls}"><span class="tx">${quem(p)}${esc(p.texto)}</span>${extra}</li>`;
+  const sec = (t, cls, itens) => itens ? `<div class="sec2"><h5 class="${cls}">${t}</h5><ul>${itens}</ul></div>` : '';
+  const soltas = resp.filter(r => !r.sobre || !(i.falhas || []).some(f => f.id === r.sobre));
+  const corpo = (i.descricao ? `<div class="sec2"><h5>A ideia</h5><p>${esc(i.descricao)}</p></div>` : '') +
+    sec('✓ A favor', 'fa', (i.a_favor || []).map(p => li(p)).join('')) +
+    sec('⚠ Falhas e riscos', 'fl', (i.falhas || []).map(f => li(f, `<span class="sit">${SIT[f.situacao || 'aberta'] || ''}</span>${respDe(f)}`, f.situacao || 'aberta')).join('')) +
+    sec('↔ Argumentos', '', soltas.map(p => li(p)).join('')) +
+    sec('? Perguntas em aberto', '', (i.perguntas || []).map(p => li(p)).join('')) +
+    sec('✔ Decisões', 'de', (i.decisoes || []).map(p => li(p)).join(''));
+  const ESTADO = { em_debate: 'em debate', aprovada: 'aprovada', descartada: 'descartada', virou_pedido: 'virou pedido' };
+  ideiaEl.innerHTML = `${corners}<div class="rh2"><div class="tt"><div class="lbl">◈ MESA DE IDEIAS · DEBATE</div><b>${esc(i.titulo || '')}</b><small>${esc(it.sub || [it.projeto || i.projeto, ESTADO[i.estado] || '', i.falhas_em_aberto ? i.falhas_em_aberto + ' falha(s) em aberto' : ''].filter(Boolean).join(' · '))}</small></div><span class="fechar" title="Esconder">✕</span></div>
+    <div class="rb2">${corpo || '<div class="vazio2">Conte a ideia: a NOVA aponta o que é bom e onde pode falhar, e você pode rebater (e apontar falhas nas sugestões dela).</div>'}</div>
+    <div class="rf2">${it.podePedido ? '<span class="pri" data-c="ideia_pedido">➜ Virar pedido</span>' : ''}<span data-c="ideia_aprovar">✓ Aprovar</span><span data-c="ideia_descartar">✕ Descartar</span><span data-c="ideias_mesa">Outras ideias</span></div>`;
+  ideiaEl.querySelector('.fechar').addEventListener('click', () => renderIdeias({ tipo: 'ideias_fechar' }));
+  ideiaEl.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', () => call('ui_comando', { cmd: b.dataset.c }).catch(() => {})));
+  const n = ideiaEl.querySelector('.novo'); if (n) n.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
 // lista clicável: cada item/botão manda um comando para a NOVA (ui_comando → cérebro)
 let listaAtual = null;
 function listaFechar() { const l = listaAtual; if (!l) return; listaAtual = null; clearTimeout(l.timer); l.el.classList.add('sai'); setTimeout(() => { l.el.remove(); recheca(); }, 240); }
@@ -581,7 +614,8 @@ function handle(it) {
   if (it.tipo === 'brief') return renderBrief(it);
   if (it.tipo === 'lembrete') return renderLembrete(it);
   if (it.tipo === 'lista' || it.tipo === 'lista_fechar' || it.tipo === 'lista_aviso') return renderLista(it);
-  if (it.tipo === 'rascunho' || it.tipo === 'rascunho_fechar') return renderRascunho(it);
+  if (it.tipo === 'rascunho' || it.tipo === 'rascunho_fechar') { if (it.tipo === 'rascunho' && ideiaEl) renderIdeias({ tipo: 'ideias_fechar' }); return renderRascunho(it); }
+  if (it.tipo === 'ideias' || it.tipo === 'ideias_fechar') return renderIdeias(it);
   if (it.tipo === 'relatorio' || it.tipo === 'relatorio_fechar') return renderRelatorio(it);
   if (it.tipo === 'holo3d' || it.tipo === 'holo_ctl') return renderHolo(it);
   if (it.tipo === 'plano') return renderPlano(it);

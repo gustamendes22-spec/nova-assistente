@@ -32,7 +32,7 @@
         extra: p.existe ? (p.usado ? 'usado ' + quando(p.usado) : 'no PC') : (p.auto === 'github' ? 'no GitHub · baixa ao escolher' : 'baixa ao escolher'),
         cmd: 'trabalhar', dados: { nome: p.nome } })),
       rodape: (a ? `atual: ${a.nome}` : `${lista.length} repositório${lista.length === 1 ? '' : 's'}`) + (r.novos ? '' : ' · procurando mais…'),
-      botoes: [{ rotulo: '＋ Novo projeto', cmd: 'novo_projeto' }, ...(a ? [{ rotulo: 'Sair do modo trabalho', cmd: 'sair_trabalho' }] : [])] });
+      botoes: [{ rotulo: '＋ Novo projeto', cmd: 'novo_projeto' }, { rotulo: '💡 Ideias', cmd: 'ideias_mesa' }, ...(a ? [{ rotulo: 'Sair do modo trabalho', cmd: 'sair_trabalho' }] : [])] });
     return lista;
   }
   LOCAL_TOOLS.modo_trabalho = async () => {
@@ -59,7 +59,7 @@
       sub: [r.branch && 'branch ' + r.branch, r.alterados != null && (r.alterados ? r.alterados + ' arquivo(s) alterado(s)' : 'sem alterações pendentes'), r.a_receber ? r.a_receber + ' commit(s) novos no GitHub' : '', r.a_enviar ? r.a_enviar + ' commit(s) para enviar' : ''].filter(Boolean).join(' · '),
       itens: [{ n: '📁', titulo: r.pasta, sub: [(r.linguagens || []).slice(0, 4).join(' · '), (r.frameworks || []).join(', ')].filter(Boolean).join(' — '), botoes: [{ rotulo: 'VS Code', cmd: 'abrir_vscode' }, { rotulo: 'Pasta', cmd: 'abrir_pasta_projeto' }] },
         ...commits.slice(0, 3).map(c => ({ n: '•', titulo: c.mensagem, sub: `${c.autor || ''} · ${c.data ? quando(c.data) : ''} · ${c.hash || ''}` }))],
-      rodape: r.baixou ? 'baixado agora para Documentos\\Projetos' : 'o que vamos fazer?', botoes: [...(r.a_receber && !r.alterados ? [{ rotulo: `⟳ Atualizar (${r.a_receber} novo${r.a_receber > 1 ? 's' : ''})`, cmd: 'atualizar_projeto' }] : []), { rotulo: 'Trocar projeto', cmd: 'trocar_projeto' }, { rotulo: 'Sair', cmd: 'sair_trabalho' }], duracao: 3 * 60000 });
+      rodape: r.baixou ? 'baixado agora para Documentos\\Projetos' : 'o que vamos fazer?', botoes: [...(r.a_receber && !r.alterados ? [{ rotulo: `⟳ Atualizar (${r.a_receber} novo${r.a_receber > 1 ? 's' : ''})`, cmd: 'atualizar_projeto' }] : []), { rotulo: '💡 Ideias', cmd: 'ideias_mesa' }, { rotulo: 'Trocar projeto', cmd: 'trocar_projeto' }, { rotulo: 'Sair', cmd: 'sair_trabalho' }], duracao: 3 * 60000 });
     return r;
   }
   LOCAL_TOOLS.trabalhar_no_projeto = async a => {
