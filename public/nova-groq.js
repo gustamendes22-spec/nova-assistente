@@ -121,14 +121,14 @@
   }
 
   async function groqGenerate(sys, contents, withTools, tries = 0) {
-    if (tries === 0) st.grande = false;
+    if (tries === 0) { st.grande = false; st.jsonRuim = 0; }
     const model = await pickModel();
     if (!model) throw new Error('Groq HTTP 429: todos os modelos do Groq atingiram o limite grátis por agora.');
     st.lastModel = model; window.__iaAtual = 'Groq · ' + model.replace(/^.*\//, '');
     compacto = tries > 0 && st.grande;
     const tools = withTools && typeof TOOL_DECLS !== 'undefined' ? pickTools(contents) : null;
     const nomes = new Set((tools || []).map(t => t.function.name));
-    const corpo = { model, messages: toMessages(sysCompacto(sys, nomes, compacto ? 3500 : 6000), contents, compacto ? 6 : 14), temperature: withTools ? 0.4 : 0.8, max_tokens: compacto ? 700 : 1024 };
+    const corpo = { model, messages: toMessages(sysCompacto(sys, nomes, compacto ? 3500 : 6000), contents, compacto ? 6 : 14), temperature: withTools ? (st.jsonRuim ? 0 : 0.4) : 0.8, max_tokens: compacto ? 700 : 1024 };
     if (tools) { corpo.tools = tools; corpo.tool_choice = 'auto'; }
     window.novaDiagIA && window.novaDiagIA('groq', model, JSON.stringify(corpo).length);
     if (/gpt-oss/.test(model)) corpo.reasoning_effort = 'low';
@@ -139,6 +139,12 @@
       window.novaDiagIA && window.novaDiagIA('groq-erro', model, e.message);
       // pedido grande demais para o limite por minuto: tenta de novo mais enxuto (mesmo modelo), depois troca de modelo
       if (/HTTP 413|too large|tokens per minute|TPM/i.test(e.message) && !/per day|TPD/i.test(e.message) && !st.grande && tries < 3) { st.grande = true; return groqGenerate(sys, contents, withTools, tries + 1); }
+      // o modelo escreveu a chamada de ferramenta com JSON quebrado: tenta de novo com temperatura 0; se repetir, usa outro modelo
+      if (/HTTP 400/.test(e.message) && /parse tool call|tool_use_failed|failed_generation|tool call validation/i.test(e.message) && st.jsonRuim < 2) {
+        st.jsonRuim++;
+        if (st.jsonRuim === 2 && !cfg.groqModelo) st.modelOff[model] = Date.now() + 60e3;
+        return groqGenerate(sys, contents, withTools, tries + 1);
+      }
       if (/HTTP 429|HTTP 413|rate limit|too large/i.test(e.message) && !cfg.groqModelo && tries < 3) {
         st.modelOff[model] = Date.now() + (/per day|TPD|RPD|daily/i.test(e.message) ? 3600e3 : 60e3);
         return groqGenerate(sys, contents, withTools, tries + 1);
