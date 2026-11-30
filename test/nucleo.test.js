@@ -722,3 +722,15 @@ test('mesa de ideias: debate com falhas resolvidas/aceitas, decisões e passagem
   assert.equal((await T.ideias_listar({ todas: true })).ideias[0].estado, 'virou_pedido');
   assert.equal((await T.ideias_listar({})).ideias.length, 0, 'sem "todas" mostra só em debate/aprovadas');
 });
+
+test('zona azul: não vigia a placa errada se o portal mostrar a tabela de outra placa', async () => {
+  const za = require('../src/zonaazul');
+  const cfg = tools.getConfig(); delete cfg.zonaAzul;
+  let linhas = [{ aviso: 'AV000170697', placa: 'DQZ1643', situacao: 'Regularizado' }];
+  za.setHooks({ lerPortal: async () => ({ linhas }), abrirPortal: () => {}, telegram: () => {}, hud: () => {}, notify: () => {} });
+  await assert.rejects(za.TOOLS.zona_azul_estacionei({ placa: 'FQU-8802' }), /outra placa \(DQZ1643\)/);
+  linhas = [{ aviso: 'AV000167497', placa: 'FQU8802', situacao: 'Regularizado' }, { aviso: 'AV1', placa: 'DQZ1643', situacao: 'Pendente' }];
+  const r = await za.TOOLS.zona_azul_estacionei({ placa: 'FQU-8802' });
+  assert.equal(r.avisos_no_historico, 1); assert.equal(r.avisos_em_aberto_agora.length, 0);
+  await za.TOOLS.zona_azul_sai(); delete cfg.zonaAzul;
+});

@@ -36,7 +36,12 @@ async function ler() {
   const r = await hooks.lerPortal({ placa: z.placa, url: z.url || PORTAL });
   if (r.precisaLogin) { const e = new Error('Você não está logado no portal do eFácil nesta janela da NOVA.'); e.login = true; throw e; }
   // as células da tabela vêm com quebras de linha ("24/11/2026\n12:54"): deixa tudo numa linha só
-  return (r.linhas || []).filter(l => l.aviso).map(l => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, String(v || '').replace(/\s+/g, ' ').trim()])));
+  const linhas = (r.linhas || []).filter(l => l.aviso).map(l => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, String(v || '').replace(/\s+/g, ' ').trim()])));
+  // confere que a tabela é mesmo da placa pesquisada (se a pesquisa não trocou de placa, não vigia o carro errado em silêncio)
+  const so = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const alvo = so(z.placa), comPlaca = linhas.filter(l => so(l.placa));
+  if (comPlaca.length && !comPlaca.some(l => so(l.placa) === alvo)) throw new Error(`o portal mostrou avisos de outra placa (${comPlaca[0].placa}), não da ${z.placa}. Tente de novo em instantes.`);
+  return linhas.filter(l => !so(l.placa) || so(l.placa) === alvo);
 }
 
 function alertar(av) {
