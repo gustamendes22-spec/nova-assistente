@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>NOVA Carro</title>
+<style>
+  :root { --ouro: #f5b544; --ouro2: #ffd98a; --fundo: #050403; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--ouro2); font-family: 'Segoe UI', Roboto, sans-serif; overflow: hidden; user-select: none; }
+  #palco { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; gap: 3vw; padding: 3vh 4vw; }
+  #orbBox { height: 94vh; aspect-ratio: 1; max-width: 58vw; position: relative; flex: none; }
+  #orb { width: 100%; height: 100%; display: block; }
+  #lado { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2.2vh; }
+  #marca { letter-spacing: .5em; font-weight: 700; font-size: 3.6vh; color: var(--ouro); }
+  #hora { font-size: 9vh; font-weight: 300; line-height: 1; color: #fff3d6; }
+  #estado { letter-spacing: .3em; font-size: 2.6vh; text-transform: uppercase; color: var(--ouro); }
+  #fala { font-size: 4.4vh; line-height: 1.3; color: #fff3d6; max-height: 46vh; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; }
+  #ouvido { font-size: 3vh; color: #c9a45c; min-height: 3.4vh; font-style: italic; }
+  #engrenagem { position: fixed; right: 2vw; top: 2vh; width: 9vh; height: 9vh; border-radius: 50%; border: 1px solid #6b4f1d; background: #120d06; color: var(--ouro); font-size: 4.4vh; display: flex; align-items: center; justify-content: center; }
+  #continuo { position: fixed; right: 2vw; bottom: 2vh; padding: 1.6vh 2.4vh; border-radius: 4vh; border: 1px solid #6b4f1d; background: #120d06; color: var(--ouro); font-size: 2.6vh; }
+  #continuo.on { background: var(--ouro); color: #1a1205; font-weight: 700; }
+  #cfg { position: fixed; inset: 0; background: rgba(5,4,3,.97); display: none; overflow: auto; padding: 4vh 6vw; z-index: 5; }
+  #cfg.on { display: block; }
+  #cfg h2 { margin: 0 0 2vh; color: var(--ouro); letter-spacing: .2em; font-size: 4vh; }
+  #cfg label { display: block; margin: 2.4vh 0 .8vh; font-size: 2.8vh; color: #e8c98a; }
+  #cfg input[type=text], #cfg input[type=password] { width: 100%; font-size: 3vh; padding: 1.6vh; background: #120d06; border: 1px solid #6b4f1d; color: #fff3d6; border-radius: 1vh; }
+  #cfg .linha { display: flex; gap: 2vw; align-items: center; }
+  #cfg .linha input { flex: 1; }
+  #cfg button { font-size: 2.8vh; padding: 1.6vh 3vh; border-radius: 1vh; border: 1px solid #6b4f1d; background: #1d1509; color: var(--ouro2); }
+  #cfg button.forte { background: var(--ouro); color: #1a1205; font-weight: 700; border: 0; }
+  #cfg .dica { font-size: 2.3vh; color: #a88a52; margin-top: .6vh; }
+  .ok { color: #7ee08a; } .nao { color: #e08a7e; }
+</style>
+</head>
+<body>
+<div id="palco">
+  <div id="orbBox"><canvas id="orb" width="420" height="420"></canvas></div>
+  <div id="lado">
+    <div id="marca">N.O.V.A</div>
+    <div id="hora">--:--</div>
+    <div id="estado">Toque no núcleo para falar</div>
+    <div id="ouvido"></div>
+    <div id="fala"></div>
+  </div>
+</div>
+<button id="engrenagem" aria-label="Configurar">⚙</button>
+<button id="continuo">Conversa contínua: off</button>
+
+<div id="cfg">
+  <h2>CONFIGURAR</h2>
+  <div class="dica">As chaves ficam cifradas no cofre do celular (Android Keystore). Depois de salvas, nem a tela as vê de novo.</div>
+  <label>Chave do Groq (grátis) <span id="stGroq"></span></label>
+  <div class="linha"><input id="kGroq" type="password" placeholder="gsk_..." autocomplete="off"><button data-salvar="groq">Salvar</button><button data-apagar="groq">Apagar</button></div>
+  <label>Chave do Gemini (grátis, para notícias e coisas atuais) <span id="stGemini"></span></label>
+  <div class="linha"><input id="kGemini" type="password" placeholder="AIza..." autocomplete="off"><button data-salvar="gemini">Salvar</button><button data-apagar="gemini">Apagar</button></div>
+  <label>Seu nome</label><input id="cNome" type="text">
+  <label>Cidade (para o clima)</label><input id="cCidade" type="text">
+  <div style="margin-top:4vh; display:flex; gap:2vw"><button class="forte" id="cfgOk">Pronto</button><button id="cfgTeste">Testar a voz</button></div>
+  <div class="dica" id="versao"></div>
+</div>
+
+<script src="orb-gl.js"></script>
+<script src="nucleo.js"></script>
+<script src="carro.js"></script>
+</body>
+</html>
