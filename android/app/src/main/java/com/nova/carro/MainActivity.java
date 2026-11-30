@@ -3,7 +3,16 @@ package com.nova.carro;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.app.SearchManager;
+import android.content.Context;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.provider.ContactsContract;
+import android.provider.MediaStore;
+import android.view.KeyEvent;
+import org.json.JSONArray;
 import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.Bundle;
@@ -143,7 +152,76 @@ public class MainActivity extends Activity {
 
     /** o que a tela pode pedir ao Android */
     private class Ponte {
-        @JavascriptInterface public String versao() { return "0.1.0"; }
+        @JavascriptInterface public String versao() { return "0.2.0"; }
+
+        /* ---------- GPS ---------- */
+        @JavascriptInterface public String navegar(String destino, String preferido) {
+            String d = destino == null ? "" : destino.trim();
+            boolean temWaze = instalado("com.waze"), temMaps = instalado("com.google.android.apps.maps");
+            String app = "maps".equals(preferido) ? (temMaps ? "maps" : temWaze ? "waze" : "") : (temWaze ? "waze" : temMaps ? "maps" : "");
+            try {
+                Intent i;
+                if (app.equals("waze")) i = d.isEmpty() ? getPackageManager().getLaunchIntentForPackage("com.waze")
+                        : new Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?navigate=yes&q=" + Uri.encode(d))).setPackage("com.waze");
+                else if (app.equals("maps")) i = d.isEmpty() ? getPackageManager().getLaunchIntentForPackage("com.google.android.apps.maps")
+                        : new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(d))).setPackage("com.google.android.apps.maps");
+                else { if (d.isEmpty()) return "nenhum"; i = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(d))); app = "outro"; }
+                if (i == null) return "nenhum";
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return app;
+            } catch (Exception e) { return "erro"; }
+        }
+
+        /* ---------- música ---------- */
+        @JavascriptInterface public String tocar(String busca) {
+            if (!instalado("com.spotify.music")) return "sem_spotify";
+            try {
+                Intent i;
+                if (busca == null || busca.trim().isEmpty()) i = getPackageManager().getLaunchIntentForPackage("com.spotify.music");
+                else {
+                    // o mesmo pedido que os assistentes de voz usam: o Spotify procura e já começa a tocar
+                    i = new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage("com.spotify.music");
+                    i.putExtra(SearchManager.QUERY, busca.trim());
+                    i.putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*");
+                }
+                if (i == null) return "erro";
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return "ok";
+            } catch (Exception e) { return "erro"; }
+        }
+        @JavascriptInterface public void midia(String acao) {
+            int k = "pausar".equals(acao) ? KeyEvent.KEYCODE_MEDIA_PAUSE : "continuar".equals(acao) ? KeyEvent.KEYCODE_MEDIA_PLAY
+                    : "proxima".equals(acao) ? KeyEvent.KEYCODE_MEDIA_NEXT : "anterior".equals(acao) ? KeyEvent.KEYCODE_MEDIA_PREVIOUS : 0;
+            if (k == 0) return;
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, k));
+            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, k));
+        }
+
+        /* ---------- ligação ---------- */
+        @JavascriptInterface public String contatos(String nome) {
+            if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 2); return "permissao";
+            }
+            JSONArray out = new JSONArray();
+            String[] col = {ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER};
+            try (Cursor c = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, col, null, null, null)) {
+                while (c != null && c.moveToNext() && out.length() < 3000) {
+                    JSONObject o = new JSONObject(); o.put("nome", c.getString(0)); o.put("numero", c.getString(1)); out.put(o);
+                }
+            } catch (Exception e) { return "erro"; }
+            return out.toString();
+        }
+        @JavascriptInterface public String ligar(String numero) {
+            if (numero == null || !numero.matches("[0-9+()\\-\\s*#]{3,25}")) return "erro";
+            if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, 3); return "permissao";
+            }
+            try { startActivity(new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(numero))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return "ok"; }
+            catch (Exception e) { return "erro"; }
+        }
         @JavascriptInterface public boolean temChave(String p) { return cofre.tem(nome(p)); }
         @JavascriptInterface public void salvarChave(String p, String v) { try { if (v != null && v.trim().length() > 10) cofre.salvar(nome(p), v.trim()); } catch (Exception ignored) {} }
         @JavascriptInterface public void apagarChave(String p) { cofre.apagar(nome(p)); }
@@ -184,6 +262,17 @@ public class MainActivity extends Activity {
                 js2(id, status, txt);
             }).start();
         }
+    }
+
+    private boolean instalado(String pkg) {
+        try { getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Exception e) { return false; }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int cod, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(cod, perms, res);
+        boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
+        js("__novaPermissao", cod == 2 ? "contatos" : cod == 3 ? "ligar" : "microfone", ok ? "sim" : "nao");
     }
 
     private static String nome(String p) { return "gemini".equals(p) ? "gemini" : "groq"; }

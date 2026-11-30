@@ -6,3 +6,4 @@ dist/
 android/.gradle/
 android/app/build/
 android/build/
+android/nova.jks

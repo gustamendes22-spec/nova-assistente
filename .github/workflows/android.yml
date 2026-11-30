@@ -23,7 +23,11 @@ jobs:
         with: { gradle-version: '8.7' }
       - name: Núcleo igual ao da NOVA do PC
         run: node android/gerar-nucleo.js
+      - name: Assinatura fixa (segredo do repositório)
+        env: { NOVA_KS: '${{ secrets.NOVA_KS }}' }
+        run: if [ -n "$NOVA_KS" ]; then echo "$NOVA_KS" | base64 -d > android/nova.jks; else echo "sem assinatura fixa"; fi
       - name: Gerar APK
+        env: { NOVA_KS_SENHA: '${{ secrets.NOVA_KS_SENHA }}' }
         run: gradle -p android assembleDebug --no-daemon
       - name: Renomear
         run: |
