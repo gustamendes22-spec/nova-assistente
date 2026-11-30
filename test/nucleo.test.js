@@ -768,3 +768,76 @@ test('modo navegador: bloqueia chats de IA e bancos; pede confirmação em envia
   for (const t of ['senha password', 'cc-number cardnumber', 'cvv', 'Código de segurança']) assert.ok(CAMPO_PROIBIDO.test(t), t);
   assert.ok(!CAMPO_PROIBIDO.test('nome name Nome'));
 });
+
+test('revisão da NOVA: aponta teste apagado, chave no código, banco e arquivo sensível; diff limpo não assusta', () => {
+  const { analisarDiff } = require('../src/dev')._t;
+  const diff = [
+    'diff --git a/tests/test_login.py b/tests/test_login.py', 'deleted file mode 100644', '--- a/tests/test_login.py', '+++ /dev/null', '-def test_entrar():', '-    assert True',
+    'diff --git a/app/auth.py b/app/auth.py', '--- a/app/auth.py', '+++ b/app/auth.py', '+API_KEY = "sk-abcdefghijklmnopqrstu"', '+import requests',
+    'diff --git a/db.py b/db.py', '--- a/db.py', '+++ b/db.py', '+cur.execute("DROP TABLE clientes")',
+    '--- arquivo novo: requirements-backup.txt', '+pyyaml', '+boto3',
+  ].join('\n');
+  const r = analisarDiff(diff);
+  const t = r.riscos.map(x => x.nivel + ':' + x.texto).join('\n');
+  assert.match(t, /alto:apagou o arquivo de testes tests\/test_login\.py/);
+  assert.match(t, /alto:parece ter escrito uma senha\/chave/);
+  assert.match(t, /alto:tem comando que apaga dados do banco/);
+  assert.match(t, /medio:mexeu num arquivo sensível.*auth\.py/);
+  assert.match(t, /info:adicionou dependências: pyyaml, boto3/);
+  assert.equal(r.riscos[0].nivel, 'alto');
+  assert.equal(analisarDiff('diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n+Mais uma linha').riscos.length, 0);
+});
+
+test('saúde do notebook: bateria gasta, disco cheio, antivírus desligado e dias sem reiniciar viram avisos', () => {
+  const { avaliar } = require('../src/notebook')._t;
+  const agora = Date.parse('2026-11-30T12:00:00Z');
+  const r = avaliar({ bat_carga: 80, bat_cheia: 30000, bat_projeto: 50000, discos: [{ d: 'C:', total: 237, livre: 12 }], fisicos: [{ nome: 'SSD', saude: 'Healthy' }],
+    boot: '2026-11-10T08:00:00Z', reboot_pendente: true, ram_pct: 70, ram_gb: 16, inicializacao: 9, temp_mb: 800,
+    av: { ligado: true, tempo_real: false, assinatura_dias: 1, ultima_rapida: '2026-11-29T10:00:00Z' }, ameacas_30d: 0 }, agora);
+  const t = r.itens.map(i => i.nivel + ':' + i.area + ':' + i.texto).join('\n');
+  assert.match(t, /ruim:Bateria:80% de carga · desgaste de 40%/);
+  assert.match(t, /ruim:Disco C::12 GB livres de 237 GB \(5%\)/);
+  assert.match(t, /atencao:Reinício:ligado há 20 dias/);
+  assert.match(t, /atencao:Atualização/);
+  assert.match(t, /ruim:Antivírus:proteção do Windows Defender DESLIGADA/);
+  assert.equal(r.geral, 'ruim');
+  const ok = avaliar({ bat_carga: 90, bat_cheia: 48000, bat_projeto: 50000, discos: [{ d: 'C:', total: 500, livre: 300 }], boot: new Date(agora - 3600e3).toISOString(), ram_pct: 40, ram_gb: 16, av: { ligado: true, tempo_real: true, assinatura_dias: 0, ultima_rapida: new Date(agora - 864e5).toISOString() } }, agora);
+  assert.equal(ok.geral, 'ok'); assert.equal(ok.resumo, 'tudo certo');
+});
+
+test('finanças, hábitos e agenda: categoria, resumo, sequência, cutucada e iCal com repetição', async () => {
+  const vida = require('../src/vida'); vida.setBase(path.join(TMP, 'vida'));
+  const T = vida.TOOLS;
+  const a = await T.financa_lancar({ valor: 45, descricao: 'mercado' });
+  assert.equal(a.lancado.categoria, 'Mercado');
+  await T.financa_lancar({ valor: '120,50', descricao: 'gasolina no posto' });
+  await T.financa_lancar({ valor: 300, descricao: 'conserto de celular', tipo: 'entrada' });
+  const r = await T.financa_resumo({});
+  assert.equal(r.total_gastos, 165.5); assert.equal(r.total_entradas, 300); assert.equal(r.por_categoria[0].categoria, 'Combustível');
+  await T.financa_apagar({ id: a.lancado.id });
+  assert.equal((await T.financa_resumo({})).total_gastos, 120.5);
+  await assert.rejects(T.financa_lancar({ valor: 'x' }), /valor/);
+  // hábitos
+  const cfg = tools.getConfig(); delete cfg.habitos;
+  const h = await T.habito_criar({ nome: 'Academia', frequencia: 'semanal', vezes_por_semana: 3, horarios: ['19h'] });
+  assert.deepEqual(h.horarios, ['19:00']);
+  const ontem = new Date(); ontem.setDate(ontem.getDate() - 1);
+  await T.habito_marcar({ nome: 'academia', data: vida._t.diaLocal(ontem) });
+  const ler = await T.habito_criar({ nome: 'Ler', horarios: ['08:00'] });
+  await T.habito_marcar({ nome: 'ler', data: vida._t.diaLocal(ontem) });
+  await T.habito_marcar({ nome: 'ler' });
+  assert.equal((await T.habitos_ver()).habitos.find(x => x.nome === 'Ler').sequencia, 2);
+  const as19 = new Date(); as19.setHours(19, 5, 0, 0);
+  const dev = vida._t.habitosDevidos(as19).map(x => x.h.nome);
+  assert.ok(dev.includes('Academia') && !dev.includes('Ler'), 'cutuca a academia (não feita hoje) e não o que já foi feito');
+  assert.equal(vida._t.habitosDevidos(as19).length, 0, 'não repete a mesma cutucada');
+  delete cfg.habitos;
+  // iCal
+  const ics = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'DTSTART:20261201T130000Z', 'DTEND:20261201T140000Z', 'SUMMARY:Dentista', 'LOCATION:Centro', 'END:VEVENT',
+    'BEGIN:VEVENT', 'DTSTART;TZID=America/Sao_Paulo:20261102T080000', 'DTEND;TZID=America/Sao_Paulo:20261102T083000', 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE', 'SUMMARY:Reunião', '  da equipe', 'END:VEVENT',
+    'BEGIN:VEVENT', 'DTSTART;VALUE=DATE:20261203', 'DTEND;VALUE=DATE:20261204', 'SUMMARY:Aniversário', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const ev = vida._t.parseIcs(ics, new Date('2026-11-30T00:00:00-03:00'), new Date('2026-12-07T00:00:00-03:00'));
+  const nomes = ev.map(e => e.titulo);
+  assert.ok(nomes.includes('Dentista') && nomes.includes('Aniversário'));
+  assert.equal(nomes.filter(n => n === 'Reunião da equipe').length, 2, 'segunda 30/11 e quarta 02/12');
+});

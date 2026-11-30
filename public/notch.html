@@ -75,6 +75,13 @@
   #ativo .bad .pt, #ativo .pt.bad { background:#ff8a5c; box-shadow:0 0 6px #ff8a5c; }
   #ativo small { opacity:.7; } @keyframes pisca { 50% { opacity:.35 } }
   #pillAtivo { flex:none; width:7px; height:7px; border-radius:50%; margin-right:8px; display:none; background:#5fe38a; box-shadow:0 0 6px #5fe38a; animation:pisca 1.6s ease-in-out infinite; } #pillAtivo.on { display:inline-block; } #pillAtivo.bad { background:#ff8a5c; box-shadow:0 0 6px #ff8a5c; }
+  .abas { display:flex; gap:10px; } .abas span { cursor:pointer; opacity:.45; } .abas span.on { opacity:1; }
+  #saude .geral { display:flex; align-items:center; gap:7px; font-size:13px; font-weight:600; margin-bottom:5px; }
+  #saude .bola { width:9px; height:9px; border-radius:50%; flex:none; background:#5fe38a; box-shadow:0 0 6px #5fe38a; }
+  #saude .bola.atencao { background:#ffc04d; box-shadow:0 0 6px #ffc04d; } #saude .bola.ruim { background:#ff6b5c; box-shadow:0 0 6px #ff6b5c; }
+  #saude .it { font-size:11.5px; line-height:1.35; padding:2px 0; display:flex; gap:6px; } #saude .it b { flex:none; font-weight:600; opacity:.9; }
+  #saude .it.atencao b { color:#ffc04d; } #saude .it.ruim b { color:#ff8a7a; } #saude .it span { opacity:.8; }
+  #saude .acoes { display:flex; gap:6px; margin-top:6px; } #saude .acoes button { flex:1; font-size:11.5px; padding:5px 4px; }
 </style>
 </head>
 <body>
@@ -97,7 +104,9 @@
       <div class="card" style="grid-row:span 2"><h4>SEU DIA</h4><div id="ativo"></div><ul id="tasks"><li class="sub">Carregando…</li></ul><input id="novaTarefa" placeholder="＋ Nova tarefa (Enter)" maxlength="200"></div>
       <div class="card music"><h4>TOCANDO AGORA</h4><div class="t" id="mT">Nada tocando</div><div class="sub" id="mA"></div>
         <div class="ctl"><button data-m="anterior">⏮</button><button data-m="tocar_pausar">⏯</button><button data-m="proxima">⏭</button></div></div>
-      <div class="card"><h4>NOTÍCIAS</h4><div class="news" id="news"><span class="sub">Carregando…</span></div></div>
+      <div class="card" id="cSaude"><h4 class="abas"><span data-aba="saude" class="on">SAÚDE DO PC</span><span data-aba="news">NOTÍCIAS</span></h4>
+        <div id="saude"><div class="sub">Verificando…</div></div>
+        <div class="news" id="news" style="display:none"><span class="sub">Carregando…</span></div></div>
       <div class="card"><h4 id="tmH">ÁGUA HOJE</h4><div id="timersBox"></div><div class="water" id="water"></div><div class="sub" id="wTxt"></div><div class="ctl"><button id="bWater">💧 +1 copo</button></div></div>
     </div>
   </div>
@@ -243,11 +252,17 @@ let musT = 0; setInterval(() => { if (big || Date.now() - musT > 30000) { musT =
 /* ---- tarefas ---- */
 async function loadTasks() {
   try {
-    const r = await sys('listar_tarefas', { quando: 'hoje', incluir_feitas: true });
+    const [r, hb] = await Promise.all([sys('listar_tarefas', { quando: 'hoje', incluir_feitas: true }), sys('habitos_ver', {}).catch(() => ({ habitos: [] }))]);
     const ul = $('tasks');
+    // hábitos de hoje entram no Seu dia (clique marca/desmarca)
+    const habs = (hb.habitos || []).filter(h => h.hoje_conta);
+    const liHab = habs.map(h => `<li class="t hab ${h.feito_hoje ? 'feita' : ''}" data-hab="${esc(h.id)}" data-f="${h.feito_hoje ? 1 : 0}" title="Hábito · clique para ${h.feito_hoje ? 'desmarcar' : 'marcar'}"><input type="checkbox" tabindex="-1" ${h.feito_hoje ? 'checked' : ''}><span>🔁 ${h.horarios && h.horarios[0] ? '<b>' + esc(h.horarios[0]) + '</b> ' : ''}${esc(h.nome)}${h.sequencia > 1 ? ` <small>· ${h.sequencia} seguidos</small>` : ''}</span></li>`).join('');
+    const ligaHab = () => ul.querySelectorAll('li.hab').forEach(li => li.onclick = () => { const f = li.dataset.f === '1'; li.classList.toggle('feita', !f); li.querySelector('input').checked = !f; sys('habito_marcar', { id: li.dataset.hab, desfazer: f }).then(loadTasks).catch(loadTasks); });
+    if (!r.tarefas.length && habs.length) { ul.innerHTML = liHab; ligaHab(); return; }
     if (!r.tarefas.length) { ul.innerHTML = '<li class="sub">Nenhuma tarefa para hoje. Escreva abaixo ou diga “NOVA, adiciona uma tarefa…”.</li>'; return; }
     ul.innerHTML = r.tarefas.map(t => `<li class="t ${t.prioridade === 'alta' ? 'alta' : ''} ${t.feita ? 'feita' : ''}" data-id="${esc(t.id)}" data-f="${t.feita ? 1 : 0}" title="Clique para ${t.feita ? 'desmarcar' : 'marcar como feita'}"><input type="checkbox" tabindex="-1" ${t.feita ? 'checked' : ''}><span>${t.hora ? '<b>' + esc(t.hora) + '</b> ' : ''}${esc(t.texto)}</span><button class="x" title="Apagar">✕</button></li>`).join('');
-    ul.querySelectorAll('li.t').forEach(li => {
+    ul.insertAdjacentHTML('beforeend', liHab); ligaHab();
+    ul.querySelectorAll('li.t:not(.hab)').forEach(li => {
       li.onclick = e => {
         if (e.target.classList.contains('x')) return sys('apagar_tarefa', { id: li.dataset.id }).then(loadTasks).catch(() => {});
         const feita = li.dataset.f === '1';
@@ -288,6 +303,38 @@ async function loadWeather() {
 
 /* ---- notícias ---- */
 let nwT = 0;
+// saúde do notebook (cartão do robô): resumo + os pontos que importam; Verificar = nova leitura; Varredura = antivírus
+let saudeT = 0, varrendo = false;
+async function loadSaude(forcar) {
+  const el = $('saude'); if (!forcar && Date.now() - saudeT < 5 * 60000 && el.dataset.ok) return;
+  if (forcar) el.querySelector('.geral') ? el.querySelector('.geral span:last-child').textContent = 'Verificando…' : (el.innerHTML = '<div class="sub">Verificando…</div>');
+  try {
+    const r = await sys('notebook_saude', { forcar: !!forcar }); saudeT = Date.now(); el.dataset.ok = 1;
+    const ordem = { ruim: 0, atencao: 1, ok: 2 };
+    const its = r.itens.slice().sort((a, b) => ordem[a.nivel] - ordem[b.nivel]).slice(0, 4);
+    const TXT = { ok: 'Tudo certo', atencao: 'Atenção', ruim: 'Precisa de cuidado' };
+    el.innerHTML = `<div class="geral"><span class="bola ${r.geral}"></span><span>${r.geral === "ok" ? TXT.ok : TXT[r.geral] + " · " + esc(r.resumo)}</span></div>` +
+      its.map(i => `<div class="it ${i.nivel}" title="${esc(i.dica || '')}"><b>${esc(i.area)}</b><span>${esc(i.texto)}</span></div>`).join('') +
+      `<div class="acoes"><button id="bVerif">🔍 Verificar</button><button id="bVarre">${varrendo ? '⏳ Varrendo…' : '🛡 Varredura'}</button></div>`;
+    $('bVerif').onclick = () => loadSaude(true);
+    $('bVarre').onclick = varrer;
+  } catch (e) { el.innerHTML = `<div class="sub">Não consegui verificar agora.</div><div class="acoes"><button id="bVerif">🔍 Tentar de novo</button></div>`; $('bVerif').onclick = () => loadSaude(true); }
+}
+async function varrer() {
+  if (varrendo) return; varrendo = true; const b = $('bVarre'); if (b) b.textContent = '⏳ Varrendo…';
+  try {
+    const r = await sys('notebook_varredura', {});
+    const msg = r.abriu_seguranca_do_windows ? 'Abri a Segurança do Windows: clique em "Verificação rápida".' : r.feita ? (r.encontrou_ameacas ? '⚠ A varredura encontrou ameaça(s): veja a Segurança do Windows.' : '✓ Varredura concluída: nada encontrado.') : 'Já está varrendo.';
+    sys('ui_comando', { cmd: 'aviso_saude', dados: { texto: msg } }).catch(() => {});
+    varrendo = false; await loadSaude(true);
+    const g = $('saude').querySelector('.geral span:last-child'); if (g) g.textContent = msg;
+  } catch (e) { varrendo = false; const bb = $('bVarre'); if (bb) bb.textContent = '🛡 Varredura'; }
+}
+document.querySelectorAll('.abas [data-aba]').forEach(a => a.onclick = () => {
+  document.querySelectorAll('.abas [data-aba]').forEach(x => x.classList.toggle('on', x === a));
+  $('saude').style.display = a.dataset.aba === 'saude' ? '' : 'none'; $('news').style.display = a.dataset.aba === 'news' ? '' : 'none';
+  if (a.dataset.aba === 'news') loadNews(); else loadSaude();
+});
 async function loadNews() {
   if (Date.now() - nwT < 15 * 60e3) return;
   try { const r = await sys('noticias', { tema: 'geral', quantidade: 4 }); $('news').innerHTML = (r.noticias || []).map(n => `<a href="#" data-u="${esc(n.link)}">${esc(n.titulo)}</a>`).join('') || '<span class="sub">Sem notícias.</span>'; nwT = Date.now();
@@ -306,7 +353,7 @@ function drawTimers() {
   $('tmH').textContent = tm.length ? 'TIMERS · ÁGUA' : 'ÁGUA HOJE';
   $('timersBox').innerHTML = tm.slice(0, 2).map(t => { const s = Math.round((t.fim - Date.now()) / 1000); return `<div class="sub">⏱ ${esc(t.rotulo)} <b style="color:#fff">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b></div>`; }).join('');
 }
-function refreshBig() { loadTasks(); loadWeather(); loadNews(); pollMusic(); }
-setInterval(() => { if (big) { loadTasks(); loadWeather(); loadNews(); } }, 30000);
+function refreshBig() { loadTasks(); loadWeather(); loadSaude(); pollMusic(); }
+setInterval(() => { if (big) { loadTasks(); loadWeather(); loadSaude(); } }, 30000);
 </script>
 </body>

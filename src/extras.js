@@ -22,7 +22,7 @@ async function ui_publicar({ estado }) { ui = { ...ui, ...(estado || {}), ts: Da
 // o que a NOVA está vigiando agora (zona azul, vigias de e-mail/sites) — para o entalhe e a Central mostrarem sem perguntar
 function emAndamento() {
   const out = [];
-  try { const z = require('./zonaazul').resumo(); if (z) out.push({ tipo: 'zona_azul', icone: '', titulo: `Zona azul · ${z.placa}`, detalhe: `${z.ultima ? 'conferido às ' + z.ultima : 'começando'} · a cada ${z.a_cada_min} min · até ${z.ate}`, erro: z.erro || undefined }); } catch (_) {}
+  try { const z = require('./zonaazul').resumo(); if (z) out.push(z.soTiquete ? { tipo: 'zona_azul', icone: '', titulo: `Tíquete da zona azul${z.placa ? ' · ' + z.placa : ''}`, detalhe: `vence às ${z.tiquete} · aviso 10 min antes` } : { tipo: 'zona_azul', icone: '', titulo: `Zona azul · ${z.placa}`, detalhe: `${z.ultima ? 'conferido às ' + z.ultima : 'começando'} · a cada ${z.a_cada_min} min · até ${z.ate}${z.tiquete ? ' · tíquete até ' + z.tiquete : ''}`, erro: z.erro || undefined }); } catch (_) {}
   try { const vs = (cfg().vigias || []).filter(v => v.ativo && !v.concluido); if (vs.length) out.push({ tipo: 'vigias', icone: '', titulo: `${vs.length} vigia${vs.length > 1 ? 's' : ''} ativa${vs.length > 1 ? 's' : ''}`, detalhe: vs.slice(0, 3).map(v => v.nome || v.tipo || 'vigia').join(' · ') }); } catch (_) {}
   return out;
 }

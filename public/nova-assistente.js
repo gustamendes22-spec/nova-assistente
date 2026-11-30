@@ -59,7 +59,7 @@
   Object.assign(ACTION_LABEL, { vigia_criar: 'Criando vigia', vigias_listar: 'Vendo vigias', vigia_apagar: 'Apagando vigia', vigia_pausar: 'Ajustando vigia', vigia_conferir_agora: 'Conferindo' });
 
   /* ---------------- zona azul (eFácil São Roque) ---------------- */
-  for (const n of ['zona_azul_estacionei', 'zona_azul_sai', 'zona_azul_status', 'zona_azul_conferir_agora', 'zona_azul_entrar']) LOCAL_TOOLS[n] = a => sysCall(n, a || {});
+  for (const n of ['zona_azul_tiquete', 'zona_azul_estacionei', 'zona_azul_sai', 'zona_azul_status', 'zona_azul_conferir_agora', 'zona_azul_entrar']) LOCAL_TOOLS[n] = a => sysCall(n, a || {});
   // a IA já desligou a vigia quando ele disse "pode ativar": só desliga se a última fala dele for mesmo de sair/desligar
   const SAIR = /\b(sai|saindo|tirei|peguei o carro|deslig\w*|desativ\w*|para\w*|cancela\w*|chega|nao precisa)\b/;
   LOCAL_TOOLS.zona_azul_sai = a => {
@@ -70,6 +70,7 @@
   TOOL_DECLS.push(
     { name: 'zona_azul_estacionei', description: 'Zona azul: "estacionei", "parei o carro", "vigia a zona azul". Liga a vigia do portal eFácil: confere a placa a cada 2 min e avisa alto (voz, tela, Telegram) se o fiscal registrar aviso de estacionamento.',
       parameters: { type: 'OBJECT', properties: { placa: { type: 'STRING', description: 'Placa (só se ele disser outra; a última fica guardada)' }, horas: { type: 'NUMBER', description: 'Por quantas horas vigiar (padrão 4)' } } } },
+    { name: 'zona_azul_tiquete', description: 'Zona azul: ele ATIVOU o tíquete ("ativei por 1 hora", "meu tíquete vence às 15:30"). Avisa 10 min antes de vencer (voz, tela, Telegram).', parameters: { type: 'OBJECT', properties: { minutos: { type: 'NUMBER' }, ate: { type: 'STRING', description: 'HH:MM' }, cancelar: { type: 'BOOLEAN' } } } },
     { name: 'zona_azul_sai', description: 'Zona azul: DESLIGA a vigia. Só quando ele disser que saiu/tirou o carro ou pedir para parar/desligar. Para ligar/ativar use zona_azul_estacionei.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'zona_azul_status', description: 'Zona azul: só se a vigia está ligada e até quando. Para saber se TEM aviso/multa, use zona_azul_conferir_agora.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'zona_azul_conferir_agora', description: 'Zona azul: confere agora no portal se tem aviso/multa na placa.', parameters: { type: 'OBJECT', properties: {} } },
@@ -182,6 +183,17 @@
         if (/^(estacionei|parei o carro|deixei o carro|vigia (a )?zona azul|liga (a )?zona azul)\b/.test(t)) return ligar(raw, m ? m[1] + '-' + m[2] : '');
         if (/zona azul/.test(t) && /\b(ligad[ao]|ativ[ao]|ativad[ao]|vigiando|monitorando|verificando|olhando|ate quando)\b/.test(t) && !/^(liga|ativa|pode)/.test(t)) return status(raw);
         if (ctxZona && Date.now() - ctxZona < 3 * 60000 && /^(sim[, ]*)?(pode )?(ativar|ativa|ative|liga|ligar|ligue)( (a|essa) (vigia|zona azul))?( por favor)?$/.test(t)) return ligar(raw, '');
+        { // "ativei a zona azul por 1 hora" / "tíquete de 30 minutos" / "meu tíquete vence às 15:30"
+          const tq = /(ativei|tiquete|ticket|e-?tiquete|paguei a zona azul|comprei a zona azul)/.test(t);
+          const mDur = (/(vence|acaba|termina)/.test(t) ? null : t.match(/(\d+(?:[.,]\d+)?|uma|meia)\s*(h\b|hora|horas|min|minuto|minutos)/)), mAte = String(raw || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/(?:vence|acaba|termina|ate)\s*(?:as)?\s*(\d{1,2})\s*(?:[:h]|horas?)\s*(\d{2})?/);
+          if (tq && (mDur || mAte)) {
+            addMsg(raw, 'user'); ctxZona = Date.now();
+            let min = 0; if (mDur) { const q = mDur[1] === 'uma' ? 1 : mDur[1] === 'meia' ? 0.5 : +mDur[1].replace(',', '.'); min = /^h|hora/.test(mDur[2]) ? q * 60 : q; if (/meia hora/.test(t) && !/\d/.test(t)) min = 30; if (/(\d+)\s*h(?:ora)?s?\s*e\s*meia/.test(t)) min += 30; }
+            try { const r = await sysCall('zona_azul_tiquete', mAte && !mDur ? { ate: mAte[1] + ':' + (mAte[2] || '00') } : { minutos: min });
+              return falar(`Certo: seu tíquete vai até ${r.tiquete_ate}. Te aviso às ${r.aviso_as}, 10 minutos antes de vencer${r.telegram ? ', também no Telegram' : ''}.${r.vigia_ligada ? '' : ' Se quiser que eu também vigie os avisos, diga "estacionei".'}`); }
+            catch (e) { return falar('Não consegui marcar o tíquete: ' + e.message); }
+          }
+        }
         // qualquer pergunta sobre aviso/multa (ou "tem alguma zona azul?") confere o portal; "está ligada?"/"até quando?" fica com a IA
         if (/zona azul/.test(t) && /\b(tem|ha|algum|alguma|confere|conferir|verifica|verificar|olha|apareceu|caiu|levei|tomei|chegou)\b/.test(t) && !/\b(ligad[ao]|ativ[ao]|ate quando|vigiando|monitorando)\b/.test(t)) {
           addMsg(raw, 'user');
@@ -214,7 +226,7 @@
       let s = _b.apply(this, a);
       s += ' LINHA DO TEMPO: "o que eu estava fazendo às X", "qual site/arquivo sobre Y eu abri", "quando mexi em Z" → linha_do_tempo (para o resumo geral do dia, atividade_resumo).' +
         ' VIGIAS: "me avisa quando chegar e-mail de…", "fica de olho no preço…", "avisa quando aparecer/sumir…" → vigia_criar (site precisa do endereço; se ele não deu, pergunte). Depois de criar vigia de preço, diga o preço que encontrou para ele confirmar. Listar/pausar/apagar: vigias_listar, vigia_pausar, vigia_apagar.' +
-        ' ZONA AZUL (eFácil São Roque): "estacionei"/"parei o carro" → zona_azul_estacionei; "saí"/"tirei o carro" → zona_azul_sai; "tem aviso/alguma zona azul?" → zona_azul_conferir_agora (não zona_azul_status). Se precisar de login, ele mesmo entra na janela que a NOVA abre (nunca peça a senha). A NOVA só avisa; não paga nem regulariza.' +
+        ' ZONA AZUL (eFácil São Roque): "ativei por 1 hora"/"tíquete vence às 15h" → zona_azul_tiquete; "estacionei"/"parei o carro" → zona_azul_estacionei; "saí"/"tirei o carro" → zona_azul_sai; "tem aviso/alguma zona azul?" → zona_azul_conferir_agora (não zona_azul_status). Se precisar de login, ele mesmo entra na janela que a NOVA abre (nunca peça a senha). A NOVA só avisa; não paga nem regulariza.' +
         ' HABILIDADES: comandos em texto criados pelo usuário → habilidade_executar pelo nome; criar → habilidade_criar.';
       if (HAB.length) s += ' HABILIDADES DISPONÍVEIS: ' + HAB.slice(0, 20).map(h => `${h.nome} (“${h.frases.slice(0, 2).join('”, “')}”)`).join('; ') + '.';
       return s;

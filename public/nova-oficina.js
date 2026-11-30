@@ -115,6 +115,34 @@
     tick(); poll = setInterval(tick, 3000);
   }
 
+  /* ---------- painel do projeto (resumo fixo no modo trabalho) ---------- */
+  async function painelProjeto() {
+    const p = cfg.projetoAtual; if (!p || !p.pasta) throw new Error('Abra um projeto no modo trabalho primeiro.');
+    const [g, ids, cl] = await Promise.all([sysCall('projeto_painel', { pasta: p.pasta }).catch(e => ({ erro: e.message })), sysCall('ideias_listar', { projeto: p.nome }).catch(() => ({ ideias: [] })), sysCall('claude_status', {}).catch(() => null)]);
+    const rodando = cl && (cl.tarefas || []).find(x => x.status === 'rodando');
+    const aprov = (ids.ideias || []).filter(i => i.estado === 'aprovada');
+    const debate = (ids.ideias || []).filter(i => i.estado === 'em_debate');
+    const t = p.ultTestes;
+    const itens = [
+      { n: '⎇', titulo: g.ultimo_commit ? `Último commit: ${g.ultimo_commit.mensagem}` : (g.erro ? 'Git: ' + g.erro : 'Ainda sem commits'), sub: g.ultimo_commit ? 'em ' + g.ultimo_commit.quando + (g.nao_publicados ? ` · ${g.nao_publicados} sem publicar no GitHub` : '') : '' },
+      ...(g.erro ? [] : [{ n: g.sem_salvar ? '✎' : '✓', titulo: g.sem_salvar ? `${g.sem_salvar} arquivo(s) sem salvar` : 'Tudo salvo', sub: g.sem_salvar ? `${g.alterados} alterado(s), ${g.novos} novo(s) · ${(g.exemplos || []).slice(0, 3).join(', ')}` : '' }]),
+      { n: t ? (t.ok ? '✓' : '✗') : '?', titulo: t ? (t.ok ? 'Testes passando' : 'Testes com problema') : 'Testes ainda não rodados por aqui', sub: t ? `${String(t.txt || '').slice(0, 70)} · ${new Date(t.t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : '' },
+      ...(rodando ? [{ n: '🤖', titulo: 'Claude trabalhando agora', sub: rodando.tarefa || rodando.objetivo || '' }] : []),
+      ...aprov.map(i => ({ n: '💡', titulo: `Ideia aprovada esperando: ${i.titulo}`, sub: 'clique para continuar o debate ou virar pedido', cmd: 'ideia_retomar', dados: { id: i.id } })),
+      ...debate.slice(0, 3).map(i => ({ n: '💬', titulo: `Em debate: ${i.titulo}`, sub: i.falhas_em_aberto ? `${i.falhas_em_aberto} falha(s) em aberto` : '', cmd: 'ideia_retomar', dados: { id: i.id } })),
+    ];
+    await push({ tipo: 'lista', id: 'painel-projeto', icone: '📊', rotulo: '◈ PAINEL DO PROJETO', titulo: p.nome, sub: p.pasta, itens, duracao: 5 * 60000,
+      botoes: [{ rotulo: '↻ Atualizar', cmd: 'projeto_painel' }, { rotulo: '💡 Ideias', cmd: 'ideias_mesa' }] });
+    return { projeto: p.nome, ...g, testes: t || null, ideias_aprovadas: aprov.map(i => i.titulo), em_debate: debate.map(i => i.titulo), claude_rodando: !!rodando };
+  }
+  LOCAL_TOOLS.projeto_painel = async () => ({ ...(await painelProjeto()), instrucao: 'O painel está na tela. Diga em 1-2 frases o principal.' });
+  H.projeto_painel = () => painelProjeto().catch(e => addMsg('⚠ ' + e.message, 'sys'));
+  TOOL_DECLS.push({ name: 'projeto_painel', description: 'MODO TRABALHO: painel do projeto aberto (último commit, o que está sem salvar, testes, ideias aprovadas esperando, Claude rodando).', parameters: { type: 'OBJECT', properties: {} } });
+  ACTION_LABEL.projeto_painel = 'Painel do projeto';
+  // ao abrir um projeto no modo trabalho, o painel aparece sozinho
+  const _tnp = LOCAL_TOOLS.trabalhar_no_projeto;
+  if (_tnp) LOCAL_TOOLS.trabalhar_no_projeto = async a => { const r = await _tnp(a); setTimeout(() => painelProjeto().catch(() => {}), 1500); return r; };
+
   /* ---------- revisão ---------- */
   let ultimoTrabalho = null;
   async function revisar(j, s) {
@@ -128,19 +156,22 @@
     try { diff = await sysCall('git_diff', { pasta: s.pasta || j.pasta, resumo: true }); } catch (_) {}
     await push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE · REVISÃO', titulo: j.objetivo || s.projeto, sub: 'rodando os testes do projeto…', carregando: 'rodando os testes do projeto…' });
     try { testes = await sysCall('projeto_testar', { pasta: s.pasta || j.pasta }); } catch (e) { testes = { erro: e.message }; }
+    let rev = null; try { rev = await sysCall('revisar_mudancas', { pasta: s.pasta || j.pasta }); } catch (_) {}   // riscos em linguagem simples
+    try { if (cfg.projetoAtual) { cfg.projetoAtual.ultTestes = { ok: testes && testes.ok === true, txt: testes && (testes.resumo || testes.erro || ''), t: Date.now() }; saveCfg(); } } catch (_) {}
     ultimoTrabalho = { ...j, ponto: s.ponto || j.ponto, soltos: s.soltos_antes, pasta: s.pasta || j.pasta, resumo: s.resumo, testes };
     const linhas = String((diff && diff.resumo) || '').trim().split('\n').filter(Boolean);
     const total = linhas.length ? linhas[linhas.length - 1] : 'sem alterações nos arquivos';
     const tOk = testes && testes.ok === true;
     const tTxt = !testes ? '' : testes.erro ? (/identifiquei como rodar/i.test(String(testes.erro)) ? 'sem testes automáticos no projeto' : 'testes: ' + String(testes.erro).slice(0, 80)) : tOk ? '✓ testes passaram' : (testes.faltam_bibliotecas || []).length ? '⚠ testes não rodaram: falta instalar ' + testes.faltam_bibliotecas.join(', ') : /identifiquei como rodar/i.test(String(testes.erro || '')) ? 'sem testes automáticos no projeto' : '✗ testes falharam';
     await push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE · REVISÃO', titulo: j.objetivo || s.projeto,
-      sub: `${total}${tTxt ? ' · ' + tTxt : ''}`,
-      itens: [{ n: '✎', titulo: s.resumo || 'Concluído.', sub: (s.arquivos_editados || []).join(' · ') },
+      sub: `${total}${tTxt ? ' · ' + tTxt : ''}${rev ? ' · revisão da NOVA: ' + rev.resumo : ''}`,
+      itens: [...((rev && rev.riscos) || []).slice(0, 5).map(r => ({ n: r.nivel === 'alto' ? '⚠' : r.nivel === 'medio' ? '!' : 'i', titulo: r.texto, sub: r.nivel === 'alto' ? 'confira antes de aprovar' : r.nivel === 'medio' ? 'ponto de atenção' : 'observação' })),
+        { n: '✎', titulo: s.resumo || 'Concluído.', sub: (s.arquivos_editados || []).join(' · ') },
         ...linhas.slice(0, -1).slice(0, 8).map(l => ({ n: '·', titulo: l.trim() }))],
       rodape: 'o ponto de antes está guardado', duracao: 15 * 60000,
       botoes: [{ rotulo: '✓ Aprovar', cmd: 'oficina_aprovar' }, { rotulo: '✎ Pedir ajuste', cmd: 'oficina_ajuste' }, { rotulo: '↶ Desfazer', cmd: 'oficina_desfazer' }, { rotulo: 'Ver mudanças', cmd: 'oficina_diff' }, { rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: j.id } }] });
-    if (window.Live && Live.on && window.liveAnnounce) window.liveAnnounce(`O Claude terminou "${j.objetivo}". Resumo: ${s.resumo}. ${tTxt}. Conte em 1-2 frases e pergunte se ele aprova, quer ajuste ou quer desfazer.`);
-    else fala(`O Claude terminou. ${s.resumo || ''} ${tTxt}. Quer aprovar, pedir ajuste ou desfazer?`);
+    if (window.Live && Live.on && window.liveAnnounce) window.liveAnnounce(`O Claude terminou "${j.objetivo}". Resumo: ${s.resumo}. ${tTxt}. Revisão da NOVA: ${rev ? rev.riscos.slice(0, 4).map(r => r.nivel + ': ' + r.texto).join('; ') || 'nada preocupante' : 'não rodou'}. Conte em 1-2 frases e pergunte se ele aprova, quer ajuste ou quer desfazer.`);
+    else fala(`O Claude terminou. ${s.resumo || ''} ${tTxt}.${rev && rev.riscos.some(r => r.nivel === 'alto') ? ' Atenção: ' + rev.riscos.filter(r => r.nivel === 'alto').map(r => r.texto).slice(0, 2).join('; ') + '.' : ''} Quer aprovar, pedir ajuste ou desfazer?`);
   }
   async function aprovar() {
     const t = ultimoTrabalho; if (!t) throw new Error('Não há trabalho do Claude para aprovar.');

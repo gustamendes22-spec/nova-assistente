@@ -9,6 +9,7 @@ const PORTAL = 'https://www.estacionamentofacil.com.br/efacil/?actusuario/regula
 const INTERVALO_MIN = 2;          // confere a cada 2 min: sobra tempo dos 10 para agir, sem martelar o site
 const HORAS_PADRAO = 4, HORAS_MAX = 12;
 const PRAZO_MIN = 10;
+const TIQUETE_ANTES_MIN = 10;   // aviso antes do tíquete vencer
 
 const cfg = () => tools.getConfig();
 const save = () => tools.saveConfig();
@@ -73,8 +74,23 @@ async function conferir() {
 }
 
 let rodando = false, timer = null;
+function avisoTiquete(agora = Date.now()) {
+  const z = Z(); if (!z.tiqueteAte || z.tiqueteAvisado) return null;
+  const fim = Date.parse(z.tiqueteAte), falta = fim - agora;
+  if (falta > TIQUETE_ANTES_MIN * 60000) return null;
+  z.tiqueteAvisado = true; save();
+  if (falta < -5 * 60000) return null;   // NOVA estava fechada quando venceu: não avisa atrasado demais
+  const min = Math.max(0, Math.round(falta / 60000));
+  const t = min > 0 ? `Seu tíquete da zona azul${z.placa ? ' (' + z.placa + ')' : ''} vence às ${hhmm(new Date(fim))}, daqui a ${min} minuto${min === 1 ? '' : 's'}. Renove no app se ainda for ficar.` : `Seu tíquete da zona azul${z.placa ? ' (' + z.placa + ')' : ''} venceu agora (${hhmm(new Date(fim))}). Renove no app se ainda estiver na vaga.`;
+  tools.pushEvent('zona_azul', t, { tiquete: true });
+  try { hooks.hud && hooks.hud({ id: 'za-tq-' + z.tiqueteAte, tipo: 'lembrete', texto: '⏱ ' + t, quando: 'ZONA AZUL · TÍQUETE', semAdiar: true }); } catch (_) {}
+  try { hooks.notify && hooks.notify('Zona azul — tíquete', t); } catch (_) {}
+  try { hooks.telegram && hooks.telegram('⏱ ' + t); } catch (_) {}
+  return t;
+}
 async function ciclo(agora = Date.now()) {
   const z = Z();
+  avisoTiquete(agora);
   if (rodando || !z.ativo) return;
   if (z.ate && agora > Date.parse(z.ate)) {
     z.ativo = false; save();
@@ -136,9 +152,22 @@ async function zona_azul_entrar() {
 
 // resumo curto para a tela (entalhe e Central): só quando a vigia está ligada
 function resumo() {
-  const z = cfg().zonaAzul; if (!z || !z.ativo) return null;
+  const z = cfg().zonaAzul; if (!z) return null;
+  const tq = z.tiqueteAte && Date.parse(z.tiqueteAte) > Date.now() - 5 * 60000 ? hhmm(new Date(z.tiqueteAte)) : '';
+  if (!z.ativo) return tq ? { soTiquete: true, placa: z.placa, tiquete: tq } : null;
   const prox = z.ultimoCiclo ? new Date(z.ultimoCiclo + INTERVALO_MIN * 60000) : null;
-  return { placa: z.placa, ate: z.ate ? hhmm(new Date(z.ate)) : '', ultima: z.ultimaVez ? hhmm(new Date(z.ultimaVez)) : '', proxima: prox ? hhmm(prox) : '', erro: z.erro || '', a_cada_min: INTERVALO_MIN };
+  return { placa: z.placa, tiquete: tq, ate: z.ate ? hhmm(new Date(z.ate)) : '', ultima: z.ultimaVez ? hhmm(new Date(z.ultimaVez)) : '', proxima: prox ? hhmm(prox) : '', erro: z.erro || '', a_cada_min: INTERVALO_MIN };
 }
-const TOOLS = { zona_azul_estacionei, zona_azul_sai, zona_azul_status, zona_azul_conferir_agora, zona_azul_entrar };
-module.exports = { TOOLS, start, stop, setHooks, resumo, PORTAL, _t: { ciclo, conferir, placaOk, dataDoAviso, resolvido } };
+// "ativei a zona azul por 1 hora" / "meu tíquete vence às 15:30": avisa 10 min antes de vencer
+async function zona_azul_tiquete({ minutos, ate, cancelar = false } = {}) {
+  const z = Z();
+  if (cancelar) { delete z.tiqueteAte; z.tiqueteAvisado = false; save(); return { cancelado: true }; }
+  let fim;
+  if (ate) { const m = String(ate).match(/(\d{1,2})[:h](\d{2})?/); if (!m) throw new Error('Não entendi o horário (ex.: 15:30).'); fim = new Date(); fim.setHours(+m[1], +(m[2] || 0), 0, 0); if (fim < Date.now() - 60000) fim.setDate(fim.getDate() + 1); }
+  else { const mn = +minutos; if (!(mn > 0 && mn <= 12 * 60)) throw new Error('Por quanto tempo você ativou o tíquete?'); fim = new Date(Date.now() + mn * 60000); }
+  z.tiqueteAte = fim.toISOString(); z.tiqueteAvisado = false; save();
+  const aviso = new Date(fim.getTime() - TIQUETE_ANTES_MIN * 60000);
+  return { tiquete_ate: hhmm(fim), aviso_as: hhmm(aviso < new Date() ? new Date() : aviso), vigia_ligada: !!z.ativo, telegram: !!(cfg().telegram && cfg().telegram.chatId) };
+}
+const TOOLS = { zona_azul_tiquete, zona_azul_estacionei, zona_azul_sai, zona_azul_status, zona_azul_conferir_agora, zona_azul_entrar };
+module.exports = { TOOLS, start, stop, setHooks, resumo, PORTAL, _t: { ciclo, conferir, placaOk, dataDoAviso, resolvido, avisoTiquete } };

@@ -893,6 +893,63 @@ async function git_voltar_ponto({ pasta, ponto, novos_desde }) {
 }
 async function git_soltos({ pasta }) { const r = await repo(pasta); return { arquivos: (await git(r, ['ls-files', '--others', '--exclude-standard'])).out.split('\n').filter(Boolean) }; }
 
-const TOOLS = { projeto_criar, projeto_github_criar, projeto_github_ligar, git_configurar_identidade, rascunho_ver, rascunho_atualizar, rascunho_limpar, rascunho_prompt, git_commit_local, git_voltar_ponto, git_soltos, repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, projeto_descobrir, projeto_atualizar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
+// revisão pela NOVA antes do "Aprovar": lê o que mudou (inclusive arquivos novos) e aponta riscos em linguagem simples.
+// Sem IA: regras fixas (rápido, de graça, não inventa). A IA só conta o resultado.
+function analisarDiff(diff) {
+  const riscos = [], add = (nivel, texto) => { if (!riscos.some(r => r.texto === texto)) riscos.push({ nivel, texto }); };
+  const arquivos = []; let cur = null;
+  for (const l of String(diff).split('\n')) {
+    let m;
+    if ((m = l.match(/^diff --git a\/(.+?) b\/(.+)$/))) { cur = { caminho: m[2], mais: [], menos: [], apagado: false, novo: false }; arquivos.push(cur); continue; }
+    if ((m = l.match(/^--- arquivo novo: (.+)$/))) { cur = { caminho: m[1].trim(), mais: [], menos: [], apagado: false, novo: true }; arquivos.push(cur); continue; }
+    if (!cur) continue;
+    if (/^deleted file mode/.test(l)) cur.apagado = true;
+    else if (/^new file mode/.test(l)) cur.novo = true;
+    else if (/^\+(?!\+\+)/.test(l)) cur.mais.push(l.slice(1));
+    else if (/^-(?!--)/.test(l)) cur.menos.push(l.slice(1));
+  }
+  const TESTE = /(^|\/)(tests?|__tests__|spec)\/|(^|\/)test_[^/]+\.py$|_test\.(py|go)$|\.(test|spec)\.[jt]sx?$/i;
+  const SENS = /(auth|login|senha|password|secret|token|crypt|secur|permiss|session|\.env\b|credential)/i;
+  for (const f of arquivos) {
+    const nome = f.caminho, mais = f.mais.join('\n'), menos = f.menos.join('\n');
+    if (f.apagado && TESTE.test(nome)) add('alto', `apagou o arquivo de testes ${nome}`);
+    else if (f.apagado) add('medio', `apagou o arquivo ${nome}`);
+    const testesFora = (menos.match(/^\s*(def test_|async def test_|(it|test|describe)\s*\()/gm) || []).length - (mais.match(/^\s*(def test_|async def test_|(it|test|describe)\s*\()/gm) || []).length;
+    if (!f.apagado && testesFora > 0) add('alto', `removeu ${testesFora} teste${testesFora > 1 ? 's' : ''} em ${nome}`);
+    if (/@unittest\.skip|pytest\.mark\.skip|\b(xit|xdescribe)\s*\(|\.(skip|only)\s*\(/.test(mais)) add('medio', `desativou/limitou testes em ${nome}`);
+    if (/(api[_-]?key|secret|token|senha|password|passwd)\s*[:=]\s*['"][^'"\s]{6,}['"]|\b(gsk_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,})/i.test(mais)) add('alto', `parece ter escrito uma senha/chave direto no código em ${nome}`);
+    if (SENS.test(nome) && (f.mais.length || f.menos.length)) add('medio', `mexeu num arquivo sensível (login/senha/segurança): ${nome}`);
+    if (/\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\s+\w+\s*;/i.test(mais)) add('alto', `tem comando que apaga dados do banco em ${nome}`);
+    else if (/\b(CREATE|ALTER)\s+TABLE\b|(^|\/)migrations?\//i.test(mais + '\n' + nome)) add('medio', `muda a estrutura do banco de dados (${nome})`);
+    if (/\brm\s+-rf\b|shutil\.rmtree|os\.remove\(|os\.unlink\(|fs\.(rm|unlink|rmdir)(Sync)?\(|Remove-Item/.test(mais)) add('medio', `passou a apagar arquivos pelo programa (${nome})`);
+    if (/\bos\.system\(|subprocess\.|child_process|\beval\(|\bexec\(/.test(mais)) add('medio', `passou a rodar comandos/código dinâmico (${nome})`);
+    if (/\brequests\.(get|post|put)|\bfetch\(|urllib|http\.client|axios|smtplib|httpx/.test(mais)) add('info', `passou a acessar a internet ou mandar e-mail (${nome})`);
+    if (/(^|\/)(requirements[^/]*\.txt|package\.json|pyproject\.toml|Pipfile)$/.test(nome) && f.mais.length) add('info', `adicionou dependências: ${f.mais.map(x => x.trim()).filter(x => x && !/^[{}\],]/.test(x)).slice(0, 5).join(', ')}`);
+    if (f.menos.length > 150 && !f.apagado) add('info', `apagou ${f.menos.length} linhas em ${nome}`);
+    if (/\b(TODO|FIXME|XXX)\b/.test(mais)) add('info', `deixou pendências (TODO/FIXME) em ${nome}`);
+  }
+  const ordem = { alto: 0, medio: 1, info: 2 };
+  riscos.sort((a, b) => ordem[a.nivel] - ordem[b.nivel]);
+  return { riscos, arquivos: arquivos.length };
+}
+async function revisar_mudancas({ pasta } = {}) {
+  const d = await git_diff({ pasta });
+  const r = analisarDiff(d.diferencas || '');
+  const altos = r.riscos.filter(x => x.nivel === 'alto').length, medios = r.riscos.filter(x => x.nivel === 'medio').length;
+  return { ...r, resumo: altos ? `${altos} ponto(s) importante(s) para conferir antes de aprovar` : medios ? `${medios} ponto(s) de atenção` : r.riscos.length ? 'só observações' : 'nada preocupante encontrado' };
+}
+// painel do projeto: último commit, o que está sem salvar, testes (último resultado), ideias aprovadas esperando
+async function projeto_painel({ pasta } = {}) {
+  const r = await repo(pasta);
+  const log = await git(r, ['log', '-1', '--date=format:%d/%m %H:%M', '--format=%h|%s|%cd']).catch(() => ({ out: '' }));
+  const st = await git(r, ['status', '--porcelain']).catch(() => ({ out: '' }));
+  const linhas = st.out.split('\n').filter(Boolean);
+  const [h, msg, quando] = (log.out.trim() || '||').split('|');
+  const ahead = await git(r, ['rev-list', '--count', '@{u}..HEAD']).catch(() => ({ out: '' }));
+  return { pasta: r, ultimo_commit: h ? { id: h, mensagem: msg, quando } : null, sem_salvar: linhas.length, novos: linhas.filter(l => l.startsWith('??')).length, alterados: linhas.filter(l => !l.startsWith('??')).length,
+    nao_publicados: ahead.code === 0 && /^\d+$/.test(ahead.out.trim()) ? +ahead.out.trim() : null, exemplos: linhas.slice(0, 6).map(l => l.slice(3)) };
+}
+
+const TOOLS = { revisar_mudancas, projeto_painel, projeto_criar, projeto_github_criar, projeto_github_ligar, git_configurar_identidade, rascunho_ver, rascunho_atualizar, rascunho_limpar, rascunho_prompt, git_commit_local, git_voltar_ponto, git_soltos, repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, projeto_descobrir, projeto_atualizar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
   terminal_executar, projeto_testar, dev_agentes };
-module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { profile, testCommand, parseRepoUrl, escolherArquivos, arvoreResumo, melhorLogo, promptDoRascunho } };
+module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, PERIGO, _t: { analisarDiff, profile, testCommand, parseRepoUrl, escolherArquivos, arvoreResumo, melhorLogo, promptDoRascunho } };

@@ -462,7 +462,11 @@ app.whenReady().then(async () => {
   const zona = require('./zonaazul'), portal = require('./zonaportal');
   zona.setHooks({ lerPortal: portal.lerPortal, abrirPortal: portal.abrirPortal, hud: it => extras.TOOLS.hud_popup(it), notify, telegram: t => telegram.send(t) });
   zona.start();
-  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); });
+  // hábitos (cutucadas) e agenda (aviso 15 min antes)
+  const vida = require('./vida');
+  vida.setHooks({ hud: it => extras.TOOLS.hud_popup(it), telegram: t => telegram.send(t) });
+  vida.start();
+  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); } catch (_) {} });
   createNotch(); createHud();
   watchFullscreen();
 

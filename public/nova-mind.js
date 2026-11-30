@@ -142,6 +142,8 @@
       (async () => { try { const l = (await sysCall('listar_lembretes', {})).lembretes || []; const h = new Date().toLocaleDateString('pt-BR'); d.lembretes = l.filter(x => x.quando.startsWith(h)).slice(0, 4).map(x => x.texto + ' às ' + x.quando.slice(-8, -3)); } catch (_) {} })(),
       (async () => { try { const m = await sysCall('memoria_listar', { categoria: 'diario', limite: 1 }); d.ontem = m.memorias && m.memorias[0] && m.memorias[0].texto; } catch (_) {} })(),
       (async () => { try { const m = await sysCall('memoria_listar', { categoria: 'projeto', limite: 4 }); d.projetos = (m.memorias || []).map(x => x.texto); } catch (_) {} })(),
+      (async () => { try { const a = await sysCall('agenda_eventos', { dia: 'hoje' }); d.agenda = (a.eventos || []).slice(0, 6).map(e => e.titulo + ' (' + e.quando.replace(/^\S+ /, '') + ')'); } catch (_) {} })(),
+      (async () => { try { const h = await sysCall('habitos_ver', {}); d.habitos = (h.habitos || []).filter(x => x.hoje_conta && !x.feito_hoje).map(x => x.nome + (x.horarios && x.horarios[0] ? ' às ' + x.horarios[0] : '')); } catch (_) {} })(),
       (async () => { try { const n = await sysCall('noticias', { tema: 'geral', quantidade: 3 }); d.noticias = (n.noticias || []).map(x => x.titulo); } catch (_) {} })(),
     ];
     await timeout(Promise.all(jobs), 9000);
@@ -152,6 +154,8 @@
     if (d.clima) parts.push(d.clima);
     if (d.tarefas && d.tarefas.length) parts.push(`Hoje você tem ${d.tarefas.length} tarefa${d.tarefas.length > 1 ? 's' : ''}: ${d.tarefas.slice(0, 3).join('; ')}.`);
     if (d.lembretes && d.lembretes.length) parts.push(`Lembretes: ${d.lembretes.join('; ')}.`);
+    if (d.agenda && d.agenda.length) parts.push(`Na agenda: ${d.agenda.slice(0, 4).join('; ')}.`);
+    if (d.habitos && d.habitos.length) parts.push(`Hábitos de hoje: ${d.habitos.slice(0, 4).join('; ')}.`);
     parts.push('Em que posso ajudar?');
     return parts.join(' ');
   }
