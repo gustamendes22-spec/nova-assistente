@@ -1,0 +1,285 @@
+// NOVA — o ROBÔ (entalhe) funcionando sozinho, sem a NOVA completa aberta.
+// Reaproveita as ferramentas que já existem (lembretes, zona azul, mídia, notas, tarefas, cofre) e acrescenta só o que
+// faltava: monitor do PC ao vivo, volume e microfone, atalhos, bloquinho, água sem a NOVA, pergunta rápida e o Live do robô.
+// As chaves das IAs continuam no cofre: o robô nunca as recebe (o Live usa o token temporário do cofre, como a NOVA).
+const os = require('os');
+const fs = require('fs');
+const path = require('path');
+const { execFile } = require('child_process');
+const tools = require('./tools');
+
+const cfg = () => tools.getConfig();
+const save = () => tools.saveConfig();
+const R = () => { const c = cfg(); if (!c.robo || typeof c.robo !== 'object') c.robo = {}; const r = c.robo;
+  if (!Array.isArray(r.atalhos)) r.atalhos = []; if (typeof r.bloco !== 'string') r.bloco = ''; return r; };
+const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const modoRobo = () => cfg().modoRobo !== false;   // padrão: robô sozinho; a NOVA completa só abre quando ele pedir
+
+/* ---------- espelho do que a NOVA completa publica (para o robô continuar sabendo nome, cidade, cor, água) ---------- */
+function espelhar(est) {
+  if (!est || typeof est !== 'object') return;
+  const r = R(); let mudou = false;
+  for (const [k, v] of [['nome', est.nome], ['usuario', est.usuario], ['vozLive', est.vozLive], ['cidade', est.cidade], ['cor', est.cor], ['tema', est.tema], ['aguaMeta', est.aguaMeta]]) {
+    if (v != null && v !== '' && r[k] !== v) { r[k] = v; mudou = true; }
+  }
+  if (typeof est.agua === 'number') { const a = aguaHoje(); if (est.agua > a.n) { r.agua = { d: hoje(), n: est.agua }; mudou = true; } }
+  if (mudou) save();
+}
+function aguaHoje() { const a = R().agua; return a && a.d === hoje() ? a : { d: hoje(), n: 0 }; }
+
+/* ---------- alarme que acabou de tocar (para o robô mostrar e tocar o som) ---------- */
+let ultimoAlarme = null;
+function notarAlarme(it) { if (it && it.tipo === 'lembrete') ultimoAlarme = { texto: it.texto, quando: Date.now(), id: it.id }; }
+
+async function robo_estado() {
+  const r = R(), a = aguaHoje();
+  let zona = null; try { zona = require('./zonaazul').resumo(); } catch (_) {}
+  const agora = Date.now();
+  const lembretes = (cfg().lembretes || []).filter(l => l.at - agora < 24 * 3600e3).sort((x, y) => x.at - y.at).slice(0, 5)
+    .map(l => ({ id: l.id, texto: l.texto, at: l.at, repetir: l.repetir || null }));
+  return {
+    modoRobo: modoRobo(), nome: r.nome || 'Nova', usuario: r.usuario || '', cidade: r.cidade || 'São Paulo', cor: r.cor || '', tema: r.tema || 'ouro',
+    agua: a.n, aguaMeta: r.aguaMeta || 8, lembretes, atalhos: r.atalhos, bloco: r.bloco,
+    zona, placa: (cfg().zonaAzul || {}).placa || '',
+    alarme: ultimoAlarme && agora - ultimoAlarme.quando < 90000 ? ultimoAlarme : null,
+    bloqueada: (() => { try { return require('./security').isLocked(); } catch (_) { return false; } })(),
+    temIA: { groq: !!chaveDe('groq'), gemini: !!chaveDe('gemini') },
+  };
+}
+async function robo_modo({ robo } = {}) { cfg().modoRobo = robo !== false; save(); return { modoRobo: modoRobo() }; }
+async function robo_agua({ mais = 1 } = {}) {
+  const a = aguaHoje(); a.n = Math.max(0, a.n + (+mais || 0)); R().agua = a; save();
+  return { copos_hoje: a.n, meta: R().aguaMeta || 8 };
+}
+async function robo_alarme_ok() { ultimoAlarme = null; return { ok: true }; }
+
+/* ---------- monitor do PC ao vivo (leve: sem esperar; compara com a leitura anterior) ---------- */
+let cpuAntes = null, redeAntes = null, discoCache = { t: 0, v: null };
+const cpuAgora = () => os.cpus().map(c => c.times);
+function lerRede() {
+  return new Promise(res => {
+    if (process.platform !== 'win32') return res(null);
+    execFile('netstat', ['-e'], { windowsHide: true, timeout: 4000 }, (e, out) => {
+      if (e) return res(null);
+      const l = String(out).split(/\r?\n/).find(x => /^\s*(Bytes|Byte)\b/i.test(x)); if (!l) return res(null);
+      const n = l.match(/\d+/g); if (!n || n.length < 2) return res(null);
+      res({ rx: +n[0], tx: +n[1], t: Date.now() });
+    });
+  });
+}
+async function robo_monitor() {
+  const agora = cpuAgora(); let cpu = null;
+  if (cpuAntes) { let idle = 0, tot = 0; agora.forEach((t, i) => { const p = cpuAntes[i]; if (!p) return; const d = k => t[k] - p[k]; const s = d('user') + d('nice') + d('sys') + d('idle') + d('irq'); tot += s; idle += d('idle'); }); cpu = tot ? Math.round(100 * (1 - idle / tot)) : null; }
+  cpuAntes = agora;
+  const memTot = os.totalmem(), memLivre = os.freemem();
+  if (Date.now() - discoCache.t > 60000) {
+    try { const s = fs.statfsSync(process.platform === 'win32' ? 'C:\\' : '/'); discoCache = { t: Date.now(), v: { livreGB: +(s.bavail * s.bsize / 1e9).toFixed(1), totalGB: +(s.blocks * s.bsize / 1e9).toFixed(1) } }; } catch (_) { discoCache = { t: Date.now(), v: null }; }
+  }
+  let rede = null; const rr = await lerRede();
+  if (rr && redeAntes && rr.t > redeAntes.t) { const s = (rr.t - redeAntes.t) / 1000; rede = { descendoKBs: Math.max(0, Math.round((rr.rx - redeAntes.rx) / 1024 / s)), subindoKBs: Math.max(0, Math.round((rr.tx - redeAntes.tx) / 1024 / s)) }; }
+  if (rr) redeAntes = rr;
+  return { cpu, memoria: { usadaGB: +((memTot - memLivre) / 1e9).toFixed(1), totalGB: +(memTot / 1e9).toFixed(1), pct: Math.round(100 * (1 - memLivre / memTot)) }, disco: discoCache.v, rede, ligadoHa: Math.round(os.uptime() / 3600) };
+}
+
+/* ---------- volume e microfone (Windows, áudio do sistema; a DLL compilada fica guardada na pasta temporária) ---------- */
+const AUDIO_CS = `using System; using System.Runtime.InteropServices;
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioEndpointVolume { int a(); int b(); int c(); int d();
+  int SetMasterVolumeLevelScalar(float f, Guid g); int e(); int GetMasterVolumeLevelScalar(out float f);
+  int h(); int i(); int j(); int k(); int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, Guid g); int GetMute(out bool m); }
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice { int Activate(ref Guid id, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator { int a(); int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice d); }
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCo { }
+public static class NovaAudio {
+  static IAudioEndpointVolume V(int flow) { var e = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCo()); IMMDevice d; Marshal.ThrowExceptionForHR(e.GetDefaultAudioEndpoint(flow, 0, out d));
+    var id = typeof(IAudioEndpointVolume).GUID; object o; Marshal.ThrowExceptionForHR(d.Activate(ref id, 23, IntPtr.Zero, out o)); return (IAudioEndpointVolume)o; }
+  public static float Get(int flow) { float f; Marshal.ThrowExceptionForHR(V(flow).GetMasterVolumeLevelScalar(out f)); return f; }
+  public static void Set(int flow, float f) { Marshal.ThrowExceptionForHR(V(flow).SetMasterVolumeLevelScalar(f, Guid.Empty)); }
+  public static bool Mudo(int flow) { bool m; Marshal.ThrowExceptionForHR(V(flow).GetMute(out m)); return m; }
+  public static void SetMudo(int flow, bool m) { Marshal.ThrowExceptionForHR(V(flow).SetMute(m, Guid.Empty)); }
+}`;
+function audio(cmd) {
+  return new Promise((res, rej) => {
+    if (process.platform !== 'win32') return rej(new Error('Volume só no Windows.'));
+    const dll = path.join(os.tmpdir(), 'nova-audio-v1.dll').replace(/'/g, "''");
+    const ps = `$ErrorActionPreference='Stop'; $p='${dll}';
+if (-not (Test-Path $p)) { Add-Type -TypeDefinition @'\n${AUDIO_CS}\n'@ -OutputAssembly $p -OutputType Library }
+Add-Type -Path $p
+${cmd}
+$o = @{ volume=[math]::Round([NovaAudio]::Get(0)*100); mudo=[NovaAudio]::Mudo(0) }
+try { $o.mic_mudo=[NovaAudio]::Mudo(1); $o.mic=[math]::Round([NovaAudio]::Get(1)*100) } catch { $o.mic_mudo=$null }
+$o | ConvertTo-Json -Compress`;
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')], { windowsHide: true, timeout: 20000 }, (e, out, err) => {
+      if (e) return rej(new Error('Não consegui mexer no áudio: ' + String(err || e.message).trim().split('\n')[0].slice(0, 160)));
+      try { res(JSON.parse(String(out).trim().split(/\r?\n/).pop())); } catch (_) { rej(new Error('Resposta estranha do áudio do Windows.')); }
+    });
+  });
+}
+async function robo_volume({ acao = 'ler', valor } = {}) {
+  const v = Math.max(0, Math.min(100, Math.round(+valor || 0))) / 100;
+  const cmd = { ler: '', definir: `[NovaAudio]::Set(0, ${v})`, mudo: '[NovaAudio]::SetMudo(0, -not [NovaAudio]::Mudo(0))', mais: '[NovaAudio]::Set(0, [math]::Min(1, [NovaAudio]::Get(0)+0.1))', menos: '[NovaAudio]::Set(0, [math]::Max(0, [NovaAudio]::Get(0)-0.1))',
+    mic_mudo: '[NovaAudio]::SetMudo(1, -not [NovaAudio]::Mudo(1))', mic_ligar: '[NovaAudio]::SetMudo(1, $false)', mic_desligar: '[NovaAudio]::SetMudo(1, $true)' }[acao];
+  if (cmd == null) throw new Error('Ação de volume inválida.');
+  return audio(cmd);
+}
+
+/* ---------- atalhos favoritos e bloquinho ---------- */
+async function robo_atalho_salvar({ nome, alvo } = {}) {
+  nome = String(nome || '').trim().slice(0, 30); alvo = String(alvo || '').trim().slice(0, 500);
+  if (!nome || !alvo) throw new Error('Dê um nome e o que abrir (programa, pasta ou site).');
+  const l = R().atalhos.filter(a => a.nome.toLowerCase() !== nome.toLowerCase()); l.push({ nome, alvo }); R().atalhos = l.slice(-16); save();
+  return { atalhos: R().atalhos };
+}
+async function robo_atalho_apagar({ nome } = {}) { R().atalhos = R().atalhos.filter(a => a.nome !== nome); save(); return { atalhos: R().atalhos }; }
+async function robo_atalho_abrir({ nome, alvo } = {}) {
+  const a = alvo ? { alvo } : R().atalhos.find(x => x.nome.toLowerCase() === String(nome || '').toLowerCase());
+  if (!a) throw new Error('Atalho não encontrado.');
+  const t = a.alvo.trim();
+  if (/^https?:\/\//i.test(t) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t)) return tools.runTool('abrir_site', { url: /^https?:/i.test(t) ? t : 'https://' + t });
+  if (/^[a-z]:\\|^\\\\|^~|^%/i.test(t)) return tools.runTool('abrir', { caminho: t });
+  return tools.runTool('abrir_programa', { nome: t });
+}
+async function robo_bloco({ texto } = {}) { R().bloco = String(texto == null ? '' : texto).slice(0, 20000); save(); return { ok: true }; }
+
+/* ---------- IA do robô: pergunta rápida, Telegram com a NOVA fechada, e o Live do robô ---------- */
+function chaveDe(p) { try { return require('./cofre').chave(p) || ''; } catch (_) { return ''; } }
+const D = (name, description, props = {}, required = []) => ({ name, description, parameters: { type: 'OBJECT', properties: props, required } });
+const S = d => ({ type: 'STRING', description: d });
+const FERRAMENTAS = [
+  D('criar_lembrete', 'Lembrete, timer ou alarme: tocam no robô e no Windows. Use em_minutos para timers ("10 minutos") ou data_hora local AAAA-MM-DDTHH:MM para alarmes.', { texto: S('o que lembrar'), em_minutos: { type: 'NUMBER' }, data_hora: S('AAAA-MM-DDTHH:MM'), repetir: S('diario | semanal | dias_uteis (opcional)') }, ['texto']),
+  D('listar_lembretes', 'Lista lembretes, timers e alarmes marcados.'),
+  D('cancelar_lembrete', 'Cancela um lembrete/timer/alarme pelo id (pegue o id em listar_lembretes).', { id: S('id') }, ['id']),
+  D('zona_azul_estacionei', 'Liga a vigia da zona azul (confere avisos da placa a cada 2 minutos).', { placa: S('placa (opcional; usa a salva)'), horas: { type: 'NUMBER', description: 'por quantas horas vigiar (opcional)' } }),
+  D('zona_azul_sai', 'Desliga a vigia da zona azul (saiu da vaga).'),
+  D('zona_azul_status', 'Como está a vigia e o tíquete da zona azul.'),
+  D('zona_azul_tiquete', 'Marca até quando vale o tíquete pago (avisa 10 min antes).', { minutos: { type: 'NUMBER' }, ate: S('HH:MM'), cancelar: { type: 'BOOLEAN' } }),
+  D('controlar_midia', 'Música e volume por teclas de mídia.', { acao: S('tocar_pausar | proxima | anterior | parar | volume_mais | volume_menos | mudo') }, ['acao']),
+  D('robo_volume', 'Volume do PC e microfone.', { acao: S('ler | definir | mais | menos | mudo | mic_mudo | mic_ligar | mic_desligar'), valor: { type: 'NUMBER', description: '0 a 100, para definir' } }, ['acao']),
+  D('spotify_tocar', 'Toca no Spotify.', { busca: S('música, artista, álbum ou playlist'), o_que: S('musica | artista | album | playlist | curtidas') }, ['busca']),
+  D('musica_atual', 'O que está tocando agora.'),
+  D('abrir_programa', 'Abre um programa do PC pelo nome.', { nome: S('nome do programa') }, ['nome']),
+  D('abrir_site', 'Abre um site no navegador.', { url: S('endereço') }, ['url']),
+  D('robo_atalho_abrir', 'Abre um dos atalhos favoritos do robô pelo nome.', { nome: S('nome do atalho') }, ['nome']),
+  D('anotar', 'Guarda uma anotação.', { texto: S('o que anotar') }, ['texto']),
+  D('listar_notas', 'Lê as anotações.', { termo: S('filtro opcional') }),
+  D('criar_tarefa', 'Cria uma tarefa no "Seu dia".', { texto: S('tarefa'), hora: S('HH:MM opcional'), data: S('AAAA-MM-DD opcional') }, ['texto']),
+  D('listar_tarefas', 'Lista as tarefas.', { quando: S('hoje | amanha | semana | todas') }),
+  D('status_pc', 'Uso de processador, memória e o que mais pesa no PC.'),
+  D('noticias', 'Manchetes atuais.', { tema: S('geral | tecnologia | esportes | economia ...'), quantidade: { type: 'NUMBER' } }),
+  D('cotacao', 'Cotação de moedas.', { moedas: S('ex.: USD-BRL,EUR-BRL') }),
+  D('buscar_na_web', 'Pesquisa na internet algo atual (preços, horários, fatos recentes).', { consulta: S('o que pesquisar') }, ['consulta']),
+  D('memoria_buscar', 'Procura no que a NOVA sabe sobre ele.', { termo: S('assunto') }),
+  D('memoria_salvar', 'Guarda um fato sobre ele na memória da NOVA.', { texto: S('o fato') }, ['texto']),
+  D('robo_agua', 'Registra copos de água bebidos hoje.', { mais: { type: 'NUMBER', description: 'quantos copos (padrão 1)' } }),
+  D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir.'),
+];
+const PERMITIDAS = new Set(FERRAMENTAS.map(f => f.name));
+async function robo_executar({ nome, args } = {}) {
+  if (!PERMITIDAS.has(nome)) return { erro: 'Essa ação não está disponível no robô. Para isso, abra a NOVA completa.' };
+  try {
+    if (nome === 'abrir_nova') { await tools.runTool('ui_comando', { cmd: 'abrir_nova' }); return { ok: true }; }
+    if (nome === 'criar_lembrete' && args && args.em_minutos == null && !args.data_hora) return { erro: 'Diga quando: em_minutos ou data_hora.' };
+    return await tools.runTool(nome, args || {});
+  } catch (e) { return { erro: e.message }; }
+}
+const agoraTxt = () => { const d = new Date(); return `${d.toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} (local ${hoje()}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')})`; };
+async function robo_contexto({ live } = {}) {
+  const r = R(); let mem = '';
+  try { const m = await tools.runTool('memoria_listar', {}); const l = (m.memorias || m.itens || []).slice(0, 25).map(x => x.texto || x).filter(x => typeof x === 'string'); if (l.length) mem = ' O que você sabe sobre ele: ' + l.join(' • ').slice(0, 1800); } catch (_) {}
+  let zona = ''; try { const z = require('./zonaazul').resumo(); if (z) zona = ` Zona azul: ${z.soTiquete ? 'tíquete vence às ' + z.tiquete : 'vigia ligada' + (z.placa ? ' para ' + z.placa : '')}.`; } catch (_) {}
+  return { texto: `Você é a ${r.nome || 'Nova'}, assistente pessoal${r.usuario ? ' do ' + r.usuario : ''}, agora no modo ROBÔ (o entalhe no topo da tela do PC), com a NOVA completa fechada. ` +
+    `Responda em português do Brasil, curto e natural${live ? ' para ouvir' : ''} (1 a 3 frases; sem listas nem markdown). ` +
+    `Agora: ${agoraTxt()}. Cidade: ${r.cidade || 'São Paulo'}.${zona}${mem} ` +
+    `Use as ferramentas para agir (lembretes/timers/alarmes, zona azul, música, volume e microfone, programas, sites, atalhos, notas, tarefas, notícias, pesquisa, memória). Só diga que fez depois que a ferramenta confirmar. ` +
+    `Coisas que o robô não faz (arquivos, e-mail, WhatsApp, programação, navegador da NOVA): diga que isso é com a NOVA completa e ofereça abrir (abrir_nova). Nunca invente números, horários ou notícias.` };
+}
+const oai = x => { if (Array.isArray(x)) return x.map(oai); if (!x || typeof x !== 'object') return x; const o = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'type' && typeof v === 'string' ? v.toLowerCase() : oai(v); return o; };
+const GROQ = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
+const foraG = {};
+async function viaGroq(sys, hist, texto) {
+  const k = chaveDe('groq'); if (!k) throw new Error('sem chave do Groq');
+  const tools_ = FERRAMENTAS.map(f => ({ type: 'function', function: { name: f.name, description: f.description, parameters: oai(f.parameters) } }));
+  let ultimo = '';
+  for (const m of GROQ) {
+    if (foraG[m] > Date.now()) continue;
+    const msgs = [{ role: 'system', content: sys }, ...hist, { role: 'user', content: texto }];
+    let falhou = false;
+    for (let passo = 0; passo < 5; passo++) {
+      const corpo = { model: m, temperature: .4, max_tokens: 600, messages: msgs, tools: tools_, tool_choice: 'auto' };
+      if (/gpt-oss/.test(m)) corpo.reasoning_effort = 'low';
+      let r, j = {};
+      try { r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(40000) }); j = await r.json().catch(() => ({})); }
+      catch (e) { ultimo = 'sem conexão'; falhou = true; break; }
+      if (!r.ok) { ultimo = 'Groq ' + r.status; falhou = true; if (r.status === 401) throw new Error(ultimo); foraG[m] = Date.now() + (r.status === 429 ? 60e3 : 15e3); break; }
+      const msg = j.choices && j.choices[0] && j.choices[0].message || {};
+      if (msg.tool_calls && msg.tool_calls.length) {
+        msgs.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls });
+        for (const tc of msg.tool_calls) { let a = {}; try { a = JSON.parse(tc.function.arguments || '{}'); } catch (_) {}
+          const res = await robo_executar({ nome: tc.function.name, args: a }); msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(res).slice(0, 6000) }); }
+        continue;
+      }
+      const t = String(msg.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      if (t) return t; falhou = true; break;
+    }
+    if (!falhou) return 'Feito.';
+  }
+  throw new Error(ultimo || 'Groq indisponível');
+}
+async function viaGemini(sys, hist, texto) {
+  const k = chaveDe('gemini'); if (!k) throw new Error('sem chave do Gemini');
+  const contents = [...hist.map(h => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content }] })), { role: 'user', parts: [{ text: texto }] }];
+  for (const m of ['gemini-3.8-flash', 'gemini-flash-latest']) {
+    let ok404 = false;
+    for (let passo = 0; passo < 5; passo++) {
+      const corpo = { systemInstruction: { parts: [{ text: sys }] }, contents, tools: [{ functionDeclarations: FERRAMENTAS }], generationConfig: { temperature: .4, maxOutputTokens: 700 } };
+      let r, j = {};
+      try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': k, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(45000) }); j = await r.json().catch(() => ({})); }
+      catch (e) { throw new Error('sem conexão'); }
+      if (r.status === 404) { ok404 = true; break; }
+      if (!r.ok) throw new Error('Gemini ' + r.status);
+      const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+      const ch = parts.filter(p => p.functionCall);
+      if (ch.length) {
+        contents.push({ role: 'model', parts });
+        const resp = []; for (const p of ch) resp.push({ functionResponse: { name: p.functionCall.name, response: await robo_executar({ nome: p.functionCall.name, args: p.functionCall.args }) } });
+        contents.push({ role: 'user', parts: resp }); continue;
+      }
+      const t = parts.map(p => p.text || '').join('').trim(); if (t) return t; break;
+    }
+    if (!ok404) break;
+  }
+  throw new Error('Gemini sem resposta');
+}
+const histRobo = [];   // conversa recente do robô (só na memória enquanto o app está aberto)
+async function robo_perguntar({ texto, origem = 'robo' } = {}) {
+  texto = String(texto || '').trim().slice(0, 2000); if (!texto) throw new Error('Pergunte algo.');
+  try { if (require('./security').isLocked()) return { resposta: 'A NOVA está bloqueada no computador. Desbloqueie para usar.' }; } catch (_) {}
+  const sys = (await robo_contexto({})).texto + (origem === 'telegram' ? ' A mensagem veio pelo Telegram (ele está longe do PC).' : '');
+  const h = histRobo.slice(-10);
+  let resposta = '', erro = '';
+  for (const f of [viaGroq, viaGemini]) { try { resposta = await f(sys, h, texto); break; } catch (e) { erro = e.message; } }
+  if (!resposta) resposta = /sem chave/.test(erro) && !chaveDe('groq') && !chaveDe('gemini') ? 'Ainda não tenho as chaves das IAs no cofre. Abra a NOVA e cole a chave do Groq ou do Gemini em Configurar.'
+    : /429/.test(erro) ? 'As IAs grátis chegaram no limite agora. Tenta de novo em um minuto.' : /conex/.test(erro) ? 'Estou sem internet agora.' : 'Não consegui responder agora. Tenta de novo?';
+  histRobo.push({ role: 'user', content: texto }, { role: 'assistant', content: resposta }); while (histRobo.length > 20) histRobo.shift();
+  return { resposta };
+}
+let modeloLive = { m: '', t: 0 };
+async function robo_live_config() {
+  if (!chaveDe('gemini')) throw new Error('Para o modo Live, a chave do Gemini precisa estar no cofre (Configurar da NOVA).');
+  try { if (require('./security').isLocked()) throw new Error('A NOVA está bloqueada.'); } catch (e) { if (/bloqueada/.test(e.message)) throw e; }
+  if (!modeloLive.m || Date.now() - modeloLive.t > 3 * 864e5) {
+    let m = 'gemini-2.5-flash-native-audio-preview-12-2025';
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=300', { headers: { 'x-goog-api-key': chaveDe('gemini') }, signal: AbortSignal.timeout(15000) });
+      const j = await r.json(); const ms = (j.models || []).filter(x => (x.supportedGenerationMethods || []).includes('bidiGenerateContent')).map(x => x.name.replace(/^models\//, ''));
+      const nat = ms.filter(n => /native-audio/.test(n)); m = (nat.length ? nat : ms).sort().reverse()[0] || m;
+    } catch (_) {}
+    modeloLive = { m, t: Date.now() };
+  }
+  return { modelo: modeloLive.m, voz: R().vozLive || 'Kore', sistema: (await robo_contexto({ live: true })).texto, ferramentas: FERRAMENTAS };
+}
+
+const TOOLS = { robo_estado, robo_modo, robo_agua, robo_alarme_ok, robo_monitor, robo_volume, robo_atalho_salvar, robo_atalho_apagar, robo_atalho_abrir, robo_bloco, robo_perguntar, robo_executar, robo_live_config };
+module.exports = { TOOLS, espelhar, notarAlarme, modoRobo, FERRAMENTAS, _t: { aguaHoje, PERMITIDAS } };

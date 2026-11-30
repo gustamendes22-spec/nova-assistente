@@ -16,7 +16,7 @@ const extras = require('./extras');
 
 /* ---------------- entalhe no topo da tela ---------------- */
 // mini = alcinha recolhida (com o navegador na frente, para não cobrir as abas); small = pílula; big = painel aberto
-const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 250, h: 40 }, big: { w: 720, h: 470 } };
+const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 250, h: 40 }, big: { w: 960, h: 580 } };
 let notchEstado = 'small';
 function notchBounds(estado) {
   const { screen } = require('electron');
@@ -273,6 +273,12 @@ function spawnBrain(hidden) {
   }
   return true;
 }
+// modo robô: "Falar" / Ctrl+Alt+Espaço liga o Live no próprio robô (a NOVA completa continua fechada)
+function roboOuvir() {
+  if (notchHidden) notchShow(true);
+  if (!notchWin) { createNotch(); setTimeout(roboOuvir, 1500); return; }
+  notchWin.webContents.executeJavaScript('window.__roboLive && window.__roboLive()', true).catch(() => {});
+}
 // NOVA rodando escondida, só com o entalhe (ouvindo "Nova …")
 function wakeBrain() {
   if (!srv || extras.brainAlive()) return;
@@ -377,6 +383,8 @@ function buildMenu() {
       { label: 'Liberar outra pasta…', click: chooseFolder },
       { label: 'Editar lista (avançado)', click: () => shell.openPath(path.join(app.getPath('userData'), 'config.json')) },
     ] },
+    { label: 'Robô sozinho (a NOVA completa só abre quando você pedir)', type: 'checkbox', checked: require('./robo').modoRobo(),
+      click: item => { tools.getConfig().modoRobo = item.checked; tools.saveConfig(); if (!item.checked && tools.getConfig().entalhe !== false) wakeBrain(); } },
     { label: 'Mostrar entalhe no topo da tela', type: 'checkbox', checked: tools.getConfig().entalhe !== false, click: item => notchShow(item.checked) },
     { label: 'Recolher o entalhe com o navegador na frente', type: 'checkbox', checked: tools.getConfig().entalheRecolherNavegador !== false, click: item => { tools.getConfig().entalheRecolherNavegador = item.checked; tools.saveConfig(); if (!item.checked) notchNavegador(false); } },
     { label: 'Entalhe de volta ao centro', click: () => notchMove(0, true, true) },
@@ -419,7 +427,7 @@ app.whenReady().then(async () => {
   if (!gotLock) return;
   tools.loadConfig(path.join(app.getPath('userData'), 'config.json'));
   require('./security').init();
-  tools.setHooks({ notify, checkUpdates: m => checkUpdates(m), version: app.getVersion(), hud: it => extras.TOOLS.hud_popup(it).catch(() => {}) });
+  tools.setHooks({ notify, checkUpdates: m => checkUpdates(m), version: app.getVersion(), hud: it => { try { require('./robo').notarAlarme(it); } catch (_) {} return extras.TOOLS.hud_popup(it).catch(() => {}); } });
   tools.startScheduler();
   try {
     srv = await startServer({ port: PORT, onLog: log, version: app.getVersion() });
@@ -446,7 +454,7 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+N', openUI);
   globalShortcut.register('Control+Alt+Space', () => extras.TOOLS.ui_comando({ cmd: 'ouvir' }));
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
-  extras.setHooks({ foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, isFullscreen: () => fsHidden });
+  extras.setHooks({ foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, isFullscreen: () => fsHidden, roboOuvir });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');
   activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));
@@ -471,9 +479,11 @@ app.whenReady().then(async () => {
   createNotch(); createHud();
   watchFullscreen();
 
-  // Com o entalhe ligado, a NOVA começa escondida, só com a telinha no topo (ouvindo "Nova …").
+  // Modo robô (padrão): só o robô começa; a NOVA completa abre quando ele clicar em "Abrir NOVA".
+  // Sem o modo robô: com o entalhe ligado, a NOVA começa escondida, só com a telinha no topo (ouvindo "Nova …").
   const c0 = tools.getConfig();
-  if (c0.entalhe !== false && c0.iniciarEscondida !== false) wakeBrain();
+  if (c0.entalhe !== false && require('./robo').modoRobo()) { /* só o robô */ }
+  else if (c0.entalhe !== false && c0.iniciarEscondida !== false) wakeBrain();
   else if (!process.argv.includes('--hidden')) openUI();
   else notify('NOVA', 'Estou na bandeja. Ctrl+Alt+N para abrir.');
 

@@ -1,0 +1,134 @@
+/* NOVA — modo Live NO ROBÔ (entalhe), com a NOVA completa fechada.
+   A chave não vem para cá: o cofre cria um token temporário (uso único, 30 min), como na NOVA completa.
+   As ações passam por robo_executar (só as ferramentas liberadas para o robô).
+   Para não gastar a cota à toa, desliga sozinho depois de ~40 s sem ninguém falar. */
+(function () {
+  'use strict';
+  const BASE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.';
+  const L = window.RoboLive = { on: false, estado: 'off', legenda: '', ouvido: '' };
+  const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const bytes = b => { const s = atob(b); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+  const send = o => { try { L.ws && L.ws.readyState === 1 && L.ws.send(JSON.stringify(o)); } catch (_) {} };
+  const aviso = t => { L.legenda = t; L.mudou && L.mudou(); };
+  let ultimaFala = 0, fimT = null;
+  function marcarFala() { ultimaFala = Date.now(); }
+  function vigiaSilencio() {
+    clearInterval(fimT);
+    fimT = setInterval(() => { if (L.on && L.ok && !falando() && Date.now() - ultimaFala > 40000) { parar(); aviso('Modo ao vivo desligado (ninguém falou).'); } }, 2000);
+  }
+
+  async function microfone() {
+    L.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    const ctx = L.micCtx = new AudioContext({ sampleRate: 16000 });
+    const src = ctx.createMediaStreamSource(L.stream);
+    const envia = f32 => {
+      let soma = 0; const i16 = new Int16Array(f32.length);
+      for (let i = 0; i < f32.length; i++) { const v = Math.max(-1, Math.min(1, f32[i])); i16[i] = v * 0x7fff; soma += v * v; }
+      const rms = Math.sqrt(soma / f32.length);
+      if (!falando()) { L.nivel = Math.min(1, rms * 12); if (rms > 0.02) marcarFala(); }
+      // enquanto ela fala, o som dela não volta pelo microfone (a não ser que você fale alto para interromper)
+      const mudo = falando() && rms < 0.08;
+      send({ realtimeInput: { audio: { data: b64(new Uint8Array((mudo ? new Int16Array(i16.length) : i16).buffer)), mimeType: 'audio/pcm;rate=16000' } } });
+    };
+    try {
+      const code = 'class P extends AudioWorkletProcessor{constructor(){super();this.b=[];this.n=0}process(i){const c=i[0]&&i[0][0];if(c){this.b.push(c.slice(0));this.n+=c.length;if(this.n>=1600){const o=new Float32Array(this.n);let k=0;for(const x of this.b){o.set(x,k);k+=x.length}this.port.postMessage(o);this.b=[];this.n=0}}return true}}registerProcessor("cap",P);';
+      await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+      const node = new AudioWorkletNode(ctx, 'cap'); node.port.onmessage = e => envia(e.data); src.connect(node);
+    } catch (_) {
+      const sp = ctx.createScriptProcessor(2048, 1, 1); sp.onaudioprocess = e => envia(e.inputBuffer.getChannelData(0)); src.connect(sp); sp.connect(ctx.destination);
+    }
+    L.playCtx = new AudioContext({ sampleRate: 24000 }); L.nextT = 0; L.fontes = [];
+    try { await L.playCtx.resume(); } catch (_) {}
+  }
+  const falando = () => !!(L.playCtx && L.fontes && L.fontes.length && L.nextT > L.playCtx.currentTime + 0.02);
+  function tocar(b) {
+    const ctx = L.playCtx; if (!ctx) return;
+    const u = bytes(b); const i16 = new Int16Array(u.buffer, u.byteOffset, Math.floor(u.length / 2));
+    const buf = ctx.createBuffer(1, i16.length, 24000); const ch = buf.getChannelData(0); let soma = 0;
+    for (let i = 0; i < i16.length; i++) { ch[i] = i16[i] / 0x8000; soma += ch[i] * ch[i]; }
+    const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination);
+    L.nextT = Math.max(ctx.currentTime + 0.03, L.nextT); s.start(L.nextT); L.nextT += buf.duration;
+    L.fontes.push(s); L.estado = 'falando'; L.nivel = Math.min(1, Math.sqrt(soma / Math.max(1, i16.length)) * 5); marcarFala(); L.mudou && L.mudou();
+    s.onended = () => { L.fontes = L.fontes.filter(x => x !== s); if (!L.fontes.length && L.on) { L.estado = 'ouvindo'; L.nivel = 0; L.mudou && L.mudou(); } };
+  }
+  function calar() { (L.fontes || []).forEach(s => { try { s.stop(); } catch (_) {} }); L.fontes = []; if (L.playCtx) L.nextT = L.playCtx.currentTime; }
+  function limparAudio() {
+    calar();
+    try { L.stream && L.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+    try { L.micCtx && L.micCtx.close(); } catch (_) {}
+    try { L.playCtx && L.playCtx.close(); } catch (_) {}
+    L.stream = L.micCtx = L.playCtx = null;
+  }
+
+  let txtEla = '', txtEu = '';
+  async function aoMensagem(ev) {
+    let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch (_) { return; }
+    if (m.setupComplete) { L.ok = true; L.tentativas = 0; L.estado = 'ouvindo'; marcarFala(); aviso('Pode falar.'); vigiaSilencio(); return; }
+    const sc = m.serverContent;
+    if (sc) {
+      if (sc.interrupted) calar();
+      (sc.modelTurn && sc.modelTurn.parts || []).forEach(p => { if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) tocar(p.inlineData.data); });
+      if (sc.inputTranscription && sc.inputTranscription.text) { txtEu += sc.inputTranscription.text; L.ouvido = txtEu.trim(); marcarFala(); L.mudou && L.mudou(); }
+      if (sc.outputTranscription && sc.outputTranscription.text) { txtEla += sc.outputTranscription.text; L.legenda = txtEla.trim(); L.mudou && L.mudou(); }
+      if (sc.turnComplete) { txtEla = ''; txtEu = ''; }
+    }
+    if (m.toolCall && m.toolCall.functionCalls) {
+      L.estado = 'pensando'; L.mudou && L.mudou();
+      const resp = [];
+      for (const f of m.toolCall.functionCalls) {
+        let r;
+        if (f.name === 'encerrar_conversa') { r = { ok: true }; setTimeout(parar, 2500); }
+        else { try { r = await window.roboSys('robo_executar', { nome: f.name, args: f.args || {} }); } catch (e) { r = { erro: e.message }; } }
+        resp.push({ id: f.id, name: f.name, response: r && typeof r === 'object' ? r : { resultado: r } });
+      }
+      send({ toolResponse: { functionResponses: resp } }); marcarFala();
+      L.depoisFerramenta && L.depoisFerramenta();
+    }
+    if (m.goAway) { L.renovar = true; try { L.ws.close(); } catch (_) {} }
+  }
+
+  async function url() {
+    if (!L.semToken) { try { const t = await window.roboSys('ia_token_live', {}); if (t && t.token) { L.viaToken = true; return BASE + 'BidiGenerateContentConstrained?access_token=' + encodeURIComponent(t.token); } } catch (_) {} }
+    L.viaToken = false;
+    const c = await window.roboSys('ia_chave_live', {});   // último recurso, igual à NOVA completa: só na memória desta tela
+    return BASE + 'BidiGenerateContent?key=' + encodeURIComponent(c.k);
+  }
+  async function iniciar(reconectar) {
+    if (L.on && !reconectar) return;
+    L.on = true; L.ok = false; L.estado = 'pensando'; aviso('Ligando o modo ao vivo…');
+    try {
+      const c = await window.roboSys('robo_live_config', {});
+      if (!L.stream) await microfone();
+      const ws = L.ws = new WebSocket(await url());
+      ws.onopen = () => send({ setup: {
+        model: 'models/' + c.modelo,
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: c.voz || 'Kore' } } } },
+        systemInstruction: { parts: [{ text: c.sistema + ' Quando ele se despedir ("tchau", "valeu, é só isso"), responda curto e chame encerrar_conversa.' }] },
+        tools: [{ functionDeclarations: c.ferramentas.concat([{ name: 'encerrar_conversa', description: 'Desliga o modo ao vivo (ele se despediu).', parameters: { type: 'OBJECT', properties: {} } }]) }],
+        inputAudioTranscription: {}, outputAudioTranscription: {},
+        realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 700 } },
+        contextWindowCompression: { slidingWindow: {} },
+      } });
+      ws.onmessage = aoMensagem;
+      ws.onclose = ev => {
+        if (!L.on) return;
+        const porque = ev.reason || '';
+        if (L.viaToken && !L.ok) L.semToken = true;   // token recusado: próxima tentativa pela chave
+        if ((L.renovar || !L.ok) && (L.tentativas = (L.tentativas || 0) + 1) <= 3) { L.renovar = false; setTimeout(() => L.on && iniciar(true), 900); return; }
+        parar(); aviso('O modo ao vivo caiu' + (porque ? ': ' + porque.slice(0, 100) : '.'));
+      };
+      ws.onerror = () => {};
+    } catch (e) {
+      parar();
+      aviso(/Permission|NotAllowed/i.test((e.name || '') + e.message) ? 'Libere o microfone para o modo ao vivo.' : 'Não consegui ligar o ao vivo: ' + e.message);
+    }
+    L.mudou && L.mudou();
+  }
+  function parar() {
+    L.on = false; L.ok = false; L.estado = 'off'; L.nivel = 0; L.tentativas = 0; clearInterval(fimT);
+    try { L.ws && L.ws.close(); } catch (_) {} L.ws = null;
+    limparAudio(); txtEla = ''; txtEu = ''; L.ouvido = '';
+    L.mudou && L.mudou();
+  }
+  L.iniciar = () => iniciar(false); L.parar = parar; L.alternar = () => (L.on ? parar() : iniciar(false));
+})();

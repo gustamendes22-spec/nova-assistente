@@ -53,6 +53,8 @@
 
   /* ---------------- água ---------------- */
   function agua() { const a = store.get('agua'); return a && a.d === todayStr() ? a : { d: todayStr(), n: 0, ult: 0 }; }
+  // copos marcados no robô enquanto a NOVA completa estava fechada: ao abrir, ela fica com o maior valor de hoje
+  if (DESK) setTimeout(() => sysCall('robo_estado', {}).then(r => { const a = agua(); if (r && r.agua > a.n) { a.n = r.agua; store.set('agua', a); } }).catch(() => {}), 1500);
   function beber(n = 1) {
     const a = agua(); a.n = Math.max(0, a.n + n); a.ult = Date.now(); store.set('agua', a);
     window.novaExpr(a.n >= cfg.aguaMeta ? 'conseguiu' : 'feliz', 2500); return a;
@@ -430,7 +432,7 @@
       legenda: ($('caption') && !$('caption').classList.contains('fade') ? $('caption').textContent : '').slice(-160),
       ouvido: heardEl ? heardEl.textContent.slice(-140) : '',
       timers: timers.filter(t => t.el.isConnected).map(t => ({ rotulo: t.label, fim: t.end })),
-      tema: cfg.tema || 'ouro', bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, cor: cfg.corRobo, personalidade: cfg.personalidade,
+      tema: cfg.tema || 'ouro', bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, usuario: cfg.user, vozLive: cfg.liveVoice, cor: cfg.corRobo, personalidade: cfg.personalidade,
     };
     const j = JSON.stringify(est);
     if (j === lastPub && Date.now() - lastPubT < 2500) return;

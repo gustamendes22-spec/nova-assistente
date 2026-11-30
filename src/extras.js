@@ -18,7 +18,7 @@ let ui = { ts: 0 };
 const cmds = [];
 let hooks = {};
 function setHooks(h) { hooks = { ...hooks, ...h }; }
-async function ui_publicar({ estado }) { ui = { ...ui, ...(estado || {}), ts: Date.now() }; return { ok: true }; }
+async function ui_publicar({ estado }) { ui = { ...ui, ...(estado || {}), ts: Date.now() }; try { require('./robo').espelhar(estado); } catch (_) {} return { ok: true }; }
 // o que a NOVA está vigiando agora (zona azul, vigias de e-mail/sites) — para o entalhe e a Central mostrarem sem perguntar
 function emAndamento() {
   const out = [];
@@ -31,10 +31,28 @@ async function em_andamento() { return { itens: emAndamento() }; }
 const brainAlive = () => Date.now() - ui.ts < 6000;
 async function ui_comando({ cmd, dados }) {
   if (cmd === 'abrir_nova') { hooks.openUI && hooks.openUI(); return { ok: true }; }
+  // modo robô: com a NOVA completa fechada, o robô resolve sozinho e ela só abre quando ele clicar em "Abrir NOVA"
+  if (!brainAlive() && require('./robo').modoRobo()) return comandoNoRobo(String(cmd), dados || {});
   cmds.push({ cmd: String(cmd), dados: dados || null, ts: Date.now() });
   if (cmds.length > 20) cmds.shift();
   if (!brainAlive()) { if (hooks.wakeBrain) hooks.wakeBrain(); else if (hooks.openUI) hooks.openUI(); } // NOVA fechada: liga escondida
   return { ok: true, acordando: !brainAlive() };
+}
+async function comandoNoRobo(cmd, dados) {
+  const robo = require('./robo');
+  if (cmd === 'ouvir') { if (hooks.roboOuvir) hooks.roboOuvir(); return { ok: true, robo: true }; }   // Ctrl+Alt+Espaço / Falar: Live no robô
+  if (cmd === 'agua') { const a = await robo.TOOLS.robo_agua({ mais: 1 }); return { ok: true, robo: true, ...a }; }
+  if (cmd === 'remoto') {   // pedido pelo Telegram: o robô responde (com as ferramentas dele)
+    const r = await robo.TOOLS.robo_perguntar({ texto: dados.texto, origem: dados.origem || 'telegram' }).catch(e => ({ resposta: 'Não consegui: ' + e.message }));
+    try { if (dados.origem === 'telegram' || !dados.origem) await require('./telegram').send(r.resposta); } catch (_) {}
+    return { ok: true, robo: true };
+  }
+  if (cmd === 'rotina') {   // rotinas precisam da NOVA completa: avisa em vez de abrir sozinha
+    try { await hud_popup({ id: 'rot-' + Date.now(), tipo: 'lembrete', quando: 'ROTINA', texto: `Hora da rotina "${(dados && dados.nome) || 'rotina'}". Ela roda na NOVA completa: clique em "Abrir NOVA" no robô para executar.`, semAdiar: true }); } catch (_) {}
+    return { ok: true, robo: true, adiado: true };
+  }
+  if (cmd === 'aviso_saude' && dados.texto) { try { await hud_popup({ id: 'saude-' + Date.now(), tipo: 'lembrete', quando: 'SAÚDE DO PC', texto: dados.texto, semAdiar: true }); } catch (_) {} return { ok: true, robo: true }; }
+  return { ok: true, robo: true, ignorado: cmd };   // boot/preboot e afins: nada a fazer com a NOVA fechada
 }
 async function ui_janela({ acao, alternar, valor }) {
   if (acao === 'pref_telacheia') { const c = cfg(); if (c.telaCheia !== !!valor) { c.telaCheia = !!valor; save(); } return { ok: true }; }

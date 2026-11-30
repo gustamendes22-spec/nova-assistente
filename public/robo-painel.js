@@ -1,0 +1,146 @@
+/* NOVA — painel do ROBÔ: funciona com a NOVA completa fechada.
+   Pergunta rápida, atalhos, volume e microfone, zona azul, monitor do PC, timers/alarmes e notas.
+   (Usa as funções do entalhe: sys, $, esc, txt, S, big, drawTimers, drawWater.) */
+(function () {
+  'use strict';
+  window.ROBO = { modoRobo: true, lembretes: [], atalhos: [] };
+  const R = window.ROBO;
+
+  /* ---------- estado do robô (com ou sem a NOVA completa) ---------- */
+  let alarmeVisto = 0, bip = null, blocoMexido = 0;
+  async function roboEstado() {
+    try { Object.assign(R, await sys('robo_estado', {})); } catch (_) { return; }
+    if (big) { desenharAtalhos(); desenharZona(); drawTimers(); drawWater(); }
+    const b = $('bloco'); if (b && document.activeElement !== b && Date.now() - blocoMexido > 3000 && b.value !== (R.bloco || '')) b.value = R.bloco || '';
+    // alarme/timer tocou: o robô pisca e apita (até 30 s ou até clicar)
+    if (R.alarme && R.alarme.quando !== alarmeVisto) { alarmeVisto = R.alarme.quando; tocarAlarme(); }
+    if (!R.alarme && bip) pararAlarme();
+  }
+  window.roboEstado = roboEstado;
+  (function ciclo() { roboEstado().finally(() => setTimeout(ciclo, bip ? 1000 : big ? 2500 : 4000)); })();
+
+  function tocarAlarme() {
+    document.body.classList.add('alarme');
+    let n = 0; clearInterval(bip);
+    const um = () => { try { const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = n % 2 ? 660 : 880; g.gain.setValueAtTime(.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(.25, c.currentTime + .02); g.gain.exponentialRampToValueAtTime(.0001, c.currentTime + .35); o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + .4); setTimeout(() => c.close(), 600); } catch (_) {} };
+    um(); bip = setInterval(() => { if (++n > 24) return pararAlarme(); um(); }, 1200);
+  }
+  function pararAlarme() { clearInterval(bip); bip = null; document.body.classList.remove('alarme'); }
+  $('pill').addEventListener('click', () => { if (bip || R.alarme) { pararAlarme(); R.alarme = null; sys('robo_alarme_ok', {}).catch(() => {}); } }, true);
+
+  /* ---------- pergunta rápida ---------- */
+  $('pergunta').addEventListener('keydown', async e => {
+    if (e.key === 'Escape') { e.target.value = ''; e.target.blur(); return; }
+    if (e.key !== 'Enter') return;
+    const t = e.target.value.trim(); if (!t) return;
+    e.target.value = ''; window.__roboPensando = true; window.__roboResposta = '“' + t + '”';
+    try { const r = await sys('robo_perguntar', { texto: t }); window.__roboResposta = r.resposta; }
+    catch (err) { window.__roboResposta = 'Não consegui: ' + err.message; }
+    window.__roboPensando = false; roboEstado(); loadTasks && loadTasks();
+  });
+
+  /* ---------- atalhos favoritos ---------- */
+  function desenharAtalhos() {
+    const l = R.atalhos || [], box = $('listaAt');
+    const k = JSON.stringify(l); if (box.dataset.k === k) return; box.dataset.k = k;
+    box.innerHTML = l.length ? l.map(a => `<span class="chipw"><button class="chip" data-at="${esc(a.nome)}" title="${esc(a.alvo)}">${esc(a.nome)}</button><button class="x" data-del="${esc(a.nome)}" title="Apagar">✕</button></span>`).join(' ') : '<span class="sub">nenhum ainda — clique em ＋</span>';
+    box.querySelectorAll('[data-at]').forEach(b => b.onclick = e => { if (e.target.dataset.del) return; sys('robo_atalho_abrir', { nome: b.dataset.at }).catch(err => { window.__roboResposta = '⚠ ' + err.message; }); });
+    box.querySelectorAll('[data-del]').forEach(b => b.onclick = e => { e.stopPropagation(); sys('robo_atalho_apagar', { nome: b.dataset.del }).then(r => { R.atalhos = r.atalhos; desenharAtalhos(); }); });
+  }
+  $('atMais').onclick = () => { $('formAt').classList.toggle('on'); if ($('formAt').classList.contains('on')) $('atNome').focus(); };
+  $('atEdit').onclick = () => $('atalhos').classList.toggle('editar');
+  const salvarAt = () => sys('robo_atalho_salvar', { nome: $('atNome').value, alvo: $('atAlvo').value })
+    .then(r => { R.atalhos = r.atalhos; $('atNome').value = ''; $('atAlvo').value = ''; $('formAt').classList.remove('on'); desenharAtalhos(); })
+    .catch(err => { $('atAlvo').placeholder = '⚠ ' + err.message; });
+  $('atOk').onclick = salvarAt;
+  $('atAlvo').addEventListener('keydown', e => { if (e.key === 'Enter') salvarAt(); });
+
+  /* ---------- volume e microfone ---------- */
+  let volT = null;
+  function pintarVol(v) {
+    if (!v) return;
+    if (document.activeElement !== $('vol')) $('vol').value = v.volume;
+    $('bMudo').textContent = v.mudo ? '🔇' : '🔊'; $('bMudo').classList.toggle('on', !!v.mudo);
+    $('bMic').classList.toggle('on', v.mic_mudo === true); $('bMic').title = v.mic_mudo ? 'Microfone DESLIGADO (clique para ligar)' : 'Microfone ligado (clique para desligar)';
+  }
+  const vol = (acao, valor) => sys('robo_volume', { acao, valor }).then(pintarVol).catch(() => {});
+  $('vol').addEventListener('input', () => { clearTimeout(volT); volT = setTimeout(() => vol('definir', +$('vol').value), 250); });
+  $('bMudo').onclick = () => vol('mudo'); $('bMic').onclick = () => vol('mic_mudo');
+
+  /* ---------- zona azul ---------- */
+  function desenharZona() {
+    const z = R.zona, placa = R.placa || (z && z.placa) || '';
+    const k = JSON.stringify([z, placa]); if ($('cZona').dataset.k === k) return; $('cZona').dataset.k = k;
+    let st;
+    if (z && !z.soTiquete) st = `<span style="color:#5fe38a">●</span> Vigiando <b>${esc(z.placa)}</b> a cada ${z.a_cada_min || 2} min${z.ate ? ' até ' + esc(z.ate) : ''}.${z.ultima ? '<br>Última conferência: ' + esc(z.ultima) : ''}${z.tiquete ? '<br>Tíquete vence às <b>' + esc(z.tiquete) + '</b>' : ''}${z.erro ? '<br>⚠ ' + esc(z.erro) : ''}`;
+    else if (z && z.soTiquete) st = `Tíquete vence às <b>${esc(z.tiquete)}</b> (aviso 10 min antes). Vigia de avisos desligada.`;
+    else st = placa ? `Vigia desligada. Placa: <b>${esc(placa)}</b>.` : 'Vigia desligada. Diga a placa para começar.';
+    $('zonaSt').innerHTML = st;
+    const ativo = z && !z.soTiquete;
+    $('zonaAcoes').innerHTML = (placa ? '' : '<input id="zPlaca" class="campo" placeholder="Placa (ex.: ABC1D23)" maxlength="8">') +
+      `<div class="linha">${ativo ? '<button id="zSai">Saí da vaga</button>' : '<button class="main" id="zVigia">Estacionei · vigiar</button>'}</div>` +
+      `<div class="linha"><input id="zTiq" class="campo" placeholder="Tíquete: 60 min ou 15:30" maxlength="12"><button id="zTiqOk" style="flex:none">OK</button></div>`;
+    const feito = r => { window.__roboResposta = r && (r.erro || r.mensagem || r.resposta) || 'Zona azul atualizada.'; $('cZona').dataset.k = ''; roboEstado(); };
+    const erro = e => { window.__roboResposta = '⚠ ' + e.message; };
+    if ($('zVigia')) $('zVigia').onclick = () => { const p = $('zPlaca') ? $('zPlaca').value.trim() : ''; if (!placa && !p) { $('zPlaca').focus(); return; } sys('zona_azul_estacionei', p ? { placa: p } : {}).then(feito).catch(erro); };
+    if ($('zSai')) $('zSai').onclick = () => sys('zona_azul_sai', {}).then(feito).catch(erro);
+    const tiq = () => { const v = $('zTiq').value.trim(); if (!v) return; const hm = v.match(/^(\d{1,2})[:h](\d{2})?$/), mn = v.match(/^(\d{1,3})\s*(min|m)?$/i);
+      sys('zona_azul_tiquete', hm ? { ate: `${hm[1].padStart(2, '0')}:${hm[2] || '00'}` } : mn ? { minutos: +mn[1] } : { ate: v }).then(feito).catch(erro); };
+    $('zTiqOk').onclick = tiq; $('zTiq').addEventListener('keydown', e => { if (e.key === 'Enter') tiq(); });
+  }
+
+  /* ---------- monitor do PC ao vivo ---------- */
+  let monT = null;
+  async function roboMonitor() {
+    clearTimeout(monT);
+    if (!big || $('monitor').style.display === 'none') return;
+    try {
+      const m = await sys('robo_monitor', {});
+      const barra = (rot, val, pct) => `<div class="m"><span><b>${rot}</b>${val}</span><div class="barra"><i class="${pct > 85 ? 'alto' : ''}" style="width:${Math.max(0, Math.min(100, pct || 0))}%"></i></div></div>`;
+      const kb = v => v >= 1024 ? (v / 1024).toFixed(1) + ' MB/s' : v + ' KB/s';
+      $('monitor').innerHTML = barra('Processador', m.cpu == null ? '…' : m.cpu + '%', m.cpu) +
+        barra('Memória', `${m.memoria.usadaGB} de ${m.memoria.totalGB} GB`, m.memoria.pct) +
+        (m.disco ? barra('Disco C:', `${m.disco.livreGB} GB livres`, 100 * (1 - m.disco.livreGB / m.disco.totalGB)) : '') +
+        `<div class="m"><span><b>Rede</b>${m.rede ? `↓ ${kb(m.rede.descendoKBs)} · ↑ ${kb(m.rede.subindoKBs)}` : '…'}</span></div>` +
+        `<div class="sub">Ligado há ${m.ligadoHa} h</div>`;
+    } catch (_) {}
+    monT = setTimeout(roboMonitor, 2000);
+  }
+  window.roboMonitor = roboMonitor;
+
+  /* ---------- timers e alarmes (lembretes do PC: tocam mesmo com a NOVA fechada) ---------- */
+  function quando(texto) {
+    const t = texto.trim();
+    let m = t.match(/^(\d+(?:[.,]\d+)?)\s*(segundos?|seg|s|minutos?|min|m|horas?|h)\b\s*(?:de\s+|para\s+|pra\s+)?(.*)$/i);
+    if (m) { const n = +m[1].replace(',', '.'), u = m[2].toLowerCase(); const min = /^s/.test(u) ? n / 60 : /^h/.test(u) ? n * 60 : n;
+      return { em_minutos: Math.max(0.1, +min.toFixed(2)), texto: m[3] || `Timer de ${m[1]} ${u}` }; }
+    m = t.match(/^(?:alarme\s*)?(?:(?:às|as|a)\s*)?(\d{1,2})(?:[:h](\d{2})?|\s*h)\s*(?:h\b)?\s*(.*)$/i);
+    if (m && +m[1] < 24 && (!m[2] || +m[2] < 60)) {
+      const d = new Date(); d.setSeconds(0, 0); d.setHours(+m[1], +(m[2] || 0));
+      if (d <= new Date()) d.setDate(d.getDate() + 1);
+      const p = n => String(n).padStart(2, '0');
+      return { data_hora: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`, texto: m[3] || `Alarme das ${p(+m[1])}:${p(+(m[2] || 0))}` };
+    }
+    return null;
+  }
+  window.__roboQuando = quando;   // para os testes
+  $('novoTimer').addEventListener('keydown', async e => {
+    if (e.key === 'Escape') { e.target.value = ''; e.target.blur(); return; }
+    if (e.key !== 'Enter') return;
+    const v = e.target.value.trim(); if (!v) return; e.target.value = '';
+    const q = quando(v);
+    try {
+      if (q) { await sys('criar_lembrete', q); }
+      else { window.__roboPensando = true; const r = await sys('robo_perguntar', { texto: 'Crie um lembrete: ' + v }); window.__roboResposta = r.resposta; }
+    } catch (err) { e.target.value = v; e.target.placeholder = '⚠ ' + err.message; }
+    window.__roboPensando = false; roboEstado();
+  });
+
+  /* ---------- notas ---------- */
+  let blocoT = null;
+  $('bloco').addEventListener('input', () => { blocoMexido = Date.now(); clearTimeout(blocoT); blocoT = setTimeout(() => sys('robo_bloco', { texto: $('bloco').value }).catch(() => {}), 700); });
+
+  window.roboRefreshBig = () => { roboEstado(); vol('ler'); if ($('monitor').style.display !== 'none') roboMonitor(); };
+  RoboLive.mudou = () => { try { pollState(); } catch (_) {} };
+  RoboLive.depoisFerramenta = () => { roboEstado(); try { loadTasks(); } catch (_) {} };
+})();
