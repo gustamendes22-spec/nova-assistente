@@ -111,4 +111,29 @@
         ' ESCREVER: "escreve/digita/responde dizendo…" num app → escrever_no_programa com o texto final pronto (não envia; diga que é só ele apertar Enter). Nunca use para senhas.';
     };
   }
+
+  /* ---------------- poderes (gestos com a câmera) pelo Live e confirmação por joinha ---------------- */
+  // a confirmação aberta fica visível para o gesto 👍 (que só responde "sim" nas que não são arriscadas)
+  if (typeof askConfirm === 'function') {
+    const _ac = askConfirm;
+    askConfirm = function (text, ...r) {
+      window.__confirmTexto = String(text || '');
+      const p = _ac.call(this, text, ...r);
+      Promise.resolve(p).finally(() => { if (window.__confirmTexto === String(text || '')) window.__confirmTexto = null; });
+      return p;
+    };
+  }
+  window.__responderConfirm = ok => { if (typeof pendingConfirm === 'function') { pendingConfirm(!!ok); return true; } return false; };
+  LOCAL_TOOLS.poderes = async a => {
+    if (!window.Vision) throw new Error('O módulo da câmera ainda está carregando; tente em alguns segundos.');
+    if (a && a.ligar === false) { const r = window.Vision.stopPowers(); return { ...r, instrucao: 'Diga em 1 frase que desligou os poderes e a câmera.' }; }
+    const r = await window.Vision.startPowers({ quieto: true });
+    return { ...r, instrucao: 'Poderes ligados (a ajuda dos gestos está escrita na tela). Diga em 1 frase: apontar move o cursor, pinça clica, mão aberta parada fecha o painel, e que desliga sozinha sem mãos.' };
+  };
+  LOCAL_TOOLS.escanear_rosto = async () => { if (!window.Vision) throw new Error('O módulo da câmera ainda está carregando.'); window.Vision.scanFace(); return { iniciado: true, instrucao: 'Diga só "olhe para a câmera".' }; };
+  TOOL_DECLS.push(
+    { name: 'poderes', description: 'Liga (ligar=true) ou desliga (ligar=false) os PODERES: controlar a NOVA com gestos das mãos pela câmera (cursor, pinça para clicar, fechar painel, rolar). Use para "liga os poderes", "modo gestos", "desliga os poderes". Não é a câmera de "ver o que estou mostrando" (essa é ver_camera).',
+      parameters: { type: 'OBJECT', properties: { ligar: { type: 'BOOLEAN' } }, required: ['ligar'] } },
+    { name: 'escanear_rosto', description: 'Efeito visual de escanear o rosto pela câmera (não é reconhecimento nem login).', parameters: { type: 'OBJECT', properties: {} } });
+  Object.assign(ACTION_LABEL, { poderes: 'Poderes', escanear_rosto: 'Escaneando o rosto' });
 })();

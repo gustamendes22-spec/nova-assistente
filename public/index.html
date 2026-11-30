@@ -179,7 +179,7 @@
   .side{position:fixed;top:0;right:0;bottom:0;width:min(400px,92vw);z-index:9;transform:translateX(102%);transition:transform .3s ease;background:rgba(var(--c5-18-70),.92)}
   .side.open{transform:none}
 
-  .hcursor{position:fixed;width:34px;height:34px;margin:-17px 0 0 -17px;border:2px solid #fff;border-radius:50%;pointer-events:none;z-index:30;display:none;
+  .hcursor{position:fixed;width:34px;height:34px;margin:-17px 0 0 -17px;border:2px solid #fff;border-radius:50%;pointer-events:none;z-index:90;display:none;
     box-shadow:0 0 14px var(--hud),inset 0 0 10px var(--hud);transition:width .12s,height .12s,margin .12s}
   .hcursor::after{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff}
   .hcursor.on{display:block}
@@ -1063,11 +1063,11 @@ async function processInput(raw){
     if (!window.Vision) return reply('O módulo da câmera ainda está carregando, tenta de novo em alguns segundos.');
     return window.Vision.scanFace();
   }
-  if (/(ativ\w*|lig\w*|modo|abr\w*) (os |o |modo )?(poder|poderes|gestos?|camera)/.test(n)){
+  if (/(ativ\w*|lig\w*|modo|abr\w*) (os |o |modo (de )?)?(poder|poderes|gestos?)\b/.test(n)){
     if (!window.Vision) return reply('O módulo da câmera ainda está carregando, tenta de novo em alguns segundos.');
     return window.Vision.startPowers();
   }
-  if (/(desativ\w*|deslig\w*|desliga|para\w*|fecha\w*) (os |o |a )?(poder|poderes|gestos?|camera)/.test(n)){
+  if (/(desativ\w*|deslig\w*|desliga|para\w*|fecha\w*) (os |o |a )?(poder|poderes|gestos?)\b/.test(n)){
     window.Vision && window.Vision.stopPowers(); return reply('Poderes desativados.');
   }
 
@@ -1576,9 +1576,9 @@ async function getHands(){
   return hands ||= await HandLandmarker.createFromOptions(await getFileset(), {
     baseOptions:{ modelAssetPath: HAND_MODEL, delegate:'GPU' }, runningMode:'VIDEO', numHands:2 });
 }
-async function startCam(){
+async function startCam(w = 640, h = 360){
   if (stream) return;
-  stream = await navigator.mediaDevices.getUserMedia({ video:{ width:1280, height:720, facingMode:'user' }, audio:false });
+  stream = await navigator.mediaDevices.getUserMedia({ video:{ width:{ ideal:w }, height:{ ideal:h }, frameRate:{ ideal:30, max:30 }, facingMode:'user' }, audio:false });
   video.srcObject = stream; await video.play();
   cc.width = video.videoWidth; cc.height = video.videoHeight;
 }
@@ -1600,7 +1600,7 @@ async function scanFace(){
   if (mode === 'powers') stopPowers(true);
   try{
     setState('thinking', 'Iniciando câmera');
-    await startCam();
+    await startCam(960, 540);
     const fl = await getFace();
     mode = 'scan';
     cam.classList.add('on','big'); $('camTag').textContent = 'ESCANEAMENTO FACIAL'; $('camGest').textContent = '';
@@ -1609,6 +1609,7 @@ async function scanFace(){
     await new Promise(done => {
       const loop = () => {
         if (mode !== 'scan') return done();
+        try {
         const now = performance.now();
         if (video.currentTime !== lastT){
           lastT = video.currentTime;
@@ -1634,6 +1635,7 @@ async function scanFace(){
           if (prog >= 1 && frames > 10) { mode = null; return done(); }
           if (now - t0 > 15000) { mode = null; return done(); }
         }
+        } catch (e) { console.error(e); mode = null; return done(); }
         requestAnimationFrame(loop);
       };
       loop();
@@ -1642,171 +1644,228 @@ async function scanFace(){
     stopCam(); cctx.clearRect(0,0,cc.width,cc.height);
     if (!best || frames <= 10) return reply('Não consegui ver seu rosto direito. Fique de frente para a câmera, com boa luz, e tente de novo.');
     const mood = smile > .45 ? ' E pelo sorriso, o humor está ótimo hoje.' : smile < .1 ? ' Expressão séria detectada. Dia puxado?' : '';
-    return reply(`Escaneamento concluído. 468 pontos faciais mapeados. Identidade confirmada, bem-vindo${greet()}.${mood}`);
+    return reply(`Rosto mapeado: 468 pontos. Bem-vindo${greet()}.${mood} (É só uma leitura visual, não é reconhecimento nem login.)`);
   }catch(e){ return camError(e); }
 }
 
 /* ---------------- POWERS (hand gestures) ---------------- */
+// Poderes: gestos com a câmera. Leves (vídeo 640×360, ~20 análises/s, poucos efeitos); desligam sozinhos
+// (sem mãos por 90 s, NOVA escondida ou em segundo plano por 1 min) e nunca deixam a câmera presa se algo der erro.
+// ☝ aponta = cursor · 🤏 pinça = clique (também nos painéis) · ✋ parada 1,5 s = fecha o painel da frente
+// ✌ parada = falar (Live) · ✌ subindo/descendo = rolar · 👍 1,5 s = "sim" numa confirmação simples · ✊→✋ = explosão
 const CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 const d = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
+const PODER = { semMaosMs: 90000, foraDeFocoMs: 60000, analiseMs: 50, maxParticulas: 600 };
+// confirmações que NÃO aceitam o joinha (publicar, apagar, enviar, mexer em arquivos, Claude…): só botão ou voz
+const RISCO = /publica|apag|exclu|lixeira|desfaz|push|github|pag(ar|amento)|compr|e-?mail|mensagem|whatsapp|telegram|commit|salvar|claude|instal|formata|mover|pasta|arquivo|enviar|mandar|organiz|senha|repositor/i;
 function gesture(h){
   const size = d(h[0], h[9]) || 1e-3;
   const ext = i => d(h[0], h[i]) > d(h[0], h[i-2]) * 1.08;
   const idx = ext(8), mid = ext(12), ring = ext(16), pinky = ext(20);
   const thumb = d(h[4], h[9]) > d(h[3], h[9]) * 1.05 && d(h[4], h[5]) > size * .45;
-  if (d(h[4], h[8]) < size * .28 && mid) return 'pinca';
+  // pinça: polegar encostando no indicador (com os outros dedos abertos ou fechados), sem confundir com o punho
+  if (d(h[4], h[8]) < size * .3 && (mid || d(h[0], h[8]) > size * 1.15)) return 'pinca';
   if (!idx && !mid && !ring && !pinky) return thumb && h[4].y < h[3].y && h[4].y < h[5].y - size*.3 ? 'joinha' : 'punho';
   if (idx && mid && !ring && !pinky) return 'paz';
   if (idx && !mid && !ring && !pinky) return 'apontar';
   if (idx && mid && ring && pinky) return 'aberta';
   return 'outro';
 }
-const LABEL = { aberta:'MÃO ABERTA', punho:'PUNHO · CARREGANDO', pinca:'PINÇA · CLIQUE', paz:'PAZ · OUVIR', joinha:'JOINHA', apontar:'APONTANDO', outro:'' };
+const pincaRazao = h => d(h[4], h[8]) / (d(h[0], h[9]) || 1e-3);
+const LABEL = { aberta:'MÃO ABERTA', punho:'PUNHO · CARREGANDO', pinca:'PINÇA · CLIQUE', paz:'PAZ', joinha:'JOINHA', apontar:'APONTANDO', outro:'' };
 
-let curPos = {x:innerWidth/2, y:innerHeight/2}, wasPinch = false, clickCd = 0, swipeHist = [], swipeCd = 0;
-function inDeck(p){ const r = $('deckwrap').getBoundingClientRect(); return p.y > r.top - 40 && p.y < r.bottom + 40; }
-let particles = [], orbPos = {x:0,y:0}, orbScale = 1, charge = 0, lastFistTime = 0, holdG = null, holdSince = 0, cooldown = 0, lastT = -1;
+let curPos = {x:innerWidth/2, y:innerHeight/2}, wasPinch = false, pinchHand = -1, clickCd = 0, swipeHist = [], swipeCd = 0;
+function inDeck(p){ const w = $('deckwrap'); if (!w) return false; const r = w.getBoundingClientRect(); return r.height > 0 && p.y > r.top - 40 && p.y < r.bottom + 40; }
+let particles = [], orbPos = {x:0,y:0}, orbScale = 1, charge = 0, lastFistTime = 0, holdG = null, holdSince = 0, holdPos = null, cooldown = 0, lastT = -1;
+let ultimaMao = 0, ultimaAnalise = 0, foraDeFocoDesde = 0, quadro = 0, pazY = null, poderesQuieto = false;
 function screenOf(p){ return { x: (1 - p.x) * innerWidth, y: p.y * innerHeight }; }
+// zona ativa: o miolo do quadro da câmera vira a tela inteira (a mão não precisa ir à borda, onde a detecção falha)
+function zona(p){ const cl = v => Math.max(0, Math.min(1, v)); return { x: cl((1 - p.x - .15) / .70) * innerWidth, y: cl((p.y - .12) / .66) * innerHeight }; }
 function orbHome(){ const b = $('orbbox').getBoundingClientRect(); return { x: b.left + b.width/2, y: b.top + b.height/2 }; }
+let somCtx = null;   // um só motor de áudio (antes cada explosão criava um novo e nunca fechava)
 function burst(x, y, power){
-  const n = 140 + power*260;
+  const n = 60 + power*140;
   for (let i=0;i<n;i++){ const a = Math.random()*Math.PI*2, v = (2 + Math.random()*10) * (0.6+power); particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:1,h: 10 + Math.random()*40}); }
   try{
-    const ac = new (window.AudioContext||window.webkitAudioContext)(), len = ac.sampleRate*0.9, buf = ac.createBuffer(1,len,ac.sampleRate), ch = buf.getChannelData(0);
+    const ac = somCtx ||= new (window.AudioContext||window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    const len = ac.sampleRate*0.9, buf = ac.createBuffer(1,len,ac.sampleRate), ch = buf.getChannelData(0);
     for (let i=0;i<len;i++) ch[i] = (Math.random()*2-1) * Math.pow(1-i/len, 3);
     const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
     f.type='lowpass'; f.frequency.value = 900; g.gain.value = .5 + power*.4; src.buffer = buf; src.connect(f); f.connect(g); g.connect(ac.destination); src.start();
   }catch(e){}
 }
-function sparks(x, y, hue){ for (let i=0;i<3;i++){ const a=Math.random()*Math.PI*2, v=Math.random()*2.5; particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:.7,h:hue}); } }
+function sparks(x, y, hue){ const a=Math.random()*Math.PI*2, v=Math.random()*2.5; particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:.7,h:hue}); }
+function anelDeEspera(p, frac, rotulo){
+  fctx.strokeStyle = 'rgba(255,214,120,.9)'; fctx.lineWidth = 4;
+  fctx.beginPath(); fctx.arc(p.x, p.y, 34, -Math.PI/2, -Math.PI/2 + frac*Math.PI*2); fctx.stroke();
+  if (rotulo){ fctx.fillStyle = 'rgba(255,230,170,.95)'; fctx.font = '600 13px system-ui'; fctx.textAlign = 'center'; fctx.fillText(rotulo, p.x, p.y + 54); }
+}
+function avisoPoderes(t){ if (poderesQuieto || (window.Live && Live.on)) addMsg(t, 'sys'); else reply(t); }
 
-async function startPowers(){
-  if (mode === 'powers') return reply('Os poderes já estão ativos.');
+async function startPowers(opts = {}){
+  poderesQuieto = !!opts.quieto;
+  if (mode === 'powers') { if (!poderesQuieto) reply('Os poderes já estão ativos.'); return { ja_ativos: true }; }
   try{
-    setState('thinking', 'Iniciando câmera');
-    await startCam();
+    if (!poderesQuieto) setState('thinking', 'Iniciando câmera');
+    await startCam(640, 360);
     const hl = await getHands();
     mode = 'powers';
-    cam.classList.remove('big'); cam.classList.add('on'); $('camTag').textContent = 'PODERES ATIVOS';
-    $('btnPowers').textContent = 'Poderes: on'; $('btnPowers').classList.add('on');
+    cam.classList.remove('big'); cam.classList.add('on'); $('camTag').textContent = '● CÂMERA LIGADA · PODERES';
+    $('btnPowers').textContent = '✋ Poderes: on'; $('btnPowers').classList.add('on');
     fx.width = innerWidth; fx.height = innerHeight;
     const home = orbHome(); orbPos = {...home};
-    reply('Poderes ativados. Aponte o dedo para mover o cursor e faça pinça para clicar. Mão aberta move a esfera, e passando rápido sobre os cartões troca de cartão. Punho fechado carrega energia e, ao abrir, solta a explosão. Sinal de paz me faz ouvir.');
+    ultimaMao = performance.now(); foraDeFocoDesde = 0; lastT = -1;
+    const ajuda = 'Poderes ativados. Aponte o dedo para mover o cursor e faça pinça para clicar, também nos painéis. Mão aberta parada fecha o painel da frente. Dois dedos parados me fazem ouvir; subindo ou descendo, rolam. Joinha segurado responde sim numa confirmação simples. Desligo sozinha se ficar um minuto e meio sem ver mãos.';
+    if (poderesQuieto) addMsg('✋ ' + ajuda, 'sys'); else reply(ajuda);
     const loop = () => {
       if (mode !== 'powers') return;
-      const now = performance.now();
-      if (fx.width !== innerWidth || fx.height !== innerHeight){ fx.width = innerWidth; fx.height = innerHeight; }
-      let res = null;
-      if (video.currentTime !== lastT){ lastT = video.currentTime; res = hl.detectForVideo(video, now); loop.last = res; } else res = loop.last;
-      const hs = (res && res.landmarks) || [];
-      const gs = hs.map(gesture);
-      const home = orbHome();
-      let target = {...home}, targetScale = 1;
-
-      fctx.clearRect(0,0,fx.width,fx.height);
-      // skeletons
-      hs.forEach((h, k) => {
-        const pts = h.map(screenOf), g = gs[k];
-        const col = g === 'punho' ? `hsla(${20 - charge*20},100%,60%,.9)` : 'rgba(123,231,255,.85)';
-        fctx.shadowBlur = 16; fctx.shadowColor = col; fctx.strokeStyle = col; fctx.lineWidth = 3;
-        fctx.beginPath(); for (const [a,b] of CONN){ fctx.moveTo(pts[a].x,pts[a].y); fctx.lineTo(pts[b].x,pts[b].y); } fctx.stroke();
-        fctx.fillStyle = '#fff'; for (const p of pts){ fctx.beginPath(); fctx.arc(p.x,p.y,3.5,0,7); fctx.fill(); }
-        fctx.shadowBlur = 0;
-        [4,8,12,16,20].forEach(i => sparks(pts[i].x, pts[i].y, g==='punho' ? 15 : 190));
-      });
-
-      // behaviours
-      const palms = hs.map(h => screenOf(h[9]));
-      if (hs.length === 2 && gs.every(g => g === 'aberta' || g === 'pinca')){
-        target = { x:(palms[0].x+palms[1].x)/2, y:(palms[0].y+palms[1].y)/2 };
-        targetScale = Math.max(.4, Math.min(2.6, Math.hypot(palms[0].x-palms[1].x, palms[0].y-palms[1].y) / 380));
-      } else if (hs.length){
-        const k = gs.findIndex((g, i) => (g === 'aberta' || g === 'punho') && !inDeck(palms[i]));
-        if (k >= 0){
-          target = palms[k];
-          targetScale = gs[k] === 'punho' ? .7 : .85;
-        }
-      }
-
-      // cursor com o dedo indicador · pinça = clique
-      const ci = gs.findIndex(g => g === 'apontar' || g === 'pinca');
-      if (ci >= 0){
-        const h = hs[ci], tip = gs[ci] === 'pinca' ? screenOf({x:(h[4].x+h[8].x)/2, y:(h[4].y+h[8].y)/2}) : screenOf(h[8]);
-        curPos.x += (tip.x - curPos.x) * .45; curPos.y += (tip.y - curPos.y) * .45;
-        const pinching = gs[ci] === 'pinca';
-        window.HUD && HUD.cursor(curPos.x, curPos.y, pinching);
-        if (pinching && !wasPinch && now > clickCd){ clickCd = now + 700; window.HUD && HUD.clickAt(curPos.x, curPos.y); }
-        wasPinch = pinching;
-      } else { window.HUD && HUD.cursor(null); wasPinch = false; }
-
-      // mão aberta passando rápido sobre os cartões = troca de cartão
-      const oi = gs.indexOf('aberta');
-      if (oi >= 0 && inDeck(palms[oi])){
-        swipeHist.push({t: now, x: palms[oi].x}); swipeHist = swipeHist.filter(q => now - q.t < 350);
-        const dx = swipeHist[swipeHist.length-1].x - swipeHist[0].x;
-        if (Math.abs(dx) > innerWidth * .18 && now > swipeCd){ swipeCd = now + 900; swipeHist = []; window.HUD && HUD.deckMove(dx < 0 ? 1 : -1); }
-      } else swipeHist = [];
-      const fist = gs.includes('punho');
-      if (fist){ charge = Math.min(1, charge + 0.012); lastFistTime = now; }
-      else if (charge > 0){
-        if (gs.includes('aberta') && now - lastFistTime < 400 && charge > .35){ burst(orbPos.x, orbPos.y, charge); window.orbFx.boost = 1.2; charge = 0; }
-        else charge = Math.max(0, charge - 0.02);
-      }
-      window.orbFx.charge = charge;
-      window.orbFx.boost *= .93;
-
-      // hold gestures -> actions
-      const g0 = gs.find(g => g === 'paz' || g === 'joinha') || null;
-      if (g0 !== holdG){ holdG = g0; holdSince = now; }
-      if (holdG && now - holdSince > 900 && now > cooldown){
-        cooldown = now + 3000;
-        if (holdG === 'paz') startListening();
-        if (holdG === 'joinha') speak('Beleza!');
-      }
-
-      // energy beam from hand to orb
-      if (hs.length && (target.x !== home.x || target.y !== home.y)){
-        fctx.strokeStyle = `hsla(${190 - charge*180},100%,70%,.35)`; fctx.lineWidth = 2 + charge*6;
-        palms.forEach(p => { fctx.beginPath(); fctx.moveTo(p.x,p.y); fctx.lineTo(orbPos.x,orbPos.y); fctx.stroke(); });
-      }
-
-      // move orb
-      orbPos.x += (target.x - orbPos.x) * .22; orbPos.y += (target.y - orbPos.y) * .22;
-      orbScale += (targetScale - orbScale) * .18;
-      orb.style.transform = `translate(${orbPos.x - home.x}px, ${orbPos.y - home.y}px) scale(${orbScale})`;
-
-      // particles
-      particles = particles.filter(p => (p.life -= .018) > 0);
-      if (particles.length > 3000) particles.splice(0, particles.length - 3000);
-      fctx.globalCompositeOperation = 'lighter';
-      for (const p of particles){ p.x += p.vx; p.y += p.vy; p.vx *= .96; p.vy *= .96;
-        fctx.fillStyle = `hsla(${p.h},100%,60%,${p.life})`; fctx.beginPath(); fctx.arc(p.x,p.y,2.2*p.life+.5,0,7); fctx.fill(); }
-      fctx.globalCompositeOperation = 'source-over';
-
-      // mini camera view
-      cctx.clearRect(0,0,cc.width,cc.height);
-      hs.forEach(h => { cctx.strokeStyle='rgba(123,231,255,.9)'; cctx.lineWidth=3; cctx.beginPath();
-        for (const [a,b] of CONN){ cctx.moveTo(h[a].x*cc.width,h[a].y*cc.height); cctx.lineTo(h[b].x*cc.width,h[b].y*cc.height); } cctx.stroke(); });
-      $('camGest').textContent = gs.map(g => LABEL[g]).filter(Boolean).join(' + ');
-
-      requestAnimationFrame(loop);
+      try { passo(hl); }
+      catch (e) { console.error(e); stopPowers(true); avisoPoderes('Os poderes tiveram um erro e eu desliguei a câmera.'); return; }
+      if (mode === 'powers') requestAnimationFrame(loop);
     };
     loop();
-  }catch(e){ return camError(e); }
+    return { ligado: true };
+  }catch(e){ if (poderesQuieto) { stopCam(); mode = null; throw e; } return camError(e); }
+}
+
+function passo(hl){
+  const now = performance.now();
+  // desligar sozinha: sem mãos, NOVA em segundo plano
+  if (!document.hasFocus()) { foraDeFocoDesde ||= now; } else foraDeFocoDesde = 0;
+  if (foraDeFocoDesde && now - foraDeFocoDesde > PODER.foraDeFocoMs) { stopPowers(true); return avisoPoderes('✋ Desliguei os poderes e a câmera: a NOVA ficou em segundo plano.'); }
+  if (now - ultimaMao > PODER.semMaosMs) { stopPowers(true); return avisoPoderes('✋ Desliguei os poderes e a câmera: nenhuma mão por um minuto e meio.'); }
+  if (fx.width !== innerWidth || fx.height !== innerHeight){ fx.width = innerWidth; fx.height = innerHeight; }
+  // análise da mão: só quadro novo e no máximo ~20 vezes por segundo
+  let res = passo.last || null;
+  if (video.currentTime !== lastT && now - ultimaAnalise >= PODER.analiseMs){ lastT = video.currentTime; ultimaAnalise = now; res = passo.last = hl.detectForVideo(video, now); }
+  const hs = (res && res.landmarks) || [];
+  if (hs.length) ultimaMao = now;
+  const gs = hs.map(gesture);
+  const home = orbHome();
+  let target = {...home}, targetScale = 1;
+  quadro++;
+
+  fctx.clearRect(0,0,fx.width,fx.height);
+  hs.forEach((h, k) => {
+    const pts = h.map(screenOf), g = gs[k];
+    fctx.strokeStyle = g === 'punho' ? `hsla(${20 - charge*20},100%,60%,.9)` : 'rgba(123,231,255,.8)'; fctx.lineWidth = 3;
+    fctx.beginPath(); for (const [a,b] of CONN){ fctx.moveTo(pts[a].x,pts[a].y); fctx.lineTo(pts[b].x,pts[b].y); } fctx.stroke();
+    fctx.fillStyle = '#fff'; for (const i of [0,4,8,12,16,20]){ fctx.beginPath(); fctx.arc(pts[i].x,pts[i].y,3.5,0,7); fctx.fill(); }
+    if (quadro % 3 === 0) sparks(pts[8].x, pts[8].y, g === 'punho' ? 15 : 190);
+  });
+
+  const palms = hs.map(h => screenOf(h[9]));
+  if (hs.length === 2 && gs.every(g => g === 'aberta' || g === 'pinca')){
+    target = { x:(palms[0].x+palms[1].x)/2, y:(palms[0].y+palms[1].y)/2 };
+    targetScale = Math.max(.4, Math.min(2.6, Math.hypot(palms[0].x-palms[1].x, palms[0].y-palms[1].y) / 380));
+  } else if (hs.length){
+    const k = gs.findIndex((g, i) => (g === 'aberta' || g === 'punho') && !inDeck(palms[i]));
+    if (k >= 0){ target = palms[k]; targetScale = gs[k] === 'punho' ? .7 : .85; }
+  }
+
+  // cursor: indicador na zona ativa, suavização que acompanha a velocidade; pinça com folga (apertar < 0,3 · soltar > 0,42)
+  let ci = gs.findIndex(g => g === 'apontar' || g === 'pinca');
+  if (ci < 0 && wasPinch && hs[pinchHand] && pincaRazao(hs[pinchHand]) < .42) ci = pinchHand;
+  if (ci >= 0){
+    const h = hs[ci];
+    const pinching = wasPinch ? pincaRazao(h) < .42 : gs[ci] === 'pinca';
+    const tip = zona(pinching ? { x:(h[4].x+h[8].x)/2, y:(h[4].y+h[8].y)/2 } : h[8]);
+    const dx = tip.x - curPos.x, dy = tip.y - curPos.y;
+    let a = Math.min(.75, .16 + Math.hypot(dx, dy) / 420); if (pinching) a *= .4;   // apertando, o cursor quase não anda (clique no lugar certo)
+    curPos.x += dx * a; curPos.y += dy * a;
+    window.HUD && HUD.cursor(curPos.x, curPos.y, pinching);
+    if (pinching && !wasPinch && now > clickCd){ clickCd = now + 700; window.HUD && HUD.clickAt(curPos.x, curPos.y); }
+    wasPinch = pinching; pinchHand = pinching ? ci : -1;
+  } else { window.HUD && HUD.cursor(null); wasPinch = false; pinchHand = -1; }
+
+  // mão aberta passando rápido sobre os cartões = troca de cartão
+  const oi = gs.indexOf('aberta');
+  if (oi >= 0 && inDeck(palms[oi])){
+    swipeHist.push({t: now, x: palms[oi].x}); swipeHist = swipeHist.filter(q => now - q.t < 350);
+    const dx = swipeHist[swipeHist.length-1].x - swipeHist[0].x;
+    if (Math.abs(dx) > innerWidth * .18 && now > swipeCd){ swipeCd = now + 900; swipeHist = []; window.HUD && HUD.deckMove(dx < 0 ? 1 : -1); }
+  } else swipeHist = [];
+  const fist = gs.includes('punho');
+  if (fist){ charge = Math.min(1, charge + 0.012); lastFistTime = now; }
+  else if (charge > 0){
+    if (gs.includes('aberta') && now - lastFistTime < 400 && charge > .35){ burst(orbPos.x, orbPos.y, charge); window.orbFx.boost = 1.2; charge = 0; }
+    else charge = Math.max(0, charge - 0.02);
+  }
+  window.orbFx.charge = charge;
+  window.orbFx.boost *= .93;
+
+  // ✌ subindo/descendo = rolar o painel ou a conversa debaixo do cursor
+  const pi = gs.indexOf('paz');
+  if (pi >= 0){
+    const y = palms[pi].y;
+    if (pazY != null && Math.abs(y - pazY) > 6 && window.HUD && HUD.scrollAt){ HUD.scrollAt(curPos.x, curPos.y, (y - pazY) * 2.2); holdSince = now; }
+    pazY = y;
+  } else pazY = null;
+
+  // gestos segurados (com anel de progresso): ✌ parada = falar · 👍 = "sim" · ✋ parada com painel aberto = fechar
+  const temPainel = window.HUD && HUD.temPainel && HUD.temPainel();
+  const ai = gs.findIndex((g, i) => g === 'aberta' && hs.length === 1 && !inDeck(palms[i]));
+  const g0 = gs.find(g => g === 'paz' || g === 'joinha') || (ai >= 0 && temPainel ? 'aberta' : null);
+  const p0 = g0 ? palms[gs.indexOf(g0)] : null;
+  if (g0 !== holdG || (g0 === 'aberta' && holdPos && p0 && Math.hypot(p0.x - holdPos.x, p0.y - holdPos.y) > 45)){ holdG = g0; holdSince = now; holdPos = p0; }
+  const ESPERA = { paz: 900, joinha: 1500, aberta: 1500 };
+  if (holdG && p0 && now > cooldown){
+    const frac = Math.min(1, (now - holdSince) / ESPERA[holdG]);
+    if (frac > .15) anelDeEspera(p0, frac, holdG === 'paz' ? 'falar' : holdG === 'joinha' ? (window.__confirmTexto ? 'sim' : '') : 'fechar painel');
+    if (frac >= 1){
+      cooldown = now + 2500; holdSince = now;
+      if (holdG === 'paz') { if (window.Live && Live.on) addMsg('✌ Já estou ouvindo.', 'sys'); else if (cfg.ouvirSempre === false && window.novaApertarFalar) window.novaApertarFalar(); else startListening(); }
+      if (holdG === 'joinha') {
+        const t = window.__confirmTexto;
+        if (t && RISCO.test(t)) avisoPoderes('Essa confirmação é importante: responda no botão ou falando.');
+        else if (t && window.__responderConfirm) window.__responderConfirm(true);
+        else speak('Beleza!');
+      }
+      if (holdG === 'aberta') HUD.fecharPainel && HUD.fecharPainel();
+    }
+  }
+
+  if (hs.length && (target.x !== home.x || target.y !== home.y)){
+    fctx.strokeStyle = `hsla(${190 - charge*180},100%,70%,.35)`; fctx.lineWidth = 2 + charge*6;
+    palms.forEach(p => { fctx.beginPath(); fctx.moveTo(p.x,p.y); fctx.lineTo(orbPos.x,orbPos.y); fctx.stroke(); });
+  }
+  orbPos.x += (target.x - orbPos.x) * .22; orbPos.y += (target.y - orbPos.y) * .22;
+  orbScale += (targetScale - orbScale) * .18;
+  orb.style.transform = `translate(${orbPos.x - home.x}px, ${orbPos.y - home.y}px) scale(${orbScale})`;
+
+  particles = particles.filter(p => (p.life -= .022) > 0);
+  if (particles.length > PODER.maxParticulas) particles.splice(0, particles.length - PODER.maxParticulas);
+  if (particles.length){
+    fctx.globalCompositeOperation = 'lighter';
+    for (const p of particles){ p.x += p.vx; p.y += p.vy; p.vx *= .96; p.vy *= .96;
+      fctx.fillStyle = `hsla(${p.h},100%,60%,${p.life})`; fctx.fillRect(p.x - 1.5, p.y - 1.5, 3*p.life+1, 3*p.life+1); }
+    fctx.globalCompositeOperation = 'source-over';
+  }
+
+  cctx.clearRect(0,0,cc.width,cc.height);
+  hs.forEach(h => { cctx.strokeStyle='rgba(123,231,255,.9)'; cctx.lineWidth=3; cctx.beginPath();
+    for (const [a,b] of CONN){ cctx.moveTo(h[a].x*cc.width,h[a].y*cc.height); cctx.lineTo(h[b].x*cc.width,h[b].y*cc.height); } cctx.stroke(); });
+  $('camGest').textContent = gs.map(g => LABEL[g]).filter(Boolean).join(' + ');
 }
 function stopPowers(silent){
+  const estava = mode === 'powers';
   if (mode === 'powers') mode = null;
   stopCam();
   window.HUD && HUD.cursor(null);
-  orb.style.transform = ''; window.orbFx.charge = 0; window.orbFx.boost = 0; charge = 0; particles = [];
+  orb.style.transform = ''; window.orbFx.charge = 0; window.orbFx.boost = 0; charge = 0; particles = []; holdG = null; wasPinch = false; pazY = null;
   fctx.clearRect(0,0,fx.width,fx.height);
-  $('btnPowers').textContent = 'Poderes: off'; $('btnPowers').classList.remove('on');
-  if (!silent) setState('idle');
+  $('btnPowers').textContent = '✋ Poderes: off'; $('btnPowers').classList.remove('on');
+  if (!silent && estava) setState('idle');
+  return { desligado: true, estava_ligado: estava };
 }
+document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'powers') { stopPowers(true); addMsg('✋ Desliguei os poderes e a câmera: a NOVA foi escondida.', 'sys'); } });
 
 $('btnScan').onclick = () => scanFace();
 $('btnPowers').onclick = () => mode === 'powers' ? (stopPowers(), addMsg('Poderes desativados.','sys')) : startPowers();
-window.Vision = { scanFace, startPowers, stopPowers };
+window.Vision = { scanFace, startPowers, stopPowers, ativo: () => mode === 'powers',
+  // testes: roda um quadro com mãos sintéticas, sem câmera
+  _t: { gesture, zona, quadro(maos, t){ mode = 'powers'; passo.last = { landmarks: maos }; lastT = video.currentTime; ultimaAnalise = t ?? performance.now(); passo({}); }, set relogio(v){ ultimaMao = v; }, get estado(){ return { mode, curPos: {...curPos}, wasPinch, particulas: particles.length, holdG }; } } };
 // pre-load models in the background so the first command is fast
 setTimeout(() => { getFileset().catch(()=>{}); }, 1500);
 </script>

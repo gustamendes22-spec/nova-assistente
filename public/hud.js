@@ -218,21 +218,47 @@
   const cur = $('hcursor');
   let hoverEl = null;
   const clickable = el => el && el.closest && el.closest('button, .citem, a, input, select, .msg a');
+  // os avisos/painéis (revisão do Claude, mesa de ideias, lembretes…) ficam numa camada própria (iframe): a mão alcança lá também
+  const ACAO_HUD = '.fechar, [data-a], [data-b], [data-g], [data-c], [data-u], .it.cl, button, a';
+  const camada = () => { const f = $('hudNova'); try { return f && f.contentWindow && f.contentWindow.document ? f.contentWindow : null; } catch (_) { return null; } };
+  function alvo(x, y) {
+    const w = camada();
+    try { if (w && w.__sobre && w.__sobre(x, y)) { const el = w.document.elementFromPoint(x, y); return { el: el && el.closest ? el.closest(ACAO_HUD) : null, hud: true, base: el }; } } catch (_) {}
+    const base = document.elementFromPoint(x, y);
+    return { el: clickable(base), hud: false, base };
+  }
   function cursor(x, y, press) {
-    if (x == null) { cur.classList.remove('on', 'press'); if (hoverEl) hoverEl.classList.remove('hover'); hoverEl = null; return; }
+    if (x == null) { cur.classList.remove('on', 'press'); if (hoverEl) hoverEl.classList.remove('hover', 'maoHover'); hoverEl = null; return; }
     cur.style.left = x + 'px'; cur.style.top = y + 'px';
     cur.classList.add('on'); cur.classList.toggle('press', !!press);
-    const el = clickable(document.elementFromPoint(x, y));
-    if (el !== hoverEl) { if (hoverEl) hoverEl.classList.remove('hover'); hoverEl = el; if (el) el.classList.add('hover'); }
+    const { el } = alvo(x, y);
+    if (el !== hoverEl) { if (hoverEl) hoverEl.classList.remove('hover', 'maoHover'); hoverEl = el; if (el) el.classList.add('hover', 'maoHover'); }
   }
   function clickAt(x, y) {
-    const el = clickable(document.elementFromPoint(x, y));
-    if (el) { el.click(); if (el.focus) el.focus(); return true; }
-    if (document.elementFromPoint(x, y) === $('orb')) { $('orb').click(); return true; }
+    const { el, hud, base } = alvo(x, y);
+    if (el) { if (hud) { el.classList.add('apertado'); setTimeout(() => el.classList.remove('apertado'), 260); } el.click(); if (!hud && el.focus) el.focus(); return true; }
+    if (!hud && base === $('orb')) { $('orb').click(); return true; }
     return false;
   }
+  // rola o que estiver debaixo do cursor (painel, conversa)
+  function scrollAt(x, y, dy) {
+    const { base } = alvo(x, y);
+    for (let el = base; el && el.nodeType === 1; el = el.parentElement) {
+      const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+      if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 4) { el.scrollTop += dy; return true; }
+    }
+    return false;
+  }
+  const PAINEIS_HUD = '.card.rel, .card.lista, .card.rasc, .card.ideias';
+  function painelDaFrente() {
+    const w = camada(); if (!w) return null;
+    const ps = [...w.document.querySelectorAll(PAINEIS_HUD)].filter(p => !p.classList.contains('sai') && !p.classList.contains('fora') && p.getClientRects().length && p.getBoundingClientRect().width > 0);
+    return ps.length ? ps[ps.length - 1] : null;
+  }
+  const temPainel = () => !!painelDaFrente();
+  function fecharPainel() { const p = painelDaFrente(); const f = p && p.querySelector('.fechar'); if (f) { f.click(); return true; } return false; }
 
-  window.HUD = { cursor, clickAt, deckMove, showSpot, closeSpot, setCaption, addFeed, cards: () => cards, refreshWeather };
+  window.HUD = { cursor, clickAt, scrollAt, temPainel, fecharPainel, deckMove, showSpot, closeSpot, setCaption, addFeed, cards: () => cards, refreshWeather };
 })();
 
 /* ============ v1.4: memória, tela ao vivo, Claude Code ============ */
