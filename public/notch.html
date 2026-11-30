@@ -21,13 +21,20 @@
   #pillTxt b { flex:none; font-size:9.5px; letter-spacing:.16em; color:var(--c); font-weight:600; }
   #pillTxt span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:rgb(var(--c207-233-247)); }
   #pillTime { font-size:12.5px; font-variant-numeric:tabular-nums; color:#fff; flex:none; opacity:.9; }
-  body.big #pill { width:950px; height:572px; border-radius:0 0 30px 30px; align-items:flex-start; padding:0; }
+  body.big #pill { width:950px; height:572px; border-radius:0 0 30px 30px; align-items:flex-start; padding:0;
+    /* abrir/fechar liso: a janela já está do tamanho final (transparente) e o painel "cresce" a partir da pílula
+       recortando a área visível (clip-path), sem redimensionar a janela quadro a quadro */
+    clip-path:inset(0 0 0 0 round 0 0 30px 30px); transition:clip-path .36s cubic-bezier(.22,.9,.24,1); will-change:clip-path; }
+  body.big.abrindo #pill, body.big.saindo #pill { clip-path:inset(0 355px 538px 355px round 0 0 17px 17px); }
+  body.big.abrindo #pill { transition:none; }
+  body.big.saindo #pill { transition:clip-path .24s cubic-bezier(.4,0,.7,.2); }
   body.big #pill > .small { display:none; }
   #panel { display:none; width:100%; height:100%; padding:14px 16px 16px; box-sizing:border-box; }
-  body.big #panel { display:flex; flex-direction:column; gap:10px; animation:entra .16s cubic-bezier(.2,.8,.2,1); transform-origin:50% 0; }
-  body.big.saindo #panel { animation:sai .12s ease-in forwards; }
-  @keyframes entra { from { opacity:0; transform:scale(.97) translateY(-6px); } }
-  @keyframes sai { to { opacity:0; transform:scale(.98) translateY(-4px); } }
+  body.big #panel { display:flex; flex-direction:column; gap:10px; animation:entra .32s .09s cubic-bezier(.2,.8,.2,1) both; transform-origin:50% 0; }
+  body.big.abrindo #panel { animation:none; opacity:0; }
+  body.big.saindo #panel { animation:sai .16s ease-in forwards; }
+  @keyframes entra { from { opacity:0; transform:translateY(-12px) scale(.985); } }
+  @keyframes sai { to { opacity:0; transform:translateY(-8px) scale(.99); } }
   .top { display:flex; gap:14px; align-items:center; }
   .top canvas { width:84px; height:84px; flex:none; }
   .top .who { flex:1; min-width:0; }
@@ -167,7 +174,7 @@ let enterT = null, fechandoT = null, recolhido = false, navegador = false, arras
 const tam = estado => sys('entalhe_tamanho', { estado }).catch(() => {});
 function recolher(on) {   // on = alcinha fina
   recolhido = on; clearTimeout(enterT); clearTimeout(leaveT);
-  if (on) { if (big) { big = false; document.body.classList.remove('big', 'saindo'); } document.body.classList.add('mini'); tam('mini'); }
+  if (on) { if (big) { big = false; document.body.classList.remove('big', 'saindo', 'abrindo'); } document.body.classList.add('mini'); tam('mini'); }
   else { document.body.classList.remove('mini'); tam('small'); }
 }
 // chamado pelo app quando o navegador vai para a frente / sai da frente
@@ -179,8 +186,14 @@ document.body.addEventListener('mouseenter', () => {
     if (arrastando) return;
     if (recolhido) { recolher(false); return; }          // 1º: a alcinha vira pílula
     big = true;
-    await tam('big');                                    // a janela cresce primeiro…
-    requestAnimationFrame(() => { if (big) { document.body.classList.add('big'); refreshBig(); } });   // …depois o painel aparece
+    await tam('big');                                    // a janela cresce primeiro (transparente: não aparece)…
+    if (!big) return;
+    document.body.classList.add('big', 'abrindo');       // …o painel começa recortado do tamanho da pílula…
+    void document.body.offsetWidth;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.body.classList.remove('abrindo');         // …e cresce suave até o tamanho todo
+      setTimeout(() => { if (big) refreshBig(); }, 380); // busca os dados depois da animação (não engasga)
+    }));
   }, recolhido ? 350 : 300);
 });
 document.body.addEventListener('mouseleave', () => {
@@ -188,7 +201,7 @@ document.body.addEventListener('mouseleave', () => {
   const ae = document.activeElement, digitando = ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'range' && (ae.value || ae.id === 'bloco' || ae.closest('#formAt'));
   if (big && !digitando) leaveT = setTimeout(() => {
     document.body.classList.add('saindo');
-    fechandoT = setTimeout(() => { big = false; document.body.classList.remove('big', 'saindo'); if (navegador) recolher(true); else tam('small'); }, 120);
+    fechandoT = setTimeout(() => { big = false; document.body.classList.remove('big', 'saindo'); if (navegador) recolher(true); else tam('small'); }, 250);
   }, 400);
   else if (!big && navegador && !recolhido) leaveT = setTimeout(() => recolher(true), 1200);   // navegador na frente: volta a recolher
 });
