@@ -1,0 +1,89 @@
+/* NOVA — MODO NAVEGADOR e IMAGEM PELO CHATGPT (assistido).
+   • Modo navegador: a NOVA usa uma janela de navegador própria (você vê e pode assumir) para fazer tarefas em sites:
+     lê a página como uma lista numerada (links, botões, campos), clica, digita e escolhe opções. Enviar/comprar/
+     confirmar/excluir e Enter em formulário pedem o seu "sim"; senha/cartão ela nunca digita; não usa chats de IA nem bancos.
+   • Imagem pelo ChatGPT: a NOVA escreve o pedido, abre o ChatGPT no SEU navegador e cola o texto (sem enviar). Você aperta
+     Enter e baixa a imagem; ela percebe o arquivo novo em Downloads e te mostra (e manda no Telegram, se você quiser).
+     Quem usa o ChatGPT é você: a NOVA não envia nem pega a resposta de lá (os termos deles proíbem automação). */
+(function () {
+  if (typeof sysCall !== 'function' || typeof LOCAL_TOOLS === 'undefined') return;
+  const push = p => sysCall('hud_popup', p).catch(() => null);
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+
+  /* ---------- modo navegador ---------- */
+  // a página volta como texto curto + itens numerados (economiza a IA e evita ela inventar seletores)
+  function resumo(r, extra = {}) {
+    if (!r || !r.elementos) return r;
+    const linhas = r.elementos.filter(e => !e.fora_da_tela).slice(0, 70).map(e => `${e.n} ${e.tipo}: ${e.rotulo || '(sem nome)'}${e.valor ? ` [=${e.valor}]` : ''}${e.marcado != null ? (e.marcado ? ' [marcado]' : ' [desmarcado]') : ''}${e.opcoes ? ' {' + e.opcoes.join(' | ') + '}' : ''}`);
+    const fora = r.elementos.filter(e => e.fora_da_tela).length;
+    return { ...extra, url: r.url, titulo: r.titulo, texto_da_pagina: (r.texto || '').slice(0, 3500), itens_na_tela: linhas.join('\n'), mais_itens_rolando: fora || undefined,
+      instrucao: 'Use os números dos itens (navegador_clicar n / navegador_digitar n). Para ver mais, navegador_rolar. Conte ao usuário em 1 frase o que está fazendo.' };
+  }
+  async function comConfirmacao(nome, a) {
+    let r = await sysCall(nome, a || {});
+    if (r && r.precisa_confirmar) {
+      const ok = await askConfirm(`Posso ${r.acao}?`, `Posso ${r.acao}?`);
+      if (!ok) return { feito: false, instrucao: 'Ele NÃO autorizou. Não tente de novo; pergunte o que ele prefere.' };
+      r = await sysCall(nome, { ...(a || {}), confirmado: true });
+    }
+    return resumo(r);
+  }
+  LOCAL_TOOLS.navegador_abrir = async a => resumo(await sysCall('navegador_abrir', a || {}), { aberto: true });
+  LOCAL_TOOLS.navegador_ler = async () => resumo(await sysCall('navegador_ler', {}));
+  LOCAL_TOOLS.navegador_clicar = a => comConfirmacao('navegador_clicar', { n: a && a.n });
+  LOCAL_TOOLS.navegador_digitar = a => comConfirmacao('navegador_digitar', { n: a && a.n, texto: a && a.texto, enter: !!(a && a.enter) });
+  LOCAL_TOOLS.navegador_escolher = async a => resumo(await sysCall('navegador_escolher', a || {}));
+  LOCAL_TOOLS.navegador_rolar = async a => resumo(await sysCall('navegador_rolar', a || {}));
+  LOCAL_TOOLS.navegador_voltar = async () => resumo(await sysCall('navegador_voltar', {}));
+  LOCAL_TOOLS.navegador_fechar = () => sysCall('navegador_fechar', {});
+
+  /* ---------- imagem pelo ChatGPT, com você enviando ---------- */
+  LOCAL_TOOLS.imagem_chatgpt = async a => {
+    const prompt = String((a && a.prompt) || '').trim();
+    if (!prompt) throw new Error('Faltou o pedido da imagem.');
+    await sysCall('copiar_para_area_de_transferencia', { texto: prompt });
+    await sysCall('baixados_vigiar', { minutos: 30, tipo: 'imagem' });
+    await sysCall('abrir_site', { url: 'https://chatgpt.com/' });
+    // espera o ChatGPT abrir no navegador e cola na caixa de texto (sem Enter); se não der, o texto já está copiado
+    let colado = false;
+    for (let i = 0; i < 6 && !colado; i++) {
+      await espera(1500);
+      try { const alvo = await sysCall('escrever_no_programa', { so_ver: true }); if (/chatgpt/i.test(alvo.janela || '')) { await espera(1200); await sysCall('escrever_no_programa', { texto: prompt }); colado = true; } } catch (_) {}
+    }
+    push({ tipo: 'lembrete', id: 'gpt-img', texto: colado ? 'Colei o pedido no ChatGPT. Confira, aperte Enter e, quando a imagem sair, baixe: eu mostro aqui assim que chegar em Downloads.' : 'O pedido está copiado: no ChatGPT, clique na caixa, Ctrl+V e Enter. Quando a imagem sair, baixe: eu mostro aqui assim que chegar em Downloads.', quando: 'IMAGEM · CHATGPT', semAdiar: true });
+    return { colado, copiado: true, vigiando_downloads_min: 30, instrucao: colado ? 'Diga em 1 frase: colei o pedido no ChatGPT; é só ele apertar Enter e baixar a imagem, que eu mostro quando chegar.' : 'Diga em 1 frase: abri o ChatGPT e copiei o pedido; é só colar (Ctrl+V), enviar e baixar a imagem, que eu mostro quando chegar.' };
+  };
+
+  // quando um arquivo chega em Downloads (vigia ligada pelo pedido acima)
+  window.__novaArquivoBaixado = e => {
+    window.__ultimoBaixado = { caminho: e.caminho, nome: e.nome, t: Date.now() };
+    if (e.previa) push({ id: 'baixado-' + Date.now(), tipo: 'imagens', consulta: e.nome, fonte: 'sua pasta Downloads', imagens: [{ url: e.previa, titulo: e.nome, numero: 1 }] });
+    addMsg('📥 ' + e.texto, 'sys');
+    window.announce('Chegou a imagem. Quer que eu mande no Telegram?');
+  };
+
+  TOOL_DECLS.push(
+    { name: 'imagem_chatgpt', description: 'Imagem pelo ChatGPT (plano grátis, com o usuário enviando): escreve um pedido de imagem bem detalhado, abre o ChatGPT no navegador dele, cola o texto (sem enviar) e mostra a imagem quando ele baixar. Use quando ele pedir imagem "pelo ChatGPT"/"no GPT". Para imagem rápida sem ChatGPT use criar_imagem.',
+      parameters: { type: 'OBJECT', properties: { prompt: { type: 'STRING', description: 'Pedido completo em português: assunto, estilo, cores, enquadramento, proporção, texto na imagem se houver' } }, required: ['prompt'] } },
+    { name: 'navegador_abrir', description: 'MODO NAVEGADOR: abre um site na janela de navegador da NOVA para FAZER uma tarefa nele (preencher, clicar, conferir, baixar). Devolve a página e os itens numerados. Para só abrir um site para o usuário ver, use abrir_site.', parameters: { type: 'OBJECT', properties: { url: { type: 'STRING' } }, required: ['url'] } },
+    { name: 'navegador_ler', description: 'MODO NAVEGADOR: lê de novo a página atual (texto e itens numerados).', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'navegador_clicar', description: 'MODO NAVEGADOR: clica no item de número n. Enviar/comprar/confirmar/excluir pedem confirmação do usuário (automático).', parameters: { type: 'OBJECT', properties: { n: { type: 'INTEGER' } }, required: ['n'] } },
+    { name: 'navegador_digitar', description: 'MODO NAVEGADOR: escreve no campo n (substitui o que tinha). enter=true envia (pede confirmação em formulário). NUNCA senha/cartão: esses o usuário digita.', parameters: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, texto: { type: 'STRING' }, enter: { type: 'BOOLEAN' } }, required: ['n', 'texto'] } },
+    { name: 'navegador_escolher', description: 'MODO NAVEGADOR: escolhe uma opção numa lista (select) n.', parameters: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, opcao: { type: 'STRING' } }, required: ['n', 'opcao'] } },
+    { name: 'navegador_rolar', description: 'MODO NAVEGADOR: rola a página (baixo/cima) para ver mais itens.', parameters: { type: 'OBJECT', properties: { direcao: { type: 'STRING', enum: ['baixo', 'cima'] } } } },
+    { name: 'navegador_voltar', description: 'MODO NAVEGADOR: volta para a página anterior.', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'navegador_fechar', description: 'MODO NAVEGADOR: fecha a janela do navegador da NOVA.', parameters: { type: 'OBJECT', properties: {} } });
+  Object.assign(ACTION_LABEL, { imagem_chatgpt: 'Preparando o pedido no ChatGPT', navegador_abrir: 'Abrindo no navegador', navegador_ler: 'Lendo a página', navegador_clicar: 'Clicando', navegador_digitar: 'Digitando', navegador_escolher: 'Escolhendo', navegador_rolar: 'Rolando a página', navegador_voltar: 'Voltando', navegador_fechar: 'Fechando o navegador' });
+
+  if (typeof buildSystemPrompt === 'function') {
+    const _b = buildSystemPrompt;
+    buildSystemPrompt = function (...a) {
+      let s = _b.apply(this, a);
+      s += '\nMODO NAVEGADOR: para FAZER algo num site (preencher, clicar, conferir um pedido, baixar um boleto do seu sistema) use navegador_abrir e siga pelos números dos itens, um passo por vez, relendo a página quando precisar. Fale em 1 frase o que está fazendo. Senhas, cartão e códigos o usuário digita (peça para ele digitar na janela). Não use em chats de IA nem bancos.' +
+        ' IMAGEM PELO CHATGPT: quando ele pedir imagem "pelo ChatGPT/GPT", use imagem_chatgpt com um pedido bem detalhado (ele envia; você mostra quando ele baixar).';
+      const b = window.__ultimoBaixado;
+      if (b && Date.now() - b.t < 30 * 60000) s += ` Último arquivo que chegou em Downloads: ${b.caminho} (para mandar no celular use telegram_enviar_arquivo com esse caminho).`;
+      return s;
+    };
+  }
+})();

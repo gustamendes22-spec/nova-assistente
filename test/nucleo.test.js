@@ -756,3 +756,15 @@ test('caminho com usuário inventado pela IA vira a pasta real (inclusive Área 
   assert.equal(c('C:\\Users\\Public\\a', o), 'C:\\Users\\Public\\a');
   assert.equal(c('D:\\x', o), 'D:\\x');
 });
+
+test('modo navegador: bloqueia chats de IA e bancos; pede confirmação em enviar/comprar; recusa senha/cartão', () => {
+  const { bloqueado, SENSIVEL, CAMPO_PROIBIDO } = require('../src/navegador')._t;
+  assert.match(bloqueado('https://chatgpt.com/'), /chat de IA/);
+  assert.match(bloqueado('https://www.itau.com.br/x'), /banco/);
+  assert.equal(bloqueado('https://www.estacionamentofacil.com.br/efacil/'), null);
+  assert.match(bloqueado('file:///c:/x'), /http/);
+  for (const t of ['Enviar cadastro', 'Finalizar compra', 'Confirmar pagamento', 'Excluir conta', 'Publicar']) assert.ok(SENSIVEL.test(t), t);
+  for (const t of ['Ver serviços', 'Menu', 'Próxima página', 'Buscar']) assert.ok(!SENSIVEL.test(t), t);
+  for (const t of ['senha password', 'cc-number cardnumber', 'cvv', 'Código de segurança']) assert.ok(CAMPO_PROIBIDO.test(t), t);
+  assert.ok(!CAMPO_PROIBIDO.test('nome name Nome'));
+});

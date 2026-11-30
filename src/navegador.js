@@ -1,0 +1,177 @@
+// NOVA — modo navegador: uma janela de navegador da própria NOVA (visível, você vê tudo e pode assumir a qualquer
+// momento) que a IA usa para fazer tarefas em sites: ler a página, clicar, preencher. Regras:
+//  • nunca digita senha, cartão ou código de segurança (campo assim → "digite você");
+//  • clicar em enviar/comprar/pagar/confirmar/excluir… e apertar Enter num formulário pedem confirmação (o cérebro pergunta);
+//  • não entra em chats de IA (os termos deles proíbem automação) nem em bancos/pagamentos;
+//  • download só com o seu "sim" numa janela do Windows; câmera/microfone/localização sempre negados.
+// Também tem a vigia de Downloads (para a imagem que você baixar do ChatGPT aparecer na NOVA).
+const fs = require('fs');
+const path = require('path');
+const tools = require('./tools');
+
+const E = () => require('electron');
+const PART = 'persist:nova-navegador';
+const BLOQ = [
+  { re: /(^|\.)(chatgpt\.com|openai\.com|gemini\.google\.com|bard\.google\.com|claude\.ai|copilot\.microsoft\.com|perplexity\.ai|poe\.com|character\.ai|deepseek\.com|meta\.ai)$/i, motivo: 'é um chat de IA, e os termos deles proíbem uso automatizado' },
+  { re: /(^|\.)(itau\.com\.br|bradesco\.com\.br|santander\.com\.br|caixa\.gov\.br|bb\.com\.br|nubank\.com\.br|inter\.co|bancointer\.com\.br|c6bank\.com\.br|sicredi\.com\.br|sicoob\.com\.br|mercadopago\.com(\.br)?|paypal\.com|picpay\.com|pagseguro\.uol\.com\.br|binance\.com|mercadobitcoin\.com\.br)$/i, motivo: 'é banco, pagamento ou corretora: isso fica só com você' },
+];
+const SENSIVEL = /\b(enviar|envie|submit|comprar|compre|finalizar|fechar pedido|pagar|pagamento|confirmar|confirme|concluir|publicar|postar|excluir|apagar|deletar|remover|assinar|transferir|cadastrar|criar conta|registrar|inscrever|salvar|aceitar|autorizar|contratar|agendar|reservar|doar|sair da conta|logout)\b/i;
+const CAMPO_PROIBIDO = /senha|password|passwd|cvv|cvc|c[oó]d(igo)? ?(de )?seguran|cart[aã]o|card.?number|cc-?(number|csc|exp)|n[uú]mero do cart|token|pin\b/i;
+
+let win = null, ultimo = { url: '', titulo: '' };
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const hostDe = u => { try { return new URL(u).hostname; } catch (_) { return ''; } };
+function bloqueado(u) {
+  if (!/^https?:/i.test(u)) return 'só abro páginas http/https';
+  const h = hostDe(u); for (const b of BLOQ) if (b.re.test(h)) return b.motivo;
+  return null;
+}
+
+function janela() {
+  if (win && !win.isDestroyed()) return win;
+  const { BrowserWindow, session, dialog, shell } = E();
+  const ses = session.fromPartition(PART);
+  if (!ses.__nova) {
+    ses.__nova = true;
+    ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));   // câmera, microfone, localização, notificações: não
+    ses.on('will-download', async (e, item) => {
+      // download só com o "sim" do usuário (janela do Windows); vai para Downloads sem sobrescrever
+      const nome = item.getFilename(), tam = item.getTotalBytes();
+      const r = dialog.showMessageBoxSync(win && !win.isDestroyed() ? win : null, { type: 'question', buttons: ['Baixar', 'Cancelar'], defaultId: 1, cancelId: 1, title: 'NOVA · download',
+        message: `Baixar "${nome}"${tam ? ` (${(tam / 1048576).toFixed(1)} MB)` : ''}?`, detail: `De: ${hostDe(item.getURL())}\nVai para a sua pasta Downloads.` });
+      if (r !== 0) return item.cancel();
+      const dir = tools.knownFolders().downloads; let p = path.join(dir, nome);
+      for (let i = 2; fs.existsSync(p); i++) p = path.join(dir, `${path.parse(nome).name} (${i})${path.parse(nome).ext}`);
+      item.setSavePath(p);
+    });
+  }
+  win = new BrowserWindow({ width: 1180, height: 820, title: 'NOVA · Navegador', autoHideMenuBar: true, webPreferences: { partition: PART, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (!bloqueado(url)) win.loadURL(url).catch(() => {}); return { action: 'deny' }; });   // "nova aba" abre aqui mesmo
+  win.webContents.on('will-navigate', (e, url) => { if (bloqueado(url)) e.preventDefault(); });
+  win.webContents.on('page-title-updated', (_e, t) => { try { win.setTitle('NOVA · Navegador — ' + t); } catch (_) {} });
+  win.on('closed', () => { win = null; });
+  return win;
+}
+
+// marca os elementos que dá para usar (links, botões, campos) com um número e devolve texto + lista
+const SNAP = `(() => {
+  const vis = el => { const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const cs = getComputedStyle(el); return cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0.05; };
+  const limpa = s => String(s || '').replace(/\\s+/g, ' ').trim();
+  document.querySelectorAll('[data-nova-n]').forEach(e => e.removeAttribute('data-nova-n'));
+  const sel = 'a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=option], summary, [contenteditable=true], [onclick]';
+  const els = [...document.querySelectorAll(sel)].filter(vis).slice(0, 150);
+  const out = els.map((el, i) => {
+    el.setAttribute('data-nova-n', String(i + 1));
+    const tag = el.tagName.toLowerCase(), tp = (el.getAttribute('type') || '').toLowerCase();
+    const lab = (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('alt') || (tag === 'input' && /button|submit|reset/.test(tp) ? el.value : '') || el.innerText || el.getAttribute('name') || '';
+    const tipo = tag === 'a' || el.getAttribute('role') === 'link' ? 'link' : tag === 'select' ? 'lista' : tag === 'textarea' || el.isContentEditable ? 'texto' : tag === 'input' ? (/checkbox|radio/.test(tp) ? tp : /button|submit|reset|image/.test(tp) ? 'botão' : 'campo:' + (tp || 'text')) : 'botão';
+    const o = { n: i + 1, tipo, rotulo: limpa(lab).slice(0, 90) };
+    if (tag === 'select') o.opcoes = [...el.options].slice(0, 12).map(op => limpa(op.text).slice(0, 40));
+    if (tag === 'input' && /checkbox|radio/.test(tp)) o.marcado = el.checked;
+    if ((tag === 'input' || tag === 'textarea') && !/password/.test(tp) && el.value && !/button|submit/.test(tp)) o.valor = limpa(el.value).slice(0, 60);
+    if (tag === 'a') o.vai_para = (el.getAttribute('href') || '').slice(0, 80);
+    const r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) o.fora_da_tela = true;
+    return o;
+  });
+  const texto = limpa(document.body ? document.body.innerText : '').slice(0, 6000);
+  return { url: location.href, titulo: document.title, texto, elementos: out, rolagem: Math.round(scrollY), altura: document.documentElement.scrollHeight, janela: innerHeight };
+})()`;
+
+async function carregou(w, ms = 8000) {
+  const wc = w.webContents; const t0 = Date.now();
+  await espera(350);
+  while (wc.isLoading() && Date.now() - t0 < ms) await espera(150);
+  await espera(500);   // páginas que montam o conteúdo depois de carregar
+}
+async function foto() {
+  const w = janela(); const r = await w.webContents.executeJavaScript(SNAP);
+  ultimo = { url: r.url, titulo: r.titulo };
+  return r;
+}
+async function infoDe(n) {
+  const w = janela();
+  return w.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-nova-n="${+n}"]'); if (!el) return null;
+    el.scrollIntoView({ block: 'center', inline: 'center' }); const r = el.getBoundingClientRect();
+    const id = [el.getAttribute('name'), el.id, el.getAttribute('autocomplete'), el.getAttribute('placeholder'), el.getAttribute('aria-label'), el.labels && el.labels[0] && el.labels[0].innerText, el.type].filter(Boolean).join(' ');
+    const rot = (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').replace(/\\s+/g, ' ').trim().slice(0, 90);
+    const form = el.form || el.closest('form');
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, tag: el.tagName.toLowerCase(), tipo: (el.type || '').toLowerCase(), id, rot, editavel: el.isContentEditable || /^(input|textarea)$/i.test(el.tagName), noForm: !!form, href: el.getAttribute('href') || '' }; })()`);
+}
+
+/* ---------------- ferramentas ---------------- */
+async function navegador_abrir({ url } = {}) {
+  let u = String(url || '').trim(); if (!u) throw new Error('Qual site?');
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+  const b = bloqueado(u); if (b) throw new Error(`Não vou usar o navegador da NOVA em ${hostDe(u) || u}: ${b}.`);
+  const w = janela(); w.show(); w.focus();
+  await w.loadURL(u).catch(e => { if (!/ERR_ABORTED/.test(e.message)) throw new Error('Não consegui abrir: ' + (e.message.match(/ERR_\w+/) || [e.message])[0]); });
+  await carregou(w);
+  return foto();
+}
+async function navegador_ler() { if (!win || win.isDestroyed()) throw new Error('O navegador da NOVA não está aberto. Use navegador_abrir.'); return foto(); }
+async function navegador_clicar({ n, confirmado = false } = {}) {
+  const w = janela(); const i = await infoDe(n); if (!i) throw new Error(`Não achei o item ${n}. Leia a página de novo (navegador_ler).`);
+  if (i.href && /^https?:/i.test(i.href) && bloqueado(new URL(i.href, ultimo.url).href)) throw new Error('Esse link leva a um site que eu não uso no navegador da NOVA.');
+  const sens = SENSIVEL.test(i.rot) || (i.tipo === 'submit' && i.noForm);
+  if (sens && !confirmado) return { precisa_confirmar: true, acao: `clicar em “${i.rot || i.tag}” em ${hostDe(ultimo.url)}` };
+  await espera(120);
+  const p = await w.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-nova-n="${+n}"]'); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) w.webContents.sendInputEvent({ type, x: Math.round(p.x), y: Math.round(p.y), button: 'left', clickCount: 1 });
+  await carregou(w);
+  return { clicado: i.rot || i.tag, ...(await foto()) };
+}
+async function navegador_digitar({ n, texto = '', enter = false, confirmado = false } = {}) {
+  const w = janela(); const i = await infoDe(n); if (!i) throw new Error(`Não achei o item ${n}. Leia a página de novo.`);
+  if (!i.editavel) throw new Error('Esse item não é um campo de texto.');
+  if (i.tipo === 'password' || CAMPO_PROIBIDO.test(i.id)) throw new Error('Esse campo é de senha, cartão ou código de segurança: isso você digita. Eu não preencho.');
+  if (enter && !confirmado && i.noForm) return { precisa_confirmar: true, acao: `enviar o formulário em ${hostDe(ultimo.url)} (Enter no campo “${i.rot || i.id.split(' ')[0] || n}”)` };
+  await w.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-nova-n="${+n}"]'); el.focus(); if (el.select) el.select(); else document.execCommand('selectAll'); })()`);
+  w.webContents.insertText(String(texto));
+  if (enter) { await espera(100); w.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); w.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); w.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); await carregou(w); }
+  else await espera(300);
+  return { digitado: String(texto).length + ' caracteres', ...(await foto()) };
+}
+async function navegador_escolher({ n, opcao } = {}) {
+  const w = janela();
+  const r = await w.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-nova-n="${+n}"]'); if (!el || el.tagName !== 'SELECT') return 'nao';
+    const alvo = ${JSON.stringify(String(opcao || '').toLowerCase())}; const op = [...el.options].find(o => o.text.toLowerCase().trim() === alvo) || [...el.options].find(o => o.text.toLowerCase().includes(alvo));
+    if (!op) return 'sem'; el.value = op.value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return op.text; })()`);
+  if (r === 'nao') throw new Error('Esse item não é uma lista de opções.');
+  if (r === 'sem') throw new Error('Não achei essa opção na lista.');
+  await carregou(w, 3000);
+  return { escolhido: r, ...(await foto()) };
+}
+async function navegador_rolar({ direcao = 'baixo' } = {}) {
+  const w = janela(); await w.webContents.executeJavaScript(`window.scrollBy({ top: ${/cima|up/i.test(direcao) ? -1 : 1} * innerHeight * 0.85 })`); await espera(400); return foto();
+}
+async function navegador_voltar() { const w = janela(); if (w.webContents.canGoBack()) { w.webContents.goBack(); await carregou(w); } return foto(); }
+async function navegador_fechar() { if (win && !win.isDestroyed()) win.close(); win = null; return { fechado: true }; }
+
+/* ---------------- vigia de Downloads (imagem do ChatGPT etc.) ---------------- */
+let vigiaDl = null;
+function previa(p) {
+  try { const { nativeImage } = E(); let im = nativeImage.createFromPath(p); if (im.isEmpty()) return null; const s = im.getSize(); if (s.width > 1400) im = im.resize({ width: 1400 }); return 'data:image/jpeg;base64,' + im.toJPEG(85).toString('base64'); } catch (_) { return null; }
+}
+async function baixados_vigiar({ minutos = 20, tipo = 'imagem' } = {}) {
+  const dir = tools.knownFolders().downloads;
+  if (vigiaDl) { try { vigiaDl.w.close(); } catch (_) {} clearTimeout(vigiaDl.t); }
+  const EXT = tipo === 'imagem' ? /\.(png|jpe?g|webp|gif)$/i : /\.[a-z0-9]{2,5}$/i;
+  const antes = new Set(fs.readdirSync(dir));
+  const visto = new Set();
+  const conferir = nome => {
+    if (!nome || antes.has(nome) || visto.has(nome) || !EXT.test(nome) || /\.(crdownload|part|tmp)$/i.test(nome)) return;
+    visto.add(nome);   // fs.watch avisa várias vezes do mesmo arquivo: só um acompanhamento por arquivo
+    const p = path.join(dir, nome); let t0 = -1;
+    const est = () => { let st; try { st = fs.statSync(p); } catch (_) { return; }
+      if (st.size > 0 && st.size === t0) { tools.pushEvent('arquivo_baixado', `Chegou na sua pasta Downloads: ${nome}`, { caminho: p, nome, previa: tipo === 'imagem' ? previa(p) : null }); }
+      else { t0 = st.size; setTimeout(est, 900); } };
+    setTimeout(est, 600);
+  };
+  const w = fs.watch(dir, (_ev, nome) => conferir(nome && String(nome)));
+  const t = setTimeout(() => { try { w.close(); } catch (_) {} vigiaDl = null; }, Math.min(120, Math.max(1, +minutos || 20)) * 60000);
+  vigiaDl = { w, t };
+  return { vigiando: dir, por_minutos: Math.min(120, Math.max(1, +minutos || 20)) };
+}
+
+const TOOLS = { navegador_abrir, navegador_ler, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
+module.exports = { TOOLS, _t: { bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP } };
