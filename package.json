@@ -1,7 +1,7 @@
 {
   "name": "nova-assistente",
   "productName": "NOVA",
-  "version": "2.27.2",
+  "version": "2.28.0",
   "description": "NOVA — assistente pessoal de voz que navega e organiza o seu computador",
   "main": "src/main.js",
   "author": "gustamendes22-spec",
