@@ -65,7 +65,7 @@ function createHud() {
   hudWin.on('closed', () => { hudWin = null; clearInterval(hudCursorT); });
   // manda a posição do mouse para o HUD saber quando está sobre um botão (✕ etc.) e capturar o clique.
   // No Windows o repasse de mousemove (forward) para janelas transparentes falha às vezes; isto não depende dele.
-  const { screen } = require('electron'); let ult = '', ocupado = 0, foraDesde = 0, ultConf = 0, hudVazio = false;
+  const { screen } = require('electron'); let ult = '', ocupado = 0, foraDesde = 0, ultConf = 0, hudVazio = false, hudAplicado = 0;
   clearInterval(hudCursorT);
   hudCursorT = setInterval(() => {
     if (!hudWin || hudWin.isDestroyed() || !hudWin.isVisible()) return;
@@ -88,12 +88,14 @@ function createHud() {
       hudVazio = r === -1; const on = r === 1;
       // só volta a deixar o clique passar depois de ~150ms fora do painel (não troca no meio de um clique)
       if (on) foraDesde = 0; else if (hudCapt) { if (!foraDesde) foraDesde = Date.now(); if (Date.now() - foraDesde < 150) return; }
-      if (on === hudCapt) return;
-      hudCapt = on; hudWin.setIgnoreMouseEvents(!on, on ? undefined : { forward: true });
+      // reaplica o estado de vez em quando mesmo sem mudança: se o Windows "esquecer" (janela escondida/mostrada, troca de
+      // tela cheia), o clique voltava a atravessar o aviso sem a NOVA perceber e nenhum botão respondia
+      if (on === hudCapt && Date.now() - hudAplicado < 1000) return;
+      hudCapt = on; hudAplicado = Date.now(); hudWin.setIgnoreMouseEvents(!on, on ? undefined : { forward: true });
     }).catch(() => { ocupado = 0; });
   }, 35);
 }
-function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) hudWin.showInactive(); }
+function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) { hudWin.showInactive(); hudCapt = false; hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
 function hudMouse(capturar) { if (hudWin && !hudWin.isDestroyed() && !hudMain) { hudCapt = !!capturar; if (capturar) hudWin.setIgnoreMouseEvents(false); else hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
 function notchSize(estado) {
   if (estado === true) estado = 'big'; else if (estado === false) estado = 'small';
@@ -169,7 +171,7 @@ while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$f
     if (notchWin && !notchWin.isDestroyed() && !notchHidden) { const esconder = fs2 || nv; if (esconder && notchWin.isVisible()) notchWin.hide(); else if (!esconder && !notchWin.isVisible()) notchWin.showInactive(); }
     if (fs2 !== fsHidden) {
       fsHidden = fs2;
-      if (hudWin && !hudWin.isDestroyed()) { if (fsHidden) hudWin.hide(); else hudWin.showInactive(); }
+      if (hudWin && !hudWin.isDestroyed()) { if (fsHidden) hudWin.hide(); else hudWin.showInactive(); hudCapt = false; hudWin.setIgnoreMouseEvents(true, { forward: true }); }
     }
   });
   child.on('error', () => {});
