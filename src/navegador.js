@@ -74,7 +74,7 @@ const SNAP = `(() => {
     return o;
   });
   const texto = limpa(document.body ? document.body.innerText : '').slice(0, 6000);
-  return { url: location.href, titulo: document.title, texto, elementos: out, rolagem: Math.round(scrollY), altura: document.documentElement.scrollHeight, janela: innerHeight };
+  return { url: location.href, titulo: document.title, texto, texto_inteiro: limpa(document.body ? document.body.innerText : '').slice(0, 40000), elementos: out, rolagem: Math.round(scrollY), altura: document.documentElement.scrollHeight, janela: innerHeight };
 })()`;
 
 async function carregou(w, ms = 8000) {
@@ -151,18 +151,27 @@ async function navegador_procurar({ termos = '' } = {}) {
   const texto = await win.webContents.executeJavaScript('document.body ? document.body.innerText : ""');
   const linhas = String(texto).split(/\n+/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const trechos = [];
-  linhas.forEach((l, i) => { const nl = n(l); const k = ts.filter(t => nl.includes(t)).length; if (k) trechos.push({ k, t: [linhas[i - 1], l, linhas[i + 1]].filter(Boolean).join(' · ').slice(0, 260) }); });
-  trechos.sort((a, b) => b.k - a.k);
-  // trecho "forte": tem ao menos 2 das palavras (ou a única pedida); se pediu horário, precisa ter um horário escrito (8h, 08:00)
+  // se pediu horário: um trecho com horário escrito (09:00, 8h) junto de dia da semana/expediente também vale (ex.: rodapé "De segunda a sexta, das 09:00 às 15:00 horas")
   const querHora = ts.some(t => /^(horario|expediente|funcionamento|hora|horas|abre|fecha)/.test(t));
   const HORA = /\b\d{1,2}\s*(h|hs|:)\s*\d{0,2}\b/i;
+  const DIAS = /segunda|sexta|sabado|domingo|dias uteis|expediente|funcionamento|atendimento|horario/;
+  const vistos = new Set();
+  linhas.forEach((l, i) => {
+    const jan = [linhas[i - 1], l, linhas[i + 1]].filter(Boolean).join(' · '); const nj = n(jan);
+    let k = n(l) ? ts.filter(t => n(l).includes(t)).length : 0;
+    const horaAqui = querHora && HORA.test(l) && DIAS.test(nj);
+    if (k || horaAqui) { k = Math.max(k, ts.filter(t => nj.includes(t)).length, horaAqui ? Math.min(2, ts.length) : 0);
+      const t = jan.slice(0, 260); if (!vistos.has(t)) { vistos.add(t); trechos.push({ k: k + (horaAqui ? 0.5 : 0), t }); } }
+  });
+  trechos.sort((a, b) => b.k - a.k);
+  // trecho "forte": tem ao menos 2 das palavras (ou a única pedida); se pediu horário, precisa ter um horário escrito (8h, 08:00)
   const forte = x => x.k >= Math.min(2, ts.length) && (!querHora || HORA.test(x.t));
   const fortes = trechos.filter(forte), fracos = trechos.filter(x => !forte(x));
   const fmt = e => `${e.n} ${e.tipo}: ${e.rotulo}${e.vai_para ? ' → ' + e.vai_para : ''}`;
   const itens = r.elementos.map(e => ({ e, k: ts.filter(t => n(e.rotulo + ' ' + (e.vai_para || '')).includes(t)).length })).filter(x => x.k).sort((a, b) => b.k - a.k).slice(0, 15).map(x => x.e);
   const PROMETE = /contato|fale conosco|atendimento|ouvidoria|servi[cç]os|secretaria|endere[cç]|expediente|hor[aá]rio|carta de servi|institucional|sobre/i;
   const links = fortes.length ? [] : r.elementos.filter(e => PROMETE.test(e.rotulo + ' ' + (e.vai_para || ''))).slice(0, 12).map(fmt);
-  return { url: r.url, titulo: r.titulo, procurou: ts, achou: fortes.length > 0, trechos_com_as_palavras: fortes.slice(0, 8).map(x => x.t), so_parecidos: fortes.length ? undefined : fracos.slice(0, 3).map(x => x.t), itens_que_combinam: itens.map(fmt), links_que_prometem: links.length ? links : undefined };
+  return { url: r.url, titulo: r.titulo, texto_inteiro: r.texto_inteiro, procurou: ts, achou: fortes.length > 0, trechos_com_as_palavras: fortes.slice(0, 8).map(x => x.t), so_parecidos: fortes.length ? undefined : fracos.slice(0, 3).map(x => x.t), itens_que_combinam: itens.map(fmt), links_que_prometem: links.length ? links : undefined };
 }
 async function navegador_rolar({ direcao = 'baixo' } = {}) {
   const w = janela(); await w.webContents.executeJavaScript(`window.scrollBy({ top: ${/cima|up/i.test(direcao) ? -1 : 1} * innerHeight * 0.85 })`); await espera(400); return foto();

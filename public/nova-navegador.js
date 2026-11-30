@@ -12,7 +12,11 @@
 
   /* ---------- modo navegador ---------- */
   // a página volta como texto curto + itens numerados (economiza a IA e evita ela inventar seletores)
+  // o que foi realmente lido nas páginas (texto inteiro), para conferir a resposta no fim — não vai para a IA
+  window.__navEvid = window.__navEvid || [];
+  const guardaEvid = r => { if (r && r.texto_inteiro) { window.__navEvid.push({ t: Date.now(), url: r.url, titulo: r.titulo, texto: r.texto_inteiro }); if (window.__navEvid.length > 12) window.__navEvid.shift(); delete r.texto_inteiro; } return r; };
   function resumo(r, extra = {}) {
+    guardaEvid(r);
     if (!r || !r.elementos) return r;
     const linhas = r.elementos.filter(e => !e.fora_da_tela).slice(0, 45).map(e => `${e.n} ${e.tipo}: ${e.rotulo || '(sem nome)'}${e.valor ? ` [=${e.valor}]` : ''}${e.marcado != null ? (e.marcado ? ' [marcado]' : ' [desmarcado]') : ''}${e.opcoes ? ' {' + e.opcoes.join(' | ') + '}' : ''}`);
     const fora = r.elementos.filter(e => e.fora_da_tela).length;
@@ -30,7 +34,7 @@
   }
   LOCAL_TOOLS.navegador_abrir = async a => resumo(await sysCall('navegador_abrir', a || {}), { aberto: true });
   LOCAL_TOOLS.navegador_ler = async () => resumo(await sysCall('navegador_ler', {}));
-  LOCAL_TOOLS.navegador_procurar = async a => { const r = await sysCall('navegador_procurar', a || {}); return { ...r, instrucao: r.achou ? 'Responda SÓ com o que está escrito em trechos_com_as_palavras (não complete com o que você lembra) e diga a página (titulo).' : 'NÃO achou nesta página (so_parecidos NÃO responde a pergunta: não use). Não responda ainda, não invente, não use respostas anteriores e não proponha lembrete: clique no item de links_que_prometem ou itens_que_combinam que mais promete (navegador_clicar n) e procure de novo; só depois de 3 páginas sem achar diga que não encontrou no site.' }; };
+  LOCAL_TOOLS.navegador_procurar = async a => { const r = guardaEvid(await sysCall('navegador_procurar', a || {})); return { ...r, instrucao: r.achou ? 'Responda SÓ com o que está escrito em trechos_com_as_palavras (não complete com o que você lembra) e diga a página (titulo).' : 'NÃO achou nesta página (so_parecidos NÃO responde a pergunta: não use). Não responda ainda, não invente, não use respostas anteriores e não proponha lembrete: clique no item de links_que_prometem ou itens_que_combinam que mais promete (navegador_clicar n) e procure de novo; só depois de 3 páginas sem achar diga que não encontrou no site.' }; };
   LOCAL_TOOLS.navegador_clicar = a => comConfirmacao('navegador_clicar', { n: a && a.n });
   LOCAL_TOOLS.navegador_digitar = a => comConfirmacao('navegador_digitar', { n: a && a.n, texto: a && a.texto, enter: !!(a && a.enter) });
   LOCAL_TOOLS.navegador_escolher = async a => resumo(await sysCall('navegador_escolher', a || {}));
@@ -60,12 +64,18 @@
     try {
       let ini = -1;
       contents.forEach((c, i) => { if (c.role === 'user' && (c.parts || []).some(p => p.text)) ini = i; });
-      const ev = []; let usou = false;
+      const ev = [], web = []; let usou = false;
       contents.slice(ini + 1).forEach(c => (c.parts || []).forEach(p => {
-        const f = p.functionResponse; if (!f || !/^navegador_/.test(f.name)) return;
-        usou = true; const r = f.response || {}; const t = [r.texto_da_pagina, r.resumo, ...(r.trechos_com_as_palavras || [])].filter(Boolean).join(' ');
+        const f = p.functionResponse; if (!f) return;
+        const r = f.response || {};
+        if (f.name === 'pesquisar_web') { const fs = (r.fontes || []).map(x => x && (x.uri || x.url || x)).filter(x => typeof x === 'string'); web.push({ url: fs[0] || '', titulo: 'pesquisa na internet', t: String(r.resposta || '') }); return; }
+        if (!/^navegador_/.test(f.name)) return;
+        usou = true; const t = [r.texto_da_pagina, r.resumo, ...(r.trechos_com_as_palavras || [])].filter(Boolean).join(' ');
         if (t) ev.push({ url: r.url, titulo: r.titulo, t });
       }));
+      // páginas lidas nesta tarefa (texto inteiro, mesmo as que já saíram do contexto da IA)
+      (window.__navEvid || []).filter(e => Date.now() - e.t < 15 * 60e3).forEach(e => ev.push({ url: e.url, titulo: e.titulo, t: e.texto }));
+      window.__navEvid = [];
       if (!usou || !text) return text;
       // só conferimos o que importa: horários, telefones e valores (anos e números de edital não contam)
       const nums = t => { const s = String(t); const o = [];
@@ -79,6 +89,7 @@
       let melhor = null, nota = 0;
       for (const e of ev) { const tem = new Set(nums(e.t)); const k = resp.filter(n => tem.has(n)).length; if (k > nota) { nota = k; melhor = e; } }
       if (melhor && nota >= Math.min(2, resp.length)) return /https?:\/\//.test(text) ? text : `${text} (Fonte: ${melhor.titulo || 'página'} — ${melhor.url})`;
+      for (const e of web) { const tem = new Set(nums(e.t)); if (resp.filter(n => tem.has(n)).length >= Math.min(2, resp.length)) return `${text} (Atenção: isso veio de uma pesquisa na internet, não do site${e.url ? ' — ' + e.url : ''}; confira antes de usar.)`; }
       return text + ' (Atenção: não encontrei esses números nas páginas que abri agora; confira antes de usar.)';
     } catch (_) { return text; }
   };
