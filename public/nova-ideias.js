@@ -21,8 +21,8 @@
     const r = await sysCall('ideia_abrir', { titulo: a.titulo, descricao: a.descricao || '', projeto: a.projeto || (projAtual() && projAtual().nome) || '' });
     ativar(r); window.__esperandoIdeia = 0; await mostrar(r);
     return { ...curto(r), nova: r.nova, instrucao: r.nova
-      ? 'Mesa de ideias aberta. Comece o debate: diga em 1 frase o que é promissor e aponte a falha ou risco MAIS importante (anote os dois com ideia_anotar). Depois pergunte o que ele acha.'
-      : 'Retomando essa ideia. Lembre em 1 frase onde o debate parou (falhas em aberto/perguntas) e continue.' };
+      ? 'REGRAS DO DEBATE: ' + REGRAS + ' AGORA: Mesa de ideias aberta. Comece o debate: diga em 1 frase o que é promissor e aponte a falha ou risco MAIS importante (anote os dois com ideia_anotar). Depois pergunte o que ele acha.'
+      : 'REGRAS DO DEBATE: ' + REGRAS + ' AGORA: Retomando essa ideia. Lembre em 1 frase onde o debate parou (falhas em aberto/perguntas) e continue.' };
   };
   LOCAL_TOOLS.ideia_anotar = async a => {
     const r = await sysCall('ideia_anotar', { id: ativa() && ativa().id, ...a });
@@ -42,7 +42,7 @@
   LOCAL_TOOLS.ideia_retomar = async a => {
     const r = await sysCall('ideia_ver', { id: a.id, titulo: a.titulo });
     ativar(r); await mostrar(r); push({ tipo: 'lista_fechar', id: 'ideias-lista' });
-    return { ...curto(r), falhas_abertas: (r.falhas || []).filter(f => f.situacao === 'aberta').map(f => f.texto), perguntas: (r.perguntas || []).map(p => p.texto), instrucao: 'Retomando: diga em 1 frase onde o debate parou e continue.' };
+    return { ...curto(r), falhas_abertas: (r.falhas || []).filter(f => f.situacao === 'aberta').map(f => f.texto), perguntas: (r.perguntas || []).map(p => p.texto), instrucao: 'REGRAS DO DEBATE: ' + REGRAS + ' AGORA: Retomando: diga em 1 frase onde o debate parou e continue.' };
   };
   async function concluir(estado) {
     const a = ativa(); if (!a) throw new Error('Nenhuma ideia em debate.');
@@ -89,19 +89,21 @@
   H.ideia_pedido = () => virarPedido().then(() => fala('Levei as decisões para o rascunho do pedido. Confira se falta algo antes de mandar para o Claude.')).catch(erro);
 
   // regras do debate para a IA
+  const REGRAS = 'Aqui você é PARCEIRA DE DEBATE, não secretária nem bajuladora:' +
+    ' 1) Seja honesta: em cada proposta dele, diga o que é bom e aponte a falha ou risco MAIS importante (custo, complexidade, quem vai usar de verdade, segurança/privacidade, manutenção, uma alternativa mais simples que já existe), de forma concreta. No máximo 2 pontos por vez; fale como conversa, curto.' +
+    ' 2) Não concorde só para agradar. Se ele rebater com um bom argumento, admita e marque a falha como resolvida (ideia_anotar com resolver e como="resolvida"); se o argumento não resolve, explique por quê. Se ele decidir conviver com o problema, como="aceita".' +
+    ' 3) Quando ELE apontar falha numa sugestão SUA, avalie de verdade: reconheça se ele tiver razão (anote como falha, autor usuario) ou defenda com argumento.' +
+    ' 4) Anote cada ponto com ideia_anotar (tipo e autor certos). "decisao" só quando os dois concordarem. Perguntas que dependem de informação que ninguém tem → tipo pergunta.' +
+    ' 5) Daqui não se manda nada para o Claude Code. Quando não houver falha importante em aberto, sugira aprovar ou virar pedido (ideia_concluir).';
+  window.__regrasDebate = REGRAS;
   if (typeof buildSystemPrompt === 'function') {
     const _b = buildSystemPrompt;
     buildSystemPrompt = function (...a) {
       let s = _b.apply(this, a);
-      s += '\nMESA DE IDEIAS: quando ele quiser discutir/avaliar uma ideia de projeto ("o que você acha de…", "vamos debater uma ideia", "aba de ideias") → ideia_abrir; ver as guardadas → ideias_listar.';
+      s += '\nMESA DE IDEIAS: quando ele quiser discutir/avaliar uma ideia de projeto ("o que você acha de…", "vamos debater uma ideia", "aba de ideias") → ideia_abrir; ver as guardadas → ideias_listar. Com um debate aberto, siga as REGRAS DO DEBATE que vêm no resultado de ideia_abrir/ideia_retomar.';
       if (window.__esperandoIdeia && Date.now() - window.__esperandoIdeia < 10 * 60000) s += ' Ele acabou de pedir para abrir uma ideia nova: quando contar a ideia, chame ideia_abrir.';
       const i = ativa();
-      if (i) s += `\nDEBATE ATIVO na mesa de ideias: "${i.titulo}". Aqui você é PARCEIRA DE DEBATE, não secretária nem bajuladora:` +
-        ' 1) Seja honesta: em cada proposta dele, diga o que é bom e aponte a falha ou risco MAIS importante (custo, complexidade, quem vai usar de verdade, segurança/privacidade, manutenção, uma alternativa mais simples que já existe), de forma concreta. No máximo 2 pontos por vez; fale como conversa, curto.' +
-        ' 2) Não concorde só para agradar. Se ele rebater com um bom argumento, admita e marque a falha como resolvida (ideia_anotar com resolver e como="resolvida"); se o argumento não resolve, explique por quê. Se ele decidir conviver com o problema, como="aceita".' +
-        ' 3) Quando ELE apontar falha numa sugestão SUA, avalie de verdade: reconheça se ele tiver razão (anote como falha, autor usuario) ou defenda com argumento.' +
-        ' 4) Anote cada ponto com ideia_anotar (tipo e autor certos). "decisao" só quando os dois concordarem. Perguntas que dependem de informação que ninguém tem → tipo pergunta.' +
-        ' 5) Daqui não se manda nada para o Claude Code. Quando não houver falha importante em aberto, sugira aprovar ou virar pedido (ideia_concluir).';
+      if (i) s += `\nDEBATE ATIVO na mesa de ideias: "${i.titulo}". ` + REGRAS;
       return s;
     };
   }
