@@ -1,4 +1,4 @@
-name: NOVA Carro (Android)
+name: NOVA no celular (Android)
 
 # Só roda quando chamado à mão. Não mexe no instalador da NOVA do PC.
 on:
@@ -32,10 +32,10 @@ jobs:
       - name: Renomear
         run: |
           V=$(grep versionName android/app/build.gradle | sed -E "s/.*'(.*)'.*/\1/")
-          cp android/app/build/outputs/apk/debug/app-debug.apk "NOVA-Carro-$V.apk"
-          echo "APK=NOVA-Carro-$V.apk" >> "$GITHUB_ENV"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "NOVA-Android-$V.apk"
+          echo "APK=NOVA-Android-$V.apk" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
-        with: { name: nova-carro-apk, path: '${{ env.APK }}' }
+        with: { name: nova-android-apk, path: '${{ env.APK }}' }
       - name: Anexar à versão mais recente
         if: ${{ inputs.anexar }}
         env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }

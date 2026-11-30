@@ -30,6 +30,14 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.PermissionRequest;
+import android.app.NotificationManager;
+import android.app.AlarmManager;
+import android.content.ComponentName;
+import android.content.pm.ActivityInfo;
+import android.os.PowerManager;
+import android.provider.Settings;
 
 import org.json.JSONObject;
 
@@ -54,16 +62,18 @@ public class MainActivity extends Activity {
 
     // só estes destinos, e só estes caminhos: a tela não consegue mandar a chave para outro lugar
     private static final Pattern CAMINHO_GROQ = Pattern.compile("^(chat/completions|models)$");
-    private static final Pattern CAMINHO_GEMINI = Pattern.compile("^models/[A-Za-z0-9.\\-]+:generateContent$");
+    private static final Pattern CAMINHO_GEMINI = Pattern.compile("^(models/[A-Za-z0-9.\\-]+:generateContent|models\\?pageSize=\\d+)$");
+    private boolean paginaPronta = false;
+    private String[] alertaPendente = null;   // {texto, url, origem} até a tela carregar
+    private boolean modoCarro = false;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         cofre = new Cofre(this);
+        Avisos.canais(this);
         web = new WebView(this);
         setContentView(web);
-        telaCheia();
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -74,7 +84,20 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             // links externos não abrem dentro do app
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().startsWith("file:///android_asset/"); }
+            @Override public void onPageFinished(WebView v, String url) { paginaPronta = true; entregarAlerta(); }
         });
+        // microfone para o modo Live (só se o Android já deu a permissão de microfone ao app)
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onPermissionRequest(PermissionRequest r) {
+                runOnUiThread(() -> {
+                    boolean mic = Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+                    boolean soAudio = true;
+                    for (String x : r.getResources()) if (!PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(x)) soAudio = false;
+                    if (mic && soAudio) r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else r.deny();
+                });
+            }
+        });
+        lerAlerta(getIntent());
         web.addJavascriptInterface(new Ponte(), "NovaNative");
         web.loadUrl("file:///android_asset/www/index.html");
 
@@ -93,8 +116,27 @@ public class MainActivity extends Activity {
         };
         tts = instaladoPkg("com.google.android.tts") ? new TextToSpeech(this, ini, "com.google.android.tts") : new TextToSpeech(this, ini);
 
-        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
+        ArrayList<String> pedir = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) pedir.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) pedir.add("android.permission.POST_NOTIFICATIONS");
+        if (!pedir.isEmpty()) requestPermissions(pedir.toArray(new String[0]), 1);
+    }
+
+    /* ---------- aviso atendido (chamada da NOVA) ---------- */
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); lerAlerta(i); }
+    private void lerAlerta(Intent i) {
+        if (i == null || i.getStringExtra("alerta_texto") == null) return;
+        alertaPendente = new String[]{i.getStringExtra("alerta_texto"), i.getStringExtra("alerta_url"), i.getStringExtra("alerta_origem")};
+        i.removeExtra("alerta_texto");
+        Avisos.encerrar(this);
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(Avisos.ID_PERDIDA);
+        entregarAlerta();
+    }
+    private void entregarAlerta() {
+        if (!paginaPronta || alertaPendente == null) return;
+        final String[] a = alertaPendente; alertaPendente = null;
+        final String code = "window.__novaAlerta&&window.__novaAlerta(" + JSONObject.quote(a[0]) + "," + JSONObject.quote(a[1] == null ? "" : a[1]) + "," + JSONObject.quote(a[2] == null ? "" : a[2]) + ")";
+        web.postDelayed(() -> web.evaluateJavascript(code, null), 600);
     }
 
     private void telaCheia() {
@@ -102,7 +144,12 @@ public class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
-    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) telaCheia(); }
+    // voltar: primeiro fecha o configurar da tela; depois funciona como sempre
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("window.__novaVoltar?window.__novaVoltar():false", v -> { if (!"true".equals(v)) MainActivity.super.onBackPressed(); });
+    }
+    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f && modoCarro) telaCheia(); }
+    private void sairTelaCheia() { web.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE); }
 
     @Override
     protected void onDestroy() {
@@ -157,7 +204,96 @@ public class MainActivity extends Activity {
 
     /** o que a tela pode pedir ao Android */
     private class Ponte {
-        @JavascriptInterface public String versao() { return "0.2.0"; }
+        @JavascriptInterface public String versao() { return "0.3.0"; }
+
+        /* ---------- modo carro: deitado, tela cheia e sempre acesa ---------- */
+        @JavascriptInterface public void modoCarro(boolean on) {
+            runOnUiThread(() -> {
+                modoCarro = on;
+                setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                if (on) { getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); telaCheia(); }
+                else { getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); sairTelaCheia(); }
+            });
+        }
+        @JavascriptInterface public void telaAcesa(boolean on) {
+            runOnUiThread(() -> { if (on || modoCarro) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); });
+        }
+
+        /* ---------- Live: token temporário (uso único, 30 min) criado aqui com a chave do cofre ---------- */
+        @JavascriptInterface public void liveToken(String id) {
+            new Thread(() -> {
+                int st = 0; String txt;
+                String k = cofre.ler("gemini");
+                try {
+                    if (k == null) throw new Exception("sem chave");
+                    java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+                    f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                    long agora = System.currentTimeMillis();
+                    JSONObject corpo = new JSONObject();
+                    corpo.put("uses", 1); corpo.put("expireTime", f.format(new java.util.Date(agora + 30 * 60000L))); corpo.put("newSessionExpireTime", f.format(new java.util.Date(agora + 2 * 60000L)));
+                    HttpURLConnection c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/auth_tokens").openConnection();
+                    c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setRequestMethod("POST"); c.setDoOutput(true);
+                    c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("x-goog-api-key", k);
+                    try (OutputStream o = c.getOutputStream()) { o.write(corpo.toString().getBytes(StandardCharsets.UTF_8)); }
+                    st = c.getResponseCode();
+                    String r = lerTudo(st >= 400 ? c.getErrorStream() : c.getInputStream());
+                    txt = st == 200 ? new JSONObject(r).optString("name", "") : r;
+                } catch (Exception e) { txt = String.valueOf(e.getMessage()); }
+                if (k != null && txt != null) txt = txt.replace(k, "***");
+                js2(id, st, txt);
+            }).start();
+        }
+        // último recurso, igual ao PC: se o Google recusar o token temporário, a chave vai só para a memória da tela (nunca é salva lá)
+        @JavascriptInterface public String liveChave() { String k = cofre.ler("gemini"); return k == null ? "" : k; }
+
+        /* ---------- lembretes ---------- */
+        @JavascriptInterface public void agendar(String id, String quando, String texto) {
+            try { Alarmes.agendar(MainActivity.this, Integer.parseInt(id), Long.parseLong(quando), texto); } catch (Exception ignored) {}
+        }
+        @JavascriptInterface public void cancelarLembrete(String id) { try { Alarmes.cancelar(MainActivity.this, Integer.parseInt(id)); } catch (Exception ignored) {} }
+
+        /* ---------- alertas (chamada) ---------- */
+        @JavascriptInterface public void alertasCfg(boolean telegram, String bot, boolean lembreteChamada) {
+            getSharedPreferences("alertas", MODE_PRIVATE).edit().putBoolean("telegram", telegram).putString("bot", bot == null ? "" : bot.trim()).putBoolean("lembreteChamada", lembreteChamada).apply();
+        }
+        @JavascriptInterface public String alertasStatus() {
+            JSONObject o = new JSONObject();
+            try {
+                String lst = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+                o.put("acessoNotificacoes", lst != null && lst.contains(new ComponentName(MainActivity.this, AlertaListener.class).flattenToString()));
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                o.put("notificacoes", Build.VERSION.SDK_INT < 24 || nm.areNotificationsEnabled());
+                o.put("telaCheia", Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent());
+                AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+                o.put("alarmesExatos", Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms());
+                PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                o.put("bateria", Build.VERSION.SDK_INT < 23 || pm.isIgnoringBatteryOptimizations(getPackageName()));
+            } catch (Exception ignored) {}
+            return o.toString();
+        }
+        @JavascriptInterface public void abrirAjuste(String qual) {
+            runOnUiThread(() -> {
+                try {
+                    Uri pkg = Uri.parse("package:" + getPackageName());
+                    Intent i;
+                    if ("acesso_notificacoes".equals(qual)) i = new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS");
+                    else if ("tela_cheia".equals(qual) && Build.VERSION.SDK_INT >= 34) i = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg);
+                    else if ("alarmes".equals(qual) && Build.VERSION.SDK_INT >= 31) i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg);
+                    else if ("bateria".equals(qual) && Build.VERSION.SDK_INT >= 23) i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg);
+                    else if ("notificacoes".equals(qual) && Build.VERSION.SDK_INT >= 33) { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 4); return; }
+                    else i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg);
+                    startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception e) {
+                    try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) {}
+                }
+            });
+        }
+        // teste de verdade: agenda uma chamada para daqui a 10 s (dá tempo de bloquear o celular)
+        @JavascriptInterface public void testarChamada() { Alarmes.agendar(MainActivity.this, 999001, System.currentTimeMillis() + 10000, "Isto é um teste da chamada da NOVA. Se você está me ouvindo, está tudo funcionando."); }
+        @JavascriptInterface public boolean abrirLink(String url) {
+            if (url == null || !url.startsWith("https://")) return false;
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; } catch (Exception e) { return false; }
+        }
 
         /* ---------- GPS ---------- */
         @JavascriptInterface public String navegar(String destino, String preferido) {
@@ -179,14 +315,16 @@ public class MainActivity extends Activity {
         }
 
         /* ---------- música ---------- */
-        @JavascriptInterface public String tocar(String busca) {
-            if (!instalado("com.spotify.music")) return "sem_spotify";
+        @JavascriptInterface public String tocar(String busca) { return tocarEm(busca, "spotify"); }
+        @JavascriptInterface public String tocarEm(String busca, String app) {
+            String pkgM = "ytmusic".equals(app) ? "com.google.android.apps.youtube.music" : "com.spotify.music";
+            if (!instalado(pkgM)) return "ytmusic".equals(app) ? "sem_app" : "sem_spotify";
             try {
                 Intent i;
-                if (busca == null || busca.trim().isEmpty()) i = getPackageManager().getLaunchIntentForPackage("com.spotify.music");
+                if (busca == null || busca.trim().isEmpty()) i = getPackageManager().getLaunchIntentForPackage(pkgM);
                 else {
-                    // o mesmo pedido que os assistentes de voz usam: o Spotify procura e já começa a tocar
-                    i = new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage("com.spotify.music");
+                    // o mesmo pedido que os assistentes de voz usam: o app procura e já começa a tocar
+                    i = new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkgM);
                     i.putExtra(SearchManager.QUERY, busca.trim());
                     i.putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*");
                 }
@@ -324,7 +462,7 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int cod, String[] perms, int[] res) {
         super.onRequestPermissionsResult(cod, perms, res);
         boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
-        js("__novaPermissao", cod == 2 ? "contatos" : cod == 3 ? "ligar" : "microfone", ok ? "sim" : "nao");
+        js("__novaPermissao", cod == 2 ? "contatos" : cod == 3 ? "ligar" : cod == 4 ? "notificacoes" : "microfone", ok ? "sim" : "nao");
     }
 
     private static String nome(String p) { return "gemini".equals(p) ? "gemini" : "groq"; }

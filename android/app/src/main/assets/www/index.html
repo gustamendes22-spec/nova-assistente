@@ -3,74 +3,167 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>NOVA Carro</title>
+<title>NOVA</title>
 <style>
-  :root { --ouro: #f5b544; --ouro2: #ffd98a; --fundo: #050403; }
+  :root { --ouro: #f5b544; --ouro2: #ffd98a; --fundo: #050403; --borda: #6b4f1d; --caixa: #120d06; --texto: #fff3d6; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--ouro2); font-family: 'Segoe UI', Roboto, sans-serif; overflow: hidden; user-select: none; }
-  #palco { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; gap: 3vw; padding: 3vh 4vw; }
-  #orbBox { height: 94vh; aspect-ratio: 1; max-width: 58vw; position: relative; flex: none; }
+  html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--ouro2); font-family: 'Segoe UI', Roboto, sans-serif; overflow: hidden; }
+  button { font-family: inherit; }
+  /* ---------- tela principal (celular em pé) ---------- */
+  #app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+  #topo { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; }
+  #marca { letter-spacing: .45em; font-weight: 700; font-size: 15px; color: var(--ouro); flex: 1; }
+  .bt { border: 1px solid var(--borda); background: var(--caixa); color: var(--ouro); border-radius: 20px; padding: 7px 12px; font-size: 14px; }
+  .bt.on { background: var(--ouro); color: #1a1205; font-weight: 700; border-color: var(--ouro); }
+  #meio { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #orbBox { flex: none; height: 34vh; aspect-ratio: 1; margin: 0 auto; position: relative; }
   #orb { width: 100%; height: 100%; display: block; }
-  #lado { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2.2vh; }
-  #marca { letter-spacing: .5em; font-weight: 700; font-size: 3.6vh; color: var(--ouro); }
-  #hora { font-size: 9vh; font-weight: 300; line-height: 1; color: #fff3d6; }
-  #estado { letter-spacing: .3em; font-size: 2.6vh; text-transform: uppercase; color: var(--ouro); }
-  #fala { font-size: 4.4vh; line-height: 1.3; color: #fff3d6; max-height: 46vh; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; }
-  #ouvido { font-size: 3vh; color: #c9a45c; min-height: 3.4vh; font-style: italic; }
-  #engrenagem { position: fixed; right: 2vw; top: 2vh; width: 9vh; height: 9vh; border-radius: 50%; border: 1px solid #6b4f1d; background: #120d06; color: var(--ouro); font-size: 4.4vh; display: flex; align-items: center; justify-content: center; }
-  #continuo { position: fixed; right: 2vw; bottom: 2vh; padding: 1.6vh 2.4vh; border-radius: 4vh; border: 1px solid #6b4f1d; background: #120d06; color: var(--ouro); font-size: 2.6vh; }
-  #continuo.on { background: var(--ouro); color: #1a1205; font-weight: 700; }
-  #cfg { position: fixed; inset: 0; background: rgba(5,4,3,.97); display: none; overflow: auto; padding: 4vh 6vw; z-index: 10; }
-  input[type=range] { accent-color: var(--ouro); }
+  #estado { text-align: center; letter-spacing: .3em; font-size: 12px; text-transform: uppercase; color: var(--ouro); margin: 2px 0 4px; }
+  #ouvido { text-align: center; font-size: 14px; color: #c9a45c; min-height: 18px; font-style: italic; padding: 0 16px; }
+  #chat { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .msg { max-width: 86%; padding: 9px 12px; border-radius: 14px; font-size: 15px; line-height: 1.35; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.eu { align-self: flex-end; background: #2a2010; color: var(--texto); border: 1px solid #4a3815; }
+  .msg.ela { align-self: flex-start; background: var(--caixa); color: var(--texto); border: 1px solid #3a2a10; }
+  .msg.sis { align-self: center; color: #c9a45c; font-size: 13px; background: none; text-align: center; }
+  #barra { display: flex; gap: 8px; padding: 8px 10px 12px; align-items: center; }
+  #txt { flex: 1; min-width: 0; font-size: 16px; padding: 11px 14px; border-radius: 22px; border: 1px solid var(--borda); background: var(--caixa); color: var(--texto); outline: none; }
+  #mic, #enviar { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--borda); background: var(--caixa); color: var(--ouro); font-size: 20px; flex: none; }
+  #mic.on { background: var(--ouro); color: #1a1205; }
+  .soCarro { display: none !important; }
+  /* celular deitado: núcleo à esquerda, conversa à direita */
+  @media (orientation: landscape) {
+    #meio { flex-direction: row; }
+    #orbCol { width: 42%; display: flex; flex-direction: column; justify-content: center; }
+    #orbBox { height: 70vh; max-width: 100%; }
+    #conv { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  }
+  @media (orientation: portrait) { #orbCol, #conv { display: contents; } }
+  /* ---------- modo carro ---------- */
+  body.carro #chat, body.carro #barra, body.carro #ouvido { display: none; }
+  body.carro .soCarro { display: block !important; }
+  body.carro #meio { flex-direction: row; align-items: center; }
+  body.carro #orbCol { width: auto; display: flex; flex-direction: column; justify-content: center; }
+  body.carro #orbBox { height: 84vh; max-width: 56vw; }
+  body.carro #conv { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 2vh; padding: 0 3vw; }
+  body.carro #estado { text-align: left; font-size: 2.6vh; }
+  #hora { font-size: 9vh; font-weight: 300; line-height: 1; color: var(--texto); }
+  #fala { font-size: 4.4vh; line-height: 1.3; color: var(--texto); max-height: 46vh; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; }
+  #continuo { align-self: flex-start; font-size: 2.6vh; }
+  /* ---------- configurar ---------- */
+  #cfg { position: fixed; inset: 0; background: rgba(5,4,3,.98); display: none; overflow-y: auto; padding: 16px 18px 40px; z-index: 10; }
   #cfg.on { display: block; }
-  #cfg h2 { margin: 0 0 2vh; color: var(--ouro); letter-spacing: .2em; font-size: 4vh; }
-  #cfg label { display: block; margin: 2.4vh 0 .8vh; font-size: 2.8vh; color: #e8c98a; }
-  #cfg input[type=text], #cfg input[type=password] { width: 100%; font-size: 3vh; padding: 1.6vh; background: #120d06; border: 1px solid #6b4f1d; color: #fff3d6; border-radius: 1vh; }
-  #cfg .linha { display: flex; gap: 2vw; align-items: center; }
-  #cfg .linha input { flex: 1; }
-  #cfg button { font-size: 2.8vh; padding: 1.6vh 3vh; border-radius: 1vh; border: 1px solid #6b4f1d; background: #1d1509; color: var(--ouro2); }
+  #cfg h2 { margin: 4px 0 10px; color: var(--ouro); letter-spacing: .2em; font-size: 18px; display: flex; align-items: center; }
+  #cfg h2 span { flex: 1; }
+  #cfg h3 { margin: 22px 0 6px; color: var(--ouro); font-size: 14px; letter-spacing: .15em; text-transform: uppercase; border-bottom: 1px solid #2a2010; padding-bottom: 4px; }
+  #cfg label { display: block; margin: 12px 0 5px; font-size: 14px; color: #e8c98a; }
+  #cfg input[type=text], #cfg input[type=password], #cfg select { width: 100%; font-size: 15px; padding: 10px; background: var(--caixa); border: 1px solid var(--borda); color: var(--texto); border-radius: 8px; }
+  #cfg .linha { display: flex; gap: 8px; align-items: center; }
+  #cfg .linha input, #cfg .linha select { flex: 1; min-width: 0; }
+  #cfg button { font-size: 14px; padding: 9px 13px; border-radius: 8px; border: 1px solid var(--borda); background: #1d1509; color: var(--ouro2); }
   #cfg button.forte { background: var(--ouro); color: #1a1205; font-weight: 700; border: 0; }
-  #cfg .dica { font-size: 2.3vh; color: #a88a52; margin-top: .6vh; }
+  #cfg .dica { font-size: 12.5px; color: #a88a52; margin-top: 4px; line-height: 1.35; }
+  #cfg label.chave { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+  #cfg .chave input { width: 22px; height: 22px; accent-color: var(--ouro); flex: none; }
+  #cfg .item { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid #1d1509; font-size: 14px; color: var(--texto); }
+  #cfg .item span { flex: 1; }
+  #cfg .st { font-size: 13px; margin: 3px 0; }
+  input[type=range] { accent-color: var(--ouro); }
   .ok { color: #7ee08a; } .nao { color: #e08a7e; }
 </style>
 </head>
 <body>
-<div id="palco">
-  <div id="orbBox"><canvas id="orb" width="420" height="420"></canvas></div>
-  <div id="lado">
+<div id="app">
+  <div id="topo">
     <div id="marca">N.O.V.A</div>
-    <div id="hora">--:--</div>
-    <div id="estado">Toque no núcleo para falar</div>
-    <div id="ouvido"></div>
-    <div id="fala"></div>
+    <button class="bt" id="bLive">⚡ Live</button>
+    <button class="bt" id="bCarro">🚗 Carro</button>
+    <button class="bt" id="bCfg" aria-label="Configurar">⚙</button>
+  </div>
+  <div id="meio">
+    <div id="orbCol">
+      <div id="orbBox"><canvas id="orb" width="420" height="420"></canvas></div>
+    </div>
+    <div id="conv">
+      <div class="soCarro" id="hora">--:--</div>
+      <div id="estado">Toque no núcleo para falar</div>
+      <div id="ouvido"></div>
+      <div id="chat"></div>
+      <div class="soCarro" id="fala"></div>
+      <button class="bt soCarro" id="continuo">Conversa contínua: off</button>
+      <div id="barra">
+        <input id="txt" type="text" placeholder="Escreva para a NOVA…" autocomplete="off" enterkeyhint="send">
+        <button id="enviar" aria-label="Enviar">➤</button>
+        <button id="mic" aria-label="Falar">🎙</button>
+      </div>
+    </div>
   </div>
 </div>
-<button id="engrenagem" aria-label="Configurar">⚙</button>
-<button id="continuo">Conversa contínua: off</button>
 
 <div id="cfg">
-  <h2>CONFIGURAR</h2>
-  <div class="dica">As chaves ficam cifradas no cofre do celular (Android Keystore). Depois de salvas, nem a tela as vê de novo.</div>
+  <h2><span>CONFIGURAR</span><button class="forte" id="cfgOk">Pronto</button></h2>
+
+  <h3>Você e a NOVA</h3>
+  <label>Nome do assistente</label><input id="cAssist" type="text">
+  <label>Como ela deve te chamar</label><input id="cNome" type="text">
+  <label>Cidade (para o clima)</label><input id="cCidade" type="text">
+
+  <h3>Inteligência</h3>
+  <div class="dica">As chaves ficam cifradas no cofre do celular (Android Keystore). Depois de salvas, nem esta tela as vê de novo.</div>
   <label>Chave do Groq (grátis) <span id="stGroq"></span></label>
   <div class="linha"><input id="kGroq" type="password" placeholder="gsk_..." autocomplete="off"><button data-salvar="groq">Salvar</button><button data-apagar="groq">Apagar</button></div>
-  <label>Chave do Gemini (grátis, para notícias e coisas atuais) <span id="stGemini"></span></label>
+  <label>Chave do Gemini (grátis; notícias, coisas atuais e modo Live) <span id="stGemini"></span></label>
   <div class="linha"><input id="kGemini" type="password" placeholder="AIza..." autocomplete="off"><button data-salvar="gemini">Salvar</button><button data-apagar="gemini">Apagar</button></div>
-  <label>Seu nome</label><input id="cNome" type="text">
-  <label>Cidade (para o clima)</label><input id="cCidade" type="text">
-  <label>Voz da NOVA</label>
-  <div class="linha"><select id="cVoz" style="flex:1;font-size:3vh;padding:1.4vh;background:#120d06;color:#fff3d6;border:1px solid #6b4f1d;border-radius:1vh"></select><button id="vozOuvir">Ouvir</button></div>
-  <div class="linha" style="margin-top:1.4vh"><span style="font-size:2.6vh;width:16vw">Tom</span><input id="cTom" type="range" min="0.7" max="1.4" step="0.05" style="flex:1"><span id="vTom" style="width:8vw;font-size:2.6vh"></span></div>
-  <div class="linha"><span style="font-size:2.6vh;width:16vw">Velocidade</span><input id="cVel" type="range" min="0.8" max="1.5" step="0.05" style="flex:1"><span id="vVel" style="width:8vw;font-size:2.6vh"></span></div>
-  <div class="dica" id="vozDica">As vozes "online" são as mais naturais (precisam de internet; sem sinal, ela usa a do aparelho).</div>
-  <label>GPS preferido</label><select id="cGps" style="font-size:3vh;padding:1.4vh;background:#120d06;color:#fff3d6;border:1px solid #6b4f1d;border-radius:1vh"><option value="waze">Waze</option><option value="maps">Google Maps</option></select>
+  <label>IA principal</label><select id="cIa"><option value="groq">Groq (rápido, mais cota grátis)</option><option value="gemini">Gemini</option></select>
+  <label>Modelo do Gemini</label><input id="cModGemini" type="text" placeholder="gemini-3.8-flash (automático se vazio)">
+  <label>Modelo do Groq</label><input id="cModGroq" type="text" placeholder="automático (tenta vários)">
+
+  <h3>Voz</h3>
+  <label>Voz da NOVA (modo normal)</label>
+  <div class="linha"><select id="cVoz"></select><button id="vozOuvir">Ouvir</button></div>
+  <div class="linha" style="margin-top:8px"><span style="font-size:13px;width:80px">Tom</span><input id="cTom" type="range" min="0.7" max="1.4" step="0.05" style="flex:1"><span id="vTom" style="width:40px;font-size:13px"></span></div>
+  <div class="linha"><span style="font-size:13px;width:80px">Velocidade</span><input id="cVel" type="range" min="0.8" max="1.5" step="0.05" style="flex:1"><span id="vVel" style="width:40px;font-size:13px"></span></div>
+  <div class="dica" id="vozDica">As vozes "online" são as mais naturais (sem internet, ela usa a do aparelho).</div>
+  <label>Voz do modo Live (a mesma do PC é a Kore)</label>
+  <select id="cVozLive"><option>Kore</option><option>Aoede</option><option>Leda</option><option>Zephyr</option><option>Puck</option><option>Charon</option><option>Fenrir</option><option>Orus</option></select>
+  <label class="chave"><input id="cContinuo" type="checkbox">Conversa contínua (volta a ouvir depois de responder)</label>
+
+  <h3>Carro, música e ligações</h3>
+  <label>GPS preferido</label><select id="cGps"><option value="waze">Waze</option><option value="maps">Google Maps</option></select>
   <label>Endereço de casa ("me leva para casa")</label><input id="cCasa" type="text">
-  <label>Endereço do trabalho ("me leva para o trabalho")</label><input id="cTrab" type="text">
-  <div style="margin-top:4vh; display:flex; gap:2vw"><button class="forte" id="cfgOk">Pronto</button><button id="cfgTeste">Testar a voz</button></div>
+  <label>Endereço do trabalho ("me leva pro trabalho")</label><input id="cTrab" type="text">
+  <label>App de música</label><select id="cMusica"><option value="spotify">Spotify</option><option value="ytmusic">YouTube Music</option></select>
+  <div class="dica">Ligações sempre pedem a sua confirmação antes ("Ligar para Fulano? Diga sim").</div>
+
+  <h3>Lembretes e chamadas</h3>
+  <label class="chave"><input id="cLembChamada" type="checkbox">Lembretes tocam como chamada da NOVA</label>
+  <label class="chave"><input id="cAtenderLive" type="checkbox">Ao atender, falar pelo modo Live (se não der, usa a voz normal)</label>
+  <label class="chave"><input id="cTelegram" type="checkbox">Avisos da NOVA do PC pelo Telegram viram chamada (zona azul e agenda)</label>
+  <label>Nome do bot da NOVA no Telegram (como aparece na conversa)</label><input id="cBot" type="text" placeholder="ex.: NOVA Gustavo">
+  <div id="stAlertas"></div>
+  <div class="linha" style="flex-wrap:wrap;margin-top:8px">
+    <button data-ajuste="acesso_notificacoes">Acesso às notificações</button>
+    <button data-ajuste="notificacoes">Notificações</button>
+    <button data-ajuste="tela_cheia">Tela cheia</button>
+    <button data-ajuste="alarmes">Alarmes exatos</button>
+    <button data-ajuste="bateria">Bateria sem restrição</button>
+    <button data-ajuste="app">Início automático (Xiaomi)</button>
+  </div>
+  <div class="dica">No Xiaomi: em "Início automático" ligue a NOVA, e em Bateria escolha "Sem restrições". Sem isso o sistema fecha o app e a chamada não toca.</div>
+  <div style="margin-top:10px"><button class="forte" id="testeChamada">Testar chamada (toca em 10 s)</button></div>
+  <label>Lembretes marcados</label><div id="listaLemb"></div>
+
+  <h3>Memória</h3>
+  <div class="dica">O que ela sabe sobre você ("lembra que eu…"). Fica só neste celular.</div>
+  <div id="listaMem"></div>
+
+  <h3>Conversa</h3>
+  <button id="limparChat">Apagar o histórico da conversa</button>
   <div class="dica" id="versao"></div>
 </div>
 
 <script src="orb-gl.js"></script>
 <script src="nucleo.js"></script>
-<script src="carro.js"></script>
+<script src="nova.js"></script>
+<script src="live.js"></script>
 </body>
 </html>
