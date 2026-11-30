@@ -113,6 +113,16 @@
   #timersBox .tm { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); padding:1px 0; } #timersBox .tm b { color:#fff; font-variant-numeric:tabular-nums; } #timersBox .tm span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #timersBox .tm button { padding:0 5px; font-size:11px; border:none; background:none; color:var(--muted); }
   #bloco { flex:1; resize:none; line-height:1.4; scrollbar-width:thin; }
+  #melhorias { overflow:auto; min-height:0; flex:1; scrollbar-width:thin; font-size:12px; }
+  #melhorias .cab { display:flex; gap:6px; align-items:center; color:var(--muted); font-size:11px; margin-bottom:5px; flex-wrap:wrap; }
+  #melhorias .cab input[type=time] { background:rgba(255,255,255,.04); border:1px solid var(--line); border-radius:6px; color:inherit; font:inherit; font-size:11px; padding:1px 4px; }
+  #melhorias .cab button, #melhorias .it button { font-size:11px; padding:3px 7px; }
+  #melhorias .res { font-size:11.5px; opacity:.85; margin-bottom:5px; }
+  #melhorias .it { border-top:1px solid rgba(255,255,255,.06); padding:5px 0; }
+  #melhorias .it b { font-size:12px; } #melhorias .it small { display:block; color:var(--muted); line-height:1.3; margin:2px 0 4px; }
+  #melhorias .it .q { color:rgb(var(--c232-246-255)); font-style:italic; }
+  #melhorias .it.recusado { opacity:.4; } #melhorias .it .ok { color:#5fe38a; font-size:11px; }
+  #mBadge { font-size:9px; color:#1a1205; background:var(--c); border-radius:8px; padding:0 4px; margin-left:2px; } #mBadge:empty { display:none; }
   body.alarme #pill { box-shadow:0 0 0 2px #ffb43c, 0 0 18px #ffb43c; animation:alarme 1s ease-in-out infinite; } @keyframes alarme { 50% { box-shadow:0 0 0 2px #ff6b3c, 0 0 4px #ff6b3c; } }
 </style>
 </head>
@@ -141,9 +151,10 @@
         <div class="ctl"><button data-m="anterior">⏮</button><button data-m="tocar_pausar">⏯</button><button data-m="proxima">⏭</button></div>
         <div class="vol"><button id="bMudo" title="Som do PC: mudo">🔊</button><input id="vol" type="range" min="0" max="100" step="2" title="Volume do PC"><button id="bMic" title="Microfone: ligar/desligar">🎙</button></div></div>
       <div class="card" id="cZona"><h4>ZONA AZUL</h4><div id="zonaSt" class="sub">Carregando…</div><div id="zonaAcoes"></div></div>
-      <div class="card aba-saude" id="cSaude"><h4 class="abas"><span data-aba="saude" class="on" title="Saúde do PC">SAÚDE</span><span data-aba="monitor" title="Uso do PC agora">MONITOR</span><span data-aba="news">NOTÍCIAS</span><i class="sp"></i><button class="mini" id="bVerif" title="Verificar a saúde do PC agora">🔍</button><button class="mini" id="bVarre" title="Varredura de vírus (Windows Defender)">🛡</button></h4>
+      <div class="card aba-saude" id="cSaude"><h4 class="abas"><span data-aba="saude" class="on" title="Saúde do PC">SAÚDE</span><span data-aba="monitor" title="Uso do PC agora">MONITOR</span><span data-aba="news">NOTÍCIAS</span><span data-aba="melhorias" title="Melhorias que a NOVA sugere para ela mesma">💡<b id="mBadge"></b></span><i class="sp"></i><button class="mini" id="bVerif" title="Verificar a saúde do PC agora">🔍</button><button class="mini" id="bVarre" title="Varredura de vírus (Windows Defender)">🛡</button></h4>
         <div id="saude"><div class="sub">Verificando…</div></div>
         <div id="monitor"><div class="sub">Lendo…</div></div>
+        <div id="melhorias" style="display:none"><div class="sub">Carregando…</div></div>
         <div class="news" id="news" style="display:none"><span class="sub">Carregando…</span></div></div>
       <div class="card"><h4 id="tmH">TIMERS · ÁGUA</h4><div id="timersBox"></div><input id="novoTimer" class="campo" placeholder="⏱ 10 min · 7:30 acordar (Enter)" maxlength="120"><div class="water" id="water"></div><div class="sub" id="wTxt"></div><div class="ctl"><button id="bWater">💧 +1 copo</button></div></div>
       <div class="card"><h4>NOTAS</h4><textarea id="bloco" placeholder="Escreva aqui; fica salvo."></textarea></div>
@@ -392,8 +403,8 @@ $('bVarre').onclick = () => { document.querySelector('.abas [data-aba=saude]').c
 document.querySelectorAll('.abas [data-aba]').forEach(a => a.onclick = () => {
   document.querySelectorAll('.abas [data-aba]').forEach(x => x.classList.toggle('on', x === a));
   $('cSaude').classList.toggle('aba-saude', a.dataset.aba === 'saude');
-  $('saude').style.display = a.dataset.aba === 'saude' ? '' : 'none'; $('news').style.display = a.dataset.aba === 'news' ? '' : 'none'; $('monitor').style.display = a.dataset.aba === 'monitor' ? 'block' : 'none';
-  if (a.dataset.aba === 'news') loadNews(); else if (a.dataset.aba === 'monitor') window.roboMonitor && roboMonitor(); else loadSaude();
+  $('saude').style.display = a.dataset.aba === 'saude' ? '' : 'none'; $('news').style.display = a.dataset.aba === 'news' ? '' : 'none'; $('monitor').style.display = a.dataset.aba === 'monitor' ? 'block' : 'none'; $('melhorias').style.display = a.dataset.aba === 'melhorias' ? 'block' : 'none';
+  if (a.dataset.aba === 'melhorias') window.roboMelhorias && roboMelhorias(true); else if (a.dataset.aba === 'news') loadNews(); else if (a.dataset.aba === 'monitor') window.roboMonitor && roboMonitor(); else loadSaude();
 });
 async function loadNews() {
   if (Date.now() - nwT < 15 * 60e3) return;

@@ -177,6 +177,7 @@ const FERRAMENTAS = [
   D('memoria_buscar', 'Procura no que a NOVA sabe sobre ele.', { termo: S('assunto') }),
   D('memoria_salvar', 'Guarda um fato sobre ele na memória da NOVA.', { texto: S('o fato') }, ['texto']),
   D('robo_agua', 'Registra copos de água bebidos hoje.', { mais: { type: 'NUMBER', description: 'quantos copos (padrão 1)' } }),
+  D('melhorias_ver', 'Mostra o relatório de melhorias de hoje (sugestões de correções e automações que você mesma fez).'),
   D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir.'),
 ];
 const PERMITIDAS = new Set(FERRAMENTAS.map(f => f.name));
@@ -267,6 +268,10 @@ async function robo_perguntar({ texto, origem = 'robo' } = {}) {
   if (!resposta) resposta = /sem chave/.test(erro) && !chaveDe('groq') && !chaveDe('gemini') ? 'Ainda não tenho as chaves das IAs no cofre. Abra a NOVA e cole a chave do Groq ou do Gemini em Configurar.'
     : /429/.test(erro) ? 'As IAs grátis chegaram no limite agora. Tenta de novo em um minuto.' : /conex/.test(erro) ? 'Estou sem internet agora.' : 'Não consegui responder agora. Tenta de novo?';
   histRobo.push({ role: 'user', content: texto }, { role: 'assistant', content: resposta }); while (histRobo.length > 20) histRobo.shift();
+  // para o relatório de melhorias: o que ele pediu ao robô hoje e se o robô não conseguiu
+  try { const r = R(); if (!r.pedidos || r.pedidos.d !== hoje()) r.pedidos = { d: hoje(), l: [] };
+    r.pedidos.l.push({ h: new Date().toTimeString().slice(0, 5), origem, pedido: texto.slice(0, 160), nao_fez: /NOVA completa|não consegui|não está disponível|não tenho|não posso|sem chave/i.test(resposta) });
+    r.pedidos.l = r.pedidos.l.slice(-40); save(); } catch (_) {}
   return { resposta };
 }
 let modeloLive = { m: '', t: 0 };
@@ -286,4 +291,5 @@ async function robo_live_config() {
 }
 
 const TOOLS = { robo_estado, robo_modo, robo_agua, robo_alarme_ok, robo_monitor, robo_volume, robo_atalho_salvar, robo_atalho_apagar, robo_atalho_abrir, robo_bloco, robo_perguntar, robo_executar, robo_live_config };
-module.exports = { TOOLS, espelhar, notarAlarme, modoRobo, FERRAMENTAS, _t: { aguaHoje, PERMITIDAS } };
+function pedidosDoDia() { const p = R().pedidos; return p && p.d === hoje() ? p.l : []; }
+module.exports = { TOOLS, espelhar, notarAlarme, modoRobo, FERRAMENTAS, pedidosDoDia, _t: { aguaHoje, PERMITIDAS } };

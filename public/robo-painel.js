@@ -155,6 +155,37 @@
   let blocoT = null;
   $('bloco').addEventListener('input', () => { blocoMexido = Date.now(); clearTimeout(blocoT); blocoT = setTimeout(() => sys('robo_bloco', { texto: $('bloco').value }).catch(() => {}), 700); });
 
+  /* ---------- melhorias (ela sugere; o prompt vai pronto para colar no Claude) ---------- */
+  let melh = null;
+  const ICONE = { correcao: '🔧', melhoria: '✨', automacao: '🤖' };
+  async function roboMelhorias(abriu) {
+    try { melh = await sys('melhorias_ver', {}); } catch (_) { return; }
+    $('mBadge').textContent = melh.novas ? String(melh.novas) : '';
+    const box = $('melhorias'); if (box.style.display === 'none') return;
+    const r = melh.relatorio;
+    if (abriu && r && !r.visto) { sys('melhorias_marcar', { relatorio: r.id, estado: 'visto' }).catch(() => {}); $('mBadge').textContent = ''; }
+    box.innerHTML = `<div class="cab"><label><input type="checkbox" id="mLig" ${melh.ligado ? 'checked' : ''}> Todo dia às</label><input type="time" id="mHora" value="${esc(melh.hora)}">
+      <label><input type="checkbox" id="mTg" ${melh.telegram ? 'checked' : ''}> Telegram</label><button id="mGerar">${melh.gerando ? 'Analisando…' : 'Analisar agora'}</button></div>` +
+      (!r ? '<div class="sub">Ainda não há relatório. Ele sai no horário acima, ou clique em "Analisar agora".</div>' :
+        `<div class="res">${esc(r.data.split('-').reverse().join('/'))} · ${esc(r.resumo || '')}</div>` +
+        (r.itens.length ? r.itens.map(i => `<div class="it ${i.estado}"><b>${ICONE[i.tipo] || '•'} ${esc(i.titulo)}</b>
+          <small>${i.tipo === 'automacao' && i.pergunta ? `<span class="q">${esc(i.pergunta)}</span><br>` : ''}${esc(i.motivo)}</small>
+          ${i.estado === 'copiado' ? '<span class="ok">✓ Prompt copiado: cole no Claude.</span> <button data-cp="' + i.id + '">Copiar de novo</button>'
+            : i.estado === 'recusado' ? '<span class="sub">Descartada (não sugiro de novo).</span>'
+            : `<button data-cp="${i.id}">${i.tipo === 'automacao' ? 'Sim, copiar prompt' : 'Copiar prompt'}</button> <button data-no="${i.id}">${i.tipo === 'automacao' ? 'Não' : 'Não quero'}</button>`}</div>`).join('')
+          : '<div class="sub">Nada novo para melhorar hoje.</div>'));
+    const marcar = (item, estado) => sys('melhorias_marcar', { relatorio: r.id, item, estado }).then(() => roboMelhorias()).catch(() => {});
+    box.querySelectorAll('[data-cp]').forEach(b => b.onclick = async () => { const it = r.itens.find(x => x.id === b.dataset.cp);
+      try { await sys('copiar_para_area_de_transferencia', { texto: it.prompt }); marcar(it.id, 'copiado'); } catch (e) { b.textContent = '⚠ ' + e.message; } });
+    box.querySelectorAll('[data-no]').forEach(b => b.onclick = () => marcar(b.dataset.no, 'recusado'));
+    const cfgM = () => sys('melhorias_config', { ligado: $('mLig').checked, hora: $('mHora').value, telegram: $('mTg').checked }).catch(() => {});
+    $('mLig').onchange = cfgM; $('mHora').onchange = cfgM; $('mTg').onchange = cfgM;
+    $('mGerar').onclick = async () => { if (melh.gerando) return; $('mGerar').textContent = 'Analisando…';
+      try { await sys('melhorias_gerar', {}); } catch (e) { window.__roboResposta = '⚠ ' + e.message; } roboMelhorias(true); };
+  }
+  window.roboMelhorias = roboMelhorias;
+  setInterval(() => roboMelhorias(), 60000); setTimeout(roboMelhorias, 2000);
+
   window.roboRefreshBig = () => { roboEstado(); vol('ler'); if ($('monitor').style.display !== 'none') roboMonitor(); };
   RoboLive.mudou = () => { try { pollState(); } catch (_) {} };
   RoboLive.depoisFerramenta = () => { roboEstado(); try { loadTasks(); } catch (_) {} };
