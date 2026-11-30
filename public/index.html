@@ -1404,7 +1404,21 @@ async function runAgent(sys){
   for (let step = 0; step < (window.__agentMax || 12); step++){
     if (window.__agentCancel){ window.__agentCancel = false; return 'Parei a tarefa como você pediu.'; }
     if (window.novaPodarContexto) window.novaPodarContexto(contents);   // páginas antigas do navegador viram 1 linha (economiza o limite grátis da IA)
-    const parts = await geminiWithFallback(window.__agentPlan ? sys + window.novaAgentPrompt() : sys, contents, DESK);
+    // limite grátis por minuto (Groq) ou Gemini sobrecarregado no meio de uma tarefa: espera um pouco e continua do mesmo passo
+    let parts, espera = 0;
+    for (let t = 0; ; t++) {
+      try { parts = await geminiWithFallback(window.__agentPlan ? sys + window.novaAgentPrompt() : sys, contents, DESK); break; }
+      catch (e) {
+        const lim = /HTTP 429|limite|rate limit|high demand|overloaded|ocupad|demorou demais|unavailable|503/i.test(e.message || '');
+        if (!lim || t >= 2 || window.__agentCancel || step === 0 && t >= 1) throw e;
+        const m = String(e.message).match(/try again in (\d+(?:\.\d+)?)\s*(m?s)/i);
+        espera = m ? Math.min(45, Math.ceil(+m[1] / (m[2] === 'ms' ? 1000 : 1)) + 2) : (t === 0 ? 20 : 35);
+        addMsg(`⏳ A IA grátis chegou no limite por minuto; continuo a tarefa em ${espera} s (o que já fiz não se perde).`, 'sys');
+        setState('thinking', 'Esperando a IA liberar');
+        await sleep(espera * 1000);
+        if (window.novaGroq && window.novaGroq.state) { const st = window.novaGroq.state, now = Date.now(); st.offUntil = 0; for (const k of Object.keys(st.modelOff || {})) if (st.modelOff[k] - now < 70e3) delete st.modelOff[k]; }
+      }
+    }
     const calls = parts.filter(p => p.functionCall);
     const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
     if (!calls.length) return text;
