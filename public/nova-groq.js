@@ -30,8 +30,11 @@
       if (k === 'type' && typeof v === 'string') o.type = v.toLowerCase();
       else if (k === 'properties' && v && typeof v === 'object') o.properties = Object.fromEntries(Object.entries(v).map(([a, b]) => [a, sc(b)]));
       else if (k === 'nullable' || k === 'format' && v === 'enum') continue;
+      // o Groq recusa a chamada inteira se o valor sair da lista (ex.: formato "pdf"): a lista vira dica na descrição
+      else if (k === 'enum' && Array.isArray(v) && String(x.type || '').toUpperCase() === 'STRING') continue;
       else o[k] = sc(v);
     }
+    if (Array.isArray(x.enum) && String(x.type || '').toUpperCase() === 'STRING') o.description = (x.description ? x.description + ' ' : '') + '(um de: ' + x.enum.join(', ') + ')';
     if (o.type === 'object' && !o.properties) o.properties = {};
     return o;
   }
@@ -42,7 +45,7 @@
   function enxuga(x) {
     if (Array.isArray(x)) return x.map(enxuga);
     if (!x || typeof x !== 'object') return x;
-    const o = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'description' && typeof v === 'string' ? v.slice(0, 60) : enxuga(v);
+    const o = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'description' && typeof v === 'string' ? (v.includes('(um de: ') ? (v.split('(um de: ')[0].slice(0, 40) + ' (um de: ' + v.split('(um de: ')[1]).trim() : v.slice(0, 60)) : enxuga(v);
     return o;
   }
   // instruções enxutas para o Groq: das regras de ferramentas, só as que falam das ferramentas escolhidas para este pedido

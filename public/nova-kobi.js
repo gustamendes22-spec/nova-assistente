@@ -32,7 +32,7 @@
       'NOTAS rápidas (anotar, listar_notas). TEXTOS RÁPIDOS: salvar_texto_rapido e copiar_texto_rapido ("copia meu pix" = copiar_texto_rapido com nome pix; se não existir, peça o texto e salve). ' +
       'Cotação de moedas (cotacao), notícias (noticias), estado do PC (status_pc: "como está meu PC", "por que está lento"), fechar programa travado (fechar_programa), desligar/reiniciar depois (agendar_desligamento, cancelar_desligamento). ' +
       'Modo foco/Pomodoro (modo_foco), água (beber_agua), gerar senha forte (gerar_senha: nunca fale a senha em voz alta, ela já vai para a área de transferência), cara ou coroa, dado e sorteios (sortear). ' +
-      'PESQUISAS NA INTERNET: para qualquer coisa atual (preços, notícias, lojas, horários) use pesquisar_web; para pesquisas grandes ou que viram arquivo ("pesquisa preços e monta uma lista no bloco de notas na área de trabalho") use pesquisa_em_segundo_plano com salvar_arquivo=true. NUNCA diga "estou pesquisando" ou "vou pesquisar" sem chamar uma dessas ferramentas na mesma resposta; nunca diga que salvou um arquivo sem o resultado confirmar. ' +
+      'PESQUISAS NA INTERNET: para qualquer coisa atual (preços, notícias, lojas, horários) use pesquisar_web; para pesquisas grandes ou que viram arquivo ("pesquisa preços e monta uma lista no bloco de notas na área de trabalho") use pesquisa_em_segundo_plano com salvar_arquivo=true (formato pdf se pedir PDF). NUNCA diga "estou pesquisando" ou "vou pesquisar" sem chamar uma dessas ferramentas na mesma resposta; nunca diga que salvou um arquivo sem o resultado confirmar. ' +
       'Você tem um rostinho de robô no topo da tela: use expressao para mostrar emoções quando combinar (feliz, rindo, carinho, descolado, surpreso, bravo, chorando, conseguiu).';
     return s;
   };
@@ -341,13 +341,13 @@
   const fileName = s => String(s || 'pesquisa').normalize('NFC').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'pesquisa';
   function destino(a) {
     const desk = window.NOVA_DESKTOP?.folders?.desktop;
-    const ext = /^(md|csv)$/.test(a.formato) ? a.formato : 'txt';
-    const nome = fileName(a.nome_arquivo || a.tarefa).replace(/\.(txt|md|csv)$/i, '');
+    const ext = /^(md|csv|pdf)$/.test(a.formato) ? a.formato : 'txt';
+    const nome = fileName(a.nome_arquivo || a.tarefa).replace(/\.(txt|md|csv|pdf)$/i, '');
     return desk ? `${desk}\\${nome}.${ext}` : `${nome}.${ext}`;
   }
   async function runJob(job, a) {
     try {
-      const fmt = a.formato === 'csv' ? 'CSV com cabeçalho (separado por ponto e vírgula)' : a.formato === 'md' ? 'Markdown' : 'texto simples bem organizado (sem markdown, use linhas e traços)';
+      const fmt = a.formato === 'csv' ? 'CSV com cabeçalho (separado por ponto e vírgula)' : a.formato === 'md' ? 'Markdown' : a.formato === 'pdf' ? 'Markdown bem organizado para virar um PDF (# títulos, ## seções, - tópicos, tabelas com |)' : 'texto simples bem organizado (sem markdown, use linhas e traços)';
       const prompt = `Data de hoje: ${hojeBR()}. Usuário no Brasil (${cfg.city}). Pesquise na internet AGORA e faça a tarefa abaixo com informações atuais e reais.\n` +
         `Tarefa: ${a.tarefa}\n\nRegras: se envolver preços, liste produto, preço em R$, loja e link quando houver, e avise que preços mudam. Não invente dados; se não achar algo, diga.\n` +
         `Responda EXATAMENTE neste formato:\nRESUMO: (1 ou 2 frases curtas para falar em voz alta, ex.: o menor preço encontrado)\n---\n(o conteúdo completo em ${fmt}${a.salvar_arquivo ? ', pronto para salvar num arquivo' : ''})`;
@@ -357,7 +357,15 @@
       if (m) { resumo = m[1].trim(); corpo = m[2].trim(); }
       if (r.fontes.length && a.formato !== 'csv') corpo += `\n\nFontes: ${r.fontes.join(', ')}\nPesquisado pela ${cfg.name} em ${new Date().toLocaleString('pt-BR')}.`;
       let salvo = null;
-      if (a.salvar_arquivo && DESK) { const w = await sysCall('escrever_arquivo_texto', { caminho: destino(a), conteudo: corpo }); salvo = w.salvo; }
+      if (a.salvar_arquivo && DESK) {
+        if (a.formato === 'pdf') {   // PDF formatado (o mesmo criar_pdf da NOVA); nunca sobrescreve: tenta "nome (2)"…
+          const base = destino(a).replace(/\.pdf$/i, '');
+          for (let i = 1; i < 30 && !salvo; i++) {
+            try { const w = await sysCall('criar_pdf', { caminho: i === 1 ? base + '.pdf' : `${base} (${i}).pdf`, titulo: job.titulo, conteudo: corpo, abrir_depois: false }); salvo = w.pdf_criado || w.salvo || w.caminho || (i === 1 ? base + '.pdf' : `${base} (${i}).pdf`); }
+            catch (e) { if (!/existe/i.test(e.message)) throw e; }
+          }
+        } else { const w = await sysCall('escrever_arquivo_texto', { caminho: destino(a), conteudo: corpo }); salvo = w.salvo; }
+      }
       job.fim = Date.now(); job.ok = true; job.resumo = resumo; job.salvo = salvo;
       try { window.novaOnJobDone && window.novaOnJobDone(job); } catch (_) {}
       addMsg(`🔎 Pesquisa concluída: ${job.titulo}${salvo ? '\n💾 ' + salvo : ''}\n\n${corpo.slice(0, 3000)}${corpo.length > 3000 ? '\n…' : ''}`, 'sys');
@@ -390,7 +398,7 @@
     const u = norm(userText || ''), bt = norm(botText || '');
     if (!CLAIM.test(bt) || !/(pesquis|preco|procur|busca|compar|lista)/.test(u)) return;
     if (JOBS.some(j => Date.now() - j.inicio < 90000)) return;
-    const a = { tarefa: String(userText).trim(), titulo: 'sua pesquisa', nome_arquivo: 'Pesquisa ' + new Date().toLocaleString('pt-BR').replace(/[/:]/g, '-').replace(',', ''), salvar_arquivo: /(txt|arquivo|bloco de notas|area de trabalho|documento|salva)/.test(u), formato: 'txt' };
+    const a = { tarefa: String(userText).trim(), titulo: 'sua pesquisa', nome_arquivo: 'Pesquisa ' + new Date().toLocaleString('pt-BR').replace(/[/:]/g, '-').replace(',', ''), salvar_arquivo: /(txt|pdf|arquivo|bloco de notas|area de trabalho|documento|salva)/.test(u), formato: /pdf/.test(u) ? 'pdf' : 'txt' };
     addMsg('⚠ A IA disse que ia pesquisar mas não começou de verdade. Vou iniciar a pesquisa agora.', 'sys');
     const conf = CONFIRM.pesquisa_em_segundo_plano(a);
     if (conf && !(await askConfirm(conf[0], conf[1]))) return;
@@ -407,7 +415,7 @@
   TOOL_DECLS.push(
     { name: 'pesquisar_web', description: 'Pesquisa rápida na internet (Google) e devolve a resposta: notícias, fatos atuais, um preço, horário, resultado de jogo etc. Para pesquisas grandes (comparar vários preços, montar listas, relatórios, salvar arquivo) use pesquisa_em_segundo_plano.', parameters: O({ pergunta: { type: 'STRING' } }, ['pergunta']) },
     { name: 'pesquisa_em_segundo_plano', description: 'Faz uma pesquisa demorada na internet sem travar a conversa (ex.: pesquisar preços em várias lojas e montar uma lista, comparar produtos, levantar informações) e, se pedido, salva o resultado num arquivo na Área de Trabalho. Quando terminar, a NOVA avisa o usuário falando.',
-      parameters: O({ tarefa: { type: 'STRING', description: 'O que pesquisar e como organizar, bem detalhado' }, titulo: { type: 'STRING', description: 'Título curto, ex.: "preços de notebook"' }, salvar_arquivo: { type: 'BOOLEAN' }, nome_arquivo: { type: 'STRING', description: 'Nome do arquivo sem pasta, ex.: "Preços notebook"' }, formato: { type: 'STRING', enum: ['txt', 'md', 'csv'] } }, ['tarefa']) },
+      parameters: O({ tarefa: { type: 'STRING', description: 'O que pesquisar e como organizar, bem detalhado' }, titulo: { type: 'STRING', description: 'Título curto, ex.: "preços de notebook"' }, salvar_arquivo: { type: 'BOOLEAN' }, nome_arquivo: { type: 'STRING', description: 'Nome do arquivo sem pasta, ex.: "Preços notebook"' }, formato: { type: 'STRING', enum: ['txt', 'md', 'csv', 'pdf'], description: 'pdf quando ele pedir PDF/documento' } }, ['tarefa']) },
     { name: 'pesquisas_status', description: 'Mostra o andamento das pesquisas em segundo plano.', parameters: O({}) },
   );
   Object.assign(ACTION_LABEL, { pesquisar_web: 'Pesquisando na internet', pesquisa_em_segundo_plano: 'Iniciando pesquisa', pesquisas_status: 'Vendo pesquisas' });
