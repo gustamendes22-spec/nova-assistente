@@ -232,7 +232,32 @@
 
   /* ---------- configurar ---------- */
   function pintarChaves() { [['groq', 'stGroq'], ['gemini', 'stGemini']].forEach(([p, id]) => { const ok = temChave(p); $(id).textContent = ok ? '· salva ✓' : '· não salva'; $(id).className = ok ? 'ok' : 'nao'; }); }
-  $('engrenagem').addEventListener('click', () => { $('cNome').value = cfg.nome; $('cCidade').value = cfg.cidade; $('cCasa').value = cfg.casa; $('cTrab').value = cfg.trabalho; $('cGps').value = cfg.gps; pintarChaves(); $('cfg').classList.add('on'); try { $('versao').textContent = 'NOVA Carro ' + (N ? N.versao() : 'teste'); } catch (_) {} });
+  /* ---------- voz ---------- */
+  function pintarVozes() {
+    if (!N || !N.vozes) return;
+    let l = []; try { l = JSON.parse(N.vozes()); } catch (_) {}
+    const sel = $('cVoz'); sel.innerHTML = '';
+    let on = 0, off = 0;
+    l.forEach(v => { const o = document.createElement('option'); o.value = v.nome;
+      // os nomes do Google são códigos (pt-br-x-afs-network): mostra um nome simples, guardando o código
+      const cod = (v.nome.match(/-x-([a-z]+)/) || [])[1];
+      o.textContent = v.online ? `Voz ${++on} · online, natural${cod ? ' (' + cod + ')' : ''}` : `Voz ${++off} · no aparelho${cod ? ' (' + cod + ')' : ''}`;
+      if (v.atual) o.selected = true; sel.appendChild(o); });
+    if (!l.length) { const o = document.createElement('option'); o.textContent = 'Padrão do aparelho'; o.value = ''; sel.appendChild(o);
+      $('vozDica').textContent = 'Não achei vozes em português do Google. Instale "Serviços de fala do Google" na Play Store e abra o app de novo.'; }
+    let a = { tom: 1, velocidade: 1.05 }; try { a = JSON.parse(N.ajustes()); } catch (_) {}
+    $('cTom').value = a.tom; $('cVel').value = a.velocidade; $('vTom').textContent = (+a.tom).toFixed(2); $('vVel').textContent = (+a.velocidade).toFixed(2);
+  }
+  const salvarVoz = () => { $('vTom').textContent = (+$('cTom').value).toFixed(2); $('vVel').textContent = (+$('cVel').value).toFixed(2);
+    if (N && N.ajustarVoz) N.ajustarVoz($('cVoz').value, +$('cTom').value, +$('cVel').value); };
+  const amostra = () => { salvarVoz(); setTimeout(() => N && N.falar(`Oi, ${cfg.nome}. Essa é a minha voz agora.`), 250); };
+  $('cVoz').addEventListener('change', amostra);
+  $('cTom').addEventListener('change', amostra); $('cVel').addEventListener('change', amostra);
+  $('cTom').addEventListener('input', () => { $('vTom').textContent = (+$('cTom').value).toFixed(2); });
+  $('cVel').addEventListener('input', () => { $('vVel').textContent = (+$('cVel').value).toFixed(2); });
+  $('vozOuvir').addEventListener('click', amostra);
+
+  $('engrenagem').addEventListener('click', () => { pintarVozes(); $('cNome').value = cfg.nome; $('cCidade').value = cfg.cidade; $('cCasa').value = cfg.casa; $('cTrab').value = cfg.trabalho; $('cGps').value = cfg.gps; pintarChaves(); $('cfg').classList.add('on'); try { $('versao').textContent = 'NOVA Carro ' + (N ? N.versao() : 'teste'); } catch (_) {} });
   document.querySelectorAll('[data-salvar]').forEach(b => b.addEventListener('click', () => {
     const p = b.dataset.salvar, inp = p === 'groq' ? $('kGroq') : $('kGemini'), v = inp.value.trim();
     inp.value = '';   // a chave sai da tela na hora

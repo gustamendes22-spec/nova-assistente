@@ -20,7 +20,8 @@
   #engrenagem { position: fixed; right: 2vw; top: 2vh; width: 9vh; height: 9vh; border-radius: 50%; border: 1px solid #6b4f1d; background: #120d06; color: var(--ouro); font-size: 4.4vh; display: flex; align-items: center; justify-content: center; }
   #continuo { position: fixed; right: 2vw; bottom: 2vh; padding: 1.6vh 2.4vh; border-radius: 4vh; border: 1px solid #6b4f1d; background: #120d06; color: var(--ouro); font-size: 2.6vh; }
   #continuo.on { background: var(--ouro); color: #1a1205; font-weight: 700; }
-  #cfg { position: fixed; inset: 0; background: rgba(5,4,3,.97); display: none; overflow: auto; padding: 4vh 6vw; z-index: 5; }
+  #cfg { position: fixed; inset: 0; background: rgba(5,4,3,.97); display: none; overflow: auto; padding: 4vh 6vw; z-index: 10; }
+  input[type=range] { accent-color: var(--ouro); }
   #cfg.on { display: block; }
   #cfg h2 { margin: 0 0 2vh; color: var(--ouro); letter-spacing: .2em; font-size: 4vh; }
   #cfg label { display: block; margin: 2.4vh 0 .8vh; font-size: 2.8vh; color: #e8c98a; }
@@ -56,6 +57,11 @@
   <div class="linha"><input id="kGemini" type="password" placeholder="AIza..." autocomplete="off"><button data-salvar="gemini">Salvar</button><button data-apagar="gemini">Apagar</button></div>
   <label>Seu nome</label><input id="cNome" type="text">
   <label>Cidade (para o clima)</label><input id="cCidade" type="text">
+  <label>Voz da NOVA</label>
+  <div class="linha"><select id="cVoz" style="flex:1;font-size:3vh;padding:1.4vh;background:#120d06;color:#fff3d6;border:1px solid #6b4f1d;border-radius:1vh"></select><button id="vozOuvir">Ouvir</button></div>
+  <div class="linha" style="margin-top:1.4vh"><span style="font-size:2.6vh;width:16vw">Tom</span><input id="cTom" type="range" min="0.7" max="1.4" step="0.05" style="flex:1"><span id="vTom" style="width:8vw;font-size:2.6vh"></span></div>
+  <div class="linha"><span style="font-size:2.6vh;width:16vw">Velocidade</span><input id="cVel" type="range" min="0.8" max="1.5" step="0.05" style="flex:1"><span id="vVel" style="width:8vw;font-size:2.6vh"></span></div>
+  <div class="dica" id="vozDica">As vozes "online" são as mais naturais (precisam de internet; sem sinal, ela usa a do aparelho).</div>
   <label>GPS preferido</label><select id="cGps" style="font-size:3vh;padding:1.4vh;background:#120d06;color:#fff3d6;border:1px solid #6b4f1d;border-radius:1vh"><option value="waze">Waze</option><option value="maps">Google Maps</option></select>
   <label>Endereço de casa ("me leva para casa")</label><input id="cCasa" type="text">
   <label>Endereço do trabalho ("me leva para o trabalho")</label><input id="cTrab" type="text">

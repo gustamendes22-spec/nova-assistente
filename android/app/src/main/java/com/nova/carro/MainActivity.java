@@ -21,6 +21,8 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
+import android.content.SharedPreferences;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -76,17 +78,20 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Ponte(), "NovaNative");
         web.loadUrl("file:///android_asset/www/index.html");
 
-        tts = new TextToSpeech(this, st -> {
+        // usa o motor de voz do Google quando existe (tem as vozes pt-BR mais naturais); senão, o padrão do aparelho
+        TextToSpeech.OnInitListener ini = st -> {
             if (st != TextToSpeech.SUCCESS) return;
             int r = tts.setLanguage(new Locale("pt", "BR"));
             ttsPronto = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+            aplicarVoz();
             tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override public void onStart(String id) { js("__novaFala", "inicio", null); }
                 @Override public void onDone(String id) { js("__novaFala", "fim", null); }
                 @Override public void onError(String id) { js("__novaFala", "erro", null); }
             });
-        });
+        };
+        tts = instaladoPkg("com.google.android.tts") ? new TextToSpeech(this, ini, "com.google.android.tts") : new TextToSpeech(this, ini);
 
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
@@ -228,6 +233,27 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void ouvir() { runOnUiThread(MainActivity.this::ouvirAgora); }
         @JavascriptInterface public void pararOuvir() { runOnUiThread(() -> { if (rec != null) rec.stopListening(); }); }
         @JavascriptInterface public void calar() { if (tts != null) tts.stop(); }
+
+        /* ---------- escolha da voz ---------- */
+        @JavascriptInterface public String vozes() {
+            JSONArray out = new JSONArray();
+            if (!ttsPronto) return out.toString();
+            String atual = tts.getVoice() == null ? "" : tts.getVoice().getName();
+            try { for (Voice v : vozesPt()) { JSONObject o = new JSONObject();
+                o.put("nome", v.getName()); o.put("online", v.isNetworkConnectionRequired()); o.put("qualidade", v.getQuality()); o.put("atual", v.getName().equals(atual)); out.put(o); } } catch (Exception ignored) {}
+            return out.toString();
+        }
+        @JavascriptInterface public String motor() { return tts == null ? "" : String.valueOf(tts.getDefaultEngine()) + (instalado("com.google.android.tts") ? " (Google instalado)" : " (sem o motor do Google)"); }
+        @JavascriptInterface public void ajustarVoz(String nome, float tom, float velocidade) {
+            SharedPreferences.Editor e = prefsVoz().edit();
+            if (nome != null && !nome.isEmpty()) e.putString("nome", nome);
+            e.putFloat("tom", Math.max(0.6f, Math.min(1.6f, tom))); e.putFloat("velocidade", Math.max(0.6f, Math.min(1.8f, velocidade))); e.apply();
+            runOnUiThread(MainActivity.this::aplicarVoz);
+        }
+        @JavascriptInterface public String ajustes() {
+            SharedPreferences p = prefsVoz();
+            return "{\"tom\":" + p.getFloat("tom", 1.0f) + ",\"velocidade\":" + p.getFloat("velocidade", 1.05f) + "}";
+        }
         @JavascriptInterface public void falar(String t) {
             if (!ttsPronto || t == null) { js("__novaFala", "erro", null); return; }
             Bundle p = new Bundle();
@@ -263,6 +289,32 @@ public class MainActivity extends Activity {
             }).start();
         }
     }
+
+    private SharedPreferences prefsVoz() { return getSharedPreferences("voz", MODE_PRIVATE); }
+
+    private ArrayList<Voice> vozesPt() {
+        ArrayList<Voice> l = new ArrayList<>();
+        try { for (Voice v : tts.getVoices()) { Locale lo = v.getLocale(); if (lo != null && "pt".equals(lo.getLanguage()) && "BR".equalsIgnoreCase(lo.getCountry())) l.add(v); } } catch (Exception ignored) {}
+        // melhores primeiro: online (mais natural) e de maior qualidade
+        l.sort((a, b) -> { int ra = a.isNetworkConnectionRequired() ? 1 : 0, rb = b.isNetworkConnectionRequired() ? 1 : 0;
+            if (ra != rb) return rb - ra; if (a.getQuality() != b.getQuality()) return b.getQuality() - a.getQuality(); return a.getName().compareTo(b.getName()); });
+        return l;
+    }
+
+    private void aplicarVoz() {
+        if (!ttsPronto) return;
+        SharedPreferences p = prefsVoz();
+        String nome = p.getString("nome", null);
+        ArrayList<Voice> l = vozesPt();
+        Voice escolhida = null;
+        for (Voice v : l) if (v.getName().equals(nome)) escolhida = v;
+        if (escolhida == null && !l.isEmpty()) escolhida = l.get(0);
+        if (escolhida != null) tts.setVoice(escolhida);
+        tts.setPitch(p.getFloat("tom", 1.0f));
+        tts.setSpeechRate(p.getFloat("velocidade", 1.05f));
+    }
+
+    private boolean instaladoPkg(String pkg) { return instalado(pkg); }
 
     private boolean instalado(String pkg) {
         try { getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Exception e) { return false; }
