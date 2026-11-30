@@ -64,7 +64,7 @@ async function conferir() {
   const vistos = new Set(z.vistos || []);
   const novos = linhas.filter(l => !vistos.has(l.aviso) && !resolvido(l.situacao));
   for (const l of linhas) vistos.add(l.aviso);
-  z.vistos = [...vistos].slice(-200);
+  z.vistos = [...vistos].slice(-2000);
   z.ultimaVez = new Date().toISOString(); z.erro = null; z.falhas = 0;
   const textos = novos.map(alertar);
   if (novos.length) z.ultimoAviso = new Date().toISOString();
@@ -108,7 +108,7 @@ async function zona_azul_estacionei({ placa, horas } = {}) {
     throw e;
   }
   const abertos = linhas.filter(l => !resolvido(l.situacao));
-  z.vistos = [...new Set([...(z.vistos || []), ...linhas.map(l => l.aviso)])].slice(-200);
+  z.vistos = [...new Set([...(z.vistos || []), ...linhas.map(l => l.aviso)])].slice(-2000);
   Object.assign(z, { ativo: true, inicio: new Date().toISOString(), ate: new Date(Date.now() + h * 3600e3).toISOString(), ultimoCiclo: Date.now(), ultimaVez: new Date().toISOString(), erro: null, falhas: 0, avisouLogin: false });
   save();
   return { ligado: true, placa: z.placa, confere_a_cada_min: INTERVALO_MIN, ate: hhmm(new Date(z.ate)), telegram: !!(cfg().telegram && cfg().telegram.chatId),

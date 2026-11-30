@@ -60,10 +60,17 @@
 
   /* ---------------- zona azul (eFácil São Roque) ---------------- */
   for (const n of ['zona_azul_estacionei', 'zona_azul_sai', 'zona_azul_status', 'zona_azul_conferir_agora', 'zona_azul_entrar']) LOCAL_TOOLS[n] = a => sysCall(n, a || {});
+  // a IA já desligou a vigia quando ele disse "pode ativar": só desliga se a última fala dele for mesmo de sair/desligar
+  const SAIR = /\b(sai|saindo|tirei|peguei o carro|deslig\w*|desativ\w*|para\w*|cancela\w*|chega|nao precisa)\b/;
+  LOCAL_TOOLS.zona_azul_sai = a => {
+    const u = String(window.__ultimoTextoUsuario || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (!(window.Live && Live.on) && u && !SAIR.test(u)) return Promise.resolve({ desligado: false, recusado: true, instrucao: 'NÃO desliguei: ele não pediu para sair/desligar. Se ele pediu para ATIVAR/ligar, chame zona_azul_estacionei.' });
+    return sysCall('zona_azul_sai', a || {});
+  };
   TOOL_DECLS.push(
     { name: 'zona_azul_estacionei', description: 'Zona azul: "estacionei", "parei o carro", "vigia a zona azul". Liga a vigia do portal eFácil: confere a placa a cada 2 min e avisa alto (voz, tela, Telegram) se o fiscal registrar aviso de estacionamento.',
       parameters: { type: 'OBJECT', properties: { placa: { type: 'STRING', description: 'Placa (só se ele disser outra; a última fica guardada)' }, horas: { type: 'NUMBER', description: 'Por quantas horas vigiar (padrão 4)' } } } },
-    { name: 'zona_azul_sai', description: 'Zona azul: "saí da vaga", "tirei o carro", "pode parar a zona azul". Desliga a vigia.', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'zona_azul_sai', description: 'Zona azul: DESLIGA a vigia. Só quando ele disser que saiu/tirou o carro ou pedir para parar/desligar. Para ligar/ativar use zona_azul_estacionei.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'zona_azul_status', description: 'Zona azul: só se a vigia está ligada e até quando. Para saber se TEM aviso/multa, use zona_azul_conferir_agora.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'zona_azul_conferir_agora', description: 'Zona azul: confere agora no portal se tem aviso/multa na placa.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'zona_azul_entrar', description: 'Zona azul: abre o portal do eFácil numa janela para ele fazer o login (a NOVA não vê a senha).', parameters: { type: 'OBJECT', properties: {} } });
@@ -159,11 +166,22 @@
           (r.telegram ? ' Se aparecer aviso, também mando no Telegram.' : ' Se quiser o aviso no celular, ligue o Telegram nas configurações.') + ' Quando sair, diga "saí".');
       } catch (e) { return falar('Não consegui ligar a vigia da zona azul: ' + e.message); }
     }
+    let ctxZona = 0;
+    async function status(raw) {
+      addMsg(raw, 'user');
+      try { const r = await sysCall('zona_azul_status', {}); ctxZona = Date.now();
+        return falar(r.ligado ? `Sim, estou vigiando a zona azul da placa ${r.placa} até ${r.ate}${r.ultima_conferida ? ', última conferida às ' + r.ultima_conferida : ''}.${r.erro ? ' Último problema: ' + r.erro : ''}` : `Não, a vigia da zona azul está desligada${r.placa ? ' (última placa: ' + r.placa + ')' : ''}. Diga "estacionei" para ligar.`); }
+      catch (e) { return falar('Não consegui ver a vigia: ' + e.message); }
+    }
     processInput = async function (raw, ...rest) {
       const t = n(raw), m = String(raw || '').match(PLACA);
+      window.__ultimoTextoUsuario = String(raw || '');
+      if (/zona azul/.test(t)) ctxZona = Date.now();
       if (!window.NovaLocked && !(window.Live && Live.on) && t.length < 80) {
         if (esperandoPlaca && Date.now() - esperandoPlaca < 5 * 60000 && m && t.replace(PLACA, '').replace(/\b(placa|e|a|eh|é)\b/g, '').trim().length < 12) return ligar(raw, m[1] + '-' + m[2]);
         if (/^(estacionei|parei o carro|deixei o carro|vigia (a )?zona azul|liga (a )?zona azul)\b/.test(t)) return ligar(raw, m ? m[1] + '-' + m[2] : '');
+        if (/zona azul/.test(t) && /\b(ligad[ao]|ativ[ao]|ativad[ao]|vigiando|monitorando|verificando|olhando|ate quando)\b/.test(t) && !/^(liga|ativa|pode)/.test(t)) return status(raw);
+        if (ctxZona && Date.now() - ctxZona < 3 * 60000 && /^(sim[, ]*)?(pode )?(ativar|ativa|ative|liga|ligar|ligue)( (a|essa) (vigia|zona azul))?( por favor)?$/.test(t)) return ligar(raw, '');
         // qualquer pergunta sobre aviso/multa (ou "tem alguma zona azul?") confere o portal; "está ligada?"/"até quando?" fica com a IA
         if (/zona azul/.test(t) && /\b(tem|ha|algum|alguma|confere|conferir|verifica|verificar|olha|apareceu|caiu|levei|tomei|chegou)\b/.test(t) && !/\b(ligad[ao]|ativ[ao]|ate quando|vigiando|monitorando)\b/.test(t)) {
           addMsg(raw, 'user');
@@ -175,6 +193,9 @@
               : ab.length ? `Atenção: ${ab.length === 1 ? 'tem 1 aviso em aberto' : 'tem ' + ab.length + ' avisos em aberto'} na placa ${r.placa}: ${ab.map(um).join('; ')}.`
               : `Conferi o portal: nenhum aviso em aberto na placa ${r.placa}. O mais recente é o ${um(av[0])}.`);
           } catch (e) { return falar('Não consegui conferir o portal: ' + e.message); }
+        }
+        if (ctxZona && Date.now() - ctxZona < 3 * 60000 && /^(sim[, ]*)?(pode )?(desligar|desliga|desligue|parar|para|desativar|desativa)( (a|essa) (vigia|zona azul))?( por favor)?$/.test(t)) {
+          addMsg(raw, 'user'); try { const r = await sysCall('zona_azul_sai', {}); return falar(r.estava_ligado ? 'Certo, parei de vigiar a zona azul.' : 'A vigia da zona azul já estava desligada.'); } catch (e) { return falar('Não consegui desligar: ' + e.message); }
         }
         if (/^(sai( da vaga| do estacionamento| da zona azul)?|tirei o carro( da vaga)?|peguei o carro|desliga (a )?zona azul|para (a )?zona azul|pode parar (a )?zona azul)$/.test(t)) {
           addMsg(raw, 'user'); esperandoPlaca = 0;
