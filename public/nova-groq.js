@@ -54,7 +54,8 @@
     for (const l of linhas) {
       if (l.length < 400) { out.push(l); continue; }
       const frases = l.split(/(?<=[.;])\s+(?=[A-ZÁÉÍÓÚ"“(])/);
-      const keep = frases.filter(f => { const ts = f.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g); return ts ? ts.some(t => nomes.has(t)) : f.length < 160; });
+      const keep = frases.filter(f => { if (/^Pastas do usu/.test(f)) return true;   // os caminhos reais (sem isso a IA inventa C:\\Users\\<nome>)
+        const ts = f.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g); return ts ? ts.some(t => nomes.has(t)) : f.length < 160; });
       if (keep.length) out.push(keep.join(' '));
     }
     let r = out.join('\n');

@@ -85,7 +85,25 @@ function resolvePath(input) {
     if (ALIASES[first]) p = path.join(kf[ALIASES[first]], ...parts.slice(1));
     else p = path.join(HOME, p);
   }
-  return path.resolve(p);
+  return corrigeUsuario(path.resolve(p));
+}
+// A IA às vezes inventa a pasta do usuário ("C:\\Users\\Gustavo\\Desktop" quando a real é "C:\\Users\\DELL\\…", ou a
+// Área de Trabalho fica no OneDrive). Se a pasta de usuário citada não existe, troca pela real; "Desktop/Documentos…"
+// que não existem dentro dela viram as pastas conhecidas de verdade.
+function corrigeUsuario(p, o = {}) {
+  if (!(o.win ?? IS_WIN)) return p;
+  const W = path.win32, existe = o.existe || (x => fs.existsSync(x)), home = W.resolve(o.home || HOME), kf = o.kf || knownFolders();
+  const igual = (a, b) => a.toLowerCase() === b.toLowerCase();
+  const m = p.match(/^([A-Za-z]:\\Users\\)([^\\]+)(?:\\(.*))?$/i);
+  if (!m) return p;
+  const usuarioCitado = W.join(m[1], m[2]);
+  if (!igual(usuarioCitado, home) && !/^(public|default|all users)$/i.test(m[2]) && !existe(usuarioCitado)) p = m[3] ? W.join(home, m[3]) : home;
+  const rel = W.relative(home, p);
+  if (rel && !rel.startsWith('..') && !W.isAbsolute(rel)) {
+    const partes = rel.split('\\'), al = ALIASES[norm(partes[0])];
+    if (al && al !== 'home' && !existe(W.join(home, partes[0]))) p = W.join(kf[al], ...partes.slice(1));
+  }
+  return p;
 }
 // Caminho real (segue links simbólicos e junctions). Para algo que ainda não existe, resolve o
 // ancestral mais próximo que existe e completa o resto — assim um link dentro de uma pasta liberada
@@ -684,5 +702,5 @@ async function runTool(name, args) {
   return fn(args || {});
 }
 
-module.exports = { realOf, runTool, loadConfig, saveConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
+module.exports = { _corrigeUsuario: corrigeUsuario, realOf, runTool, loadConfig, saveConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
   setHooks, pushEvent, startScheduler, mdToHtml, parseWingetTable };

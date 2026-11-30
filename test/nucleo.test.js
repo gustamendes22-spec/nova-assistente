@@ -744,3 +744,15 @@ test('aviso de dentro da NOVA (zona azul/lembrete) com a NOVA na frente fica só
   assert.equal((await ex.TOOLS.hud_popup({ id: 'za-3', tipo: 'lembrete', texto: 'x', destino: 'nova' })).destino, 'nova');
   await ex.TOOLS.ui_hud({ destino: 'nova' }); await ex.TOOLS.ui_hud({});
 });
+
+test('caminho com usuário inventado pela IA vira a pasta real (inclusive Área de Trabalho no OneDrive)', () => {
+  const kf = { desktop: 'C:\\Users\\DELL\\OneDrive\\Área de Trabalho', documentos: 'C:\\Users\\DELL\\Documents' };
+  const ex = new Set(['C:\\Users\\DELL', 'C:\\Users\\DELL\\Documents']);
+  const o = { win: true, home: 'C:\\Users\\DELL', kf, existe: x => ex.has(x) };
+  const c = tools._corrigeUsuario;
+  assert.equal(c('C:\\Users\\Gustavo\\Desktop\\Reparo de placa', o), 'C:\\Users\\DELL\\OneDrive\\Área de Trabalho\\Reparo de placa');
+  assert.equal(c('C:\\Users\\gustavo\\Documentos\\y', o), 'C:\\Users\\DELL\\Documents\\y');
+  assert.equal(c('C:\\Users\\DELL\\Documents\\x', o), 'C:\\Users\\DELL\\Documents\\x');
+  assert.equal(c('C:\\Users\\Public\\a', o), 'C:\\Users\\Public\\a');
+  assert.equal(c('D:\\x', o), 'D:\\x');
+});
