@@ -590,13 +590,16 @@ function renderLista(it) {
   listaAtual.timer = setTimeout(function t() { if (sobre(ultimo.x, ultimo.y)) { listaAtual.timer = setTimeout(t, 5000); return; } listaFechar(); }, ms);
 }
 function renderLembrete(it) {
+  if (it.id && document.querySelector(`.lembrete[data-id="${CSS.escape(it.id)}"]:not(.sai)`)) return;
   const el = document.createElement('div'); el.className = 'card lembrete';
   el.innerHTML = `${corners}<div class="lbl">⏰ LEMBRETE · ${esc(it.quando || '')}</div><div class="lt">${esc(it.texto)}</div>
-    <div class="lb"><span data-a="ok">Ok, entendi</span><span data-a="adiar">Lembrar em 10 min</span></div>`;
+    <div class="lb"><span data-a="ok">Ok, entendi</span>${(it.acoes || []).map((a, i) => `<span data-a="x${i}">${esc(a.rotulo)}</span>`).join('')}${it.semAdiar ? '' : '<span data-a="adiar">Lembrar em 10 min</span>'}</div>`;
+  if (it.id) el.dataset.id = it.id;
   document.body.appendChild(el);
   const fecha = () => { el.classList.add('sai'); setTimeout(() => { el.remove(); recheca(); }, 240); };
   el.querySelector('[data-a=ok]').addEventListener('click', fecha);
-  el.querySelector('[data-a=adiar]').addEventListener('click', () => { call('criar_lembrete', { texto: it.texto, em_minutos: 10 }).catch(() => {}); fecha(); });
+  (it.acoes || []).forEach((a, i) => el.querySelector(`[data-a=x${i}]`).addEventListener('click', () => { call('ui_comando', { cmd: a.cmd, dados: a.dados }).catch(() => {}); fecha(); }));
+  const ad = el.querySelector('[data-a=adiar]'); if (ad) ad.addEventListener('click', () => { call('criar_lembrete', { texto: it.texto, em_minutos: 10 }).catch(() => {}); fecha(); });
   setTimeout(() => { if (el.isConnected && !sobre(ultimo.x, ultimo.y)) fecha(); }, 30 * 60000);
 }
 let H3 = null;

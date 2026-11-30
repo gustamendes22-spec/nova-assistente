@@ -290,6 +290,8 @@ async function hud_popup(p) {
   if (ant && Date.now() - ant.t < 10 * 60e3) { destino = ant.destino; dono = ant.dono; }   // atualização de um painel já aberto: mesmo lugar
   else {
     destino = it.destino === 'nova' ? 'nova' : 'tela';
+    // aviso que vem de dentro da NOVA (zona azul, vigias, lembretes) com a NOVA na frente → fica só dentro dela
+    if (!it.destino && hooks.foreground && hooks.foreground() === 'nova') destino = 'nova';
     if (destino === 'tela' && !GLOBAL.test(it.tipo || '') && it.global !== true && hooks.foreground) dono = hooks.foreground() || null;
   }
   if (!/fechar$/.test(it.tipo || '')) destinos.set(ref, { destino, dono, t: Date.now() });

@@ -734,3 +734,13 @@ test('zona azul: não vigia a placa errada se o portal mostrar a tabela de outra
   assert.equal(r.avisos_no_historico, 1); assert.equal(r.avisos_em_aberto_agora.length, 0);
   await za.TOOLS.zona_azul_sai(); delete cfg.zonaAzul;
 });
+
+test('aviso de dentro da NOVA (zona azul/lembrete) com a NOVA na frente fica só na NOVA', async () => {
+  const ex = require('../src/extras');
+  let fg = 'nova'; ex.setHooks({ foreground: () => fg, hudShow: () => {} });
+  assert.equal((await ex.TOOLS.hud_popup({ id: 'za-1', tipo: 'lembrete', texto: 'x' })).destino, 'nova');
+  fg = 12345;
+  assert.equal((await ex.TOOLS.hud_popup({ id: 'za-2', tipo: 'lembrete', texto: 'x' })).destino, 'tela');
+  assert.equal((await ex.TOOLS.hud_popup({ id: 'za-3', tipo: 'lembrete', texto: 'x', destino: 'nova' })).destino, 'nova');
+  await ex.TOOLS.ui_hud({ destino: 'nova' }); await ex.TOOLS.ui_hud({});
+});

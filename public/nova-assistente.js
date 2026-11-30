@@ -67,6 +67,7 @@
     { name: 'zona_azul_status', description: 'Zona azul: só se a vigia está ligada e até quando. Para saber se TEM aviso/multa, use zona_azul_conferir_agora.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'zona_azul_conferir_agora', description: 'Zona azul: confere agora no portal se tem aviso/multa na placa.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'zona_azul_entrar', description: 'Zona azul: abre o portal do eFácil numa janela para ele fazer o login (a NOVA não vê a senha).', parameters: { type: 'OBJECT', properties: {} } });
+  (window.__novaCmdHandlers ||= {}).zona_azul_portal = () => sysCall('zona_azul_entrar', {}).catch(e => addMsg('⚠ ' + e.message, 'sys'));
   Object.assign(ACTION_LABEL, { zona_azul_estacionei: 'Ligando a zona azul', zona_azul_sai: 'Desligando a zona azul', zona_azul_status: 'Vendo a zona azul', zona_azul_conferir_agora: 'Conferindo o portal', zona_azul_entrar: 'Abrindo o portal' });
 
   const H = (window.__novaCmdHandlers ||= {});
