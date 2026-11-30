@@ -1,10 +1,6 @@
 // Processo principal da NOVA: fica na bandeja do Windows, liga o servidor local
 // e abre a interface no Edge (ou Chrome) em modo aplicativo.
 const { app, Tray, Menu, nativeImage, shell, dialog, globalShortcut, BrowserWindow, Notification } = require('electron');
-// O portal da zona azul (eFácil) só funciona em http, como no Chrome do usuário. O Chromium do Electron tenta
-// https primeiro ("HTTPS Upgrades") e, como o certificado do site não é válido, falha em vez de voltar para o http.
-// Desligar só essa troca automática: certificados inválidos continuam sendo recusados como sempre.
-app.commandLine.appendSwitch('disable-features', 'HttpsUpgrades');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
