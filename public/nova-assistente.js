@@ -64,7 +64,7 @@
     { name: 'zona_azul_estacionei', description: 'Zona azul: "estacionei", "parei o carro", "vigia a zona azul". Liga a vigia do portal eFácil: confere a placa a cada 2 min e avisa alto (voz, tela, Telegram) se o fiscal registrar aviso de estacionamento.',
       parameters: { type: 'OBJECT', properties: { placa: { type: 'STRING', description: 'Placa (só se ele disser outra; a última fica guardada)' }, horas: { type: 'NUMBER', description: 'Por quantas horas vigiar (padrão 4)' } } } },
     { name: 'zona_azul_sai', description: 'Zona azul: "saí da vaga", "tirei o carro", "pode parar a zona azul". Desliga a vigia.', parameters: { type: 'OBJECT', properties: {} } },
-    { name: 'zona_azul_status', description: 'Zona azul: está vigiando? até quando? última conferida.', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'zona_azul_status', description: 'Zona azul: só se a vigia está ligada e até quando. Para saber se TEM aviso/multa, use zona_azul_conferir_agora.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'zona_azul_conferir_agora', description: 'Zona azul: confere agora no portal se tem aviso/multa na placa.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'zona_azul_entrar', description: 'Zona azul: abre o portal do eFácil numa janela para ele fazer o login (a NOVA não vê a senha).', parameters: { type: 'OBJECT', properties: {} } });
   Object.assign(ACTION_LABEL, { zona_azul_estacionei: 'Ligando a zona azul', zona_azul_sai: 'Desligando a zona azul', zona_azul_status: 'Vendo a zona azul', zona_azul_conferir_agora: 'Conferindo o portal', zona_azul_entrar: 'Abrindo o portal' });
@@ -163,7 +163,8 @@
       if (!window.NovaLocked && !(window.Live && Live.on) && t.length < 80) {
         if (esperandoPlaca && Date.now() - esperandoPlaca < 5 * 60000 && m && t.replace(PLACA, '').replace(/\b(placa|e|a|eh|é)\b/g, '').trim().length < 12) return ligar(raw, m[1] + '-' + m[2]);
         if (/^(estacionei|parei o carro|deixei o carro|vigia (a )?zona azul|liga (a )?zona azul)\b/.test(t)) return ligar(raw, m ? m[1] + '-' + m[2] : '');
-        if (/zona azul/.test(t) && /\b(tem|ha|algum|alguma|confere|conferir|verifica|ver|olha)\b/.test(t) && /\b(aviso|avisos|multa|multas|irregularidade|confere|conferir|verifica|olha)\b/.test(t)) {
+        // qualquer pergunta sobre aviso/multa (ou "tem alguma zona azul?") confere o portal; "está ligada?"/"até quando?" fica com a IA
+        if (/zona azul/.test(t) && /\b(tem|ha|algum|alguma|confere|conferir|verifica|verificar|olha|apareceu|caiu|levei|tomei|chegou)\b/.test(t) && !/\b(ligad[ao]|ativ[ao]|ate quando|vigiando|monitorando)\b/.test(t)) {
           addMsg(raw, 'user');
           try {
             const r = await sysCall('zona_azul_conferir_agora', {});
@@ -191,7 +192,7 @@
       let s = _b.apply(this, a);
       s += ' LINHA DO TEMPO: "o que eu estava fazendo às X", "qual site/arquivo sobre Y eu abri", "quando mexi em Z" → linha_do_tempo (para o resumo geral do dia, atividade_resumo).' +
         ' VIGIAS: "me avisa quando chegar e-mail de…", "fica de olho no preço…", "avisa quando aparecer/sumir…" → vigia_criar (site precisa do endereço; se ele não deu, pergunte). Depois de criar vigia de preço, diga o preço que encontrou para ele confirmar. Listar/pausar/apagar: vigias_listar, vigia_pausar, vigia_apagar.' +
-        ' ZONA AZUL (eFácil São Roque): "estacionei"/"parei o carro" → zona_azul_estacionei; "saí"/"tirei o carro" → zona_azul_sai; "tem aviso na zona azul?" → zona_azul_conferir_agora. Se precisar de login, ele mesmo entra na janela que a NOVA abre (nunca peça a senha). A NOVA só avisa; não paga nem regulariza.' +
+        ' ZONA AZUL (eFácil São Roque): "estacionei"/"parei o carro" → zona_azul_estacionei; "saí"/"tirei o carro" → zona_azul_sai; "tem aviso/alguma zona azul?" → zona_azul_conferir_agora (não zona_azul_status). Se precisar de login, ele mesmo entra na janela que a NOVA abre (nunca peça a senha). A NOVA só avisa; não paga nem regulariza.' +
         ' HABILIDADES: comandos em texto criados pelo usuário → habilidade_executar pelo nome; criar → habilidade_criar.';
       if (HAB.length) s += ' HABILIDADES DISPONÍVEIS: ' + HAB.slice(0, 20).map(h => `${h.nome} (“${h.frases.slice(0, 2).join('”, “')}”)`).join('; ') + '.';
       return s;
