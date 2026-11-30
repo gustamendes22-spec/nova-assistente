@@ -141,6 +141,21 @@ async function navegador_escolher({ n, opcao } = {}) {
   await carregou(w, 3000);
   return { escolhido: r, ...(await foto()) };
 }
+// procura palavras na página inteira (texto e links/botões, inclusive os que estão fora da tela): mostra onde aparecem
+async function navegador_procurar({ termos = '' } = {}) {
+  if (!win || win.isDestroyed()) throw new Error('O navegador da NOVA não está aberto. Use navegador_abrir.');
+  const ts = String(termos).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[,;|]+|\s+/).map(x => x.trim()).filter(x => x.length > 2).slice(0, 8);
+  if (!ts.length) throw new Error('Diga as palavras para procurar.');
+  const r = await foto();
+  const n = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const texto = await win.webContents.executeJavaScript('document.body ? document.body.innerText : ""');
+  const linhas = String(texto).split(/\n+/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const trechos = [];
+  linhas.forEach((l, i) => { const nl = n(l); const k = ts.filter(t => nl.includes(t)).length; if (k) trechos.push({ k, t: [linhas[i - 1], l, linhas[i + 1]].filter(Boolean).join(' · ').slice(0, 260) }); });
+  trechos.sort((a, b) => b.k - a.k);
+  const itens = r.elementos.map(e => ({ e, k: ts.filter(t => n(e.rotulo + ' ' + (e.vai_para || '')).includes(t)).length })).filter(x => x.k).sort((a, b) => b.k - a.k).slice(0, 15).map(x => x.e);
+  return { url: r.url, titulo: r.titulo, procurou: ts, trechos_com_as_palavras: trechos.slice(0, 8).map(x => x.t), itens_que_combinam: itens.map(e => `${e.n} ${e.tipo}: ${e.rotulo}${e.vai_para ? ' → ' + e.vai_para : ''}`) };
+}
 async function navegador_rolar({ direcao = 'baixo' } = {}) {
   const w = janela(); await w.webContents.executeJavaScript(`window.scrollBy({ top: ${/cima|up/i.test(direcao) ? -1 : 1} * innerHeight * 0.85 })`); await espera(400); return foto();
 }
@@ -173,5 +188,5 @@ async function baixados_vigiar({ minutos = 20, tipo = 'imagem' } = {}) {
   return { vigiando: dir, por_minutos: Math.min(120, Math.max(1, +minutos || 20)) };
 }
 
-const TOOLS = { navegador_abrir, navegador_ler, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
+const TOOLS = { navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
 module.exports = { TOOLS, _t: { bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP } };

@@ -17,7 +17,7 @@
     const linhas = r.elementos.filter(e => !e.fora_da_tela).slice(0, 70).map(e => `${e.n} ${e.tipo}: ${e.rotulo || '(sem nome)'}${e.valor ? ` [=${e.valor}]` : ''}${e.marcado != null ? (e.marcado ? ' [marcado]' : ' [desmarcado]') : ''}${e.opcoes ? ' {' + e.opcoes.join(' | ') + '}' : ''}`);
     const fora = r.elementos.filter(e => e.fora_da_tela).length;
     return { ...extra, url: r.url, titulo: r.titulo, texto_da_pagina: (r.texto || '').slice(0, 3500), itens_na_tela: linhas.join('\n'), mais_itens_rolando: fora || undefined,
-      instrucao: 'Use os números dos itens (navegador_clicar n / navegador_digitar n). Para ver mais, navegador_rolar. Conte ao usuário em 1 frase o que está fazendo.' };
+      instrucao: 'Use os números dos itens (navegador_clicar n / navegador_digitar n). Para achar algo, navegador_procurar com palavras do pedido; para ver mais, navegador_rolar. Conte ao usuário em 1 frase o que está fazendo.' };
   }
   async function comConfirmacao(nome, a) {
     let r = await sysCall(nome, a || {});
@@ -30,6 +30,7 @@
   }
   LOCAL_TOOLS.navegador_abrir = async a => resumo(await sysCall('navegador_abrir', a || {}), { aberto: true });
   LOCAL_TOOLS.navegador_ler = async () => resumo(await sysCall('navegador_ler', {}));
+  LOCAL_TOOLS.navegador_procurar = async a => ({ ...(await sysCall('navegador_procurar', a || {})), instrucao: 'Se achou o que ele pediu, responda. Se não, clique no item que mais promete (navegador_clicar n) e procure de novo na página nova.' });
   LOCAL_TOOLS.navegador_clicar = a => comConfirmacao('navegador_clicar', { n: a && a.n });
   LOCAL_TOOLS.navegador_digitar = a => comConfirmacao('navegador_digitar', { n: a && a.n, texto: a && a.texto, enter: !!(a && a.enter) });
   LOCAL_TOOLS.navegador_escolher = async a => resumo(await sysCall('navegador_escolher', a || {}));
@@ -67,19 +68,20 @@
       parameters: { type: 'OBJECT', properties: { prompt: { type: 'STRING', description: 'Pedido completo em português: assunto, estilo, cores, enquadramento, proporção, texto na imagem se houver' } }, required: ['prompt'] } },
     { name: 'navegador_abrir', description: 'MODO NAVEGADOR: abre um site na janela de navegador da NOVA para FAZER uma tarefa nele (preencher, clicar, conferir, baixar). Devolve a página e os itens numerados. Para só abrir um site para o usuário ver, use abrir_site.', parameters: { type: 'OBJECT', properties: { url: { type: 'STRING' } }, required: ['url'] } },
     { name: 'navegador_ler', description: 'MODO NAVEGADOR: lê de novo a página atual (texto e itens numerados).', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'navegador_procurar', description: 'MODO NAVEGADOR: procura palavras na página INTEIRA (texto e todos os links, até os fora da tela). Use primeiro para achar algo: ex. "horário atendimento expediente", "contato telefone".', parameters: { type: 'OBJECT', properties: { termos: { type: 'STRING' } }, required: ['termos'] } },
     { name: 'navegador_clicar', description: 'MODO NAVEGADOR: clica no item de número n. Enviar/comprar/confirmar/excluir pedem confirmação do usuário (automático).', parameters: { type: 'OBJECT', properties: { n: { type: 'INTEGER' } }, required: ['n'] } },
     { name: 'navegador_digitar', description: 'MODO NAVEGADOR: escreve no campo n (substitui o que tinha). enter=true envia (pede confirmação em formulário). NUNCA senha/cartão: esses o usuário digita.', parameters: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, texto: { type: 'STRING' }, enter: { type: 'BOOLEAN' } }, required: ['n', 'texto'] } },
     { name: 'navegador_escolher', description: 'MODO NAVEGADOR: escolhe uma opção numa lista (select) n.', parameters: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, opcao: { type: 'STRING' } }, required: ['n', 'opcao'] } },
     { name: 'navegador_rolar', description: 'MODO NAVEGADOR: rola a página (baixo/cima) para ver mais itens.', parameters: { type: 'OBJECT', properties: { direcao: { type: 'STRING', enum: ['baixo', 'cima'] } } } },
     { name: 'navegador_voltar', description: 'MODO NAVEGADOR: volta para a página anterior.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'navegador_fechar', description: 'MODO NAVEGADOR: fecha a janela do navegador da NOVA.', parameters: { type: 'OBJECT', properties: {} } });
-  Object.assign(ACTION_LABEL, { imagem_chatgpt: 'Preparando o pedido no ChatGPT', navegador_abrir: 'Abrindo no navegador', navegador_ler: 'Lendo a página', navegador_clicar: 'Clicando', navegador_digitar: 'Digitando', navegador_escolher: 'Escolhendo', navegador_rolar: 'Rolando a página', navegador_voltar: 'Voltando', navegador_fechar: 'Fechando o navegador' });
+  Object.assign(ACTION_LABEL, { imagem_chatgpt: 'Preparando o pedido no ChatGPT', navegador_abrir: 'Abrindo no navegador', navegador_ler: 'Lendo a página', navegador_procurar: 'Procurando na página', navegador_clicar: 'Clicando', navegador_digitar: 'Digitando', navegador_escolher: 'Escolhendo', navegador_rolar: 'Rolando a página', navegador_voltar: 'Voltando', navegador_fechar: 'Fechando o navegador' });
 
   if (typeof buildSystemPrompt === 'function') {
     const _b = buildSystemPrompt;
     buildSystemPrompt = function (...a) {
       let s = _b.apply(this, a);
-      s += '\nMODO NAVEGADOR: "entra no site X e vê/confere/pesquisa/preenche…" → navegador_abrir (NÃO use abrir_site + ver_tela para isso: abrir_site só abre para o usuário olhar). Para FAZER algo num site (preencher, clicar, conferir um pedido, baixar um boleto do seu sistema) use navegador_abrir e siga pelos números dos itens, um passo por vez, relendo a página quando precisar. Fale em 1 frase o que está fazendo. Senhas, cartão e códigos o usuário digita (peça para ele digitar na janela). Não use em chats de IA nem bancos.' +
+      s += '\nMODO NAVEGADOR: "entra no site X e vê/confere/pesquisa/preenche…" → navegador_abrir (NÃO use abrir_site + ver_tela para isso: abrir_site só abre para o usuário olhar). Seja persistente como uma pessoa navegando: 1) navegador_procurar com palavras do pedido (e sinônimos: horário/expediente/funcionamento; contato/telefone/fale conosco); 2) clique no link que mais promete (Contato, Fale Conosco, Atendimento, Serviços, Ouvidoria, Secretarias, Endereços) e procure de novo; 3) use a busca do próprio site se houver. Tente pelo menos 3 páginas do site antes de desistir, e só use pesquisar_web se o site não tiver mesmo. Na resposta, diga de qual página tirou a informação. Para FAZER algo num site (preencher, clicar, conferir um pedido, baixar um boleto do seu sistema) use navegador_abrir e siga pelos números dos itens, um passo por vez, relendo a página quando precisar. Fale em 1 frase o que está fazendo. Senhas, cartão e códigos o usuário digita (peça para ele digitar na janela). Não use em chats de IA nem bancos.' +
         ' IMAGEM PELO CHATGPT: quando ele pedir imagem "pelo ChatGPT/GPT", use imagem_chatgpt com um pedido bem detalhado (ele envia; você mostra quando ele baixar).';
       const b = window.__ultimoBaixado;
       if (b && Date.now() - b.t < 30 * 60000) s += ` Último arquivo que chegou em Downloads: ${b.caminho} (para mandar no celular use telegram_enviar_arquivo com esse caminho).`;

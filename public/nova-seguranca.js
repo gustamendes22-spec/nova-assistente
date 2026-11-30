@@ -56,7 +56,7 @@
   };
 
   /* ---------- 2) proteção contra instruções escondidas ---------- */
-  const LEITURA = /^(navegador_(abrir|ler|clicar|digitar|escolher|rolar|voltar)|pesquisar_web|ler_email|ler_emails|email_\w+|ver_whatsapp|whatsapp_\w+|ler_documento|ler_arquivo_texto|repositorio_ler|codigo_ler|analisar_repositorio|vigia_conferir_agora|ver_tela|ver_camera|mostrar_imagens|noticias|noticias_cidade|pesquisas_status|claude_conversa)$/;
+  const LEITURA = /^(navegador_(abrir|ler|procurar|clicar|digitar|escolher|rolar|voltar)|pesquisar_web|ler_email|ler_emails|email_\w+|ver_whatsapp|whatsapp_\w+|ler_documento|ler_arquivo_texto|repositorio_ler|codigo_ler|analisar_repositorio|vigia_conferir_agora|ver_tela|ver_camera|mostrar_imagens|noticias|noticias_cidade|pesquisas_status|claude_conversa)$/;
   const AGE = new Set(['telegram_enviar', 'telegram_enviar_arquivo', 'escrever_arquivo_texto', 'criar_pdf', 'criar_pasta', 'mover', 'mover_arquivo', 'copiar', 'copiar_arquivo', 'renomear', 'renomear_arquivo',
     'enviar_para_lixeira', 'organizar_pasta', 'organizar_pasta_confirmar', 'escrever_no_programa', 'copiar_para_area_de_transferencia', 'claude_programar', 'enviar_para_claude', 'abrir_programa', 'abrir', 'fechar_programa',
     'agendar_desligamento', 'memoria_salvar', 'memoria_editar', 'habilidade_criar', 'rotina_criar', 'rotina_executar', 'vigia_criar', 'git_commit_local', 'git_publicar', 'git_voltar_ponto', 'git_clonar', 'projeto_criar',
