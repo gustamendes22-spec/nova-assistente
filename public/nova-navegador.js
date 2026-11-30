@@ -30,7 +30,7 @@
   }
   LOCAL_TOOLS.navegador_abrir = async a => resumo(await sysCall('navegador_abrir', a || {}), { aberto: true });
   LOCAL_TOOLS.navegador_ler = async () => resumo(await sysCall('navegador_ler', {}));
-  LOCAL_TOOLS.navegador_procurar = async a => { const r = await sysCall('navegador_procurar', a || {}); return { ...r, instrucao: r.trechos_com_as_palavras.length ? 'Responda SÓ com o que está escrito em trechos_com_as_palavras (não complete com o que você lembra) e diga a página (titulo).' : 'NÃO achou nesta página. Não invente nem use respostas anteriores: clique no item que mais promete (navegador_clicar n) e procure de novo; se depois de 3 páginas não achar, diga que não encontrou no site.' }; };
+  LOCAL_TOOLS.navegador_procurar = async a => { const r = await sysCall('navegador_procurar', a || {}); return { ...r, instrucao: r.achou ? 'Responda SÓ com o que está escrito em trechos_com_as_palavras (não complete com o que você lembra) e diga a página (titulo).' : 'NÃO achou nesta página (so_parecidos NÃO responde a pergunta: não use). Não responda ainda, não invente, não use respostas anteriores e não proponha lembrete: clique no item de links_que_prometem ou itens_que_combinam que mais promete (navegador_clicar n) e procure de novo; só depois de 3 páginas sem achar diga que não encontrou no site.' }; };
   LOCAL_TOOLS.navegador_clicar = a => comConfirmacao('navegador_clicar', { n: a && a.n });
   LOCAL_TOOLS.navegador_digitar = a => comConfirmacao('navegador_digitar', { n: a && a.n, texto: a && a.texto, enter: !!(a && a.enter) });
   LOCAL_TOOLS.navegador_escolher = async a => resumo(await sysCall('navegador_escolher', a || {}));
@@ -67,9 +67,15 @@
         if (t) ev.push({ url: r.url, titulo: r.titulo, t });
       }));
       if (!usou || !text) return text;
-      const nums = t => (String(t).match(/\d+/g) || []).map(x => String(+x));
-      const resp = [...new Set(nums(text).filter(n => n !== '0'))];
-      if (resp.length < 1) return text;
+      // só conferimos o que importa: horários, telefones e valores (anos e números de edital não contam)
+      const nums = t => { const s = String(t); const o = [];
+        (s.match(/\b\d{1,2}\s*(?:h|hs|:)\s*\d{0,2}\b/gi) || []).forEach(x => { const m = x.match(/\d+/g); o.push('H' + (+m[0]) + ':' + (+(m[1] || 0))); });
+        (s.match(/\(?\d{2}\)?[\s.-]?\d{4,5}[\s.-]?\d{4}\b|\b\d{4,5}-\d{4}\b/g) || []).forEach(x => o.push('T' + x.replace(/\D/g, '').slice(-8)));
+        (s.match(/R\$\s*[\d.]+(?:,\d{2})?/g) || []).forEach(x => o.push('R' + x.replace(/\D/g, '')));
+        return o; };
+      const resp = [...new Set(nums(text))];
+      let pergunta = ''; try { pergunta = (contents[ini].parts || []).map(p => p.text || '').join(' '); } catch (_) {}
+      if (resp.length < 1) return /hor[aá]rio|expediente|funciona|telefone|contato|pre[cç]o|valor|quanto custa/i.test(pergunta) ? text + ' (Atenção: não encontrei essa informação nas páginas que abri.)' : text;
       let melhor = null, nota = 0;
       for (const e of ev) { const tem = new Set(nums(e.t)); const k = resp.filter(n => tem.has(n)).length; if (k > nota) { nota = k; melhor = e; } }
       if (melhor && nota >= Math.min(2, resp.length)) return /https?:\/\//.test(text) ? text : `${text} (Fonte: ${melhor.titulo || 'página'} — ${melhor.url})`;
@@ -120,7 +126,7 @@
     const _b = buildSystemPrompt;
     buildSystemPrompt = function (...a) {
       let s = _b.apply(this, a);
-      s += '\nMODO NAVEGADOR: "entra no site X e vê/confere/pesquisa/preenche…" → navegador_abrir (NÃO use abrir_site + ver_tela para isso: abrir_site só abre para o usuário olhar). Seja persistente como uma pessoa navegando: 1) navegador_procurar com palavras do pedido (e sinônimos: horário/expediente/funcionamento; contato/telefone/fale conosco); 2) clique no link que mais promete (Contato, Fale Conosco, Atendimento, Serviços, Ouvidoria, Secretarias, Endereços) e procure de novo; 3) use a busca do próprio site se houver. Tente pelo menos 3 páginas do site antes de desistir, e só use pesquisar_web se o site não tiver mesmo. Na resposta, diga de qual página tirou a informação. Para FAZER algo num site (preencher, clicar, conferir um pedido, baixar um boleto do seu sistema) use navegador_abrir e siga pelos números dos itens, um passo por vez, relendo a página quando precisar. Fale em 1 frase o que está fazendo. Senhas, cartão e códigos o usuário digita (peça para ele digitar na janela). Não use em chats de IA nem bancos.' +
+      s += '\nMODO NAVEGADOR: "entra no site X e vê/confere/pesquisa/preenche…" → navegador_abrir (NÃO use abrir_site + ver_tela para isso: abrir_site só abre para o usuário olhar). Seja persistente como uma pessoa navegando: 1) navegador_procurar com palavras do pedido (e sinônimos: horário/expediente/funcionamento; contato/telefone/fale conosco); 2) clique no link que mais promete (Contato, Fale Conosco, Atendimento, Serviços, Ouvidoria, Secretarias, Endereços) e procure de novo; 3) use a busca do próprio site se houver. Tente pelo menos 3 páginas do site antes de desistir (não pare para sugerir lembrete ou "próximo passo"; trechos que só têm uma das palavras, como \'atendimento\' num edital, não são a resposta), e só use pesquisar_web se o site não tiver mesmo. Na resposta, diga de qual página tirou a informação. Para FAZER algo num site (preencher, clicar, conferir um pedido, baixar um boleto do seu sistema) use navegador_abrir e siga pelos números dos itens, um passo por vez, relendo a página quando precisar. Fale em 1 frase o que está fazendo. Senhas, cartão e códigos o usuário digita (peça para ele digitar na janela). Não use em chats de IA nem bancos.' +
         ' IMAGEM PELO CHATGPT: quando ele pedir imagem "pelo ChatGPT/GPT", use imagem_chatgpt com um pedido bem detalhado (ele envia; você mostra quando ele baixar).';
       const b = window.__ultimoBaixado;
       if (b && Date.now() - b.t < 30 * 60000) s += ` Último arquivo que chegou em Downloads: ${b.caminho} (para mandar no celular use telegram_enviar_arquivo com esse caminho).`;

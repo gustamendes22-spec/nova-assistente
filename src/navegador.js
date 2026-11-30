@@ -153,8 +153,16 @@ async function navegador_procurar({ termos = '' } = {}) {
   const trechos = [];
   linhas.forEach((l, i) => { const nl = n(l); const k = ts.filter(t => nl.includes(t)).length; if (k) trechos.push({ k, t: [linhas[i - 1], l, linhas[i + 1]].filter(Boolean).join(' · ').slice(0, 260) }); });
   trechos.sort((a, b) => b.k - a.k);
+  // trecho "forte": tem ao menos 2 das palavras (ou a única pedida); se pediu horário, precisa ter um horário escrito (8h, 08:00)
+  const querHora = ts.some(t => /^(horario|expediente|funcionamento|hora|horas|abre|fecha)/.test(t));
+  const HORA = /\b\d{1,2}\s*(h|hs|:)\s*\d{0,2}\b/i;
+  const forte = x => x.k >= Math.min(2, ts.length) && (!querHora || HORA.test(x.t));
+  const fortes = trechos.filter(forte), fracos = trechos.filter(x => !forte(x));
+  const fmt = e => `${e.n} ${e.tipo}: ${e.rotulo}${e.vai_para ? ' → ' + e.vai_para : ''}`;
   const itens = r.elementos.map(e => ({ e, k: ts.filter(t => n(e.rotulo + ' ' + (e.vai_para || '')).includes(t)).length })).filter(x => x.k).sort((a, b) => b.k - a.k).slice(0, 15).map(x => x.e);
-  return { url: r.url, titulo: r.titulo, procurou: ts, achou: trechos.length > 0 || itens.length > 0, trechos_com_as_palavras: trechos.slice(0, 8).map(x => x.t), itens_que_combinam: itens.map(e => `${e.n} ${e.tipo}: ${e.rotulo}${e.vai_para ? ' → ' + e.vai_para : ''}`) };
+  const PROMETE = /contato|fale conosco|atendimento|ouvidoria|servi[cç]os|secretaria|endere[cç]|expediente|hor[aá]rio|carta de servi|institucional|sobre/i;
+  const links = fortes.length ? [] : r.elementos.filter(e => PROMETE.test(e.rotulo + ' ' + (e.vai_para || ''))).slice(0, 12).map(fmt);
+  return { url: r.url, titulo: r.titulo, procurou: ts, achou: fortes.length > 0, trechos_com_as_palavras: fortes.slice(0, 8).map(x => x.t), so_parecidos: fortes.length ? undefined : fracos.slice(0, 3).map(x => x.t), itens_que_combinam: itens.map(fmt), links_que_prometem: links.length ? links : undefined };
 }
 async function navegador_rolar({ direcao = 'baixo' } = {}) {
   const w = janela(); await w.webContents.executeJavaScript(`window.scrollBy({ top: ${/cima|up/i.test(direcao) ? -1 : 1} * innerHeight * 0.85 })`); await espera(400); return foto();
