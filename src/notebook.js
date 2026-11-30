@@ -16,6 +16,12 @@ if ($b) { $o.bat_carga = [int]$b.EstimatedChargeRemaining; $o.bat_status = [int]
 $full = (Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity | Select-Object -First 1).FullChargedCapacity
 $des = (Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData | Select-Object -First 1).DesignedCapacity
 if ($full -and $des) { $o.bat_cheia = [int64]$full; $o.bat_projeto = [int64]$des }
+elseif ($b) {
+  # sem acesso às classes da bateria: o relatório do próprio Windows (powercfg) tem a capacidade de projeto e a atual
+  $x = Join-Path $env:TEMP 'nova-bateria.xml'
+  powercfg /batteryreport /xml /output $x | Out-Null
+  if (Test-Path $x) { [xml]$r = Get-Content $x -Raw; $bb = @($r.BatteryReport.Batteries.Battery)[0]; if ($bb -and $bb.DesignCapacity -and $bb.FullChargeCapacity) { $o.bat_cheia = [int64]$bb.FullChargeCapacity; $o.bat_projeto = [int64]$bb.DesignCapacity }; Remove-Item $x -Force }
+}
 $o.discos = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object { [ordered]@{ d = $_.DeviceID; total = [math]::Round($_.Size/1GB,1); livre = [math]::Round($_.FreeSpace/1GB,1) } })
 $o.fisicos = @(Get-PhysicalDisk | ForEach-Object { [ordered]@{ nome = $_.FriendlyName; tipo = [string]$_.MediaType; saude = [string]$_.HealthStatus; op = [string]($_.OperationalStatus -join ',') } })
 $o.boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')

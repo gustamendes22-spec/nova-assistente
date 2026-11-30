@@ -75,7 +75,8 @@
   #ativo .bad .pt, #ativo .pt.bad { background:#ff8a5c; box-shadow:0 0 6px #ff8a5c; }
   #ativo small { opacity:.7; } @keyframes pisca { 50% { opacity:.35 } }
   #pillAtivo { flex:none; width:7px; height:7px; border-radius:50%; margin-right:8px; display:none; background:#5fe38a; box-shadow:0 0 6px #5fe38a; animation:pisca 1.6s ease-in-out infinite; } #pillAtivo.on { display:inline-block; } #pillAtivo.bad { background:#ff8a5c; box-shadow:0 0 6px #ff8a5c; }
-  .abas { display:flex; gap:10px; } .abas span { cursor:pointer; opacity:.45; } .abas span.on { opacity:1; }
+  .abas { display:flex; gap:7px; align-items:center; white-space:nowrap; letter-spacing:.06em !important; } .abas .sp { flex:1; } .abas .mini { font-size:12px; padding:2px 7px; line-height:1.3; border-radius:7px; }
+  #cSaude { display:flex; flex-direction:column; min-height:0; } #saude { overflow:auto; min-height:0; flex:1; scrollbar-width:thin; } .abas span { cursor:pointer; opacity:.45; } .abas span.on { opacity:1; }
   #saude .geral { display:flex; align-items:center; gap:7px; font-size:13px; font-weight:600; margin-bottom:5px; }
   #saude .bola { width:9px; height:9px; border-radius:50%; flex:none; background:#5fe38a; box-shadow:0 0 6px #5fe38a; }
   #saude .bola.atencao { background:#ffc04d; box-shadow:0 0 6px #ffc04d; } #saude .bola.ruim { background:#ff6b5c; box-shadow:0 0 6px #ff6b5c; }
@@ -104,7 +105,7 @@
       <div class="card" style="grid-row:span 2"><h4>SEU DIA</h4><div id="ativo"></div><ul id="tasks"><li class="sub">Carregando…</li></ul><input id="novaTarefa" placeholder="＋ Nova tarefa (Enter)" maxlength="200"></div>
       <div class="card music"><h4>TOCANDO AGORA</h4><div class="t" id="mT">Nada tocando</div><div class="sub" id="mA"></div>
         <div class="ctl"><button data-m="anterior">⏮</button><button data-m="tocar_pausar">⏯</button><button data-m="proxima">⏭</button></div></div>
-      <div class="card" id="cSaude"><h4 class="abas"><span data-aba="saude" class="on">SAÚDE DO PC</span><span data-aba="news">NOTÍCIAS</span></h4>
+      <div class="card" id="cSaude"><h4 class="abas"><span data-aba="saude" class="on" title="Saúde do PC">SAÚDE</span><span data-aba="news">NOTÍCIAS</span><i class="sp"></i><button class="mini" id="bVerif" title="Verificar a saúde do PC agora">🔍</button><button class="mini" id="bVarre" title="Varredura de vírus (Windows Defender)">🛡</button></h4>
         <div id="saude"><div class="sub">Verificando…</div></div>
         <div class="news" id="news" style="display:none"><span class="sub">Carregando…</span></div></div>
       <div class="card"><h4 id="tmH">ÁGUA HOJE</h4><div id="timersBox"></div><div class="water" id="water"></div><div class="sub" id="wTxt"></div><div class="ctl"><button id="bWater">💧 +1 copo</button></div></div>
@@ -311,25 +312,25 @@ async function loadSaude(forcar) {
   try {
     const r = await sys('notebook_saude', { forcar: !!forcar }); saudeT = Date.now(); el.dataset.ok = 1;
     const ordem = { ruim: 0, atencao: 1, ok: 2 };
-    const its = r.itens.slice().sort((a, b) => ordem[a.nivel] - ordem[b.nivel]).slice(0, 4);
+    const its = r.itens.slice().sort((a, b) => ordem[a.nivel] - ordem[b.nivel]);   // problemas primeiro; o resto rola
     const TXT = { ok: 'Tudo certo', atencao: 'Atenção', ruim: 'Precisa de cuidado' };
     el.innerHTML = `<div class="geral"><span class="bola ${r.geral}"></span><span>${r.geral === "ok" ? TXT.ok : TXT[r.geral] + " · " + esc(r.resumo)}</span></div>` +
-      its.map(i => `<div class="it ${i.nivel}" title="${esc(i.dica || '')}"><b>${esc(i.area)}</b><span>${esc(i.texto)}</span></div>`).join('') +
-      `<div class="acoes"><button id="bVerif">🔍 Verificar</button><button id="bVarre">${varrendo ? '⏳ Varrendo…' : '🛡 Varredura'}</button></div>`;
-    $('bVerif').onclick = () => loadSaude(true);
-    $('bVarre').onclick = varrer;
-  } catch (e) { el.innerHTML = `<div class="sub">Não consegui verificar agora.</div><div class="acoes"><button id="bVerif">🔍 Tentar de novo</button></div>`; $('bVerif').onclick = () => loadSaude(true); }
+      its.map(i => `<div class="it ${i.nivel}" title="${esc(i.dica || '')}"><b>${esc(i.area)}</b><span>${esc(i.texto)}</span></div>`).join('');
+    $('bVarre').textContent = varrendo ? '⏳' : '🛡';
+  } catch (e) { el.innerHTML = '<div class="sub">Não consegui verificar agora. Clique em 🔍 para tentar de novo.</div>'; }
 }
 async function varrer() {
-  if (varrendo) return; varrendo = true; const b = $('bVarre'); if (b) b.textContent = '⏳ Varrendo…';
+  if (varrendo) return; varrendo = true; $('bVarre').textContent = '⏳'; const g0 = $('saude').querySelector('.geral span:last-child'); if (g0) g0.textContent = 'Varredura de vírus em andamento…';
   try {
     const r = await sys('notebook_varredura', {});
     const msg = r.abriu_seguranca_do_windows ? 'Abri a Segurança do Windows: clique em "Verificação rápida".' : r.feita ? (r.encontrou_ameacas ? '⚠ A varredura encontrou ameaça(s): veja a Segurança do Windows.' : '✓ Varredura concluída: nada encontrado.') : 'Já está varrendo.';
     sys('ui_comando', { cmd: 'aviso_saude', dados: { texto: msg } }).catch(() => {});
     varrendo = false; await loadSaude(true);
     const g = $('saude').querySelector('.geral span:last-child'); if (g) g.textContent = msg;
-  } catch (e) { varrendo = false; const bb = $('bVarre'); if (bb) bb.textContent = '🛡 Varredura'; }
+  } catch (e) { varrendo = false; $('bVarre').textContent = '🛡'; }
 }
+$('bVerif').onclick = () => { document.querySelector('.abas [data-aba=saude]').click(); loadSaude(true); };
+$('bVarre').onclick = () => { document.querySelector('.abas [data-aba=saude]').click(); varrer(); };
 document.querySelectorAll('.abas [data-aba]').forEach(a => a.onclick = () => {
   document.querySelectorAll('.abas [data-aba]').forEach(x => x.classList.toggle('on', x === a));
   $('saude').style.display = a.dataset.aba === 'saude' ? '' : 'none'; $('news').style.display = a.dataset.aba === 'news' ? '' : 'none';
