@@ -19,7 +19,15 @@ const cmds = [];
 let hooks = {};
 function setHooks(h) { hooks = { ...hooks, ...h }; }
 async function ui_publicar({ estado }) { ui = { ...ui, ...(estado || {}), ts: Date.now() }; return { ok: true }; }
-async function ui_estado() { return { ...ui, cerebro_ativo: Date.now() - ui.ts < 6000, tela_cheia: !!(hooks.isFullscreen && hooks.isFullscreen()) }; }
+// o que a NOVA está vigiando agora (zona azul, vigias de e-mail/sites) — para o entalhe e a Central mostrarem sem perguntar
+function emAndamento() {
+  const out = [];
+  try { const z = require('./zonaazul').resumo(); if (z) out.push({ tipo: 'zona_azul', icone: '🚗', titulo: `Zona azul · ${z.placa}`, detalhe: `${z.ultima ? 'conferido às ' + z.ultima : 'começando'} · a cada ${z.a_cada_min} min · até ${z.ate}`, erro: z.erro || undefined }); } catch (_) {}
+  try { const vs = (cfg().vigias || []).filter(v => v.ativo && !v.concluido); if (vs.length) out.push({ tipo: 'vigias', icone: '👁', titulo: `${vs.length} vigia${vs.length > 1 ? 's' : ''} ativa${vs.length > 1 ? 's' : ''}`, detalhe: vs.slice(0, 3).map(v => v.nome || v.tipo || 'vigia').join(' · ') }); } catch (_) {}
+  return out;
+}
+async function ui_estado() { return { ...ui, cerebro_ativo: Date.now() - ui.ts < 6000, tela_cheia: !!(hooks.isFullscreen && hooks.isFullscreen()), andamento: emAndamento() }; }
+async function em_andamento() { return { itens: emAndamento() }; }
 const brainAlive = () => Date.now() - ui.ts < 6000;
 async function ui_comando({ cmd, dados }) {
   if (cmd === 'abrir_nova') { hooks.openUI && hooks.openUI(); return { ok: true }; }
@@ -402,7 +410,7 @@ async function salvar_imagens({ imagens, pasta, assunto }) {
 let shellOpen = null;
 try { const { shell } = require('electron'); if (shell && shell.showItemInFolder) shellOpen = f => shell.showItemInFolder(f); } catch (_) {}
 
-const TOOLS = { diag_voz_salvar, noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mover, entalhe_mostrar, musica_atual,
+const TOOLS = { em_andamento, diag_voz_salvar, noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mover, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
 module.exports = { TOOLS, setHooks, brainAlive, _t: { parseBingImages, parseDDG, parseBing, pageText } };

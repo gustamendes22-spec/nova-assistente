@@ -68,13 +68,20 @@
   .news a { color:rgb(var(--c232-246-255)); text-decoration:none; font-size:12.5px; display:block; padding:3px 0; border-bottom:1px solid rgba(255,255,255,.05); }
   .news a:hover { color:var(--c); }
   .off { position:absolute; inset:auto 0 10px; text-align:center; font-size:12px; color:var(--muted); }
+  #ativo { display:none; margin:0 0 8px; padding:7px 10px; border-radius:10px; border:1px solid rgba(110,230,140,.35); background:rgba(40,120,60,.12); font-size:12.5px; line-height:1.35; }
+  #ativo.on { display:block; } #ativo.bad { border-color:rgba(255,140,100,.5); background:rgba(140,50,20,.15); }
+  #ativo .r { display:flex; gap:6px; align-items:baseline; } #ativo .r + .r { margin-top:4px; }
+  #ativo .pt { width:7px; height:7px; border-radius:50%; background:#5fe38a; box-shadow:0 0 6px #5fe38a; flex:none; align-self:center; animation:pisca 1.6s ease-in-out infinite; }
+  #ativo .bad .pt, #ativo .pt.bad { background:#ff8a5c; box-shadow:0 0 6px #ff8a5c; }
+  #ativo small { opacity:.7; } @keyframes pisca { 50% { opacity:.35 } }
+  #pillAtivo { flex:none; font-size:13px; margin-right:6px; display:none; } #pillAtivo.on { display:inline; }
 </style>
 </head>
 <body>
 <div id="pill">
   <canvas id="mini" width="52" height="52" class="small"></canvas>
   <div id="pillTxt" class="small"><b id="pillName">NOVA</b><span id="pillSt">Pronta</span></div>
-  <div id="pillTime" class="small">--:--</div>
+  <span id="pillAtivo" class="small" title=""></span><div id="pillTime" class="small">--:--</div>
   <div id="panel">
     <div class="top">
       <canvas id="face" width="184" height="184"></canvas>
@@ -87,7 +94,7 @@
     </div>
     <div class="grid">
       <div class="card"><h4>AGORA</h4><div class="big-n" id="clk">--:--</div><div class="sub" id="dt"></div><div class="sub" id="wNow" style="margin-top:4px"></div><div class="hours" id="hours"></div></div>
-      <div class="card" style="grid-row:span 2"><h4>SEU DIA</h4><ul id="tasks"><li class="sub">Carregando…</li></ul><input id="novaTarefa" placeholder="＋ Nova tarefa (Enter)" maxlength="200"></div>
+      <div class="card" style="grid-row:span 2"><h4>SEU DIA</h4><div id="ativo"></div><ul id="tasks"><li class="sub">Carregando…</li></ul><input id="novaTarefa" placeholder="＋ Nova tarefa (Enter)" maxlength="200"></div>
       <div class="card music"><h4>TOCANDO AGORA</h4><div class="t" id="mT">Nada tocando</div><div class="sub" id="mA"></div>
         <div class="ctl"><button data-m="anterior">⏮</button><button data-m="tocar_pausar">⏯</button><button data-m="proxima">⏭</button></div></div>
       <div class="card"><h4>NOTÍCIAS</h4><div class="news" id="news"><span class="sub">Carregando…</span></div></div>
@@ -198,6 +205,18 @@ async function pollState() {
     : busca && S.state !== 'speaking' ? busca
     : (music && music.tocando && (!on || S.state === 'idle') ? '♪ ' + music.tocando : st));
   if (big) { drawWater(); drawTimers(); }
+  desenhaAtivo(S.andamento || []);
+}
+// o que a NOVA está vigiando agora (zona azul…): um pontinho verde no painel e o ícone na pílula — sem precisar perguntar
+let ativoAntes = '';
+function desenhaAtivo(itens) {
+  const k = JSON.stringify(itens); if (k === ativoAntes) return; ativoAntes = k;
+  const el = $('ativo'), pa = $('pillAtivo'), algumErro = itens.some(x => x.erro);
+  el.className = itens.length ? ('on' + (algumErro ? ' bad' : '')) : '';
+  el.innerHTML = itens.map(x => `<div class="r"><span class="pt ${x.erro ? 'bad' : ''}"></span><span><b>${esc(x.icone)} ${esc(x.titulo)}</b><br><small>${esc(x.detalhe)}${x.erro ? ' · ⚠ ' + esc(x.erro) : ''}</small></span></div>`).join('');
+  pa.className = 'small' + (itens.length ? ' on' : '');
+  pa.textContent = itens.map(x => x.icone).join('') + (algumErro ? '⚠' : '');
+  pa.title = itens.map(x => x.titulo + ' — ' + x.detalhe).join('\n');
 }
 // consulta o estado mais rápido só quando há algo acontecendo (legenda ao vivo); parada, a cada 1,2 s
 (function ciclo() { pollState().finally(() => setTimeout(ciclo, big || (S.cerebro_ativo && S.state && S.state !== 'idle') ? 350 : 1200)); })();

@@ -134,5 +134,11 @@ async function zona_azul_entrar() {
   return { aberto: true, instrucao: 'Abri o portal do eFácil numa janela da NOVA. Ele faz o login ali mesmo (a NOVA não vê a senha); o login fica guardado só nessa janela.' };
 }
 
+// resumo curto para a tela (entalhe e Central): só quando a vigia está ligada
+function resumo() {
+  const z = cfg().zonaAzul; if (!z || !z.ativo) return null;
+  const prox = z.ultimoCiclo ? new Date(z.ultimoCiclo + INTERVALO_MIN * 60000) : null;
+  return { placa: z.placa, ate: z.ate ? hhmm(new Date(z.ate)) : '', ultima: z.ultimaVez ? hhmm(new Date(z.ultimaVez)) : '', proxima: prox ? hhmm(prox) : '', erro: z.erro || '', a_cada_min: INTERVALO_MIN };
+}
 const TOOLS = { zona_azul_estacionei, zona_azul_sai, zona_azul_status, zona_azul_conferir_agora, zona_azul_entrar };
-module.exports = { TOOLS, start, stop, setHooks, PORTAL, _t: { ciclo, conferir, placaOk, dataDoAviso, resolvido } };
+module.exports = { TOOLS, start, stop, setHooks, resumo, PORTAL, _t: { ciclo, conferir, placaOk, dataDoAviso, resolvido } };
