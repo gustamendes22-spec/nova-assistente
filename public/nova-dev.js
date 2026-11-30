@@ -93,7 +93,7 @@
       if (t === 'tarefas') {
         const [r, ag] = await Promise.all([sysCall('tarefa_agente_listar', { limite: 30 }), sysCall('em_andamento', {}).catch(() => ({ itens: [] }))]);
         // o que está rodando agora (zona azul, vigias) aparece primeiro, sem precisar perguntar
-        const vivo = (ag.itens || []).map(x => `<div class="np-it"><h4>${esc(x.icone)} ${esc(x.titulo)}<span class="np-st ${x.erro ? 'np-bad' : 'np-run'}">${x.erro ? 'COM PROBLEMA' : 'ATIVA AGORA'}</span></h4><small>${esc(x.detalhe)}${x.erro ? ' · ⚠ ' + esc(x.erro) : ''}</small></div>`).join('');
+        const vivo = (ag.itens || []).map(x => `<div class="np-it"><h4>${esc(x.titulo)}<span class="np-st ${x.erro ? 'np-bad' : 'np-run'}">${x.erro ? 'COM PROBLEMA' : 'ATIVA AGORA'}</span></h4><small>${esc(x.detalhe)}${x.erro ? ' · ⚠ ' + esc(x.erro) : ''}</small></div>`).join('');
         m.innerHTML = vivo + (r.tarefas || []).map(x => `<div class="np-it"><h4>${esc(x.objetivo || x.pedido)}<span class="np-st ${stc(x.status)}">${esc(x.status.toUpperCase())}</span></h4><small>${esc(new Date(x.inicio).toLocaleString('pt-BR'))}${x.ia ? ' · ' + esc(x.ia) : ''} · ${x.total_acoes} ações</small>` +
           (x.etapas || []).map((e, i) => `<div class="np-et">${e.estado === 'ok' ? '✓' : e.estado === 'erro' ? '✗' : '○'} ${i + 1}. ${esc(e.texto)}${e.resultado ? ' — <small>' + esc(e.resultado) + '</small>' : ''}</div>`).join('') + '</div>').join('') || (vivo ? '' : '<small>Nenhuma tarefa grande ainda. Peça algo como “organiza minha pasta Downloads”.</small>');
       } else if (t === 'projetos') {

@@ -74,7 +74,7 @@
   #ativo .pt { width:7px; height:7px; border-radius:50%; background:#5fe38a; box-shadow:0 0 6px #5fe38a; flex:none; align-self:center; animation:pisca 1.6s ease-in-out infinite; }
   #ativo .bad .pt, #ativo .pt.bad { background:#ff8a5c; box-shadow:0 0 6px #ff8a5c; }
   #ativo small { opacity:.7; } @keyframes pisca { 50% { opacity:.35 } }
-  #pillAtivo { flex:none; font-size:13px; margin-right:6px; display:none; } #pillAtivo.on { display:inline; }
+  #pillAtivo { flex:none; width:7px; height:7px; border-radius:50%; margin-right:8px; display:none; background:#5fe38a; box-shadow:0 0 6px #5fe38a; animation:pisca 1.6s ease-in-out infinite; } #pillAtivo.on { display:inline-block; } #pillAtivo.bad { background:#ff8a5c; box-shadow:0 0 6px #ff8a5c; }
 </style>
 </head>
 <body>
@@ -213,9 +213,10 @@ function desenhaAtivo(itens) {
   const k = JSON.stringify(itens); if (k === ativoAntes) return; ativoAntes = k;
   const el = $('ativo'), pa = $('pillAtivo'), algumErro = itens.some(x => x.erro);
   el.className = itens.length ? ('on' + (algumErro ? ' bad' : '')) : '';
-  el.innerHTML = itens.map(x => `<div class="r"><span class="pt ${x.erro ? 'bad' : ''}"></span><span><b>${esc(x.icone)} ${esc(x.titulo)}</b><br><small>${esc(x.detalhe)}${x.erro ? ' · ⚠ ' + esc(x.erro) : ''}</small></span></div>`).join('');
+  el.innerHTML = itens.map(x => `<div class="r"><span class="pt ${x.erro ? 'bad' : ''}"></span><span><b>${esc(x.titulo)}</b><br><small>${esc(x.detalhe)}${x.erro ? ' · ⚠ ' + esc(x.erro) : ''}</small></span></div>`).join('');
   pa.className = 'small' + (itens.length ? ' on' : '');
-  pa.textContent = itens.map(x => x.icone).join('') + (algumErro ? '⚠' : '');
+  pa.textContent = '';   // na pílula: só um pontinho verde (vermelho se houver problema)
+  pa.classList.toggle('bad', algumErro);
   pa.title = itens.map(x => x.titulo + ' — ' + x.detalhe).join('\n');
 }
 // consulta o estado mais rápido só quando há algo acontecendo (legenda ao vivo); parada, a cada 1,2 s
