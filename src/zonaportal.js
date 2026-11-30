@@ -10,17 +10,6 @@ let leitor = null, fecharT = null, loginWin = null;
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const hostOk = u => { try { return /(^|\.)estacionamentofacil\.com\.br$/i.test(new URL(u).hostname); } catch (_) { return false; } };
 
-// O eFácil só tem o site em http (o https dele tem certificado de outro nome). Se o Chromium tentar trocar para
-// https sozinho, a requisição volta para o mesmo endereço em http, como o Chrome do usuário abre. O certificado
-// inválido NUNCA é aceito; só nesta sessão separada e só para o domínio do portal.
-let sessaoPronta = false;
-function preparaSessao() {
-  if (sessaoPronta) return; sessaoPronta = true;
-  const ses = E().session.fromPartition(PART);
-  ses.webRequest.onBeforeRequest({ urls: ['https://estacionamentofacil.com.br/*', 'https://www.estacionamentofacil.com.br/*'] }, (d, cb) => {
-    cb({ redirectURL: 'http://' + d.url.slice('https://'.length) });
-  });
-}
 function protege(w) {
   // links que abririam outra janela vão para o navegador normal; nada de navegar para fora do portal na janela escondida
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) E().shell.openExternal(url); return { action: 'deny' }; });
@@ -30,7 +19,6 @@ function janelaLeitora() {
   clearTimeout(fecharT);
   fecharT = setTimeout(() => { try { leitor && !leitor.isDestroyed() && leitor.destroy(); } catch (_) {} leitor = null; }, 90000);
   if (leitor && !leitor.isDestroyed()) return leitor;
-  preparaSessao();
   leitor = new (E().BrowserWindow)({ show: false, width: 1280, height: 900, webPreferences: PREFS });
   protege(leitor);
   leitor.webContents.on('will-navigate', (e, url) => { if (!hostOk(url)) e.preventDefault(); });
@@ -73,8 +61,7 @@ async function lerPortal({ placa, url }) {
   const w = janelaLeitora();
   await w.loadURL(url).catch(e => {
     if (/ERR_ABORTED/.test(e.message)) return;
-    if (/ERR_CERT/.test(e.message)) throw new Error('o portal tentou abrir em https e o certificado do site é inválido (não vou ignorar isso). Me mande um print dessa mensagem.');
-    if (/ERR_TOO_MANY_REDIRECTS/.test(e.message)) throw new Error('o portal fica mandando para o https (que tem certificado inválido) e não abre em http. Me mande um print.');
+    if (/ERR_CERT/.test(e.message)) throw new Error('o certificado do portal não é válido agora (não vou ignorar isso). Tente mais tarde.');
     throw new Error('Não consegui abrir o portal (' + e.message.replace(/^.*?(ERR_\w+).*$/, '$1') + ').');
   });
   await espera(800);
@@ -99,7 +86,6 @@ async function lerPortal({ placa, url }) {
 function abrirPortal(url) {
   if (!hostOk(url)) throw new Error('Endereço do portal inesperado.');
   if (loginWin && !loginWin.isDestroyed()) { loginWin.show(); loginWin.focus(); return; }
-  preparaSessao();
   loginWin = new (E().BrowserWindow)({ width: 1100, height: 820, title: 'eFácil — zona azul (login seu, a NOVA não vê a senha)', autoHideMenuBar: true, webPreferences: PREFS });
   protege(loginWin);
   loginWin.on('page-title-updated', e => e.preventDefault());

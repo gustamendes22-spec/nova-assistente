@@ -5,14 +5,14 @@
 // aparece um aviso novo que não está "Regularizado"/"Cancelado". Só leitura: não paga, não regulariza nada.
 const tools = require('./tools');
 
-const PORTAL = 'http://estacionamentofacil.com.br/efacil/?actusuario/regularizaV2';
+const PORTAL = 'https://www.estacionamentofacil.com.br/efacil/?actusuario/regularizaV2';
 const INTERVALO_MIN = 2;          // confere a cada 2 min: sobra tempo dos 10 para agir, sem martelar o site
 const HORAS_PADRAO = 4, HORAS_MAX = 12;
 const PRAZO_MIN = 10;
 
 const cfg = () => tools.getConfig();
 const save = () => tools.saveConfig();
-const Z = () => (cfg().zonaAzul ||= { placa: '', ativo: false, vistos: [] });
+const Z = () => { const z = (cfg().zonaAzul ||= { placa: '', ativo: false, vistos: [] }); if (z.url && !/^https:\/\/www\./.test(z.url)) delete z.url; return z; };
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
 let hooks = { lerPortal: null, abrirPortal: null, hud: null, telegram: null, notify: null };
 function setHooks(h) { hooks = { ...hooks, ...h }; }
