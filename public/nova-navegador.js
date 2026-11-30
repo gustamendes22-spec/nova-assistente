@@ -30,7 +30,7 @@
   }
   LOCAL_TOOLS.navegador_abrir = async a => resumo(await sysCall('navegador_abrir', a || {}), { aberto: true });
   LOCAL_TOOLS.navegador_ler = async () => resumo(await sysCall('navegador_ler', {}));
-  LOCAL_TOOLS.navegador_procurar = async a => ({ ...(await sysCall('navegador_procurar', a || {})), instrucao: 'Se achou o que ele pediu, responda. Se não, clique no item que mais promete (navegador_clicar n) e procure de novo na página nova.' });
+  LOCAL_TOOLS.navegador_procurar = async a => { const r = await sysCall('navegador_procurar', a || {}); return { ...r, instrucao: r.trechos_com_as_palavras.length ? 'Responda SÓ com o que está escrito em trechos_com_as_palavras (não complete com o que você lembra) e diga a página (titulo).' : 'NÃO achou nesta página. Não invente nem use respostas anteriores: clique no item que mais promete (navegador_clicar n) e procure de novo; se depois de 3 páginas não achar, diga que não encontrou no site.' }; };
   LOCAL_TOOLS.navegador_clicar = a => comConfirmacao('navegador_clicar', { n: a && a.n });
   LOCAL_TOOLS.navegador_digitar = a => comConfirmacao('navegador_digitar', { n: a && a.n, texto: a && a.texto, enter: !!(a && a.enter) });
   LOCAL_TOOLS.navegador_escolher = async a => resumo(await sysCall('navegador_escolher', a || {}));
@@ -52,6 +52,29 @@
       });
     });
     return contents;
+  };
+
+  // confere a resposta final de uma tarefa no navegador contra o que foi lido de verdade nas páginas:
+  // os números da resposta (horários, telefones, valores) aparecem num trecho lido? → cita a página; se não → avisa
+  window.novaAnotarFonte = (contents, text) => {
+    try {
+      let ini = -1;
+      contents.forEach((c, i) => { if (c.role === 'user' && (c.parts || []).some(p => p.text)) ini = i; });
+      const ev = []; let usou = false;
+      contents.slice(ini + 1).forEach(c => (c.parts || []).forEach(p => {
+        const f = p.functionResponse; if (!f || !/^navegador_/.test(f.name)) return;
+        usou = true; const r = f.response || {}; const t = [r.texto_da_pagina, r.resumo, ...(r.trechos_com_as_palavras || [])].filter(Boolean).join(' ');
+        if (t) ev.push({ url: r.url, titulo: r.titulo, t });
+      }));
+      if (!usou || !text) return text;
+      const nums = t => (String(t).match(/\d+/g) || []).map(x => String(+x));
+      const resp = [...new Set(nums(text).filter(n => n !== '0'))];
+      if (resp.length < 1) return text;
+      let melhor = null, nota = 0;
+      for (const e of ev) { const tem = new Set(nums(e.t)); const k = resp.filter(n => tem.has(n)).length; if (k > nota) { nota = k; melhor = e; } }
+      if (melhor && nota >= Math.min(2, resp.length)) return /https?:\/\//.test(text) ? text : `${text} (Fonte: ${melhor.titulo || 'página'} — ${melhor.url})`;
+      return text + ' (Atenção: não encontrei esses números nas páginas que abri agora; confira antes de usar.)';
+    } catch (_) { return text; }
   };
 
   /* ---------- imagem pelo ChatGPT, com você enviando ---------- */

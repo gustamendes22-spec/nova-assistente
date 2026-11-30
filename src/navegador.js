@@ -154,7 +154,7 @@ async function navegador_procurar({ termos = '' } = {}) {
   linhas.forEach((l, i) => { const nl = n(l); const k = ts.filter(t => nl.includes(t)).length; if (k) trechos.push({ k, t: [linhas[i - 1], l, linhas[i + 1]].filter(Boolean).join(' · ').slice(0, 260) }); });
   trechos.sort((a, b) => b.k - a.k);
   const itens = r.elementos.map(e => ({ e, k: ts.filter(t => n(e.rotulo + ' ' + (e.vai_para || '')).includes(t)).length })).filter(x => x.k).sort((a, b) => b.k - a.k).slice(0, 15).map(x => x.e);
-  return { url: r.url, titulo: r.titulo, procurou: ts, trechos_com_as_palavras: trechos.slice(0, 8).map(x => x.t), itens_que_combinam: itens.map(e => `${e.n} ${e.tipo}: ${e.rotulo}${e.vai_para ? ' → ' + e.vai_para : ''}`) };
+  return { url: r.url, titulo: r.titulo, procurou: ts, achou: trechos.length > 0 || itens.length > 0, trechos_com_as_palavras: trechos.slice(0, 8).map(x => x.t), itens_que_combinam: itens.map(e => `${e.n} ${e.tipo}: ${e.rotulo}${e.vai_para ? ' → ' + e.vai_para : ''}`) };
 }
 async function navegador_rolar({ direcao = 'baixo' } = {}) {
   const w = janela(); await w.webContents.executeJavaScript(`window.scrollBy({ top: ${/cima|up/i.test(direcao) ? -1 : 1} * innerHeight * 0.85 })`); await espera(400); return foto();
