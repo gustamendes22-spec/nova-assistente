@@ -1204,7 +1204,7 @@ const TOOL_DECLS = [
     parameters:{ type:'OBJECT', properties:{ filtro:T('STRING','Parte do nome') } } },
   { name:'abrir_programa', description:'Abre um programa instalado pelo nome (ex.: Word, Spotify, Calculadora, WhatsApp, Configurações).',
     parameters:{ type:'OBJECT', properties:{ nome:T('STRING','Nome do programa') }, required:['nome'] } },
-  { name:'abrir_site', description:'Abre um endereço da web no navegador padrão.',
+  { name:'abrir_site', description:'Só ABRE um site no navegador do usuário para ELE ver. Se for para você ler, conferir, pesquisar dentro do site ou preencher algo ("entra no site X e vê…"), use navegador_abrir.',
     parameters:{ type:'OBJECT', properties:{ url:T('STRING','Endereço') }, required:['url'] } },
   { name:'info_sistema', description:'Informações do computador: sistema, memória, processador, pastas do usuário e pastas permitidas.',
     parameters:{ type:'OBJECT', properties:{} } },
@@ -1324,6 +1324,13 @@ function logAction(name, args, result){
 }
 
 async function geminiRequest(sys, contents, model, withTools){
+  // Gemini 3+: toda chamada de ferramenta no histórico precisa da "assinatura de pensamento". As que vieram de outro
+  // modelo (Groq, ou um Gemini reserva) não têm: aí vai o marcador oficial de "sem assinatura" na 1ª chamada do turno.
+  contents = contents.map(c => {
+    if (c.role !== 'model' || !Array.isArray(c.parts) || !c.parts.some(p => p.functionCall) || c.parts.some(p => p.thoughtSignature || p.thought_signature)) return c;
+    let feito = false;
+    return { ...c, parts: c.parts.map(p => { if (p.functionCall && !feito) { feito = true; return { ...p, thoughtSignature: 'skip_thought_signature_validator' }; } return p; }) };
+  });
   const body = { system_instruction:{parts:[{text:sys}]}, contents, generationConfig:{ temperature: withTools ? .4 : .8, maxOutputTokens: 4096 } };
   if (withTools) body.tools = [{ functionDeclarations: TOOL_DECLS }];
   const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 25000);

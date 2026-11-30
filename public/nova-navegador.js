@@ -79,7 +79,7 @@
     const _b = buildSystemPrompt;
     buildSystemPrompt = function (...a) {
       let s = _b.apply(this, a);
-      s += '\nMODO NAVEGADOR: para FAZER algo num site (preencher, clicar, conferir um pedido, baixar um boleto do seu sistema) use navegador_abrir e siga pelos números dos itens, um passo por vez, relendo a página quando precisar. Fale em 1 frase o que está fazendo. Senhas, cartão e códigos o usuário digita (peça para ele digitar na janela). Não use em chats de IA nem bancos.' +
+      s += '\nMODO NAVEGADOR: "entra no site X e vê/confere/pesquisa/preenche…" → navegador_abrir (NÃO use abrir_site + ver_tela para isso: abrir_site só abre para o usuário olhar). Para FAZER algo num site (preencher, clicar, conferir um pedido, baixar um boleto do seu sistema) use navegador_abrir e siga pelos números dos itens, um passo por vez, relendo a página quando precisar. Fale em 1 frase o que está fazendo. Senhas, cartão e códigos o usuário digita (peça para ele digitar na janela). Não use em chats de IA nem bancos.' +
         ' IMAGEM PELO CHATGPT: quando ele pedir imagem "pelo ChatGPT/GPT", use imagem_chatgpt com um pedido bem detalhado (ele envia; você mostra quando ele baixar).';
       const b = window.__ultimoBaixado;
       if (b && Date.now() - b.t < 30 * 60000) s += ` Último arquivo que chegou em Downloads: ${b.caminho} (para mandar no celular use telegram_enviar_arquivo com esse caminho).`;

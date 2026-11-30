@@ -73,7 +73,7 @@
       let s = 0; for (const w of words) { const st6 = w.slice(0, 6); if (nm.includes(w.slice(0, 5))) s += 3; else if (hay.includes(st6)) s += 1; }
       return { n: d.name, s };
     }).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, compacto ? 5 : (window.__agentPlan ? 10 : 8)).map(x => x.n);
-    const names = new Set([...(compacto ? CORE.slice(0, 2) : CORE), ...scored, ...used, ...(window.__agentPlan ? ['etapa_concluida'] : []), ...(cfg.ideiaAtual ? ['ideia_anotar', 'ideia_concluir', 'ideia_fechar'] : []), ...(cfg.projetoAtual ? ['rascunho_atualizar', 'enviar_para_claude', 'codigo_buscar', 'aprovar_trabalho_claude', 'git_configurar_identidade'] : [])]);
+    const names = new Set([...(compacto ? CORE.slice(0, 2) : CORE), ...scored, ...used, ...(window.__agentPlan ? ['etapa_concluida'] : []), ...(cfg.ideiaAtual ? ['ideia_anotar', 'ideia_concluir', 'ideia_fechar'] : []), ...(/\b(entra|entrar|acessa|acessar|vai|ir|abre|abrir|olha|confere|pesquisa)\b.*\b(site|portal|pagina)\b|\bnavegador\b/.test(t) || [...used].some(n => /^navegador_/.test(n)) ? ['navegador_abrir', 'navegador_ler', 'navegador_clicar', 'navegador_digitar', 'navegador_rolar', 'navegador_escolher'] : []), ...(cfg.projetoAtual ? ['rascunho_atualizar', 'enviar_para_claude', 'codigo_buscar', 'aprovar_trabalho_claude', 'git_configurar_identidade'] : [])]);
     return TOOL_DECLS.filter(d => names.has(d.name)).map(d => ({ type: 'function', function: {
       name: d.name, description: String(d.description || '').slice(0, compacto ? 90 : 130), parameters: enxuga(sc(d.parameters || { type: 'OBJECT', properties: {} })) } }));
   }
