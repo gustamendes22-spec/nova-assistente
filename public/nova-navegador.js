@@ -14,9 +14,9 @@
   // a página volta como texto curto + itens numerados (economiza a IA e evita ela inventar seletores)
   function resumo(r, extra = {}) {
     if (!r || !r.elementos) return r;
-    const linhas = r.elementos.filter(e => !e.fora_da_tela).slice(0, 70).map(e => `${e.n} ${e.tipo}: ${e.rotulo || '(sem nome)'}${e.valor ? ` [=${e.valor}]` : ''}${e.marcado != null ? (e.marcado ? ' [marcado]' : ' [desmarcado]') : ''}${e.opcoes ? ' {' + e.opcoes.join(' | ') + '}' : ''}`);
+    const linhas = r.elementos.filter(e => !e.fora_da_tela).slice(0, 45).map(e => `${e.n} ${e.tipo}: ${e.rotulo || '(sem nome)'}${e.valor ? ` [=${e.valor}]` : ''}${e.marcado != null ? (e.marcado ? ' [marcado]' : ' [desmarcado]') : ''}${e.opcoes ? ' {' + e.opcoes.join(' | ') + '}' : ''}`);
     const fora = r.elementos.filter(e => e.fora_da_tela).length;
-    return { ...extra, url: r.url, titulo: r.titulo, texto_da_pagina: (r.texto || '').slice(0, 3500), itens_na_tela: linhas.join('\n'), mais_itens_rolando: fora || undefined,
+    return { ...extra, url: r.url, titulo: r.titulo, texto_da_pagina: (r.texto || '').slice(0, 2000), itens_na_tela: linhas.join('\n'), mais_itens_rolando: fora || undefined,
       instrucao: 'Use os números dos itens (navegador_clicar n / navegador_digitar n). Para achar algo, navegador_procurar com palavras do pedido; para ver mais, navegador_rolar. Conte ao usuário em 1 frase o que está fazendo.' };
   }
   async function comConfirmacao(nome, a) {
@@ -37,6 +37,22 @@
   LOCAL_TOOLS.navegador_rolar = async a => resumo(await sysCall('navegador_rolar', a || {}));
   LOCAL_TOOLS.navegador_voltar = async () => resumo(await sysCall('navegador_voltar', {}));
   LOCAL_TOOLS.navegador_fechar = () => sysCall('navegador_fechar', {});
+
+  // cada página lida pesa no limite grátis da IA: só a última fica inteira; as anteriores viram uma linha
+  window.novaPodarContexto = contents => {
+    let ultima = -1;
+    contents.forEach((c, i) => { if (c.role === 'user' && (c.parts || []).some(p => p.functionResponse && /^navegador_/.test(p.functionResponse.name))) ultima = i; });
+    contents.forEach((c, i) => {
+      if (i === ultima || c.role !== 'user') return;
+      c.parts = (c.parts || []).map(p => {
+        if (!p.functionResponse || !/^navegador_/.test(p.functionResponse.name)) return p;
+        const r = p.functionResponse.response || {};
+        if (r.__podado) return p;
+        return { functionResponse: { ...p.functionResponse, response: { __podado: true, resumo: `(página já vista: ${r.titulo || ''} ${r.url || ''}${r.trechos_com_as_palavras && r.trechos_com_as_palavras.length ? ' · achou: ' + r.trechos_com_as_palavras.slice(0, 2).join(' | ').slice(0, 300) : ''})` } } };
+      });
+    });
+    return contents;
+  };
 
   /* ---------- imagem pelo ChatGPT, com você enviando ---------- */
   LOCAL_TOOLS.imagem_chatgpt = async a => {

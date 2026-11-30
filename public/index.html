@@ -1334,7 +1334,7 @@ async function geminiRequest(sys, contents, model, withTools){
   });
   const body = { system_instruction:{parts:[{text:sys}]}, contents, generationConfig:{ temperature: withTools ? .4 : .8, maxOutputTokens: 4096 } };
   if (withTools) body.tools = [{ functionDeclarations: TOOL_DECLS }];
-  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 25000);
+  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), withTools ? 45000 : 25000);   // com ferramentas o contexto é maior: dá mais tempo
   let r, j;
   try {
     r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model||cfg.model||DEFAULTS.model)}:generateContent?key=${encodeURIComponent(cfg.key)}`,{
@@ -1403,6 +1403,7 @@ async function runAgent(sys){
   window.__agentCancel = false;
   for (let step = 0; step < (window.__agentMax || 12); step++){
     if (window.__agentCancel){ window.__agentCancel = false; return 'Parei a tarefa como você pediu.'; }
+    if (window.novaPodarContexto) window.novaPodarContexto(contents);   // páginas antigas do navegador viram 1 linha (economiza o limite grátis da IA)
     const parts = await geminiWithFallback(window.__agentPlan ? sys + window.novaAgentPrompt() : sys, contents, DESK);
     const calls = parts.filter(p => p.functionCall);
     const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
