@@ -7,9 +7,14 @@
   const R = window.ROBO;
 
   /* ---------- estado do robô (com ou sem a NOVA completa) ---------- */
-  let alarmeVisto = 0, bip = null, blocoMexido = 0;
+  let alarmeVisto = 0, bip = null, blocoMexido = 0, estavaTravada = null;
   async function roboEstado() {
     try { Object.assign(R, await sys('robo_estado', {})); } catch (_) { return; }
+    const travada = !!R.bloqueada && !S.cerebro_ativo;
+    $('trava').style.display = travada ? 'flex' : 'none'; $('askBox').style.display = travada ? 'none' : 'flex';
+    if (travada && big && document.activeElement !== $('senhaRobo') && !$('senhaRobo').dataset.foco) { $('senhaRobo').dataset.foco = 1; setTimeout(() => $('senhaRobo').focus(), 400); }
+    if (!travada) $('senhaRobo').dataset.foco = '';
+    if (R.bloqueada !== estavaTravada) { const antes = estavaTravada; estavaTravada = R.bloqueada; if (antes && !R.bloqueada && big) { window.__roboResposta = '🔓 Desbloqueada.'; refreshBig(); } }
     if (big) { desenharAtalhos(); desenharZona(); drawTimers(); drawWater(); }
     const b = $('bloco'); if (b && document.activeElement !== b && Date.now() - blocoMexido > 3000 && b.value !== (R.bloco || '')) b.value = R.bloco || '';
     // alarme/timer tocou: o robô pisca e apita (até 30 s ou até clicar)
@@ -27,6 +32,16 @@
   }
   function pararAlarme() { clearInterval(bip); bip = null; document.body.classList.remove('alarme'); }
   $('pill').addEventListener('click', () => { if (bip || R.alarme) { pararAlarme(); R.alarme = null; sys('robo_alarme_ok', {}).catch(() => {}); } }, true);
+
+  /* ---------- desbloqueio (a NOVA começa bloqueada quando o PC liga) ---------- */
+  $('senhaRobo').addEventListener('keydown', async e => {
+    if (e.key === 'Escape') { e.target.value = ''; e.target.blur(); return; }
+    if (e.key !== 'Enter') return;
+    const senha = e.target.value; if (!senha) return; e.target.value = '';
+    try { await sys('seg_desbloquear_senha', { senha }); window.__roboResposta = '🔓 Desbloqueada.'; e.target.blur(); await roboEstado(); refreshBig(); }
+    catch (err) { window.__roboResposta = '⚠ ' + err.message; e.target.placeholder = '🔒 ' + err.message + ' Tente de novo (Enter)'; }
+  });
+  $('bRosto').onclick = () => sys('ui_comando', { cmd: 'abrir_nova' }).catch(() => {});
 
   /* ---------- pergunta rápida ---------- */
   $('pergunta').addEventListener('keydown', async e => {

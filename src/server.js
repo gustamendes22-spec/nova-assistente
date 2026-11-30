@@ -37,7 +37,7 @@ function startServer({ port, onLog = () => {}, version = '' }) {
           const j = JSON.parse(body || '{}'); name = j.name;
           let result;
           if (security.isSecurityAction(j.name)) result = await security.actions[j.name](j.args || {});
-          else if (security.isLocked() && !/^(ui_estado|ui_publicar|ui_comando|ui_comandos|ui_hud|ui_hud_mouse|diag_voz_salvar|entalhe_\w+)$/.test(j.name)) { res.writeHead(423, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'A NOVA está bloqueada. Desbloqueie com o rosto ou a senha mestre.' })); }
+          else if (security.isLocked() && !/^(ui_estado|ui_publicar|ui_comando|ui_comandos|ui_hud|ui_hud_mouse|diag_voz_salvar|entalhe_\w+|robo_estado)$/.test(j.name)) { res.writeHead(423, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'A NOVA está bloqueada. Desbloqueie com o rosto ou a senha mestre.' })); }
           else { result = await tools.runTool(j.name, j.args); try { require('./activity').noteTool(j.name, j.args); } catch (_) {} audit.registrar(j.name, j.args, true); }
           if (!/^(eventos|seg_status|ui_\w+|entalhe_\w+|musica_atual)$/.test(name)) onLog(`ok ${name}`);
           res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ result }));

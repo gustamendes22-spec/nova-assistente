@@ -31,14 +31,18 @@ function aguaHoje() { const a = R().agua; return a && a.d === hoje() ? a : { d: 
 let ultimoAlarme = null;
 function notarAlarme(it) { if (it && it.tipo === 'lembrete') ultimoAlarme = { texto: it.texto, quando: Date.now(), id: it.id }; }
 
+function cidadePadrao() { try { const s = cfg().security || {}; const p = (s.profiles || [])[0]; if (p && p.cidade) return p.cidade; } catch (_) {} return 'São Paulo'; }
 async function robo_estado() {
   const r = R(), a = aguaHoje();
+  // bloqueada: o robô só sabe o mínimo para mostrar o desbloqueio (nada de lembretes, notas, placa, atalhos)
+  let travada = false; try { travada = require('./security').isLocked(); } catch (_) {}
+  if (travada) return { modoRobo: modoRobo(), bloqueada: true, nome: r.nome || 'Nova', cor: r.cor || '', tema: r.tema || 'ouro', cidade: r.cidade || cidadePadrao(), agua: 0, aguaMeta: r.aguaMeta || 8, lembretes: [], atalhos: [], bloco: '', zona: null, placa: '' };
   let zona = null; try { zona = require('./zonaazul').resumo(); } catch (_) {}
   const agora = Date.now();
   const lembretes = (cfg().lembretes || []).filter(l => l.at - agora < 24 * 3600e3).sort((x, y) => x.at - y.at).slice(0, 5)
     .map(l => ({ id: l.id, texto: l.texto, at: l.at, repetir: l.repetir || null }));
   return {
-    modoRobo: modoRobo(), nome: r.nome || 'Nova', usuario: r.usuario || '', cidade: r.cidade || 'São Paulo', cor: r.cor || '', tema: r.tema || 'ouro',
+    modoRobo: modoRobo(), nome: r.nome || 'Nova', usuario: r.usuario || '', cidade: r.cidade || cidadePadrao(), cor: r.cor || '', tema: r.tema || 'ouro',
     agua: a.n, aguaMeta: r.aguaMeta || 8, lembretes, atalhos: r.atalhos, bloco: r.bloco,
     zona, placa: (cfg().zonaAzul || {}).placa || '',
     alarme: ultimoAlarme && agora - ultimoAlarme.quando < 90000 ? ultimoAlarme : null,
