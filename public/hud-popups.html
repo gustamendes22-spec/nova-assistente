@@ -258,6 +258,7 @@
   .holo3d .h3cv { position:absolute; inset:0; cursor:grab; } .holo3d .h3cv canvas { width:100% !important; height:100% !important; display:block; }
   .holo3d .h3msg { position:absolute; z-index:3; left:0; right:0; bottom:18px; margin:auto; width:max-content; max-width:86%; text-align:center; padding:8px 16px; border-radius:18px;
     background:rgba(var(--c3-12-32),.75); border:1px solid rgba(var(--c110-225-255),.4); font-size:13px; display:none; }
+.rel .rb p.q{margin:2px 0;padding:2px 10px;border-left:2px solid rgba(255,200,90,.35);opacity:.72;font-size:.92em}
 </style>
 </head>
 <body>
@@ -487,6 +488,7 @@ function md(t) {
     let m;
     if ((m = l.match(/^#{1,2}\s+(.*)/))) { fechaLista(); h += `<h2>${inl(m[1])}</h2>`; }
     else if ((m = l.match(/^#{3,6}\s+(.*)/))) { fechaLista(); h += `<h3>${inl(m[1])}</h3>`; }
+    else if ((m = l.match(/^>\s?(.*)/))) { fechaLista(); h += `<p class="q">${inl(m[1])}</p>`; }
     else if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { if (lista !== 'ul') { fechaLista(); h += '<ul>'; lista = 'ul'; } h += `<li>${inl(m[1])}</li>`; }
     else if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { if (lista !== 'ol') { fechaLista(); h += '<ol>'; lista = 'ol'; } h += `<li>${inl(m[1])}</li>`; }
     else if (!l.trim()) fechaLista();

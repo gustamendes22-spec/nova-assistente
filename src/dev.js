@@ -465,9 +465,31 @@ async function git_diff({ pasta, de, para, arquivo, resumo = false }) {
   for (const x of [de, para]) if (x && !REF.test(x)) throw new Error('Referência inválida: ' + x);
   const args = ['diff', ...(de ? [de] : []), ...(para ? [para] : [])];
   const stat = await git(r, [...args, '--stat', ...(arquivo ? ['--', arquivo] : [])]);
-  if (resumo) return { repositorio: r, resumo: cut(stat.out, 6000) };
+  // arquivos NOVOS (ainda fora do Git) não aparecem no "git diff": entram aqui, senão a revisão esconde metade do trabalho
+  const novos = (de || para) ? [] : await arquivosNovos(r, arquivo);
+  let resumoTxt = stat.out;
+  if (novos.length) {
+    const linhas = stat.out.split('\n').filter(Boolean), fim = linhas.length ? linhas.pop() : '';
+    const total = novos.reduce((s, n) => s + n.linhas, 0);
+    resumoTxt = [...linhas, ...novos.map(n => ` ${n.caminho} | novo${n.binario ? '' : ', ' + n.linhas + ' linhas'}`),
+      ` ${fim ? fim.trim() + ' · ' : ''}${novos.length} arquivo${novos.length > 1 ? 's' : ''} novo${novos.length > 1 ? 's' : ''} (${total} linhas)`].join('\n');
+  }
+  if (resumo) return { repositorio: r, resumo: cut(resumoTxt, 6000), arquivos_novos: novos.length || undefined };
   const d = await git(r, [...args, '-U3', ...(arquivo ? ['--', arquivo] : [])]);
-  return { repositorio: r, resumo: cut(stat.out, 3000), diferencas: cut(d.out, 24000), comparando: de ? `${de}${para ? ' → ' + para : ' → arquivos atuais'}` : 'alterações ainda não commitadas' };
+  let dif = d.out;
+  for (const n of novos) { if (dif.length > 24000) break; dif += `\n--- arquivo novo: ${n.caminho}\n` + (n.binario ? '(binário)\n' : n.texto.split('\n').map(l => '+' + l).join('\n') + '\n'); }
+  return { repositorio: r, resumo: cut(resumoTxt, 3000), diferencas: cut(dif, 24000), comparando: de ? `${de}${para ? ' → ' + para : ' → arquivos atuais'}` : 'alterações ainda não commitadas' };
+}
+async function arquivosNovos(r, arquivo) {
+  const l = await git(r, ['ls-files', '--others', '--exclude-standard', '-z', ...(arquivo ? ['--', arquivo] : [])]);
+  const out = [];
+  for (const c of l.out.split('\0').filter(Boolean).slice(0, 200)) {
+    let buf = null; try { const st = await fsp.stat(path.join(r, c)); if (st.size <= 400000) buf = await fsp.readFile(path.join(r, c)); } catch (_) { continue; }
+    const binario = !buf || buf.includes(0);
+    const texto = binario ? '' : buf.toString('utf8');
+    out.push({ caminho: c, binario, linhas: binario ? 0 : texto.split('\n').length - (texto.endsWith('\n') ? 1 : 0), texto: texto.slice(0, 12000) });
+  }
+  return out;
 }
 async function git_ponto_recuperacao({ pasta, descricao = '' }) {
   const r = await repo(pasta);
@@ -553,7 +575,10 @@ async function projeto_testar({ pasta, comando }) {
   const r = await terminal_executar({ pasta: dir, comando: cmd, tempo_max: 600 });
   const all = r.saida + '\n' + r.erros;
   const m = all.match(/(\d+)\s+(passed|passing|passaram)/i), f = all.match(/(\d+)\s+(failed|failing|falharam)/i);
-  return { ...r, resumo: r.ok ? 'Testes passaram' : 'Há testes falhando ou erro ao rodar', passaram: m ? +m[1] : undefined, falharam: f ? +f[1] : undefined };
+  // "falhou" porque falta instalar biblioteca não é defeito do código: diz qual falta
+  const falta = !r.ok && [...all.matchAll(/(?:ModuleNotFoundError: No module named|Cannot find module|ImportError: No module named) ['"]?([\w.@/-]+)/g)].map(x => x[1].split('.')[0]);
+  const faltando = falta && falta.length ? [...new Set(falta)].slice(0, 6) : undefined;
+  return { ...r, resumo: r.ok ? 'Testes passaram' : faltando ? 'Testes não rodaram: falta instalar ' + faltando.join(', ') : 'Há testes falhando ou erro ao rodar', faltam_bibliotecas: faltando, passaram: m ? +m[1] : undefined, falharam: f ? +f[1] : undefined };
 }
 
 /* ---------------- agentes de programação disponíveis ---------------- */

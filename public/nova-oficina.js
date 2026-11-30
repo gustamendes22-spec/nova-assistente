@@ -107,7 +107,7 @@
           sub: `${s.agora || 'começando'} · ${dur(Date.now() - job.inicio)}`,
           itens: passos.length ? passos.map(p => ({ n: '•', titulo: `${p.acao} ${p.alvo}`, extra: dur(Date.now() - p.t) + ' atrás' })) : [{ n: '…', titulo: 'lendo o projeto e planejando' }],
           rodape: (s.arquivos_editados || []).length ? `editou: ${s.arquivos_editados.slice(-4).join(', ')}` : 'ponto de recuperação criado antes de começar',
-          botoes: [{ rotulo: 'Cancelar', cmd: 'claude_cancelar_job' }], duracao: 2 * 60000 });
+          botoes: [{ rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: job.id } }, { rotulo: 'Cancelar', cmd: 'claude_cancelar_job' }], duracao: 2 * 60000 });
       }
       clearInterval(poll); const fim = s; const j = job; job = null;
       revisar(j, fim);
@@ -121,7 +121,7 @@
     if (s.status !== 'concluido') {
       ultimoTrabalho = { ...j, ponto: s.ponto || j.ponto, soltos: s.soltos_antes, pasta: s.pasta || j.pasta };
       await push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE · ' + (s.status === 'cancelado' ? 'CANCELADO' : 'PROBLEMA'), titulo: j.objetivo || s.projeto, sub: s.erro || s.status,
-        itens: [], vazio: s.erro || 'Interrompido.', botoes: s.ponto ? [{ rotulo: '↶ Desfazer o que ele mexeu', cmd: 'oficina_desfazer' }] : [] });
+        itens: [], vazio: s.erro || 'Interrompido.', botoes: [...(s.ponto ? [{ rotulo: '↶ Desfazer o que ele mexeu', cmd: 'oficina_desfazer' }] : []), { rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: j.id } }] });
       return;
     }
     let diff = null, testes = null;
@@ -132,13 +132,13 @@
     const linhas = String((diff && diff.resumo) || '').trim().split('\n').filter(Boolean);
     const total = linhas.length ? linhas[linhas.length - 1] : 'sem alterações nos arquivos';
     const tOk = testes && testes.ok === true;
-    const tTxt = !testes ? '' : testes.erro ? (/identifiquei como rodar/i.test(String(testes.erro)) ? 'sem testes automáticos no projeto' : 'testes: ' + String(testes.erro).slice(0, 80)) : tOk ? '✓ testes passaram' : /identifiquei como rodar/i.test(String(testes.erro || '')) ? 'sem testes automáticos no projeto' : '✗ testes falharam';
+    const tTxt = !testes ? '' : testes.erro ? (/identifiquei como rodar/i.test(String(testes.erro)) ? 'sem testes automáticos no projeto' : 'testes: ' + String(testes.erro).slice(0, 80)) : tOk ? '✓ testes passaram' : (testes.faltam_bibliotecas || []).length ? '⚠ testes não rodaram: falta instalar ' + testes.faltam_bibliotecas.join(', ') : /identifiquei como rodar/i.test(String(testes.erro || '')) ? 'sem testes automáticos no projeto' : '✗ testes falharam';
     await push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE · REVISÃO', titulo: j.objetivo || s.projeto,
       sub: `${total}${tTxt ? ' · ' + tTxt : ''}`,
       itens: [{ n: '✎', titulo: s.resumo || 'Concluído.', sub: (s.arquivos_editados || []).join(' · ') },
         ...linhas.slice(0, -1).slice(0, 8).map(l => ({ n: '·', titulo: l.trim() }))],
       rodape: 'o ponto de antes está guardado', duracao: 15 * 60000,
-      botoes: [{ rotulo: '✓ Aprovar', cmd: 'oficina_aprovar' }, { rotulo: '✎ Pedir ajuste', cmd: 'oficina_ajuste' }, { rotulo: '↶ Desfazer', cmd: 'oficina_desfazer' }, { rotulo: 'Ver mudanças', cmd: 'oficina_diff' }] });
+      botoes: [{ rotulo: '✓ Aprovar', cmd: 'oficina_aprovar' }, { rotulo: '✎ Pedir ajuste', cmd: 'oficina_ajuste' }, { rotulo: '↶ Desfazer', cmd: 'oficina_desfazer' }, { rotulo: 'Ver mudanças', cmd: 'oficina_diff' }, { rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: j.id } }] });
     if (window.Live && Live.on && window.liveAnnounce) window.liveAnnounce(`O Claude terminou "${j.objetivo}". Resumo: ${s.resumo}. ${tTxt}. Conte em 1-2 frases e pergunte se ele aprova, quer ajuste ou quer desfazer.`);
     else fala(`O Claude terminou. ${s.resumo || ''} ${tTxt}. Quer aprovar, pedir ajuste ou desfazer?`);
   }
@@ -207,6 +207,30 @@
     try { const d = await sysCall('git_diff', { pasta: t.pasta }); const txt = String(d.diferencas || d.resumo || '').slice(0, 30000);
       push({ tipo: 'relatorio', id: 'diff', icone: '🧾', rotulo: '◈ MUDANÇAS DO CLAUDE CODE', titulo: t.objetivo || 'Mudanças', sub: t.pasta, texto: '```\n' + txt + '\n```' }); } catch (e) { addMsg('⚠ ' + e.message, 'sys'); }
   };
+  /* ---------- a conversa da NOVA com o Claude Code ---------- */
+  const hora = t => t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  async function mostrarConversa(id) {
+    const c = await sysCall('claude_conversa', id ? { id } : {});
+    const partes = [];
+    let acoes = [];
+    const soltaAcoes = () => { if (acoes.length) { partes.push(acoes.map(a => '> › ' + a.replace(/\n+/g, ' ')).join('\n')); acoes = []; } };
+    for (const m of c.conversa) {
+      if (m.de === 'acao') { acoes.push(m.texto); continue; }
+      soltaAcoes();
+      if (m.de === 'nova') partes.push(`### 🟡 NOVA → Claude · ${hora(m.t)}\n\n${m.texto}`);
+      else if (m.de === 'claude') partes.push(`### 🤖 Claude · ${hora(m.t)}\n\n${m.texto}`);
+      else if (m.de === 'erro') partes.push('> ⚠ ' + m.texto.replace(/\n+/g, ' '));
+    }
+    soltaAcoes();
+    push({ tipo: 'relatorio', id: 'claude-conversa', icone: '💬', rotulo: '◈ CONVERSA COM O CLAUDE CODE', titulo: c.tarefa || c.projeto, sub: `${c.projeto} · ${c.status}${c.inicio ? ' · ' + hora(Date.parse(c.inicio)) : ''}`,
+      texto: partes.join('\n\n') || 'Sem mensagens ainda.' });
+    return { projeto: c.projeto, mensagens: c.conversa.length, instrucao: 'A conversa está na tela. Diga em uma frase.' };
+  }
+  H.claude_ver_conversa = d => mostrarConversa(d && d.id).catch(e => addMsg('⚠ ' + e.message, 'sys'));
+  LOCAL_TOOLS.claude_conversa = a => mostrarConversa(a && a.id);
+  TOOL_DECLS.push({ name: 'claude_conversa', description: 'Mostra na tela a conversa da NOVA com o Claude Code (o pedido enviado, o que o Claude respondeu e cada ação dele). Use para "mostra a conversa com o Claude", "o que você pediu pro Claude?", "o que ele fez?".', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' } } } });
+  ACTION_LABEL.claude_conversa = 'Abrindo a conversa';
+
   H.claude_cancelar_job = () => { if (job) sysCall('claude_cancelar', { id: job.id }).catch(() => {}); };
 
   /* ---------- comportamento no modo trabalho ---------- */

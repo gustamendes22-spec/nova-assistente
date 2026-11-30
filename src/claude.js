@@ -123,6 +123,7 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
   job.child = child;
   let out = '', err = '', resto = '';
   job.passos = []; job.arquivos = []; job.ultimaAcao = 'começando'; job.textoParcial = '';
+  job.conversa = [{ de: 'nova', texto: prompt.slice(0, 20000), t: Date.now() }];   // a conversa NOVA ↔ Claude, para o usuário ver
   child.stdout.on('data', d => {
     out += d; if (out.length > 4e6) out = out.slice(-4e6);
     resto += d; const linhas = resto.split(/\r?\n/); resto = linhas.pop();
@@ -147,7 +148,7 @@ const ROTULO = { Read: 'lendo', Edit: 'editando', MultiEdit: 'editando', Write: 
 function andamento(job, ev) {
   if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
     for (const c of ev.message.content) {
-      if (c.type === 'text' && c.text) job.textoParcial = String(c.text).slice(-400);
+      if (c.type === 'text' && c.text) { job.textoParcial = String(c.text).slice(-400); conversa(job, 'claude', String(c.text)); }
       if (c.type !== 'tool_use') continue;
       const inp = c.input || {}, alvo = inp.file_path || inp.path || inp.pattern || inp.command || inp.query || inp.url || '';
       const curto = String(alvo).replace(/\\/g, '/').split('/').slice(-2).join('/').slice(0, 90);
@@ -155,8 +156,34 @@ function andamento(job, ev) {
       job.passos.push(passo); if (job.passos.length > 40) job.passos.shift();
       job.ultimaAcao = `${passo.acao} ${curto}`.trim();
       if (/^(Edit|MultiEdit|Write)$/.test(c.name) && curto && !job.arquivos.includes(curto)) job.arquivos.push(curto);
+      conversa(job, 'acao', c.name === 'TodoWrite' && Array.isArray(inp.todos) ? 'plano: ' + inp.todos.map(t => (t.status === 'completed' ? '✓ ' : '· ') + (t.content || '')).join(' | ') : `${passo.acao} ${c.name === 'Bash' ? String(alvo).slice(0, 300) : curto}`.trim());
     }
   }
+  // resultado de comando com erro (ex.: teste falhando) também entra na conversa
+  if (ev.type === 'user' && ev.message && Array.isArray(ev.message.content)) {
+    for (const c of ev.message.content) if (c.type === 'tool_result' && c.is_error) conversa(job, 'erro', (Array.isArray(c.content) ? c.content.map(x => x.text || '').join(' ') : String(c.content || '')).slice(0, 600));
+  }
+}
+function conversa(job, de, texto) {
+  if (!job.conversa || !String(texto).trim()) return;
+  job.conversa.push({ de, texto: String(texto).slice(0, 4000), t: Date.now() });
+  if (job.conversa.length > 400) job.conversa.splice(1, job.conversa.length - 400);   // mantém o pedido (item 0)
+}
+function salvarConversa(job) {
+  try {
+    const dir = path.join(electronUserData(), 'claude-conversas'); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, job.id + '.json'), JSON.stringify({ id: job.id, projeto: job.projeto, pasta: job.pasta, tarefa: job.tarefa, inicio: job.inicio, fim: job.fim, status: job.status, conversa: job.conversa }));
+    const arqs = fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t);
+    for (const x of arqs.slice(30)) fs.unlinkSync(path.join(dir, x.f));   // guarda as 30 últimas (são só textos da NOVA)
+  } catch (_) {}
+}
+async function claude_conversa({ id } = {}) {
+  let j = id ? jobs.find(x => x.id === id) : jobs[0];
+  if (!j) {   // depois de reiniciar a NOVA: a última salva
+    try { const dir = path.join(electronUserData(), 'claude-conversas'); const f = fs.readdirSync(dir).filter(x => x.endsWith('.json')).map(x => ({ x, t: fs.statSync(path.join(dir, x)).mtimeMs })).sort((a, b) => b.t - a.t).find(o => !id || o.x === id + '.json'); if (f) j = JSON.parse(fs.readFileSync(path.join(dir, f.x), 'utf8')); } catch (_) {}
+  }
+  if (!j) throw new Error('Ainda não há conversa com o Claude Code.');
+  return { id: j.id, projeto: j.projeto, tarefa: j.tarefa, status: j.status, inicio: j.inicio, fim: j.fim, conversa: (j.conversa || []).map(c => ({ de: c.de, texto: c.texto, t: c.t })) };
 }
 function kill(child) {
   if (IS_WIN) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
@@ -167,6 +194,9 @@ async function finish(job, j, errMsg, code) {
   if (job.status !== 'rodando') return;
   delete job.child;
   job.fim = new Date().toISOString();
+  try { return await finish2(job, j, errMsg, code); } finally { salvarConversa(job); }
+}
+async function finish2(job, j, errMsg, code) {
   if (job.cancelado) { job.status = 'cancelado'; return; }
   const text = j && typeof j.result === 'string' ? j.result : '';
   if (j && j.session_id) { (cfg().claudeSessions ||= {})[job.pasta.toLowerCase()] = j.session_id; tools.saveConfig(); }
@@ -204,6 +234,7 @@ async function claude_cancelar({ id }) {
   if (!j || j.status !== 'rodando') throw new Error('Nenhuma tarefa do Claude rodando.');
   j.cancelado = true; if (j.child) kill(j.child);
   j.status = 'cancelado'; j.fim = new Date().toISOString();
+  salvarConversa(j);
   return { cancelado: j.projeto };
 }
 async function claude_config({ modo, modelo: m, uso, usar_api } = {}) {
@@ -289,5 +320,5 @@ async function claude_login() {
   return { aberto: true, claude: exe, instrucoes: 'Abri um terminal com o Claude Code. Escolha entrar com a conta do Claude (assinatura Pro/Max), autorize no navegador e, quando terminar, pode fechar o terminal e pedir de novo.' };
 }
 
-const TOOLS = { claude_programar, claude_status, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao, claude_login };
-module.exports = { TOOLS, findClaude, _t: { sessaoId, claudeEnv, erroAmigavel, andamento } };
+const TOOLS = { claude_programar, claude_status, claude_conversa, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao, claude_login };
+module.exports = { TOOLS, findClaude, _t: { sessaoId, claudeEnv, erroAmigavel, andamento, jobs } };

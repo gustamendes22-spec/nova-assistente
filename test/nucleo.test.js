@@ -669,3 +669,26 @@ test('zona azul: só avisa de aviso novo e não regularizado; login caído avisa
   assert.equal((await za.TOOLS.zona_azul_sai()).estava_ligado, true); assert.equal(cfg.zonaAzul.ativo, false);
   delete cfg.zonaAzul;
 });
+
+test('revisão: arquivos novos aparecem no resumo e nas diferenças; conversa com o Claude é registrada', { skip: !temGit && 'git não instalado' }, async () => {
+  const d = path.join(ROOT, 'repo-novos'); fs.mkdirSync(d);
+  const g = (...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8' });
+  g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
+  fs.writeFileSync(path.join(d, 'app.py'), 'x = 1\n'); fs.writeFileSync(path.join(d, '.gitignore'), 'logs/\n');
+  g('add', '.'); g('commit', '-qm', 'inicio');
+  fs.writeFileSync(path.join(d, 'app.py'), 'x = 2\n');
+  fs.mkdirSync(path.join(d, 'src', 'backup'), { recursive: true }); fs.writeFileSync(path.join(d, 'src', 'backup', 'copia.py'), 'def copiar():\n    pass\n');
+  fs.mkdirSync(path.join(d, 'logs')); fs.writeFileSync(path.join(d, 'logs', 'x.log'), 'ignorado');
+  const r = await dev.TOOLS.git_diff({ pasta: d, resumo: true });
+  assert.match(r.resumo, /src\/backup\/copia\.py \| novo, 2 linhas/);
+  assert.match(r.resumo, /1 arquivo novo/); assert.doesNotMatch(r.resumo, /x\.log/);
+  const full = await dev.TOOLS.git_diff({ pasta: d });
+  assert.match(full.diferencas, /arquivo novo: src\/backup\/copia\.py\n\+def copiar/);
+  // conversa
+  const cl = require('../src/claude');
+  const job = { conversa: [{ de: 'nova', texto: 'Implemente o backup', t: 1 }], passos: [], arquivos: [] };
+  cl._t.andamento(job, { type: 'assistant', message: { content: [{ type: 'text', text: 'Vou ler o projeto.' }, { type: 'tool_use', name: 'Edit', input: { file_path: 'C:\\p\\src\\copia.py' } }, { type: 'tool_use', name: 'Bash', input: { command: 'python -m unittest' } }] } });
+  cl._t.andamento(job, { type: 'user', message: { content: [{ type: 'tool_result', is_error: true, content: 'ModuleNotFoundError: yaml' }] } });
+  assert.deepEqual(job.conversa.map(c => c.de), ['nova', 'claude', 'acao', 'acao', 'erro']);
+  assert.match(job.conversa[3].texto, /rodando python -m unittest/);
+});
