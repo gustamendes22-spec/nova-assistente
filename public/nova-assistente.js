@@ -153,6 +153,7 @@
         if (r.precisa_login) return falar('Abri o portal do eFácil numa janela. Faça o login ali (eu não vejo a senha) e depois diga "estacionei" de novo.');
         const ab = r.avisos_em_aberto_agora || [];
         return falar(`Pronto, estou de olho na zona azul da placa ${r.placa} até ${r.ate}, conferindo a cada ${r.confere_a_cada_min} minutos.` +
+          ` Li ${r.avisos_no_historico || 0} aviso${r.avisos_no_historico === 1 ? '' : 's'} no histórico do portal.` +
           (ab.length ? ` Atenção: já existe aviso em aberto (${ab[0].aviso}, ${ab[0].data}${ab[0].local ? ', ' + ab[0].local : ''}).` : ' Nenhum aviso em aberto agora.') +
           (r.telegram ? ' Se aparecer aviso, também mando no Telegram.' : ' Se quiser o aviso no celular, ligue o Telegram nas configurações.') + ' Quando sair, diga "saí".');
       } catch (e) { return falar('Não consegui ligar a vigia da zona azul: ' + e.message); }
@@ -162,6 +163,17 @@
       if (!window.NovaLocked && !(window.Live && Live.on) && t.length < 80) {
         if (esperandoPlaca && Date.now() - esperandoPlaca < 5 * 60000 && m && t.replace(PLACA, '').replace(/\b(placa|e|a|eh|é)\b/g, '').trim().length < 12) return ligar(raw, m[1] + '-' + m[2]);
         if (/^(estacionei|parei o carro|deixei o carro|vigia (a )?zona azul|liga (a )?zona azul)\b/.test(t)) return ligar(raw, m ? m[1] + '-' + m[2] : '');
+        if (/zona azul/.test(t) && /\b(tem|ha|algum|alguma|confere|conferir|verifica|ver|olha)\b/.test(t) && /\b(aviso|avisos|multa|multas|irregularidade|confere|conferir|verifica|olha)\b/.test(t)) {
+          addMsg(raw, 'user');
+          try {
+            const r = await sysCall('zona_azul_conferir_agora', {});
+            const av = r.avisos || [], ab = av.filter(a => !/regulariz|cancelad|pago/i.test(a.situacao || ''));
+            const um = a => `${a.aviso}, ${String(a.data || '').replace(/\s+/g, ' ')}${a.local ? ', ' + a.local.replace(/\s+/g, ' ') : ''} (${a.situacao || 'sem situação'})`;
+            return falar(!av.length ? `Conferi o portal: nenhum aviso para a placa ${r.placa}.`
+              : ab.length ? `Atenção: ${ab.length === 1 ? 'tem 1 aviso em aberto' : 'tem ' + ab.length + ' avisos em aberto'} na placa ${r.placa}: ${ab.map(um).join('; ')}.`
+              : `Conferi o portal: nenhum aviso em aberto na placa ${r.placa}. O mais recente é o ${um(av[0])}.`);
+          } catch (e) { return falar('Não consegui conferir o portal: ' + e.message); }
+        }
         if (/^(sai( da vaga| do estacionamento| da zona azul)?|tirei o carro( da vaga)?|peguei o carro|desliga (a )?zona azul|para (a )?zona azul|pode parar (a )?zona azul)$/.test(t)) {
           addMsg(raw, 'user'); esperandoPlaca = 0;
           try { const r = await sysCall('zona_azul_sai', {}); return falar(r.estava_ligado ? 'Certo, parei de vigiar a zona azul.' : 'A vigia da zona azul já estava desligada.'); }

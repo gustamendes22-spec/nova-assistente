@@ -35,7 +35,8 @@ async function ler() {
   if (!hooks.lerPortal) throw new Error('O portal só pode ser lido com a NOVA aberta no PC.');
   const r = await hooks.lerPortal({ placa: z.placa, url: z.url || PORTAL });
   if (r.precisaLogin) { const e = new Error('Você não está logado no portal do eFácil nesta janela da NOVA.'); e.login = true; throw e; }
-  return (r.linhas || []).filter(l => l.aviso);
+  // as células da tabela vêm com quebras de linha ("24/11/2026\n12:54"): deixa tudo numa linha só
+  return (r.linhas || []).filter(l => l.aviso).map(l => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, String(v || '').replace(/\s+/g, ' ').trim()])));
 }
 
 function alertar(av) {
