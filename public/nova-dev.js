@@ -82,7 +82,7 @@
   .np-et{opacity:.85;margin:2px 0 0 4px} .np-row{display:flex;gap:10px;font-family:Consolas,monospace;font-size:12px;padding:3px 0;border-bottom:1px solid rgba(var(--c111-227-255),.07)}`;
   document.head.appendChild(css);
   const pn = document.createElement('div'); pn.id = 'novaPainel';
-  pn.innerHTML = `<header><b>◈ CENTRAL DA NOVA</b><button class="tb" data-t="tarefas">🧭 Tarefas</button><button class="tb" data-t="projetos">🗂 Projetos</button><button class="tb" data-t="acoes">📜 Registro de ações</button><button class="tb" data-t="agentes">🤖 Agentes</button><button class="tb" id="npClose">✕</button></header><main id="npMain"></main>`;
+  pn.innerHTML = `<header><b>◈ CENTRAL DA NOVA</b><button class="tb" data-t="tarefas">🧭 Tarefas</button><button class="tb" data-t="projetos">🗂 Projetos</button><button class="tb" data-t="acoes">📜 O que a NOVA fez</button><button class="tb" data-t="agentes">🤖 Agentes</button><button class="tb" id="npClose">✕</button></header><main id="npMain"></main>`;
   document.body.appendChild(pn);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const stc = s => ({ concluida: 'np-ok', rodando: 'np-run', falhou: 'np-bad', interrompida: 'np-mid', descartada: 'np-mid' }[s] || 'np-run');
@@ -100,8 +100,18 @@
         const r = await sysCall('projeto_listar', {});
         m.innerHTML = (r.projetos || []).map(x => `<div class="np-it"><h4>${esc(x.nome)}${x.existe ? '' : '<span class="np-st np-bad">PASTA SUMIU</span>'}</h4><small>${esc(x.pasta)}</small><div class="np-et">${esc([...(x.linguagens || []).slice(0, 3), ...(x.frameworks || [])].join(' · '))}</div>${x.banco && x.banco.length ? `<div class="np-et">Banco: ${esc(x.banco.join(', '))}</div>` : ''}<small>analisado em ${esc(new Date(x.atualizado).toLocaleString('pt-BR'))}</small></div>`).join('') || '<small>Nenhum projeto analisado ainda. Diga “NOVA, analisa o projeto na pasta …”.</small>';
       } else if (t === 'acoes') {
-        const r = await sysCall('auditoria_listar', { limite: 120 });
-        m.innerHTML = `<small>Arquivo: ${esc(r.pasta)}</small>` + (r.acoes || []).map(a => `<div class="np-row"><span>${esc(new Date(a.t).toLocaleString('pt-BR'))}</span><span class="${a.ok ? 'np-ok' : 'np-bad'}">${a.ok ? '✓' : '✗'}</span><b>${esc(a.acao)}</b><span style="opacity:.7">${esc(JSON.stringify(a.args).slice(0, 140))}${a.erro ? ' — ' + esc(a.erro) : ''}</span></div>`).join('');
+        // "o que a NOVA fez": em português, de hoje por padrão; o que mexe em algo ou manda algo para fora em destaque
+        const r = await sysCall('auditoria_listar', { limite: 300 });
+        const tudo = pn.dataset.acoesTudo === '1', hoje = new Date().toDateString();
+        const lista = (r.acoes || []).filter(a => tudo || new Date(a.t).toDateString() === hoje);
+        const FORA = /telegram_enviar|enviar_para_claude|claude_programar|git_publicar|projeto_github|escrever_no_programa|navegador_(clicar|digitar)|imagem_chatgpt/;
+        const MEXE = /lixeira|mover|renomear|escrever_arquivo|criar_pdf|criar_pasta|organizar|git_commit|git_voltar|codigo_(editar|criar)|memoria_(salvar|editar)|apagar|fechar_programa|desligamento/;
+        const nome = a => (typeof ACTION_LABEL !== 'undefined' && ACTION_LABEL[a.acao]) || a.acao.replace(/_/g, ' ');
+        const det = a => esc(Object.entries(a.args || {}).filter(([k, v]) => v !== '' && v != null && typeof v !== 'object').map(([k, v]) => String(v)).join(' · ').slice(0, 140));
+        const nFora = lista.filter(a => FORA.test(a.acao)).length, nMexe = lista.filter(a => MEXE.test(a.acao)).length, nErro = lista.filter(a => !a.ok).length;
+        m.innerHTML = `<div class="np-it"><h4>${tudo ? 'Tudo o que ficou registrado' : 'O que a NOVA fez hoje'}<span class="np-st np-run">${lista.length} ação(ões)</span></h4><small>${nFora} mandaram algo para fora · ${nMexe} mexeram em arquivos/dados · ${nErro} com erro · <a href="#" id="npAcoesTudo">${tudo ? 'ver só hoje' : 'ver tudo'}</a> · arquivo: ${esc(r.pasta)}</small></div>` +
+          lista.map(a => `<div class="np-row" style="${FORA.test(a.acao) ? 'border-left:3px solid #ff9a5c;padding-left:6px' : MEXE.test(a.acao) ? 'border-left:3px solid #ffc04d;padding-left:6px' : ''}"><span>${esc(new Date(a.t).toLocaleString('pt-BR', tudo ? undefined : { hour: '2-digit', minute: '2-digit' }))}</span><span class="${a.ok ? 'np-ok' : 'np-bad'}">${a.ok ? '✓' : '✗'}</span><b>${esc(nome(a))}</b><span style="opacity:.7">${det(a)}${a.erro ? ' — ' + esc(a.erro) : ''}</span></div>`).join('') || '<small>Nenhuma ação registrada hoje.</small>';
+        const lk = document.getElementById('npAcoesTudo'); if (lk) lk.onclick = e => { e.preventDefault(); pn.dataset.acoesTudo = tudo ? '0' : '1'; show('acoes'); };
       } else if (t === 'agentes') {
         const r = await sysCall('dev_agentes', {});
         m.innerHTML = r.agentes.map(a => `<div class="np-it"><h4>${esc(a.nome)}<span class="np-st ${a.instalado ? 'np-ok' : 'np-mid'}">${a.instalado ? 'DISPONÍVEL' : 'NÃO INSTALADO'}</span></h4><small>${esc(a.uso)}</small></div>`).join('') +

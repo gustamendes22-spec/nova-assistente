@@ -11,7 +11,7 @@ function dir() { return DIR ||= path.join(electron && electron.app ? electron.ap
 function setDir(d) { DIR = d; }
 
 // ferramentas de leitura de estado/polling que não precisam ir para o registro
-const QUIET = /^(ui_\w+|habilidades_listar|habitos_ver|notebook_saude|financa_resumo|financa_listar|agenda_eventos|vigias_listar|zona_azul_status|atividade_buscar|entalhe_\w+|hud_popup|noticias_cidade|repositorio_ler|rascunho_ver|rascunho_atualizar|rascunho_prompt|git_soltos|diag_voz_salvar|email_status|email_listar|email_ler|whatsapp_mensagens|projeto_abrir_editor|url_binario|arquivo_3d_ler|modelo3d_buscar|modelo3d_polyhaven|cotacao|eventos|seg_status|musica_atual|status_pc|memoria_vetores_pendentes|memoria_definir_vetores|pesquisas_status|claude_status|telegram_status|spotify_status|spotify_tocando|atividade_agora|saude|groq_chat|auditoria_listar|tarefa_agente_\w+|listar_\w+|memoria_listar|memoria_buscar|memoria_do_dia|projeto_listar)$/;
+const QUIET = /^(ui_\w+|habilidades_listar|habitos_ver|ia_proxy|ia_token_live|ia_chave_live|cofre_status|seg_pin_status|seg_pin_conferir|notebook_saude|financa_resumo|financa_listar|agenda_eventos|vigias_listar|zona_azul_status|atividade_buscar|entalhe_\w+|hud_popup|noticias_cidade|repositorio_ler|rascunho_ver|rascunho_atualizar|rascunho_prompt|git_soltos|diag_voz_salvar|email_status|email_listar|email_ler|whatsapp_mensagens|projeto_abrir_editor|url_binario|arquivo_3d_ler|modelo3d_buscar|modelo3d_polyhaven|cotacao|eventos|seg_status|musica_atual|status_pc|memoria_vetores_pendentes|memoria_definir_vetores|pesquisas_status|claude_status|telegram_status|spotify_status|spotify_tocando|atividade_agora|saude|groq_chat|auditoria_listar|tarefa_agente_\w+|listar_\w+|memoria_listar|memoria_buscar|memoria_do_dia|projeto_listar)$/;
 const SECRET_KEY = /(chave|key|token|senha|password|secret|descritor|descritores|vec|vetor|corpo)/i;
 // o endereço secreto da agenda do Google (…/private-<chave>/basic.ics) também é segredo
 const SECRET_VAL = /(https?:\/\/calendar\.google\.com\/calendar\/ical\/[^\s"]+|\b(?:gsk_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|xox[bap]-[A-Za-z0-9-]{10,})\b)/g;
@@ -27,6 +27,7 @@ function clean(v, d = 0) {
 
 function registrar(nome, args, ok, erro) {
   if (!nome || QUIET.test(nome)) return;
+  if (/^seg_pin_/.test(nome)) args = {};
   if (nome === 'agenda_configurar') args = { url: args && args.url ? '[endereço secreto omitido]' : '' };
   try {
     const d = dir(); fs.mkdirSync(d, { recursive: true });

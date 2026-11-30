@@ -841,3 +841,40 @@ test('finanças, hábitos e agenda: categoria, resumo, sequência, cutucada e iC
   assert.ok(nomes.includes('Dentista') && nomes.includes('Aniversário'));
   assert.equal(nomes.filter(n => n === 'Reunião da equipe').length, 2, 'segunda 30/11 e quarta 02/12');
 });
+
+test('segurança: cofre guarda as chaves cifradas, proxy só fala com o Google, PIN com bloqueio, backup sem sessões', async () => {
+  const cofre = require('../src/cofre');
+  const cfg = tools.getConfig(); delete cfg.cofre; delete cfg.telegramPin;
+  await assert.rejects(cofre.TOOLS.cofre_guardar({ gemini: 'abc' }), /não parece válida/);
+  const r = await cofre.TOOLS.cofre_guardar({ gemini: 'AIza' + 'x'.repeat(35), groq: 'gsk_' + 'y'.repeat(40) });
+  assert.deepEqual(r.guardadas, ['gemini', 'groq']);
+  assert.ok(!JSON.stringify(cfg.cofre).includes('AIza'), 'não fica em texto puro');
+  assert.equal(cofre.chave('gemini'), 'AIza' + 'x'.repeat(35));
+  await cofre.TOOLS.cofre_guardar({ gemini: 'cofre-gemini' });   // marcador não sobrescreve
+  assert.equal(cofre.chave('gemini'), 'AIza' + 'x'.repeat(35));
+  await assert.rejects(cofre.TOOLS.ia_proxy({ url: 'https://evil.example.com/?key=cofre-gemini' }), /só fala com a IA do Google/);
+  await assert.rejects(cofre.TOOLS.ia_proxy({ url: 'http://generativelanguage.googleapis.com/x' }), /só fala/);
+  // PIN
+  await assert.rejects(cofre.TOOLS.seg_pin_definir({ pin: '12' }), /4 a 8/);
+  await cofre.TOOLS.seg_pin_definir({ pin: '4821' });
+  assert.ok(!JSON.stringify(cfg.telegramPin).includes('4821'));
+  assert.equal((await cofre.TOOLS.seg_pin_conferir({ pin: '4821' })).ok, true);
+  assert.equal((await cofre.TOOLS.seg_pin_conferir({ pin: '0000' })).restam, 2);
+  await cofre.TOOLS.seg_pin_conferir({ pin: '1111' });
+  assert.equal((await cofre.TOOLS.seg_pin_conferir({ pin: '2222' })).bloqueado, true);
+  assert.equal((await cofre.TOOLS.seg_pin_conferir({ pin: '4821' })).bloqueado, true, 'bloqueado mesmo com o PIN certo');
+  delete cfg.cofre; delete cfg.telegramPin;
+  // backup: não leva cache nem sessões de sites
+  const bk = require('../src/backup');
+  const ud = path.join(require('os').tmpdir(), 'nova-test');
+  fs.mkdirSync(path.join(ud, 'Partitions', 'persist_zonaazul'), { recursive: true }); fs.writeFileSync(path.join(ud, 'Partitions', 'persist_zonaazul', 'Cookies'), 'x');
+  fs.mkdirSync(path.join(ud, 'Cache'), { recursive: true }); fs.writeFileSync(path.join(ud, 'Cache', 'a'), 'x');
+  fs.writeFileSync(path.join(ud, 'memoria.json'), '{"m":1}');
+  const lista = bk._t.listar(ud);
+  assert.ok(lista.includes('memoria.json')); assert.ok(!lista.some(x => /Partitions|Cache/.test(x)));
+  bk.setDestino(path.join(TMP, 'bk'));
+  const b = await bk.TOOLS.nova_backup({});
+  assert.ok(fs.existsSync(b.salvo)); assert.ok(b.arquivos >= 1);
+  const JSZip = require('jszip'); const z = await JSZip.loadAsync(fs.readFileSync(b.salvo));
+  assert.ok(z.file('memoria.json') && z.file('LEIA-ME.txt')); assert.ok(!Object.keys(z.files).some(k => /Partitions|Cache\//.test(k)));
+});

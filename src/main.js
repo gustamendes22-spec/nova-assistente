@@ -466,7 +466,8 @@ app.whenReady().then(async () => {
   const vida = require('./vida');
   vida.setHooks({ hud: it => extras.TOOLS.hud_popup(it), telegram: t => telegram.send(t) });
   vida.start();
-  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); } catch (_) {} });
+  require('./backup').start();   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
+  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); } catch (_) {} });
   createNotch(); createHud();
   watchFullscreen();
 

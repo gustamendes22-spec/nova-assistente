@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const tools = require('./tools');
 const security = require('./security');
 const spotify = require('./spotify');
-Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./claude').TOOLS, require('./screen').TOOLS, require('./extras').TOOLS, require('./activity').TOOLS, require('./telegram').TOOLS, require('./health').TOOLS, require('./audit').TOOLS, require('./dev').TOOLS, require('./agenttasks').TOOLS, require('./media3d').TOOLS, require('./email').TOOLS, require('./whatsapp').TOOLS, require('./vigias').TOOLS, require('./zonaazul').TOOLS, require('./ideias').TOOLS, require('./navegador').TOOLS, require('./vida').TOOLS, require('./notebook').TOOLS, require('./habilidades').TOOLS, require('./documentos').TOOLS);
+Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./claude').TOOLS, require('./screen').TOOLS, require('./extras').TOOLS, require('./activity').TOOLS, require('./telegram').TOOLS, require('./health').TOOLS, require('./audit').TOOLS, require('./dev').TOOLS, require('./agenttasks').TOOLS, require('./media3d').TOOLS, require('./email').TOOLS, require('./whatsapp').TOOLS, require('./vigias').TOOLS, require('./zonaazul').TOOLS, require('./ideias').TOOLS, require('./navegador').TOOLS, require('./vida').TOOLS, require('./notebook').TOOLS, require('./cofre').TOOLS, require('./backup').TOOLS, require('./habilidades').TOOLS, require('./documentos').TOOLS);
 const audit = require('./audit');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -64,7 +64,7 @@ function startServer({ port, onLog = () => {}, version = '' }) {
         const inject = `<script>window.NOVA_TOKEN=${JSON.stringify(token)};window.NOVA_DESKTOP=${JSON.stringify({ version, folders: tools.knownFolders(), platform: process.platform })};</script>`;
         data = Buffer.from(data.toString('utf8').replace('<head>', '<head>' + inject));
       }
-      res.writeHead(200, { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': "frame-ancestors 'self'", 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Resource-Policy': 'same-origin' });
       res.end(data);
     });
   });

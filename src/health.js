@@ -94,6 +94,7 @@ async function gerar_relatorio({ registro = '', estado = null } = {}) {
 // Groq (IA na nuvem, grátis e rápida): a chave vem do navegador a cada pedido e não fica salva aqui
 async function groq_chat({ chave, corpo, listar } = {}) {
   chave = String(chave || '').trim();
+  if (chave === 'gsk_cofre') chave = require('./cofre').chave('groq');   // a tela só tem o marcador; a chave real vem do cofre
   if (!/^gsk_[A-Za-z0-9]{20,}$/.test(chave)) throw new Error('Chave do Groq inválida (ela começa com gsk_).');
   const url = 'https://api.groq.com/openai/v1/' + (listar ? 'models' : 'chat/completions');
   const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 40000);

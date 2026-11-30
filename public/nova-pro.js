@@ -147,9 +147,28 @@
       REMOTE.confirm = ok => { clearTimeout(to); REMOTE.confirm = null; _add(ok ? 'Autorizado (Telegram).' : 'Cancelado (Telegram).', 'sys'); res(ok); };
     });
   };
+  window.novaRemotoAtivo = () => REMOTE.active;
+  // PIN: pedido de longe que faz algo sensível → manda o PIN (se ele definiu um em Configurar → Telegram)
+  window.novaPedirPin = async rotulo => {
+    let st = { pin: false }; try { st = await _sys('seg_pin_status', {}); } catch (_) {}
+    if (!st.pin) return true;
+    if (st.bloqueado_ate) { tgSend('🔒 PIN bloqueado por 15 minutos depois de 3 erros. Tente mais tarde ou faça no computador.'); return false; }
+    return new Promise(res => {
+      if (REMOTE.out.length) { tgSend(REMOTE.out.join('\n')); REMOTE.out = []; }
+      tgSend(`🔐 Para "${rotulo}", mande o seu PIN.`);
+      const to = setTimeout(() => { if (REMOTE.pin) { REMOTE.pin = null; tgSend('⌛ Sem PIN; cancelei.'); res(false); } }, 3 * 60e3);
+      REMOTE.pin = async txt => {
+        const r = await _sys('seg_pin_conferir', { pin: String(txt).replace(/\D/g, '') }).catch(() => ({ ok: false }));
+        if (r.ok) { clearTimeout(to); REMOTE.pin = null; tgSend('✅ PIN certo.'); return res(true); }
+        if (r.bloqueado) { clearTimeout(to); REMOTE.pin = null; tgSend('🔒 PIN errado 3 vezes: bloqueado por 15 minutos.'); _add('🔒 Telegram: PIN errado 3 vezes (bloqueado 15 min).', 'sys'); return res(false); }
+        tgSend(`PIN errado. Restam ${r.restam} tentativa(s).`);
+      };
+    });
+  };
   async function handleRemote(d) {
     const text = String(d.texto || '').trim(); if (!text) return;
     REMOTE.lastTs = Date.now();
+    if (REMOTE.pin) return REMOTE.pin(text);
     if (REMOTE.confirm) {
       const n = norm(text);
       if (/^(sim|s|pode|ok|claro|confirmo|isso|manda|yes)\b/.test(n)) return REMOTE.confirm(true);
@@ -340,6 +359,9 @@
       <label>Token do bot</label><input id="cfgTgToken" placeholder="123456789:AA…" autocomplete="off">
       <div class="check"><input type="checkbox" id="cfgTgAvisos"><span>Mandar meus avisos para o Telegram quando eu estiver usando por lá</span></div>
       <div class="row" style="margin-top:10px"><button type="button" id="tgDisconnect">Desconectar</button><button type="button" class="primary" id="tgConnect">📱 Conectar Telegram</button></div>
+      <label>PIN para ações sensíveis pelo Telegram <span id="tgPinSt" style="font-size:11px;color:var(--muted)"></span></label>
+      <div class="row"><input id="cfgTgPin" type="password" inputmode="numeric" placeholder="4 a 8 números" maxlength="8" autocomplete="off" style="flex:1"><button type="button" id="tgPinSalvar">Definir PIN</button></div>
+      <p class="sub" style="margin:4px 0 0;font-size:11.5px">Com PIN, pedidos feitos de longe que mexem em arquivos, mandam coisas ou programam só acontecem depois que você manda o PIN. Perguntas e avisos continuam livres. O PIN só pode ser definido aqui no computador.</p>
     </div>` : `<div class="row" style="margin-top:6px"><button type="button" id="cfgHealth">🩺 Saúde e relatório</button></div>`}`;
   const anchor = $('claudeBox') || $('cfgMusicApp');
   if (anchor) anchor.parentNode.insertBefore(box, anchor);
@@ -364,6 +386,13 @@
       try { const r = await _sys('telegram_config', { token: tok }); $('cfgTgToken').value = ''; $('tgStatus').textContent = r.conectado ? '✅ ligado (' + r.bot + ')' : `agora mande ${r.codigo} para ${r.bot}`; if (!r.conectado) addMsg(`📱 Telegram: abra ${r.bot} no celular e mande o código ${r.codigo}.`, 'sys'); }
       catch (e) { $('tgStatus').textContent = e.message; }
     };
+    const pinSt = async () => { try { const p = await _sys('seg_pin_status', {}); $('tgPinSt').textContent = p.pin ? '· ✅ PIN definido' : '· sem PIN'; } catch (_) {} };
+    $('tgPinSalvar').onclick = async () => {
+      const v = $('cfgTgPin').value.trim();
+      if (window.novaRemotoAtivo && window.novaRemotoAtivo()) return;   // nunca por pedido vindo do Telegram
+      try { await _sys('seg_pin_definir', { pin: v }); $('cfgTgPin').value = ''; addMsg(v ? '🔐 PIN do Telegram definido.' : '🔓 PIN do Telegram removido.', 'sys'); pinSt(); } catch (e) { $('tgPinSt').textContent = '· ' + e.message; }
+    };
+    $('btnSettings').addEventListener('click', pinSt);
     $('tgDisconnect').onclick = async () => { try { await _sys('telegram_desconectar', {}); refreshTg(); } catch (e) { $('tgStatus').textContent = e.message; } };
     setInterval(() => { if ($('settings').classList.contains('open')) refreshTg(); }, 5000);
   }

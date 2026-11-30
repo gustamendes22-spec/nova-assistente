@@ -365,6 +365,7 @@
   </div>
 </div>
 
+<script src="nova-seguranca.js"></script>
 <script src="orb-gl.js"></script>
 <script>
 /* =========================================================
@@ -1418,8 +1419,9 @@ async function runAgent(sys){
         if (!ok){ responses.push({ functionResponse:{ name, ...(id?{id}:{}), response:{ cancelado:'O usuário NÃO autorizou esta ação. Não tente de novo; pergunte o que ele prefere.' } } }); continue; }
       }
       setState('thinking', ACTION_LABEL[name] || 'Executando');
-      try { result = await executeTool(name, args); logAction(name, args, result); }
-      catch(e){ result = { erro: e.message }; addMsg('⚠ ' + e.message, 'sys'); }
+      window.__iaChamando = true;
+      try { const pr = executeTool(name, args); window.__iaChamando = false; result = await pr; logAction(name, args, result); }
+      catch(e){ window.__iaChamando = false; result = { erro: e.message }; addMsg('⚠ ' + e.message, 'sys'); }
       let img = null;
       if (result && result.__imagem){ img = result.__imagem; result = { ...result, __imagem: undefined, imagem: 'A imagem (tela ou câmera) vem anexada logo abaixo; analise-a.' }; }
       responses.push({ functionResponse:{ name, ...(id?{id}:{}), response: (result && typeof result === 'object' && !Array.isArray(result)) ? result : { resultado: result } } });

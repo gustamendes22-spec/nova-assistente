@@ -456,7 +456,9 @@
       const aviso = setTimeout(() => { try { addMsg('⏳ ' + ((typeof ACTION_LABEL !== 'undefined' && ACTION_LABEL[name]) || name) + '…', 'sys'); } catch (_) {} }, 2500);
       try {
         Live.rodando.add(chave);
+        window.__iaChamando = true;
         const exec = executeTool(name, args).finally(() => { clearTimeout(aviso); Live.rodando.delete(chave); });
+        window.__iaChamando = false;
         // enquanto uma ação não termina, o Live fica sem responder nada; se demorar, devolve "em andamento" e avisa o resultado depois
         const DEMORA = Symbol('demora');
         let r = await Promise.race([exec, new Promise(ok => setTimeout(() => ok(DEMORA), 9000))]);
@@ -486,6 +488,7 @@
     // só conta como resposta quando a IA realmente falou/escreveu/chamou ferramenta (um turno vazio NÃO conta)
     { const c = m.serverContent; if (m.toolCall || (c && ((c.outputTranscription && c.outputTranscription.text) || (c.modelTurn && (c.modelTurn.parts || []).length)))) { Live.waitSince = 0; Live.retried = false; Live.tentativa = 0; Live.saida = (Live.saida || 0) + 1; } }
     if (m.setupComplete) {
+      Live.__setupOk = true;
       window.novaDiag && window.novaDiag('live-conectou');
       Live.reconnects = 0;
       try { await startMic(); } catch (e) { addMsg('Microfone indisponível: ' + e.message, 'sys'); return liveStop(); }
@@ -513,7 +516,7 @@
     if (sc) {
       if (sc.interrupted) { stopPlayback(); liveTurnDone(); }
       if (sc.interrupted || sc.turnComplete) Live.cortado = false;
-      if (sc.inputTranscription && sc.inputTranscription.text) { Live.cortado = false; liveUser(sc.inputTranscription.text); }
+      if (sc.inputTranscription && sc.inputTranscription.text) { Live.cortado = false; window.novaFalaDoUsuario && window.novaFalaDoUsuario(); liveUser(sc.inputTranscription.text); }
       if (sc.outputTranscription && sc.outputTranscription.text) liveBot(sc.outputTranscription.text);
       for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) play(p.inlineData.data);
       if (sc.turnComplete) liveTurnDone();
@@ -544,7 +547,8 @@
     $('btnLive').textContent = '⚡ Live: on'; $('btnLive').classList.add('live-on');
     setState('thinking', 'Conectando ao vivo');
     const model = await liveModelName();
-    const ws = Live.ws = new WebSocket(WS_URL(cfg.key));
+    Live.__setupOk = false;
+    const ws = Live.ws = new WebSocket(window.novaLiveUrl ? await window.novaLiveUrl() : WS_URL(cfg.key));
     ws.onopen = () => send({ setup: {
       model: 'models/' + model,
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.liveVoice || 'Kore' } } } },
@@ -563,11 +567,13 @@
       cleanupAudio();
       if (!Live.on) return;
       const why = ev.reason || '';
+      const tokenRecusado = Live.__viaToken && !Live.__setupOk && !Live.semToken;
+      if (tokenRecusado) Live.semToken = true;   // o token temporário não foi aceito: próxima tentativa usa o último recurso
       if (/model|not found|not supported/i.test(why) && cfg.liveModel !== '') { cfg.liveModel = ''; }
       if (/realtime_?input_?config|activity_?detection|sensitivity|padding|silence_?duration/i.test(why)) Live.semVadCfg = true;   // servidor não aceitou o ajuste: segue sem ele
       if (/proactiv/i.test(why)) Live.semProativo = true;
       if (/resum|handle|session/i.test(why)) { Live.retomada = null; try { localStorage.removeItem('nova.liveRetomada'); } catch (_) {} if (/unknown name|invalid json/i.test(why)) Live.semRetomada = true; }
-      if (Live.reconnects < 3 && ev.code !== 1008) {
+      if (Live.reconnects < 3 && (ev.code !== 1008 || tokenRecusado)) {
         Live.reconnects++;
         setTimeout(() => { if (Live.on) liveStart(); }, 1200);
       } else {
