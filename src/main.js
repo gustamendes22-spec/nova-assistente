@@ -486,8 +486,12 @@ app.whenReady().then(async () => {
   autonomia.setHooks({ notify, mudou: cutucarRobo });
   require('./confirmar').ouvir(() => { if (notchHidden) notchShow(true); cutucarRobo(); });
   autonomia.aoIniciar();
+  // modo estudo: lembrete à noite e o painel do estudo (na NOVA completa)
+  const estudo = require('./estudo');
+  estudo.setHooks({ notify, hud: it => extras.TOOLS.hud_popup(it).catch(() => {}) });
+  estudo.start();
   globalShortcut.register('Control+Alt+P', () => { if (autonomia.pausarAtalho()) notify('NOVA', 'Tarefa pausada.'); });   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
-  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); } catch (_) {} });
+  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); } catch (_) {} });
   createNotch(); createHud();
   watchFullscreen();
 

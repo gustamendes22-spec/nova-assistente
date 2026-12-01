@@ -51,6 +51,8 @@ async function comandoNoRobo(cmd, dados) {
     try { await hud_popup({ id: 'rot-' + Date.now(), tipo: 'lembrete', quando: 'ROTINA', texto: `Hora da rotina "${(dados && dados.nome) || 'rotina'}". Ela roda na NOVA completa: clique em "Abrir NOVA" no robô para executar.`, semAdiar: true }); } catch (_) {}
     return { ok: true, robo: true, adiado: true };
   }
+  // botões do estudo (ex.: "Abrir o estudo" no lembrete da noite): o estudo é na NOVA completa, então ela abre
+  if (/^estudo_/.test(cmd)) { cmds.push({ cmd, dados: dados || null, ts: Date.now() }); if (cmds.length > 20) cmds.shift(); if (hooks.openUI) hooks.openUI(); return { ok: true, abrindo: true }; }
   if (cmd === 'aviso_saude' && dados.texto) { try { await hud_popup({ id: 'saude-' + Date.now(), tipo: 'lembrete', quando: 'SAÚDE DO PC', texto: dados.texto, semAdiar: true }); } catch (_) {} return { ok: true, robo: true }; }
   return { ok: true, robo: true, ignorado: cmd };   // boot/preboot e afins: nada a fazer com a NOVA fechada
 }
