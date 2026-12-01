@@ -53,10 +53,12 @@ function limitar(p, b) {
 }
 let salvarT = null;
 function salvarPainel() { clearTimeout(salvarT); salvarT = setTimeout(() => { if (!win || win.isDestroyed() || maxAntes) return; const b = win.getBounds(); cfgJ().painel = { x: painel.x / b.width, y: painel.y / b.height, w: painel.width / b.width, h: painel.height / b.height }; tools.saveConfig(); }, 400); }
-function aplicarPainel(p, salvar = true) {
+let camada = null;   // tamanho da camada (não muda durante o arrasto: evita perguntar ao Windows a cada movimento)
+function aplicarPainel(p, salvar = true, rapido = false) {
   if (!win || win.isDestroyed()) return;
-  const b = win.getBounds(); painel = limitar(p, b);
+  const b = rapido && camada ? camada : (camada = win.getBounds()); painel = limitar(p, b);
   if (view) view.setBounds({ x: painel.x + BORDA, y: painel.y + BARRA, width: Math.max(100, painel.width - BORDA * 2), height: Math.max(100, painel.height - BARRA - BORDA) });
+  if (rapido) return;   // durante o arrasto: só move (sem mandar estado nem salvar a cada movimento)
   enviarEstado(); if (salvar) salvarPainel();
 }
 // o Google recusa login em navegador "embutido": a janela se apresenta como o Chrome normal
@@ -135,6 +137,7 @@ function acao(a, dados) {
   else if (a === 'minimizar') { win.minimize(); try { if (antes && hooks.focar) hooks.focar(antes); } catch (_) {} }
   else if (a === 'tema') { cfgJ().tema = !temaLigado(); tools.saveConfig(); aplicarTema(); }
   else if (a === 'mouse') setMouse(!!dados);
+  else if (a === 'painelMov' && dados && typeof dados === 'object') { maxAntes = null; aplicarPainel(dados, false, true); return; }
   else if (a === 'painel' && dados && typeof dados === 'object') { maxAntes = null; aplicarPainel(dados); }
   else if (a === 'max') { if (maxAntes) { const p = maxAntes; maxAntes = null; aplicarPainel(p); } else { maxAntes = painel; aplicarPainel(full, false); } }
   else if (a === 'fixar') { fixado = !fixado; win.setAlwaysOnTop(fixado, 'floating'); }

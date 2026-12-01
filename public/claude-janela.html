@@ -59,6 +59,7 @@
   const desenhar = p => { if (!p) return; Object.assign(P.style, { left: p.x + 'px', top: p.y + 'px', width: p.width + 'px', height: p.height + 'px' }); P.classList.add('on'); };
   janela.estado(s => {
     if (s.painel && !arrasto) { pn = s.painel; desenhar(pn); }
+    if (arrasto) return;   // durante o arrasto a página manda; não redesenha a barra a cada estado
     document.getElementById('bFixar').classList.toggle('on', !!s.fixado); document.getElementById('bTema').classList.toggle('on', !!s.tema);
     document.getElementById('bMax').textContent = s.max ? '❐' : '□';
     const bv = document.getElementById('bVoltar'); bv.disabled = !s.podeVoltar; bv.style.opacity = s.podeVoltar ? 1 : .35;
@@ -78,7 +79,7 @@
   document.getElementById('barra').addEventListener('mousedown', e => { if (e.button || e.target.closest('button')) return; arrasto = { tipo: 'mover', x: e.clientX, y: e.clientY, p: { ...pn } }; e.preventDefault(); });
   document.getElementById('barra').addEventListener('dblclick', e => { if (!e.target.closest('button')) janela.acao('max'); });
   P.querySelectorAll('.alca').forEach(a => a.addEventListener('mousedown', e => { if (e.button) return; arrasto = { tipo: a.dataset.r, x: e.clientX, y: e.clientY, p: { ...pn } }; e.preventDefault(); e.stopPropagation(); }));
-  let envT = 0;
+  let envPend = false;
   function mover(e) {
     const dx = e.clientX - arrasto.x, dy = e.clientY - arrasto.y, p = { ...arrasto.p }, t = arrasto.tipo;
     if (t === 'mover') { p.x += dx; p.y += dy; }
@@ -89,7 +90,8 @@
       if (t.includes('n')) { const h = Math.max(420, arrasto.p.height - dy); p.y = arrasto.p.y + arrasto.p.height - h; p.height = h; }
     }
     p.y = Math.max(0, p.y); pn = p; desenhar(p);
-    const agora = performance.now(); if (agora - envT > 16) { envT = agora; janela.acao('painel', p); }
+    // manda no máximo uma vez por quadro de tela (o resto dos movimentos é só desenhado aqui)
+    if (!envPend) { envPend = true; requestAnimationFrame(() => { envPend = false; if (arrasto) janela.acao('painelMov', pn); }); }
   }
   addEventListener('mouseup', () => { if (arrasto) { arrasto = null; janela.acao('painel', pn); } });
 </script>
