@@ -1,36 +1,38 @@
-// NOVA — JANELA DO CLAUDE: o site claude.ai numa janela com o visual da NOVA (borda dourada, barra própria),
-// no meio da tela, arrastável e redimensionável (lembra onde você deixou). Usa a SUA conta do Claude (login feito
-// por você nesta janela; a NOVA não vê nem guarda a senha) e não tem custo de API. A NOVA não lê nem digita no
-// Claude: a janela é para você usar. "pergunta pro Claude: …" abre uma conversa nova com o texto já escrito
-// (e copia o texto, caso o site não preencha sozinho).
+// NOVA — JANELA DO CLAUDE: o site claude.ai num PAINEL com o visual da NOVA, no meio da tela.
+// Para a barra de tarefas do Windows NÃO aparecer, a janela é uma camada transparente do tamanho do monitor inteiro
+// (como as popups da NOVA); o painel do Claude fica dentro dela, arrastável e redimensionável pela barra/bordas que a
+// própria NOVA desenha, e o clique FORA do painel passa direto para o que está atrás.
+// Usa a SUA conta do Claude (login feito por você nesta janela, guardado só nela; a NOVA não vê nem guarda a senha)
+// e não tem custo de API. A NOVA não lê nem digita no Claude: o painel é para você usar.
 const path = require('path');
 const tools = require('./tools');
 const E = () => require('electron');
 const PART = 'persist:claude';
-const BARRA = 44, BORDA = 6;
+const BARRA = 44, BORDA = 6, MIN_W = 480, MIN_H = 420;
 const SITE = 'https://claude.ai/';
 const hostOk = u => { try { const h = new URL(u).hostname; return /(^|\.)claude\.ai$|(^|\.)anthropic\.com$/.test(h); } catch (_) { return false; } };
 const loginOk = u => { try { const h = new URL(u).hostname; return /(^|\.)accounts\.google\.com$|(^|\.)appleid\.apple\.com$|(^|\.)claude\.ai$|(^|\.)anthropic\.com$|(^|\.)google\.com$/.test(h); } catch (_) { return false; } };
-let win = null, view = null, fixado = false, carregou = false, ICONE, ultimoBlur = 0;
+let win = null, view = null, fixado = false, ICONE, ultimoBlur = 0, painel = null, maxAntes = null, dentro = false;
 
 const cfgJ = () => { const c = tools.getConfig(); return c.claudeJanela || (c.claudeJanela = {}); };
-// padrão: no meio, cobrindo boa parte da tela (78% x 84%)
-function boundsPadrao() {
-  const { screen } = E(); const wa = screen.getPrimaryDisplay().workArea;
-  const w = Math.round(wa.width * .78), h = Math.round(wa.height * .84);
-  return { x: wa.x + Math.round((wa.width - w) / 2), y: wa.y + Math.round((wa.height - h) / 2), width: w, height: h };
+const tela = () => { const { screen } = E(); return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); };
+// o painel guarda a posição em FRAÇÕES da tela (funciona se a resolução mudar)
+function painelPadrao(b) { const w = Math.round(b.width * .78), h = Math.round(b.height * .84); return { x: Math.round((b.width - w) / 2), y: Math.round((b.height - h) / 2), width: w, height: h }; }
+function painelSalvo(b) {
+  const f = cfgJ().painel; if (!f) return painelPadrao(b);
+  return limitar({ x: Math.round(f.x * b.width), y: Math.round(f.y * b.height), width: Math.round(f.w * b.width), height: Math.round(f.h * b.height) }, b);
 }
-function boundsSalvo() {
-  const b = cfgJ().bounds; if (!b) return boundsPadrao();
-  const { screen } = E(); const d = screen.getDisplayMatching(b); const wa = d.workArea;
-  if (b.x + 80 > wa.x + wa.width || b.y < wa.y - 10 || b.x + b.width < wa.x + 80) return boundsPadrao();   // fora da tela (monitor desligado)
-  return { x: b.x, y: b.y, width: Math.max(480, b.width), height: Math.max(420, b.height) };
+function limitar(p, b) {
+  const width = Math.max(MIN_W, Math.min(b.width, Math.round(p.width))), height = Math.max(MIN_H, Math.min(b.height, Math.round(p.height)));
+  return { x: Math.max(-width + 160, Math.min(b.width - 160, Math.round(p.x))), y: Math.max(0, Math.min(b.height - BARRA, Math.round(p.y))), width, height };
 }
 let salvarT = null;
-function salvarBounds() { clearTimeout(salvarT); salvarT = setTimeout(() => { if (!win || win.isDestroyed() || win.isMaximized()) return; cfgJ().bounds = win.getBounds(); tools.saveConfig(); }, 500); }
-function ajustarView() {
-  if (!win || !view) return; const [w, h] = win.getContentSize();
-  view.setBounds({ x: BORDA, y: BARRA, width: Math.max(100, w - BORDA * 2), height: Math.max(100, h - BARRA - BORDA) });
+function salvarPainel() { clearTimeout(salvarT); salvarT = setTimeout(() => { if (!win || win.isDestroyed() || maxAntes) return; const b = win.getBounds(); cfgJ().painel = { x: painel.x / b.width, y: painel.y / b.height, w: painel.width / b.width, h: painel.height / b.height }; tools.saveConfig(); }, 400); }
+function aplicarPainel(p, salvar = true) {
+  if (!win || win.isDestroyed()) return;
+  const b = win.getBounds(); painel = limitar(p, b);
+  if (view) view.setBounds({ x: painel.x + BORDA, y: painel.y + BARRA, width: Math.max(100, painel.width - BORDA * 2), height: Math.max(100, painel.height - BARRA - BORDA) });
+  enviarEstado(); if (salvar) salvarPainel();
 }
 // o Google recusa login em navegador "embutido": a janela se apresenta como o Chrome normal
 const uaChrome = ua => String(ua || '').replace(/\s*Electron\/[\d.]+/i, '').replace(/\s*nova[\w-]*\/[\d.]+/i, '');
@@ -40,61 +42,71 @@ function criar() {
   const ses = session.fromPartition(PART);
   ses.setUserAgent(uaChrome(ses.getUserAgent()));
   // microfone (modo de voz do Claude) e área de transferência só para o próprio Claude; o resto é recusado
-  ses.setPermissionRequestHandler((wc, perm, cb, det) => cb(hostOk(det.requestingUrl || wc.getURL()) && ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen'].includes(perm)));
-  ses.setPermissionCheckHandler((wc, perm, origin) => hostOk(origin || '') && ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen'].includes(perm));
-  win = new BrowserWindow({ ...boundsSalvo(), minWidth: 480, minHeight: 420, frame: false, transparent: false, thickFrame: true, resizable: true, show: false, skipTaskbar: false, title: 'NOVA · Claude', backgroundColor: '#140f06',
-    icon: ICONE, webPreferences: { preload: path.join(__dirname, 'claudejanela-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  const PERM = ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen'];
+  ses.setPermissionRequestHandler((wc, perm, cb, det) => cb(hostOk(det.requestingUrl || wc.getURL()) && PERM.includes(perm)));
+  ses.setPermissionCheckHandler((wc, perm, origin) => hostOk(origin || '') && PERM.includes(perm));
+  const d = tela().bounds;   // o MONITOR inteiro (inclui a área da barra de tarefas): assim o Windows esconde a barra
+  win = new BrowserWindow({ x: d.x, y: d.y, width: d.width, height: d.height, frame: false, transparent: true, thickFrame: false, resizable: false, movable: false, minimizable: true, maximizable: false, fullscreenable: false,
+    hasShadow: false, show: false, skipTaskbar: false, title: 'NOVA · Claude', backgroundColor: '#00000000', icon: ICONE,
+    webPreferences: { preload: path.join(__dirname, 'claudejanela-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  win.setIgnoreMouseEvents(true, { forward: true }); dentro = false;   // fora do painel o clique passa para trás
   win.loadFile(path.join(__dirname, '..', 'public', 'claude-janela.html'));
   view = new WebContentsView({ webPreferences: { partition: PART, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true } });
-  view.setBorderRadius && view.setBorderRadius(10);
+  if (view.setBorderRadius) view.setBorderRadius(8);
+  if (view.setBackgroundColor) view.setBackgroundColor('#ffffff');
   win.contentView.addChildView(view);
-  ajustarView();
+  aplicarPainel(painelSalvo({ width: d.width, height: d.height }), false);
   const wc = view.webContents;
   wc.setUserAgent(uaChrome(wc.getUserAgent()));
   // janelas que o site abre: login (Google/Apple) numa janelinha da mesma sessão; links de fora no navegador padrão
   wc.setWindowOpenHandler(({ url }) => {
-    if (loginOk(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 680, autoHideMenuBar: true, parent: win, webPreferences: { partition: PART, sandbox: true, contextIsolation: true } } };
+    if (loginOk(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 680, autoHideMenuBar: true, parent: win, alwaysOnTop: true, webPreferences: { partition: PART, sandbox: true, contextIsolation: true } } };
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   wc.on('will-navigate', (e, url) => { if (!loginOk(url)) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
-  wc.on('did-finish-load', () => { carregou = true; enviarEstado(); });
-  wc.on('page-title-updated', () => enviarEstado());
-  win.on('resize', () => { ajustarView(); salvarBounds(); enviarEstado(); });
-  win.on('move', salvarBounds);
+  for (const ev of ['did-finish-load', 'did-start-loading', 'did-stop-loading', 'page-title-updated']) wc.on(ev, () => enviarEstado());
+  win.webContents.on('did-finish-load', () => enviarEstado());
   win.on('blur', () => { ultimoBlur = Date.now(); });
-  win.on('maximize', () => { ajustarView(); enviarEstado(); }); win.on('unmaximize', () => { ajustarView(); enviarEstado(); });
   // fechar = esconder (a conversa continua aberta para a próxima vez)
   win.on('close', e => { if (!E().app.__saindo) { e.preventDefault(); win.hide(); } });
-  win.on('closed', () => { win = null; view = null; carregou = false; });
+  win.on('closed', () => { win = null; view = null; });
   wc.loadURL(SITE);
 }
 function enviarEstado() {
   if (!win || win.isDestroyed()) return;
-  try { win.webContents.send('estado', { fixado, max: win.isMaximized(), titulo: view ? view.webContents.getTitle() : '', carregando: view ? view.webContents.isLoading() : false, podeVoltar: view ? view.webContents.navigationHistory.canGoBack() : false }); } catch (_) {}
+  try { win.webContents.send('estado', { painel, fixado, max: !!maxAntes, titulo: view ? view.webContents.getTitle() : '', carregando: view ? view.webContents.isLoading() : false, podeVoltar: view ? view.webContents.navigationHistory.canGoBack() : false }); } catch (_) {}
 }
 function mostrar() {
   if (!win || win.isDestroyed()) criar();
   const w = win;
+  // se o monitor mudou (ou a resolução), a camada acompanha
+  const d = tela().bounds, b = w.getBounds();
+  if (b.x !== d.x || b.y !== d.y || b.width !== d.width || b.height !== d.height) { w.setBounds(d); aplicarPainel(painelSalvo({ width: d.width, height: d.height }), false); }
   if (w.isMinimized()) w.restore();
-  w.setOpacity(1);
   // o Windows não deixa um programa de fundo roubar o foco: fica "por cima" um instante para aparecer na frente da NOVA
-  w.setAlwaysOnTop(true, 'screen-saver'); w.show(); w.moveTop(); w.focus();
-  setTimeout(() => { if (!w.isDestroyed()) { w.setAlwaysOnTop(fixado, 'floating'); w.focus(); } }, 700);
+  w.setAlwaysOnTop(true, 'screen-saver'); w.show(); w.moveTop(); w.focus(); setMouse(true);
+  // a camada precisa cobrir o monitor EXATO (1 pixel a menos e o Windows já mostra a barra de tarefas)
+  if (JSON.stringify(w.getBounds()) !== JSON.stringify(d)) { w.setBounds(d); const b2 = w.getBounds(); if (b2.width < d.width || b2.height < d.height) w.setBounds({ ...d, width: d.width + (d.width - b2.width), height: d.height + (d.height - b2.height) }); }
+  setTimeout(() => { if (!w.isDestroyed()) { w.setAlwaysOnTop(fixado, 'floating'); w.focus(); if (view) view.webContents.focus(); } }, 700);
   enviarEstado();
 }
-// ações da barra (vêm da página da janela, pelo preload)
-function acao(a) {
+function setMouse(noPainel) { if (!win || win.isDestroyed() || noPainel === dentro) return; dentro = noPainel; win.setIgnoreMouseEvents(!noPainel, { forward: true }); }
+// ações da barra (vêm da página da camada, pelo preload)
+function acao(a, dados) {
   if (!win || win.isDestroyed()) return;
+  const b = win.getBounds(), full = { x: 0, y: 0, width: b.width, height: b.height };
   if (a === 'fechar') win.hide();
   else if (a === 'minimizar') win.minimize();
-  else if (a === 'max') { win.isMaximized() ? win.unmaximize() : win.maximize(); }
+  else if (a === 'mouse') setMouse(!!dados);
+  else if (a === 'painel' && dados && typeof dados === 'object') { maxAntes = null; aplicarPainel(dados); }
+  else if (a === 'max') { if (maxAntes) { const p = maxAntes; maxAntes = null; aplicarPainel(p); } else { maxAntes = painel; aplicarPainel(full, false); } }
   else if (a === 'fixar') { fixado = !fixado; win.setAlwaysOnTop(fixado, 'floating'); }
-  else if (a === 'centro') { win.unmaximize(); win.setBounds(boundsPadrao()); }
-  else if (a === 'esquerda' || a === 'direita') { const { screen } = E(); const wa = screen.getDisplayMatching(win.getBounds()).workArea; win.unmaximize(); const w = Math.round(wa.width / 2); win.setBounds({ x: a === 'esquerda' ? wa.x : wa.x + wa.width - w, y: wa.y, width: w, height: wa.height }); }
-  else if (a === 'recarregar') view && view.webContents.reload();
-  else if (a === 'voltar') view && view.webContents.navigationHistory.canGoBack() && view.webContents.navigationHistory.goBack();
-  else if (a === 'nova') view && view.webContents.loadURL(SITE + 'new');
+  else if (a === 'centro') { maxAntes = null; aplicarPainel(painelPadrao(b)); }
+  else if (a === 'esquerda' || a === 'direita') { maxAntes = null; const w = Math.round(b.width / 2); aplicarPainel({ x: a === 'esquerda' ? 0 : b.width - w, y: 0, width: w, height: b.height }); }
+  else if (a === 'recarregar') { if (view) view.webContents.reload(); }
+  else if (a === 'voltar') { if (view && view.webContents.navigationHistory.canGoBack()) view.webContents.navigationHistory.goBack(); }
+  else if (a === 'nova') { if (view) view.webContents.loadURL(SITE + 'new'); }
   enviarEstado();
 }
 
@@ -115,8 +127,8 @@ async function claude_janela({ acao: ac = 'abrir', texto = '' } = {}) {
 function iniciar(icone) {
   const { ipcMain, app } = E(); if (icone) ICONE = icone;
   app.on('before-quit', () => { app.__saindo = true; });
-  ipcMain.on('claude-janela', (e, a) => { if (win && e.sender === win.webContents) acao(String(a)); });
+  ipcMain.on('claude-janela', (e, a, dados) => { if (win && !win.isDestroyed() && e.sender === win.webContents) acao(String(a), dados); });
 }
 function fechar() { try { if (win && !win.isDestroyed()) win.destroy(); } catch (_) {} }
 const TOOLS = { claude_janela };
-module.exports = { TOOLS, iniciar, fechar, _t: { hostOk, loginOk, uaChrome } };
+module.exports = { TOOLS, iniciar, fechar, _t: { hostOk, loginOk, uaChrome, limitar, painelPadrao, get painel() { return painel; }, get dentro() { return dentro; } } };
