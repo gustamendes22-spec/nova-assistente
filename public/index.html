@@ -1066,10 +1066,11 @@ async function processInput(raw){
   if (/(limpa|apaga) (a )?(conversa|historico|tela)/.test(n)){ clearLog(); return speak('Conversa limpa.'); }
 
   // time / date
-  if (/(que horas|horas sao|hora agora)/.test(n)){
+  // só a pergunta da hora em si ("que horas são?"); "que horas é o atendimento da prefeitura" é outra pergunta (vai para a IA)
+  if (/^(nova,? )?(que horas (sao|e|e agora|sao agora|tem)|horas sao|hora agora|me (diz|fala) (que )?horas( sao)?|(e )?que horas)( agora)?$/.test(n.replace(/[.,]+$/, ''))){
     const d = new Date(); return reply(`Agora são ${d.getHours()} horas e ${d.getMinutes()} minutos${greet()}.`);
   }
-  if (/(que dia|data de hoje|dia e hoje|hoje e que dia)/.test(n)){
+  if (/^(nova,? )?(que dia (e )?(e )?hoje|que dia e hoje|data de hoje|qual (e )?a data( de hoje)?|hoje e que dia|que dia (e|eh)|dia e hoje)$/.test(n.replace(/[.,]+$/, ''))){
     return reply('Hoje é ' + new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}) + '.');
   }
 
