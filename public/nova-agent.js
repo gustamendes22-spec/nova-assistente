@@ -96,6 +96,24 @@
     parameters: { type: 'OBJECT', properties: { numero: { type: 'NUMBER' }, ok: { type: 'BOOLEAN' }, resultado: { type: 'STRING', description: 'Resultado em poucas palavras' } }, required: ['numero'] } });
   ACTION_LABEL.planejar_tarefa = 'Planejando'; ACTION_LABEL.etapa_concluida = 'Etapa concluída';
 
+  /* ---------- visão de verdade na tela e tarefas autônomas (executam no app; confirmações vão para o robô) ---------- */
+  const N_ = { type: 'NUMBER' }, S_ = d => ({ type: 'STRING', description: d });
+  TOOL_DECLS.push(
+    { name: 'tela_ler', description: 'Lê a janela da frente de QUALQUER programa: lista NUMERADA de botões, campos, menus, abas e textos (pelo Windows, sem chutar coordenadas). Use antes de clicar/digitar em programas.', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'tela_clicar_item', description: 'Clica num item da última tela_ler pelo número. Ações que não se desfazem pedem o sim dele no robô sozinhas.', parameters: { type: 'OBJECT', properties: { n: N_, modo: S_('simples | duplo | direito') }, required: ['n'] } },
+    { name: 'tela_digitar_item', description: 'Escreve num campo da última tela_ler pelo número (nunca em campo de senha). enter=true aperta Enter no fim.', parameters: { type: 'OBJECT', properties: { n: N_, texto: S_('o texto'), enter: { type: 'BOOLEAN' } }, required: ['n', 'texto'] } },
+    { name: 'tela_teclas', description: 'Aperta teclas na janela da frente: "ctrl+s", "alt+tab", "tab tab enter".', parameters: { type: 'OBJECT', properties: { teclas: S_('combinação') }, required: ['teclas'] } },
+    { name: 'tela_foto_marcada', description: 'Foto da janela da frente com as áreas NUMERADAS desenhadas (para programas que quase não informam elementos). Use os números com tela_clicar_item.', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'tela_entender', description: 'Entende o que está acontecendo na tela (erros, avisos, se algo terminou) e responde à pergunta.', parameters: { type: 'OBJECT', properties: { pergunta: S_('o que ele quer saber') } } },
+    { name: 'tarefa_autonoma', description: 'Executa SOZINHA uma tarefa longa no PC (vários programas/etapas): planeja, faz, confere cada etapa, tenta alternativas e para se travar. Ele acompanha e pausa pelo robô.', parameters: { type: 'OBJECT', properties: { objetivo: S_('a tarefa completa, com todos os detalhes que ele disse') }, required: ['objetivo'] } },
+    { name: 'tarefa_status', description: 'Como está a tarefa autônoma.', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'tarefa_pausar', description: 'Pausa a tarefa autônoma.', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'tarefa_continuar', description: 'Continua a tarefa autônoma de onde parou (com a resposta dele, se ela perguntou algo).', parameters: { type: 'OBJECT', properties: { resposta: S_('resposta, se houver') } } },
+    { name: 'tarefa_cancelar', description: 'Cancela a tarefa autônoma.', parameters: { type: 'OBJECT', properties: {} } });
+  Object.assign(ACTION_LABEL, { tela_ler: 'Lendo a tela', tela_clicar_item: 'Clicando', tela_digitar_item: 'Escrevendo', tela_teclas: 'Apertando teclas', tela_foto_marcada: 'Olhando a tela', tela_entender: 'Entendendo a tela', tarefa_autonoma: 'Começando a tarefa', tarefa_status: 'Vendo a tarefa', tarefa_pausar: 'Pausando', tarefa_continuar: 'Continuando', tarefa_cancelar: 'Cancelando' });
+  if (typeof buildSystemPrompt === 'function') { const antes = buildSystemPrompt; buildSystemPrompt = function (...a) { return antes.apply(this, a) +
+    '\nVISÃO E TAREFAS NO PC: para mexer em programas (não sites), use tela_ler e depois tela_clicar_item / tela_digitar_item pelos NÚMEROS, relendo a tela depois de agir (prefira isso a ver_tela + clicar_tela, que chutam coordenadas). Se a lista vier quase vazia, use tela_foto_marcada. Para "o que está acontecendo na tela", tela_entender. Pedidos LONGOS com várias etapas em programas ("abre o Excel, cria…, salva…"): tarefa_autonoma (ela faz sozinha e ele acompanha no robô).'; }; }
+
   // instruções extras enquanto há um plano em andamento (o laço de ferramentas usa isto)
   window.novaAgentPrompt = () => {
     if (!plan) return '';

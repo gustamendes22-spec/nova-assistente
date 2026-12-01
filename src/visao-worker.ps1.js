@@ -1,0 +1,181 @@
+// Script PowerShell do "trabalhador de visão" (fica aberto; recebe um comando JSON por linha e responde uma linha JSON).
+// Lê as janelas pela Automação de Interface do Windows (a mesma dos leitores de tela) e age como uma pessoa:
+// clica no centro do elemento, digita (pelo campo ou colando), aperta teclas. Nunca lê o conteúdo de campos de senha.
+module.exports = String.raw`
+$ErrorActionPreference = 'Stop'
+[Console]::InputEncoding = [Text.Encoding]::UTF8
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Text;
+public class NV {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out PT p);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte sc, uint f, UIntPtr e);
+  public struct PT { public int X; public int Y; }
+}
+"@
+[void][NV]::SetProcessDPIAware()   # coordenadas reais da tela (telas com zoom de 125%/150% não desalinham o clique)
+$A = [System.Windows.Automation.AutomationElement]
+$CT = [System.Windows.Automation.ControlType]
+$excl = @(__PIDS__)
+
+function TituloDe($h) { $sb = New-Object System.Text.StringBuilder 512; [void][NV]::GetWindowText($h, $sb, 512); return $sb.ToString() }
+function Alvo {
+  $h = [NV]::GetForegroundWindow(); $n = 0
+  while ($h -ne [IntPtr]::Zero -and $n -lt 400) {
+    $n++
+    if ([NV]::IsWindowVisible($h) -and -not [NV]::IsIconic($h)) {
+      $t = TituloDe $h
+      [uint32]$p = 0; [void][NV]::GetWindowThreadProcessId($h, [ref]$p)
+      $ex = [NV]::GetWindowLong($h, -20)
+      $pn = ''; try { $pn = (Get-Process -Id $p -ErrorAction Stop).ProcessName } catch {}
+      $ok = $t -and (($ex -band 0x80) -eq 0) -and -not ($excl -contains $p) -and ($t -notmatch '^NOVA( |$)') -and ($t -notmatch '127\.0\.0\.1:47811') -and ($t -ne 'Program Manager') -and ($pn -notmatch '^(ShellExperienceHost|SearchHost|StartMenuExperienceHost|TextInputHost|LockApp)$')
+      if ($ok) { return @{ hwnd = [int64]$h; titulo = $t; programa = $pn } }
+    }
+    $h = [NV]::GetWindow($h, 2)
+  }
+  throw 'Não achei nenhuma janela aberta além da NOVA.'
+}
+function Frente($h) {
+  $p = [IntPtr]$h
+  if ([NV]::IsIconic($p)) { [void][NV]::ShowWindow($p, 9) }
+  [NV]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [NV]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)   # libera o SetForegroundWindow
+  [void][NV]::SetForegroundWindow($p); Start-Sleep -Milliseconds 120
+}
+function Raiz($h) { $r = $A::FromHandle([IntPtr]$h); if (-not $r) { throw 'A janela fechou.' }; return $r }
+function TipoDe($e) { return ($e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '') }
+function Ret($e) { $b = $e.Current.BoundingRectangle; if ($b.IsEmpty -or [double]::IsInfinity($b.Width) -or $b.Width -lt 2 -or $b.Height -lt 2) { return $null }; return @{ x = [int]$b.X; y = [int]$b.Y; w = [int]$b.Width; h = [int]$b.Height } }
+function Valor($e) {
+  if ($e.Current.IsPassword) { return '' }
+  try { $v = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; if ($v) { return $v.Substring(0, [Math]::Min(100, $v.Length)) } } catch {}
+  try { $s = $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState; return "$s" } catch {}
+  try { if ($e.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { return 'selecionado' } } catch {}
+  return ''
+}
+function Cond($tipos) {
+  $cs = [System.Windows.Automation.Condition[]]@($tipos | ForEach-Object { New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $_) })
+  $ou = if ($cs.Length -gt 1) { New-Object System.Windows.Automation.OrCondition -ArgumentList (,$cs) } else { $cs[0] }
+  $vis = New-Object System.Windows.Automation.PropertyCondition($A::IsOffscreenProperty, $false)
+  return New-Object System.Windows.Automation.AndCondition($ou, $vis)
+}
+$CLICAVEIS = @($CT::Button, $CT::SplitButton, $CT::Edit, $CT::ComboBox, $CT::CheckBox, $CT::RadioButton, $CT::MenuItem, $CT::TabItem, $CT::ListItem, $CT::Hyperlink, $CT::TreeItem, $CT::DataItem, $CT::Slider, $CT::Spinner, $CT::Document)
+function Elementos($h, $max) {
+  $r = Raiz $h; $out = New-Object System.Collections.ArrayList
+  foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, (Cond $CLICAVEIS))) {
+    if ($out.Count -ge $max) { break }
+    $b = Ret $e; if (-not $b) { continue }
+    $c = $e.Current
+    [void]$out.Add(@{ tipo = (TipoDe $e); nome = ($c.Name -replace '\s+', ' ').Trim(); aid = $c.AutomationId; ativo = $c.IsEnabled; senha = $c.IsPassword; foco = $c.HasKeyboardFocus; valor = (Valor $e); ret = $b })
+  }
+  $txt = New-Object System.Collections.ArrayList
+  foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, (Cond @($CT::Text)))) {
+    if ($txt.Count -ge 80) { break }
+    $n = ($e.Current.Name -replace '\s+', ' ').Trim(); if ($n) { [void]$txt.Add($n.Substring(0, [Math]::Min(160, $n.Length))) }
+  }
+  return @{ janela = (Ret $r); itens = @($out); textos = @($txt) }
+}
+# acha de novo o mesmo elemento (mesmo tipo e nome/id; o mais perto de onde estava)
+function Achar($h, $d) {
+  $r = Raiz $h
+  $tipo = $CLICAVEIS | Where-Object { ($_.ProgrammaticName -replace '^ControlType\.', '') -eq $d.tipo } | Select-Object -First 1
+  if (-not $tipo) { return $null }
+  $melhor = $null; $dist = 1e9
+  foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, (Cond @($tipo)))) {
+    $c = $e.Current
+    if ($d.nome -and (($c.Name -replace '\s+', ' ').Trim() -ne $d.nome)) { continue }
+    if (-not $d.nome -and $d.aid -and $c.AutomationId -ne $d.aid) { continue }
+    $b = Ret $e; if (-not $b) { continue }
+    $dd = [Math]::Abs(($b.x + $b.w / 2) - ($d.ret.x + $d.ret.w / 2)) + [Math]::Abs(($b.y + $b.h / 2) - ($d.ret.y + $d.ret.h / 2))
+    if ($dd -lt $dist) { $dist = $dd; $melhor = $e }
+  }
+  return $melhor
+}
+function Ponto($e, $d) {
+  $pt = New-Object System.Windows.Point
+  if ($e -and $e.TryGetClickablePoint([ref]$pt)) { return @([int]$pt.X, [int]$pt.Y) }
+  $b = if ($e) { Ret $e } else { $d.ret }
+  return @([int]($b.x + $b.w / 2), [int]($b.y + $b.h / 2))
+}
+function Clicar($h, $d, $modo) {
+  Frente $h
+  $e = Achar $h $d
+  if (-not $e -and $d.exigir) { throw 'O elemento não está mais na tela.' }
+  $p = Ponto $e $d
+  [void][NV]::SetCursorPos($p[0], $p[1]); Start-Sleep -Milliseconds 60
+  $dn = 0x02; $up = 0x04; if ($modo -eq 'direito') { $dn = 0x08; $up = 0x10 }
+  $vezes = if ($modo -eq 'duplo') { 2 } else { 1 }
+  for ($i = 0; $i -lt $vezes; $i++) { [NV]::mouse_event($dn, 0, 0, 0, [UIntPtr]::Zero); [NV]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 70 }
+  return @{ x = $p[0]; y = $p[1]; achou = [bool]$e }
+}
+function Tecla($vk, $solta) { [NV]::keybd_event([byte]$vk, 0, $(if ($solta) { 2 } else { 0 }), [UIntPtr]::Zero) }
+$VK = @{ ctrl = 0x11; control = 0x11; alt = 0x12; shift = 0x10; win = 0x5B; enter = 0x0D; tab = 0x09; esc = 0x1B; escape = 0x1B; space = 0x20; espaco = 0x20; backspace = 0x08; delete = 0x2E; del = 0x2E; home = 0x24; end = 0x23; pageup = 0x21; pagedown = 0x22; up = 0x26; cima = 0x26; down = 0x28; baixo = 0x28; left = 0x25; esquerda = 0x25; right = 0x27; direita = 0x27 }
+function Teclas($h, $combo) {
+  Frente $h
+  foreach ($c in ($combo -split '\s+')) {
+    if (-not $c) { continue }
+    $partes = $c.ToLower() -split '\+'; $vks = @()
+    foreach ($k in $partes) {
+      if ($VK.ContainsKey($k)) { $vks += $VK[$k] }
+      elseif ($k -match '^f([1-9]|1[0-2])$') { $vks += (0x6F + [int]$Matches[1]) }
+      elseif ($k.Length -eq 1 -and $k -match '[a-z0-9]') { $vks += [int][char]$k.ToUpper() }
+      else { throw "Tecla desconhecida: $k" }
+    }
+    foreach ($v in $vks) { Tecla $v $false }
+    [array]::Reverse($vks); foreach ($v in $vks) { Tecla $v $true }
+    Start-Sleep -Milliseconds 80
+  }
+  return @{ ok = $true }
+}
+function Digitar($h, $d, $texto, $enter) {
+  Frente $h
+  $e = Achar $h $d
+  if (-not $e) { throw 'O campo não está mais na tela.' }
+  if ($e.Current.IsPassword) { throw 'Campo de senha: quem digita é você.' }
+  $feito = $false
+  try { $e.SetFocus() } catch {}
+  try { $vp = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); if (-not $vp.Current.IsReadOnly) { $vp.SetValue($texto); $feito = $true } } catch {}
+  if (-not $feito) {   # campos que não aceitam escrever direto: clica e cola (e devolve o que estava copiado)
+    [void](Clicar $h $d 'simples')
+    $antes = $null; try { $antes = Get-Clipboard -Raw } catch {}
+    Set-Clipboard -Value $texto; Start-Sleep -Milliseconds 60
+    Tecla 0x11 $false; Tecla 0x41 $false; Tecla 0x41 $true; Tecla 0x56 $false; Tecla 0x56 $true; Tecla 0x11 $true
+    Start-Sleep -Milliseconds 150
+    if ($antes) { try { Set-Clipboard -Value $antes } catch {} }
+  }
+  if ($enter) { Start-Sleep -Milliseconds 80; Tecla 0x0D $false; Tecla 0x0D $true }
+  return @{ ok = $true; via = $(if ($feito) { 'campo' } else { 'colar' }) }
+}
+function Cursor { $p = New-Object NV+PT; [void][NV]::GetCursorPos([ref]$p); return @{ x = $p.X; y = $p.Y } }
+
+while ($true) {
+  $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }
+  $m = $null; $o = $null
+  try {
+    $m = $l | ConvertFrom-Json
+    $r = switch ($m.cmd) {
+      'alvo' { Alvo }
+      'elementos' { Elementos $m.hwnd $m.max }
+      'clicar' { Clicar $m.hwnd $m.d $m.modo }
+      'digitar' { Digitar $m.hwnd $m.d ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) $m.enter }
+      'teclas' { Teclas $m.hwnd $m.teclas }
+      'cursor' { Cursor }
+      'ping' { @{ ok = $true } }
+      default { throw "Comando desconhecido: $($m.cmd)" }
+    }
+    $o = @{ id = $m.id; ok = $true; r = $r }
+  } catch { $o = @{ id = $(if ($m) { $m.id } else { 0 }); ok = $false; erro = $_.Exception.Message } }
+  [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress -Depth 8)); [Console]::Out.Flush()
+}
+`;

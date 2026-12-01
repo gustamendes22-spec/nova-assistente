@@ -123,6 +123,17 @@
   #melhorias .it .q { color:rgb(var(--c232-246-255)); font-style:italic; }
   #melhorias .it.recusado { opacity:.4; } #melhorias .it .ok { color:#5fe38a; font-size:11px; }
   #mBadge { font-size:9px; color:#1a1205; background:var(--c); border-radius:8px; padding:0 4px; margin-left:2px; } #mBadge:empty { display:none; }
+  #confirmaBar { display:none; align-items:center; gap:8px; padding:8px 12px; border-radius:12px; border:1px solid #ffb43c; background:rgba(255,180,60,.12); font-size:13px; }
+  #confirmaBar.on { display:flex; } #confirmaBar span { flex:1; } #confirmaBar button { padding:5px 16px; }
+  body.pergunta #pill { box-shadow:0 0 0 2px #ffb43c, 0 0 16px #ffb43c; }
+  #tarefaBox { display:none; padding:8px 12px; border-radius:12px; border:1px solid var(--line); background:rgba(255,255,255,.035); font-size:12.5px; }
+  #tarefaBox.on { display:block; } #tarefaBox .l1 { display:flex; gap:8px; align-items:center; } #tarefaBox .l1 b { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #tarefaBox .l1 button { padding:3px 9px; font-size:11.5px; } #tfSt { color:var(--muted); font-size:11.5px; }
+  #tfEtapas { display:flex; gap:5px; flex-wrap:wrap; margin:6px 0 4px; } #tfEtapas span { font-size:11px; padding:2px 7px; border-radius:8px; background:rgba(255,255,255,.05); color:var(--muted); max-width:260px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #tfEtapas span.feita { color:#5fe38a; } #tfEtapas span.fazendo { color:#fff; background:rgba(255,180,60,.2); } #tfEtapas span.travou { color:#ff8a7a; }
+  #tarefaBox .l3 { display:flex; gap:8px; align-items:center; color:var(--muted); font-size:11.5px; } #tarefaBox .l3 span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #tfResp { display:none; width:260px; flex:none !important; } #tarefaBox.aguardando #tfResp { display:block; }
+  body.tarefa #atalhos { display:none; }
   body.alarme #pill { box-shadow:0 0 0 2px #ffb43c, 0 0 18px #ffb43c; animation:alarme 1s ease-in-out infinite; } @keyframes alarme { 50% { box-shadow:0 0 0 2px #ff6b3c, 0 0 4px #ff6b3c; } }
 </style>
 </head>
@@ -143,6 +154,9 @@
         <button id="bRecolher" title="Recolhe o entalhe numa alcinha; passe o mouse para mostrar de novo. Arraste a pílula para mudar de lugar.">⤒ Recolher</button>
       </div>
     </div>
+    <div id="confirmaBar"><span id="cfTxt"></span><button class="main" id="cfSim">Sim</button><button id="cfNao">Não</button></div>
+    <div id="tarefaBox"><div class="l1"><b id="tfObj"></b><span id="tfSt"></span><button id="tfPausar">⏸ Pausar</button><button id="tfCont">▶ Continuar</button><button id="tfCanc">✕ Cancelar</button></div>
+      <div id="tfEtapas"></div><div class="l3"><span id="tfUlt"></span><input id="tfResp" class="campo" placeholder="Sua resposta (Enter)" maxlength="300"></div></div>
     <div id="atalhos"><span class="sub">Atalhos:</span><span id="listaAt"></span><span id="formAt"><input id="atNome" class="campo" placeholder="Nome" maxlength="30"><input id="atAlvo" class="campo" placeholder="Programa, pasta (C:\\…) ou site"><button id="atOk">Salvar</button></span><button class="mini" id="atMais" title="Novo atalho">＋</button><button class="mini" id="atEdit" title="Apagar atalhos">✎</button></div>
     <div class="grid">
       <div class="card"><h4>AGORA</h4><div class="big-n" id="clk">--:--</div><div class="sub" id="dt"></div><div class="sub" id="wNow" style="margin-top:4px"></div><div class="hours" id="hours"></div></div>
@@ -278,7 +292,11 @@ async function pollState() {
     : acordando ? 'Ligando a NOVA…' : 'Desligada · clique em Falar';
   const cap = robo ? capRobo : on ? (S.state === 'listening' ? (S.ouvido || '') : (S.legenda || '')) : acordando ? 'Já vou te ouvir, só um instante.' : 'Clique em Falar ou aperte Ctrl+Alt+Espaço para falar com ela.';
   txt('st', st + (busca && st.length < 40 ? ' · ' + busca : '')); txt('cap', cap);
-  txt('pillSt', RB && RB.alarme && !on ? '⏰ ' + RB.alarme.texto
+  const TF = RB && RB.tarefa, STF = TF && TF.etapas[Math.min(TF.etapa, TF.etapas.length - 1)];
+  txt('pillSt', RB && RB.confirmacao ? '❓ ' + RB.confirmacao.texto
+    : TF && TF.status === 'executando' ? `🤖 ${Math.min(TF.etapa + 1, TF.etapas.length)}/${TF.etapas.length} · ${STF ? STF.texto : ''}`
+    : TF && TF.status === 'aguardando' ? '❓ ' + (TF.pergunta || 'A tarefa precisa de você')
+    : RB && RB.alarme && !on ? '⏰ ' + RB.alarme.texto
     : robo && LV.on ? (cap || st)
     : on && (S.state === 'speaking' || S.state === 'listening') && cap ? cap
     : busca && S.state !== 'speaking' ? busca

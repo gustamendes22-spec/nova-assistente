@@ -15,6 +15,7 @@
     if (travada && big && document.activeElement !== $('senhaRobo') && !$('senhaRobo').dataset.foco) { $('senhaRobo').dataset.foco = 1; setTimeout(() => $('senhaRobo').focus(), 400); }
     if (!travada) $('senhaRobo').dataset.foco = '';
     if (R.bloqueada !== estavaTravada) { const antes = estavaTravada; estavaTravada = R.bloqueada; if (antes && !R.bloqueada && big) { window.__roboResposta = '🔓 Desbloqueada.'; refreshBig(); } }
+    desenharConfirmacao(); desenharTarefa();
     if (big) { desenharAtalhos(); desenharZona(); drawTimers(); drawWater(); }
     const b = $('bloco'); if (b && document.activeElement !== b && Date.now() - blocoMexido > 3000 && b.value !== (R.bloco || '')) b.value = R.bloco || '';
     // alarme/timer tocou: o robô pisca e apita (até 30 s ou até clicar)
@@ -22,7 +23,38 @@
     if (!R.alarme && bip) pararAlarme();
   }
   window.roboEstado = roboEstado;
-  (function ciclo() { roboEstado().finally(() => setTimeout(ciclo, bip ? 1000 : big ? 2500 : 4000)); })();
+  (function ciclo() { roboEstado().finally(() => setTimeout(ciclo, bip || R.confirmacao || (R.tarefa && /executando|planejando/.test(R.tarefa.status)) ? 900 : big ? 2500 : 4000)); })();
+
+  /* ---------- confirmação (ações que não se desfazem): quem responde é ele, aqui ---------- */
+  let confVista = 0;
+  function desenharConfirmacao() {
+    const c = R.confirmacao;
+    $('confirmaBar').classList.toggle('on', !!c); document.body.classList.toggle('pergunta', !!c);
+    if (!c) return;
+    $('cfTxt').textContent = `❓ ${c.texto}${c.segundos ? ` (${c.segundos} s)` : ''}`;
+    if (c.id !== confVista) { confVista = c.id; try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 740; g.gain.value = .15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + .18); setTimeout(() => a.close(), 400); } catch (_) {} }
+  }
+  const responder = sim => { const c = R.confirmacao; if (!c) return; R.confirmacao = null; desenharConfirmacao(); sys('robo_confirmar', { id: c.id, sim }).finally(roboEstado); };
+  $('cfSim').onclick = () => responder(true); $('cfNao').onclick = () => responder(false);
+
+  /* ---------- tarefa autônoma: etapas, Pausar / Continuar / Cancelar ---------- */
+  const ICO = { feita: '✓', fazendo: '⏳', travou: '✗', esperando: '·' };
+  const ST_TXT = { planejando: 'planejando…', executando: 'fazendo', pausada: 'pausada', aguardando: 'esperando você', concluida: 'concluída ✓', cancelada: 'cancelada', falhou: 'não deu' };
+  function desenharTarefa() {
+    const t = R.tarefa; $('tarefaBox').classList.toggle('on', !!t); document.body.classList.toggle('tarefa', !!t);
+    if (!t) return;
+    const k = JSON.stringify(t); if ($('tarefaBox').dataset.k === k) return; $('tarefaBox').dataset.k = k;
+    $('tfObj').textContent = '🤖 ' + t.objetivo; $('tfSt').textContent = ST_TXT[t.status] || t.status;
+    $('tfEtapas').innerHTML = t.etapas.map((e, i) => `<span class="${e.estado}" title="${esc(e.texto)}">${ICO[e.estado] || '·'} ${i + 1}. ${esc(e.texto)}</span>`).join('');
+    $('tfUlt').textContent = t.status === 'aguardando' ? '❓ ' + t.pergunta : t.motivo ? t.motivo : t.ultima ? 'Último passo: ' + t.ultima : '';
+    $('tarefaBox').classList.toggle('aguardando', t.status === 'aguardando');
+    const ativa = /executando|planejando/.test(t.status), parada = /pausada|aguardando/.test(t.status);
+    $('tfPausar').style.display = ativa ? '' : 'none'; $('tfCont').style.display = parada ? '' : 'none'; $('tfCanc').style.display = ativa || parada ? '' : 'none';
+  }
+  $('tfPausar').onclick = () => sys('tarefa_pausar', {}).finally(roboEstado);
+  $('tfCont').onclick = () => sys('tarefa_continuar', { resposta: $('tfResp').value.trim() || undefined }).then(() => { $('tfResp').value = ''; }).catch(e => { window.__roboResposta = '⚠ ' + e.message; }).finally(roboEstado);
+  $('tfCanc').onclick = () => sys('tarefa_cancelar', {}).finally(roboEstado);
+  $('tfResp').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.value.trim()) $('tfCont').click(); });
 
   function tocarAlarme() {
     document.body.classList.add('alarme');

@@ -48,6 +48,8 @@ async function robo_estado() {
     alarme: ultimoAlarme && agora - ultimoAlarme.quando < 90000 ? ultimoAlarme : null,
     bloqueada: (() => { try { return require('./security').isLocked(); } catch (_) { return false; } })(),
     temIA: { groq: !!chaveDe('groq'), gemini: !!chaveDe('gemini') },
+    confirmacao: (() => { try { return require('./confirmar').estado(); } catch (_) { return null; } })(),
+    tarefa: (() => { try { const t = require('./autonomia').resumoTarefa(); return t && (!t.fim || agora - t.fim < 10 * 60000) ? t : null; } catch (_) { return null; } })(),
   };
 }
 async function robo_modo({ robo } = {}) { cfg().modoRobo = robo !== false; save(); return { modoRobo: modoRobo() }; }
@@ -177,6 +179,16 @@ const FERRAMENTAS = [
   D('memoria_buscar', 'Procura no que a NOVA sabe sobre ele.', { termo: S('assunto') }),
   D('memoria_salvar', 'Guarda um fato sobre ele na memória da NOVA.', { texto: S('o fato') }, ['texto']),
   D('robo_agua', 'Registra copos de água bebidos hoje.', { mais: { type: 'NUMBER', description: 'quantos copos (padrão 1)' } }),
+  D('tela_ler', 'Lê a janela da frente do PC: lista NUMERADA de botões, campos, menus e textos. Use antes de clicar ou digitar.'),
+  D('tela_clicar_item', 'Clica num item da última leitura (tela_ler) pelo número.', { n: { type: 'NUMBER' }, modo: S('simples | duplo | direito') }, ['n']),
+  D('tela_digitar_item', 'Escreve num campo da última leitura pelo número (nunca senha).', { n: { type: 'NUMBER' }, texto: S('o texto'), enter: { type: 'BOOLEAN' } }, ['n', 'texto']),
+  D('tela_teclas', 'Aperta teclas na janela da frente (ex.: ctrl+s, alt+tab, "tab tab enter").', { teclas: S('combinação') }, ['teclas']),
+  D('tela_entender', 'Entende o que está acontecendo na tela (erros, avisos, se algo terminou) e responde.', { pergunta: S('o que ele quer saber') }),
+  D('tarefa_autonoma', 'Faz uma tarefa de VÁRIAS etapas no PC sozinha (planeja, executa, confere, tenta alternativas). Ex.: "abre o Excel, cria uma planilha de gastos e salva na área de trabalho".', { objetivo: S('a tarefa completa, com os detalhes que ele disse') }, ['objetivo']),
+  D('tarefa_status', 'Como está a tarefa autônoma (etapas, onde parou).'),
+  D('tarefa_pausar', 'Pausa a tarefa autônoma.'),
+  D('tarefa_continuar', 'Continua a tarefa autônoma de onde parou (com a resposta dele, se ela perguntou algo).', { resposta: S('resposta à pergunta, se houver') }),
+  D('tarefa_cancelar', 'Cancela a tarefa autônoma.'),
   D('melhorias_ver', 'Mostra o relatório de melhorias de hoje (sugestões de correções e automações que você mesma fez).'),
   D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir.'),
 ];
@@ -197,6 +209,7 @@ async function robo_contexto({ live } = {}) {
   return { texto: `Você é a ${r.nome || 'Nova'}, assistente pessoal${r.usuario ? ' do ' + r.usuario : ''}, agora no modo ROBÔ (o entalhe no topo da tela do PC), com a NOVA completa fechada. ` +
     `Responda em português do Brasil, curto e natural${live ? ' para ouvir' : ''} (1 a 3 frases; sem listas nem markdown). ` +
     `Agora: ${agoraTxt()}. Cidade: ${r.cidade || 'São Paulo'}.${zona}${mem} ` +
+    `Para mexer em programas: tela_ler e depois tela_clicar_item/tela_digitar_item pelo número (1 passo de cada vez, relendo a tela). Tarefas longas de várias etapas: tarefa_autonoma. Ações que não se desfazem pedem confirmação dele no robô automaticamente. ` +
     `Use as ferramentas para agir (lembretes/timers/alarmes, zona azul, música, volume e microfone, programas, sites, atalhos, notas, tarefas, notícias, pesquisa, memória). Só diga que fez depois que a ferramenta confirmar. ` +
     `Coisas que o robô não faz (arquivos, e-mail, WhatsApp, programação, navegador da NOVA): diga que isso é com a NOVA completa e ofereça abrir (abrir_nova). Nunca invente números, horários ou notícias.` };
 }

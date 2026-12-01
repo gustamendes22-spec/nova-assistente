@@ -478,8 +478,16 @@ app.whenReady().then(async () => {
   // relatório diário de melhorias (ela só recomenda; o prompt vai pronto para colar no Claude)
   const melhorias = require('./melhorias');
   melhorias.setHooks({ notify, telegram: t => telegram.send(t) });
-  melhorias.start();   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
-  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); } catch (_) {} });
+  melhorias.start();
+  // tarefas autônomas: Ctrl+Alt+P pausa na hora; uma tarefa interrompida por reinício fica pausada
+  const autonomia = require('./autonomia');
+  // o robô atualiza na hora quando surge uma pergunta de confirmação ou a tarefa muda (sem esperar a próxima consulta)
+  const cutucarRobo = () => { if (notchWin && !notchWin.isDestroyed()) notchWin.webContents.executeJavaScript('window.roboEstado && roboEstado()', false).catch(() => {}); };
+  autonomia.setHooks({ notify, mudou: cutucarRobo });
+  require('./confirmar').ouvir(() => { if (notchHidden) notchShow(true); cutucarRobo(); });
+  autonomia.aoIniciar();
+  globalShortcut.register('Control+Alt+P', () => { if (autonomia.pausarAtalho()) notify('NOVA', 'Tarefa pausada.'); });   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
+  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); } catch (_) {} });
   createNotch(); createHud();
   watchFullscreen();
 
