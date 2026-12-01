@@ -27,8 +27,32 @@
 
   const antes = buildSystemPrompt;
   buildSystemPrompt = function (...a) {
-    return antes.apply(this, a) + '\nMODO ESTUDO: quando ele quiser estudar/aprender algo ("quero estudar X", "me ensina X do zero"), seja um professor: ANTES de estudo_criar pergunte, UMA coisa por vez e curto: (1) o que já sabe do assunto — ofereça um teste rápido de nivelamento (estudo_prova tipo=nivelamento); (2) o objetivo; (3) quanto tempo por semana e em quais dias; (4) em quanto tempo quer terminar (1 mês, 2 meses…). Depois chame estudo_criar com tudo e diga que vai avisar quando o plano ficar pronto (leva alguns minutos). "O que eu estudo hoje?" → estudo_hoje. Durante a aula, explique dúvidas com calma e exemplos.';
+    return antes.apply(this, a) + '\nMODO ESTUDO: quando ele quiser estudar/aprender algo ("quero estudar X", "me ensina X do zero"), seja um professor: ANTES de estudo_criar pergunte, UMA coisa por vez e curto: (1) o que já sabe do assunto — ofereça um teste rápido de nivelamento (estudo_prova tipo=nivelamento); (2) o objetivo; (3) quanto tempo por semana e em quais dias; (4) em quanto tempo quer terminar (1 mês, 2 meses…). Depois chame estudo_criar com tudo e diga que vai avisar quando o plano ficar pronto (leva alguns minutos). "O que eu estudo hoje?" → estudo_hoje. Durante a aula, explique dúvidas com calma e exemplos. NUNCA use planejar_tarefa para estudo: plano de estudo é sempre estudo_criar (ou o formulário do modo estudo).';
   };
+
+  // "quero estudar X" / "novo estudo" / "plano de estudo": abre o formulário do estudo direto (não depende da IA
+  // escolher a ferramenta certa — antes ela confundia com o plano genérico de tarefas)
+  const INTENCAO = /\b(quero|vou|preciso|gostaria de|bora|vamos|queria)\s+(come[cç]ar\s+(a\s+)?)?(estudar|aprender)\b|\bplanos? de estudos?\b|\bnovo estudo\b|\bcronograma de estudos?\b|\bme ensin[ae]\b|\bcome[cç]ar (a )?estudar\b|\bmodo estudo\b/i;
+  function temaDe(t) {
+    const m = String(t).match(/(?:estudar|aprender|ensin[ae](?:\s+(?:sobre|a))?|estudos?\s+(?:de|sobre))\s+(.+)$/i);
+    let x = m ? m[1] : ''; x = x.replace(/\b(em|por|durante|at[eé])\s+\d+.*$/i, '').replace(/[?.!]+$/, '').replace(/^(sobre|o|a|os|as)\s+/i, '').trim();
+    return x.length > 1 && x.length < 80 && !/^(algo|alguma coisa|um novo estudo)$/i.test(x) ? x : '';
+  }
+  if (typeof processInput === 'function') {
+    const _pi = processInput;
+    processInput = async function (raw, ...rest) {
+      const t = String(raw || '');
+      if (!window.NovaLocked && t.length < 200 && INTENCAO.test(t) && !/\b(hoje|agora|aula|prova)\b/i.test(t)) {
+        const tema = temaDe(t);
+        try { addMsg(t, 'user'); } catch (_) {}
+        await sysCall('estudo_painel', { form: { tema } }).catch(() => {});
+        const r = tema ? `Abri o modo estudo com ${tema}. Complete o formulário ao lado: o que você já sabe, o objetivo, o tempo e o prazo. Se quiser, faça o teste de nivelamento.` : 'Abri o modo estudo. Preencha o formulário ao lado: o tema, o que você já sabe, o objetivo, o tempo e o prazo.';
+        try { (window.announce || reply)(r); } catch (_) { try { addMsg(r, 'bot'); } catch (__) {} }
+        return;
+      }
+      return _pi.call(this, raw, ...rest);
+    };
+  }
 
   // botões do painel
   const tenta = f => f().catch(e => { try { addMsg('⚠ ' + e.message, 'sys'); } catch (_) {} });
@@ -41,5 +65,5 @@
   H.estudo_replanejar = () => tenta(() => sysCall('estudo_replanejar', {}));
   H.estudo_pasta = () => tenta(() => sysCall('estudo_pasta', {}));
   H.estudo_trocar = d => tenta(() => sysCall('estudo_escolher', { slug: d && d.slug }));
-  H.estudo_novo = () => { try { (window.processInput || (() => {}))('quero começar um novo estudo'); } catch (_) {} };
+  H.estudo_novo = () => tenta(() => sysCall('estudo_painel', { form: {} }));
 })();

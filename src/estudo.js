@@ -169,6 +169,7 @@ async function estudo_criar({ tema, objetivo = '', nivel_atual = 'iniciante', ho
   const e = E(); e.lista = e.lista.filter(x => x.slug !== p.slug); e.lista.push({ slug: p.slug, tema: p.tema, criado: p.criado }); e.ativo = p.slug; save();
   gravar(p);
   jobs[p.slug] = { etapa: 'Pesquisando o conteúdo', inicio: Date.now() };
+  mostrar(p.slug);
   gerarPlano(p).catch(err => { p.status = 'erro'; p.erro = err.message; gravar(p); delete jobs[p.slug]; avisar(`Não consegui montar o plano de ${p.tema}: ${err.message}`); });
   return { iniciado: true, slug: p.slug, aviso: 'Estou pesquisando e montando o plano (leva alguns minutos). Aviso quando estiver pronto.' };
 }
@@ -179,7 +180,7 @@ async function gerarPlano(p) {
   const pesq = await ia(`Pesquise na internet um conteúdo programático completo para estudar "${p.tema}"${p.objetivo ? ` com o objetivo: ${p.objetivo}` : ''}. ` +
     `O aluno hoje: ${p.nivel_atual}. Liste os tópicos do básico ao avançado, na ordem de aprendizado, e as melhores fontes GRATUITAS (de preferência em português): documentação oficial, cursos gratuitos, vídeos, artigos. Inclua os links.`, { buscar: true, max: 8000 });
   p.pesquisa = { texto: pesq.texto.slice(0, 20000), fontes: pesq.fontes.slice(0, 40) };
-  jobs[p.slug] = { etapa: 'Montando módulos e aulas', inicio: jobs[p.slug].inicio };
+  jobs[p.slug] = { etapa: 'Montando módulos e aulas', inicio: jobs[p.slug].inicio }; mostrar(p.slug);
   // 2) estrutura em JSON
   const est = await ia(`Com base nesta pesquisa, monte o curso "${p.tema}" (objetivo: ${p.objetivo || 'aprender bem'}; aluno: ${p.nivel_atual}).
 Responda SÓ JSON: {"modulos":[{"nivel":"basico|intermediario|avancado","titulo":"","objetivo":"1 frase","aulas":[{"titulo":"","resumo":"2 frases do que aprende","topicos":["..."],"fontes":[{"titulo":"","url":""}]}]}]}
@@ -341,7 +342,7 @@ function painel(slug, extra = {}) {
       modulos: p.modulos.filter(m => m.nivel === n).map(m => ({ id: m.id, titulo: m.titulo, prova: m.prova.feita ? m.prova.nota : null, aulas: m.aulas.map(a => ({ id: a.id, titulo: a.titulo, feita: a.feita, data: (p.cronograma.find(c => c.itens.some(i => i.ref === a.id)) || {}).data })) })) })) };
 }
 function mostrar(slug, extra) { try { hooks.hud && hooks.hud({ ...painel(slug, extra), id: 'estudo', destino: 'nova' }); } catch (_) {} }   // o estudo é só na NOVA completa
-async function estudo_painel({ slug } = {}) { mostrar(slug); return { ok: true }; }
+async function estudo_painel({ slug, form } = {}) { mostrar(slug, form ? { form: { tema: '', ...form } } : {}); return { ok: true }; }
 
 /* ---------- lembrete à noite ---------- */
 let timer = null;

@@ -207,7 +207,10 @@
   .rasc .sec2 p { margin:0; } .rasc .sec2 ul { margin:0; padding-left:16px; } .rasc .sec2 li { margin:2px 0; }
   .rasc .sec2 li.novo, .rasc .sec2 p.novo { animation:rascNovo 2.2s ease; } @keyframes rascNovo { 0% { background:rgba(var(--c56-214-255),.45); } 100% { background:transparent; } }
   /* ---- modo estudo (painel à direita) ---- */
-  .rasc.estudo { left:auto; right:18px; width:min(440px,32vw); }
+  .rasc.estudo { left:18px; width:min(440px,32vw); }   /* à esquerda: não cobre o Registro (conversa), que fica à direita */
+  .estudo .fm label { display:block; font-size:11.5px; opacity:.8; margin:9px 0 3px; } .estudo .fm input[type=text], .estudo .fm input[type=number], .estudo .fm select { width:100%; box-sizing:border-box; background:rgba(0,0,0,.3); border:1px solid rgba(var(--c110-225-255),.4); border-radius:8px; color:inherit; font:inherit; font-size:12.5px; padding:6px 8px; }
+  .estudo .fm .dias { display:flex; gap:6px; flex-wrap:wrap; font-size:12px; } .estudo .fm .dias label { display:flex; gap:3px; align-items:center; margin:0; opacity:1; }
+  .estudo .fm .lado { display:flex; gap:8px; } .estudo .fm .lado > div { flex:1; }
   .estudo .barra { height:7px; border-radius:5px; background:rgba(255,255,255,.08); overflow:hidden; margin:5px 0 2px; } .estudo .barra i { display:block; height:100%; background:var(--c); }
   .estudo .it { display:flex; align-items:center; gap:8px; padding:7px 9px; margin:4px 0; border-radius:10px; border:1px solid rgba(var(--c110-225-255),.3); cursor:pointer; background:rgba(var(--c3-12-32),.45); }
   .estudo .it:hover { border-color:var(--c); } .estudo .it.atr { border-color:rgba(255,140,100,.55); } .estudo .it b { flex:1; font-weight:500; }
@@ -582,7 +585,7 @@ function renderIdeias(it) {
 }
 
 // MODO ESTUDO: plano (hoje, atrasados, módulos por nível), aula, prova e resultado. Botões mandam comandos para a NOVA.
-let estEl = null, estUltimo = null;
+let estEl = null, estUltimo = null, estForm = null;
 function mdLeve(t) {
   const linhas = String(t || '').split('\n'); let out = '', lista = false, cod = false;
   const inl = x => esc(x).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|\s)_([^_]+)_(?=\s|$)/g, '$1<i>$2</i>').replace(/(https?:\/\/[^\s<)]+)/g, '<a data-u="$1">$1</a>');
@@ -604,9 +607,18 @@ function renderEstudo(it) {
   const ROT = { aula: '📖', prova_modulo: '📝', prova_nivel: '🏁', revisao: '🔁' };
   const itemHtml = (i, atr) => `<div class="it ${atr ? 'atr' : ''}" data-tipo="${esc(i.tipo)}" data-ref="${esc(i.ref)}">${ROT[i.tipo] || '•'}<b>${esc(i.rotulo)}</b>${atr ? '<small>atrasado</small>' : ''}</div>`;
   let titulo = '◈ MODO ESTUDO', nome = it.tema || 'Estudos', sub = '', corpo = '', rodape = '';
-  if (it.vazio) corpo = '<div class="vazio2">Nenhum estudo ainda. Diga, por exemplo: <b>"quero estudar Excel avançado"</b>. A NOVA pergunta o que você já sabe, o objetivo, o tempo e o prazo, pesquisa e monta módulos, provas e o cronograma.</div>';
-  else if (it.status === 'pesquisando') corpo = `<div class="vazio2">⏳ ${esc(it.etapa || 'Pesquisando o conteúdo')}… Isso leva alguns minutos; eu aviso quando o plano estiver pronto.</div>`;
-  else if (it.status === 'erro') corpo = `<div class="vazio2">⚠ O plano não ficou pronto: ${esc(it.erro)}. Peça para criar de novo.</div>`;
+  if (it.form) estForm = { horas: 5, dias: [1, 2, 3, 4, 5], prazo: 8, sabe: '', objetivo: '', ...(estForm || {}), ...Object.fromEntries(Object.entries(it.form).filter(([, v]) => v !== '' && v != null)) };
+  if (it.form) {
+    const f = estForm, DS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+    titulo = '◈ NOVO ESTUDO'; nome = f.tema || 'O que você quer estudar?'; sub = 'A NOVA pesquisa e monta módulos, provas e o cronograma';
+    corpo = `<div class="fm"><label>O que você quer estudar</label><input type="text" id="fTema" value="${esc(f.tema || '')}" placeholder="ex.: Python, Excel avançado, inglês para viagem">
+      <label>O que você já sabe sobre isso</label><input type="text" id="fSabe" value="${esc(f.sabe || '')}" placeholder="ex.: nada ainda / sei o básico / já uso no trabalho">
+      <label>Objetivo</label><input type="text" id="fObj" value="${esc(f.objetivo || '')}" placeholder="ex.: trabalho, prova, concurso, curiosidade">
+      <div class="lado"><div><label>Horas por semana</label><input type="number" id="fHoras" min="1" max="40" value="${+f.horas || 5}"></div>
+      <div><label>Terminar em</label><select id="fPrazo">${[[2, '2 semanas'], [4, '1 mês'], [8, '2 meses'], [13, '3 meses'], [17, '4 meses'], [26, '6 meses'], [52, '1 ano']].map(([v, t]) => `<option value="${v}" ${+f.prazo === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+      <label>Dias de estudo</label><div class="dias">${DS.map((d, k) => `<label><input type="checkbox" value="${k}" ${f.dias.includes(k) ? 'checked' : ''}>${d}</label>`).join('')}</div></div>`;
+    rodape = '<span class="pri" data-ac="montar">Montar plano</span><span data-ac="nivelar" title="10 questões do básico ao avançado para descobrir o seu nível">Teste de nivelamento</span>' + (it.slug || (it.estudos || []).length ? '<span data-ac="voltar">← Voltar</span>' : '');
+  }
   else if (it.aula) {
     titulo = '◈ AULA'; nome = it.aula.titulo; sub = `${it.aula.modulo} · ${it.aula.nivel}${it.aula.feita ? ' · ✓ feita' : ''}`;
     corpo = `<div class="md">${mdLeve(it.aula.conteudo)}</div>` + (it.aula.feita ? '' : `<div class="sec2"><h5>Adicionar anotação (opcional)</h5><textarea id="estNotas" rows="3" placeholder="O que você quer lembrar desta aula"></textarea></div>`);
@@ -620,8 +632,11 @@ function renderEstudo(it) {
     corpo = `<div class="nota ${r.nota >= 70 ? 'ok' : 'er'}">${r.nota}%</div>${r.nivelSugerido ? `<p>Seu nível: <b>${esc(r.nivelSugerido)}</b></p>` : ''}` +
       r.correcao.map(c => `<div class="cor"><span class="${c.ok ? 'ok' : 'er'}">${c.ok ? '✓' : '✗'} ${c.n}.</span> ${c.ok ? '' : `Sua: ${esc(c.sua)} · <b>Certa: ${esc(c.certa)}</b><br>`}<small>${esc(c.explicacao)}</small></div>`).join('') +
       (r.correcao.some(c => !c.ok) && !r.nivelSugerido ? '<p><small>Os assuntos que você errou voltam para revisão em 2 e 7 dias.</small></p>' : '');
-    rodape = '<span data-ac="voltar">← Plano</span>';
-  } else {
+    rodape = r.nivelSugerido && estForm ? '<span class="pri" data-ac="continuar">Continuar o plano com esse nível</span>' : '<span data-ac="voltar">← Plano</span>';
+  } else if (it.vazio) corpo = '<div class="vazio2">Nenhum estudo ainda. Diga, por exemplo: <b>"quero estudar Excel avançado"</b>. A NOVA pergunta o que você já sabe, o objetivo, o tempo e o prazo, pesquisa e monta módulos, provas e o cronograma.</div>';
+  else if (it.status === 'pesquisando') corpo = `<div class="vazio2">⏳ ${esc(it.etapa || 'Pesquisando o conteúdo')}… Isso leva alguns minutos; eu aviso quando o plano estiver pronto.</div>`;
+  else if (it.status === 'erro') corpo = `<div class="vazio2">⚠ O plano não ficou pronto: ${esc(it.erro)}. Peça para criar de novo.</div>`;
+  else {
     const pr = it.progresso || { pct: 0, feitas: 0, total: 0, atrasadas: 0 };
     sub = `${pr.feitas} de ${pr.total} aulas · até ${esc(it.fim)}${pr.atrasadas ? ` · ⚠ ${pr.atrasadas} atrasada(s)` : ' · em dia'}`;
     corpo = `<div class="barra"><i style="width:${pr.pct}%"></i></div><small>${pr.pct}% concluído</small>` +
@@ -632,7 +647,7 @@ function renderEstudo(it) {
         return `<details ${f < m.aulas.length && f > 0 ? 'open' : ''}><summary>${esc(m.titulo)} <small>${f}/${m.aulas.length}${m.prova != null ? ' · prova ' + m.prova + '%' : ''}</small></summary><div class="aulas">${m.aulas.map(a => `<div class="${a.feita ? 'ok' : ''}" data-aula="${esc(a.id)}">${a.feita ? '✓' : '·'} ${esc(a.titulo)}<small>${a.data ? esc(a.data.slice(8, 10) + '/' + a.data.slice(5, 7)) : ''}</small></div>`).join('')}</div></details>`; }).join('')}</div>`).join('');
     rodape = '<span data-ac="pasta">📂 Pasta</span><span data-ac="replanejar" title="Refaz o cronograma a partir de hoje, até o prazo">↻ Replanejar</span>';
   }
-  if (!it.aula && !it.prova && !it.resultado) rodape += `<span data-ac="novo">＋ Novo estudo</span>${(it.estudos || []).length > 1 ? `<select id="estTroca">${it.estudos.map(e => `<option value="${esc(e.slug)}" ${e.slug === it.slug ? 'selected' : ''}>${esc(e.tema)}</option>`).join('')}</select>` : ''}<label style="font-size:12px;display:flex;align-items:center;gap:5px">⏰ <input type="time" id="estHora" value="${esc(it.hora || '20:00')}"></label>`;
+  if (!it.aula && !it.prova && !it.resultado && !it.form) rodape += `<span data-ac="novo">＋ Novo estudo</span>${(it.estudos || []).length > 1 ? `<select id="estTroca">${it.estudos.map(e => `<option value="${esc(e.slug)}" ${e.slug === it.slug ? 'selected' : ''}>${esc(e.tema)}</option>`).join('')}</select>` : ''}<label style="font-size:12px;display:flex;align-items:center;gap:5px">⏰ <input type="time" id="estHora" value="${esc(it.hora || '20:00')}"></label>`;
   estEl.innerHTML = `${corners}<div class="rh2"><div class="tt"><div class="lbl">${titulo}</div><b>${esc(nome)}</b><small>${sub}</small></div><span class="fechar" title="Esconder">✕</span></div><div class="rb2">${corpo}</div><div class="rf2">${rodape}</div>`;
   estEl.querySelector('.fechar').addEventListener('click', () => renderEstudo({ tipo: 'estudo_fechar' }));
   // os botões chamam o estudo direto (o painel se atualiza sozinho); "Novo estudo" passa pela NOVA, que conversa com ele
@@ -650,8 +665,25 @@ function renderEstudo(it) {
     else if (ac === 'concluir') ir('estudo_concluir_aula', { id: b.dataset.id, anotacoes: (estEl.querySelector('#estNotas') || {}).value || '' });
     else if (ac === 'corrigir') { const n = estUltimo.prova.questoes.length, resp = []; for (let q = 1; q <= n; q++) { const m = estEl.querySelector(`input[name=q${q}]:checked`); resp.push(m ? +m.value : -1); } aviso('Corrigindo…'); ir('estudo_corrigir', { prova_id: b.dataset.id, respostas: resp }); }
     else if (ac === 'pasta') ir('estudo_pasta'); else if (ac === 'replanejar') ir('estudo_replanejar');
+    else if (ac === 'novo') renderEstudo({ ...estUltimo, form: { tema: '' }, aula: null, prova: null, resultado: null });
+    else if (ac === 'montar' || ac === 'nivelar') {
+      lerForm();
+      if (!estForm.tema) { const c = estEl.querySelector('#fTema'); c.focus(); c.placeholder = '⚠ Diga o que quer estudar'; return; }
+      if (ac === 'nivelar') { aviso('Preparando o teste de nivelamento…'); ir('estudo_prova', { tipo: 'nivelamento', tema: estForm.tema }); return; }
+      aviso('Começando a pesquisa…');
+      ir('estudo_criar', { tema: estForm.tema, objetivo: estForm.objetivo, nivel_atual: estForm.sabe || 'não informou', horas_semana: estForm.horas, dias_semana: estForm.dias, prazo_semanas: estForm.prazo });
+      estForm = null;
+    }
+    else if (ac === 'continuar') { estForm.sabe = 'Nivelamento: ' + estUltimo.resultado.nivelSugerido + ` (${estUltimo.resultado.nota}%)`; renderEstudo({ tipo: 'estudo', form: {}, estudos: estUltimo.estudos }); }
     else cmd('estudo_' + ac);
   }));
+  function lerForm() {
+    const v = id => (estEl.querySelector(id) || {}).value || '';
+    estForm = { ...(estForm || {}), tema: v('#fTema').trim(), sabe: v('#fSabe').trim(), objetivo: v('#fObj').trim(), horas: +v('#fHoras') || 5, prazo: +v('#fPrazo') || 8,
+      dias: [...estEl.querySelectorAll('.dias input:checked')].map(x => +x.value) };
+    if (!estForm.dias.length) estForm.dias = [1, 2, 3, 4, 5];
+  }
+  estEl.querySelectorAll('.fm input, .fm select').forEach(x => x.addEventListener('change', lerForm));
   const tr = estEl.querySelector('#estTroca'); if (tr) tr.addEventListener('change', () => ir('estudo_escolher', { slug: tr.value }));
   const hr = estEl.querySelector('#estHora'); if (hr) hr.addEventListener('change', () => call('estudo_config', { hora: hr.value }).catch(() => {}));
 }
