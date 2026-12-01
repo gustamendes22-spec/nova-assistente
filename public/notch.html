@@ -389,16 +389,21 @@ $('novaTarefa').addEventListener('keydown', e => {
 /* ---- clima com previsão por hora ---- */
 const WMO = { 0: '☀️', 1: '🌤', 2: '⛅', 3: '☁️', 45: '🌫', 48: '🌫', 51: '🌦', 53: '🌦', 55: '🌧', 61: '🌦', 63: '🌧', 65: '🌧', 80: '🌦', 81: '🌧', 82: '⛈', 95: '⛈', 96: '⛈', 99: '⛈', 71: '🌨', 73: '🌨', 75: '❄️' };
 let wx = { t: 0, city: '' };
+// clima: direto no open-meteo; se ele falhar (às vezes fica sobrecarregado), pelo programa da NOVA (que tem um serviço reserva)
+async function climaJson(url) {
+  try { const r = await fetch(url, { signal: AbortSignal.timeout(8000) }); if (r.ok) return await r.json(); } catch (_) {}
+  const x = await sys('clima_http', { url }); return JSON.parse(x.corpo);
+}
 async function loadWeather() {
   const city = S.cidade || 'São Paulo';
   if (Date.now() - wx.t < 20 * 60e3 && wx.city === city) return;
   try {
-    const g = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&name=' + encodeURIComponent(city.split(',')[0]))).json();
+    const g = await climaJson('https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&name=' + encodeURIComponent(city.split(',')[0]));
     const p = g.results && g.results[0]; if (!p) return;
-    const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code&forecast_days=2&timezone=auto`)).json();
+    const w = await climaJson(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code&forecast_days=2&timezone=auto`);
     $('wNow').textContent = `${WMO[w.current.weather_code] || ''} ${Math.round(w.current.temperature_2m)}° em ${p.name}`;
     const nowH = w.current.time.slice(0, 13); let i = w.hourly.time.findIndex(t => t.slice(0, 13) === nowH); if (i < 0) i = 0;
-    $('hours').innerHTML = [1, 2, 3, 4, 5].map(k => { const j = i + k * 2; return `<div>${w.hourly.time[j].slice(11, 13)}h<b>${WMO[w.hourly.weather_code[j]] || ''} ${Math.round(w.hourly.temperature_2m[j])}°</b></div>`; }).join('');
+    $('hours').innerHTML = [1, 2, 3, 4, 5].map(k => { const j = Math.min(i + k * 2, w.hourly.time.length - 1); return `<div>${w.hourly.time[j].slice(11, 13)}h<b>${WMO[w.hourly.weather_code[j]] || ''} ${Math.round(w.hourly.temperature_2m[j])}°</b></div>`; }).join('');
     wx = { t: Date.now(), city };
   } catch (_) {}
 }

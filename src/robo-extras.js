@@ -146,17 +146,64 @@ function estado() {
 function start() { stop(); clipT = setInterval(lerClip, 1500); pausaT = setInterval(() => checarPausa(), 60000); }
 function stop() { clearInterval(clipT); clearInterval(pausaT); clearInterval(focoT); clipT = pausaT = null; }
 
-/* ======================= clima pela NOVA (quando o navegador da janela não alcança o open-meteo) ======================= */
-// só os dois endereços do open-meteo (grátis, sem chave); a resposta guarda 10 min para não repetir pedidos
+/* ======================= clima pela NOVA ======================= */
+// O open-meteo às vezes fica sobrecarregado (HTTP 503 "The service is overloaded"). Aqui o programa da NOVA busca o clima:
+// 1º o open-meteo; se falhar, o MET Norway (serviço meteorológico público da Noruega, grátis e sem chave), convertido
+// para o mesmo formato do open-meteo; se os dois falharem, a última resposta boa (até 6 h).
+// Só endereços do open-meteo entram aqui; nada é pago.
 const climaCache = new Map();
+const UA = 'NOVA-assistente (github.com/gustamendes22-spec/nova-assistente)';
+const WMO_MET = s => { s = String(s || '').replace(/_(day|night|polartwilight)$/, '');
+  if (/thunder/.test(s)) return 95; if (s === 'clearsky') return 0; if (s === 'fair') return 1; if (s === 'partlycloudy') return 2; if (s === 'cloudy') return 3; if (s === 'fog') return 45;
+  if (s === 'lightrainshowers') return 80; if (s === 'rainshowers') return 81; if (s === 'heavyrainshowers') return 82; if (s === 'lightrain') return 61; if (s === 'rain') return 63; if (s === 'heavyrain') return 65;
+  if (/sleet/.test(s)) return 67; if (s === 'lightsnow') return 71; if (s === 'snow') return 73; if (s === 'heavysnow') return 75; if (/snowshowers/.test(s)) return 85; return 3; };
+const chuvoso = c => c >= 51 && c !== 71 && c !== 73 && c !== 75 && c !== 85;
+const localISO = d => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:00`; };
+async function metNo(u) {
+  const q = new URL(u).searchParams, lat = (+q.get('latitude')).toFixed(3), lon = (+q.get('longitude')).toFixed(3);
+  const r = await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${lat}&lon=${lon}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('MET Norway respondeu ' + r.status);
+  const ts = (await r.json()).properties.timeseries;
+  const pede = k => (q.get(k) || '').split(',').filter(Boolean);
+  const h = ts.map(t => { const d = t.data, i = d.instant.details, s = (d.next_1_hours || d.next_6_hours || d.next_12_hours || {}).summary;
+    return { t: new Date(t.time), temp: i.air_temperature, sens: i.apparent_air_temperature ?? i.air_temperature, umid: i.relative_humidity, vento: i.wind_speed * 3.6, cod: WMO_MET(s && s.symbol_code), chuva: (d.next_1_hours || {}).details ? d.next_1_hours.details.precipitation_amount : null }; });
+  const agora = h[0], out = { latitude: +lat, longitude: +lon, fonte: 'MET Norway' };
+  const MAPA_C = { temperature_2m: x => x.temp, apparent_temperature: x => x.sens, weather_code: x => x.cod, relative_humidity_2m: x => Math.round(x.umid), wind_speed_10m: x => Math.round(x.vento * 10) / 10, is_day: x => +(x.t.getHours() >= 6 && x.t.getHours() < 18), precipitation: x => x.chuva || 0 };
+  if (pede('current').length) { out.current = { time: localISO(agora.t) }; for (const k of pede('current')) if (MAPA_C[k]) out.current[k] = MAPA_C[k](agora); }
+  const dias = Math.max(1, Math.min(9, +q.get('forecast_days') || 7));
+  const hoje0 = new Date(); hoje0.setHours(0, 0, 0, 0);
+  const porHora = h.filter(x => x.t >= hoje0 && x.t < new Date(hoje0.getTime() + dias * 864e5));
+  if (pede('hourly').length) {
+    out.hourly = { time: porHora.map(x => localISO(x.t)) };
+    for (const k of pede('hourly')) out.hourly[k] = porHora.map(x => k === 'temperature_2m' ? x.temp : k === 'weather_code' ? x.cod : k === 'precipitation_probability' ? (chuvoso(x.cod) ? 60 : 0) : k === 'relative_humidity_2m' ? Math.round(x.umid) : null);
+  }
+  if (pede('daily').length) {
+    out.daily = { time: [] }; for (const k of pede('daily')) out.daily[k] = [];
+    for (let d = 0; d < dias; d++) {
+      const ini = new Date(hoje0.getTime() + d * 864e5), fim = new Date(ini.getTime() + 864e5);
+      let doDia = h.filter(x => x.t >= ini && x.t < fim); if (!doDia.length) break;
+      if (d === 0) { const antes = h.filter(x => x.t < fim); if (antes.length) doDia = antes; }
+      out.daily.time.push(localISO(ini).slice(0, 10));
+      const temps = doDia.map(x => x.temp), cods = doDia.map(x => x.cod);
+      const pior = cods.reduce((a, c) => (chuvoso(c) && !chuvoso(a)) || (c > a && chuvoso(c) === chuvoso(a)) ? c : a, cods[0]);
+      for (const k of pede('daily')) out.daily[k].push(k === 'temperature_2m_max' ? Math.max(...temps) : k === 'temperature_2m_min' ? Math.min(...temps) : k === 'weather_code' ? pior
+        // o MET Norway não dá a probabilidade de chuva: aqui vai a fração das horas do dia com chuva prevista
+        : k === 'precipitation_probability_max' ? Math.round(100 * cods.filter(chuvoso).length / cods.length) : k === 'precipitation_sum' ? Math.round(doDia.reduce((s, x) => s + (x.chuva || 0), 0) * 10) / 10 : null);
+    }
+  }
+  return JSON.stringify(out);
+}
 async function clima_http({ url } = {}) {
   const u = String(url || '');
   if (!/^https:\/\/(api|geocoding-api)\.open-meteo\.com\/v1\/(forecast|search)\?/.test(u)) throw new Error('Endereço não permitido.');
-  const c = climaCache.get(u); if (c && Date.now() - c.t < 10 * 60000) return { corpo: c.corpo };
-  const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw new Error('open-meteo respondeu ' + r.status);
-  const corpo = await r.text(); climaCache.set(u, { corpo, t: Date.now() }); if (climaCache.size > 60) climaCache.delete(climaCache.keys().next().value);
-  return { corpo };
+  const c = climaCache.get(u); if (c && Date.now() - c.t < 10 * 60000) return { corpo: c.corpo, fonte: c.fonte };
+  const guarda = (corpo, fonte) => { climaCache.set(u, { corpo, fonte, t: Date.now() }); if (climaCache.size > 60) climaCache.delete(climaCache.keys().next().value); return { corpo, fonte }; };
+  let erro = '';
+  try { const r = await fetch(u, { signal: AbortSignal.timeout(12000) }); if (r.ok) return guarda(await r.text(), 'open-meteo'); erro = 'open-meteo respondeu ' + r.status; }
+  catch (e) { erro = 'open-meteo: ' + e.message; }
+  if (/\/v1\/forecast\?/.test(u)) { try { return guarda(await metNo(u), 'MET Norway'); } catch (e) { erro += '; ' + e.message; } }
+  if (c && Date.now() - c.t < 6 * 3600e3) return { corpo: c.corpo, fonte: c.fonte, antigo: true };
+  throw new Error(erro);
 }
 
 const TOOLS = { clima_http, modo_foco: a => foco_iniciar({ ciclos: 1, ...a }), parar_foco: () => foco_parar(), foco_iniciar, foco_parar, foco_pular, foco_pausar, foco_status, prancheta_acao, prancheta_config, pausa_ok, pausa_adiar, pausa_config };

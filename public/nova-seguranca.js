@@ -26,7 +26,7 @@
     if (desk() && /^https:\/\/(api|geocoding-api)\.open-meteo\.com\/v1\/(forecast|search)\?/.test(url) && typeof sysCall === 'function') {
       if (window.__climaPeloApp) return climaApp(url);
       try { const r = await _fetch(input, { ...init, signal: init.signal || AbortSignal.timeout(7000) }); if (r.ok) return r; throw new Error('HTTP ' + r.status); }
-      catch (e) { if (init.signal && init.signal.aborted) throw e; console.warn('clima direto falhou (' + (e.message || e) + '); usando o programa da NOVA'); window.__climaPeloApp = true; return climaApp(url); }
+      catch (e) { if (init.signal && init.signal.aborted) throw e; console.warn('clima direto falhou (' + (e.message || e) + '); usando o programa da NOVA'); if (!/HTTP 5\d\d/.test(e.message || '')) window.__climaPeloApp = true; return climaApp(url); }
     }
     return _fetch(input, init);
   };
