@@ -42,7 +42,7 @@ function criar() {
   // microfone (modo de voz do Claude) e área de transferência só para o próprio Claude; o resto é recusado
   ses.setPermissionRequestHandler((wc, perm, cb, det) => cb(hostOk(det.requestingUrl || wc.getURL()) && ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen'].includes(perm)));
   ses.setPermissionCheckHandler((wc, perm, origin) => hostOk(origin || '') && ['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen'].includes(perm));
-  win = new BrowserWindow({ ...boundsSalvo(), minWidth: 480, minHeight: 420, frame: false, transparent: true, resizable: true, show: false, skipTaskbar: false, title: 'NOVA · Claude', backgroundColor: '#00000000',
+  win = new BrowserWindow({ ...boundsSalvo(), minWidth: 480, minHeight: 420, frame: false, transparent: false, thickFrame: true, resizable: true, show: false, skipTaskbar: false, title: 'NOVA · Claude', backgroundColor: '#140f06',
     icon: ICONE, webPreferences: { preload: path.join(__dirname, 'claudejanela-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   win.loadFile(path.join(__dirname, '..', 'public', 'claude-janela.html'));
   view = new WebContentsView({ webPreferences: { partition: PART, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true } });
@@ -77,8 +77,11 @@ function mostrar() {
   if (!win || win.isDestroyed()) criar();
   const w = win;
   if (w.isMinimized()) w.restore();
-  if (!w.isVisible()) { w.setOpacity(0); w.show(); let o = 0; const t = setInterval(() => { o = Math.min(1, o + .12); if (w.isDestroyed()) return clearInterval(t); w.setOpacity(o); if (o >= 1) clearInterval(t); }, 16); }
-  w.focus(); enviarEstado();
+  w.setOpacity(1);
+  // o Windows não deixa um programa de fundo roubar o foco: fica "por cima" um instante para aparecer na frente da NOVA
+  w.setAlwaysOnTop(true, 'screen-saver'); w.show(); w.moveTop(); w.focus();
+  setTimeout(() => { if (!w.isDestroyed()) { w.setAlwaysOnTop(fixado, 'floating'); w.focus(); } }, 700);
+  enviarEstado();
 }
 // ações da barra (vêm da página da janela, pelo preload)
 function acao(a) {

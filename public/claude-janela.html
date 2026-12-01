@@ -3,9 +3,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
 <style>
   :root { --c:#ffb22e; --line:rgba(255,178,46,.42); }
-  html, body { margin:0; height:100%; background:transparent; overflow:hidden; font-family:'Segoe UI', system-ui, sans-serif; color:#f3e7cf; user-select:none; }
+  html, body { margin:0; height:100%; background:#140f06; overflow:hidden; font-family:'Segoe UI', system-ui, sans-serif; color:#f3e7cf; user-select:none; }
   /* moldura no estilo das popups da NOVA: vidro escuro, borda dourada e cantos marcados */
-  .moldura { position:absolute; inset:0; border-radius:16px; border:1px solid var(--line); background:linear-gradient(180deg, rgba(22,16,6,.97), rgba(8,6,3,.97));
+  .moldura { position:absolute; inset:0; border-radius:8px; border:1px solid var(--line); background:linear-gradient(180deg, rgba(22,16,6,.97), rgba(8,6,3,.97));
     box-shadow:0 0 0 1px rgba(0,0,0,.6) inset, 0 0 24px rgba(255,170,40,.18) inset; animation:entra .28s ease; }
   @keyframes entra { from { opacity:0; transform:scale(.985); } }
   .canto { position:absolute; width:16px; height:16px; border:2px solid var(--c); opacity:.85; pointer-events:none; }
