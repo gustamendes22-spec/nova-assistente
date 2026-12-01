@@ -385,8 +385,6 @@ function buildMenu() {
       { label: 'Liberar outra pasta…', click: chooseFolder },
       { label: 'Editar lista (avançado)', click: () => shell.openPath(path.join(app.getPath('userData'), 'config.json')) },
     ] },
-    { label: 'Ocultar a barra de tarefas com a NOVA completa aberta', type: 'checkbox', checked: require('./barra-tarefas').ativo(),
-      click: item => { require('./barra-tarefas').TOOLS.barra_tarefas_config({ ligado: item.checked }); } },
     { label: 'Robô sozinho (a NOVA completa só abre quando você pedir)', type: 'checkbox', checked: require('./robo').modoRobo(),
       click: item => { tools.getConfig().modoRobo = item.checked; tools.saveConfig(); if (!item.checked && tools.getConfig().entalhe !== false) wakeBrain(); } },
     { label: 'Mostrar entalhe no topo da tela', type: 'checkbox', checked: tools.getConfig().entalhe !== false, click: item => notchShow(item.checked) },
@@ -504,9 +502,8 @@ app.whenReady().then(async () => {
   contexto.setHooks({ notify, telegram: t => telegram.send(t), mudou: cutucarRobo, retomar: id => extras.enfileirar('tarefa_retomar', { id }),
     idle: () => { try { return require('electron').powerMonitor.getSystemIdleTime(); } catch (_) { return 999; } } });
   contexto.start();
-  // barra de tarefas oculta só enquanto a NOVA completa está aberta e visível (o robô sozinho não conta)
+  // (v2.37.1) a NOVA não mexe mais na barra de tarefas; só devolve como era se a versão anterior deixou oculta
   const barra = require('./barra-tarefas'); barra.iniciar();
-  setInterval(async () => { try { const u = await extras.TOOLS.ui_estado(); barra.checar(!!(u.cerebro_ativo && u.visivel === true)); } catch (_) {} }, 2000);
   app.on('before-quit', () => { try { barra.sair(); } catch (_) {} });
   require('./claudejanela').iniciar(ICON);
   // ao fechar o Claude, a frente volta para quem estava antes (a NOVA em tela cheia, por exemplo): a barra de tarefas não aparece

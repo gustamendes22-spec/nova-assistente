@@ -1,3 +1,4 @@
+// (DESATIVADO na v2.37.1 a pedido: atrapalhava o robô. Só sobra o "devolver como era" para quem atualizou da 2.37.0.)
 // NOVA — "Ocultar automaticamente a barra de tarefas" do Windows SÓ enquanto a NOVA completa está aberta e visível
 // (o robô sozinho não conta). Quando a NOVA completa fecha ou é escondida, volta exatamente como estava antes.
 // Se o PC desligar ou a NOVA fechar de repente com a opção ligada por ela, na próxima vez que a NOVA abrir ela devolve.
