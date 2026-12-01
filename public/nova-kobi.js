@@ -89,8 +89,9 @@
     expressao: async a => { window.novaExpr(a.tipo, Math.min(8000, (+a.segundos || 3) * 1000)); return { ok: true }; },
     beber_agua: async a => { const r = beber(+a.copos || 1); return { copos_hoje: r.n, meta: cfg.aguaMeta, faltam: Math.max(0, cfg.aguaMeta - r.n) }; },
     agua_hoje: async () => { const a = agua(); return { copos_hoje: a.n, meta: cfg.aguaMeta }; },
-    modo_foco: async a => { const m = Math.max(1, Math.min(180, +a.minutos || 25)), p = Math.max(0, Math.min(60, a.pausa === undefined ? 5 : +a.pausa)), c = Math.max(1, Math.min(8, +a.ciclos || 1)); modoFoco(m, p, c); return { foco_iniciado: `${c} ciclo(s) de ${m} min com pausa de ${p} min` }; },
-    parar_foco: async () => { clearTimeout(focoT); timers.filter(t => /^(Foco|Pausa)/.test(t.label) && t.el.isConnected).forEach(t => { clearInterval(t.iv); t.el.remove(); }); return { parado: true }; },
+    // no PC o foco roda no robô (conta o tempo mesmo com a NOVA fechada e segura os avisos que podem esperar)
+    modo_foco: async a => { if (DESK) { try { const r = await sysCall('foco_iniciar', { minutos: a.minutos || 25, pausa: a.pausa === undefined ? 5 : Math.max(1, +a.pausa), ciclos: a.ciclos || 1, tarefa: a.tarefa || '' }); return { foco_iniciado: true, ...(r && r.result || r) }; } catch (_) {} } const m = Math.max(1, Math.min(180, +a.minutos || 25)), p = Math.max(0, Math.min(60, a.pausa === undefined ? 5 : +a.pausa)), c = Math.max(1, Math.min(8, +a.ciclos || 1)); modoFoco(m, p, c); return { foco_iniciado: `${c} ciclo(s) de ${m} min com pausa de ${p} min` }; },
+    parar_foco: async () => { if (DESK) { try { await sysCall('foco_parar', {}); } catch (_) {} } clearTimeout(focoT); timers.filter(t => /^(Foco|Pausa)/.test(t.label) && t.el.isConnected).forEach(t => { clearInterval(t.iv); t.el.remove(); }); return { parado: true }; },
     gerar_senha: async a => {
       const n = Math.max(8, Math.min(64, +a.tamanho || 16));
       const sets = ['abcdefghijkmnopqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789'].concat(a.simbolos === false ? [] : ['!@#$%&*?-_+=']);

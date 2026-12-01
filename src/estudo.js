@@ -155,7 +155,7 @@ const jsonDe = t => { const s = String(t).replace(/^```(json)?|```$/gm, ''); con
 
 /* ---------- criar o plano (demora alguns minutos: roda em segundo plano e avisa) ---------- */
 const jobs = {};
-async function estudo_criar({ tema, objetivo = '', nivel_atual = 'iniciante', horas_semana = 5, dias_semana, prazo_semanas = 8, comeca = '' } = {}) {
+async function estudo_criar({ tema, objetivo = '', nivel_atual = 'iniciante', horas_semana = 5, dias_semana, prazo_semanas = 8, comeca = '', documento = null } = {}) {
   tema = String(tema || '').trim().slice(0, 120); if (!tema) throw new Error('Qual o tema do estudo?');
   const p = {
     slug: slugDe(tema), tema, objetivo: String(objetivo).slice(0, 300), nivel_atual: String(nivel_atual).slice(0, 200),
@@ -167,8 +167,14 @@ async function estudo_criar({ tema, objetivo = '', nivel_atual = 'iniciante', ho
   p.inicio = /^\d{4}-\d{2}-\d{2}$/.test(comeca) ? comeca : dia();
   p.fim = somaDias(p.inicio, p.prazo_semanas * 7 - 1);
   const e = E(); e.lista = e.lista.filter(x => x.slug !== p.slug); e.lista.push({ slug: p.slug, tema: p.tema, criado: p.criado }); e.ativo = p.slug; save();
+  // estudo a partir de um documento (apostila, edital, livro): o material fica na pasta do estudo e é a base do curso
+  if (documento && documento.texto) {
+    fs.mkdirSync(pasta(p.slug), { recursive: true });
+    fs.writeFileSync(path.join(pasta(p.slug), 'material.txt'), String(documento.texto));
+    p.documento = { nome: String(documento.nome || 'documento').slice(0, 120), caracteres: String(documento.texto).length };
+  }
   gravar(p);
-  jobs[p.slug] = { etapa: 'Pesquisando o conteúdo', inicio: Date.now() };
+  jobs[p.slug] = { etapa: p.documento ? 'Lendo o documento' : 'Pesquisando o conteúdo', inicio: Date.now() };
   mostrar(p.slug);
   gerarPlano(p).catch(err => { p.status = 'erro'; p.erro = err.message; gravar(p); delete jobs[p.slug]; avisar(`Não consegui montar o plano de ${p.tema}: ${err.message}`); });
   return { iniciado: true, slug: p.slug, aviso: 'Estou pesquisando e montando o plano (leva alguns minutos). Aviso quando estiver pronto.' };
@@ -176,16 +182,17 @@ async function estudo_criar({ tema, objetivo = '', nivel_atual = 'iniciante', ho
 async function gerarPlano(p) {
   const dias = diasDeEstudo(p, p.inicio).length, minSessao = Math.round(p.horas_semana * 60 / Math.max(1, p.dias_semana.length));
   const nAulas = Math.max(6, Math.min(80, Math.round(dias * 0.8)));   // ~20% dos dias ficam para provas e revisões
-  // 1) pesquisa (com fontes)
-  const pesq = await ia(`Pesquise na internet um conteúdo programático completo para estudar "${p.tema}"${p.objetivo ? ` com o objetivo: ${p.objetivo}` : ''}. ` +
+  // 1) pesquisa (com fontes) — ou o documento que ele mandou
+  const mat = material(p);
+  const pesq = mat ? { texto: mat.slice(0, chave('gemini') ? 200000 : 14000), fontes: [] } : await ia(`Pesquise na internet um conteúdo programático completo para estudar "${p.tema}"${p.objetivo ? ` com o objetivo: ${p.objetivo}` : ''}. ` +
     `O aluno hoje: ${p.nivel_atual}. Liste os tópicos do básico ao avançado, na ordem de aprendizado, e as melhores fontes GRATUITAS (de preferência em português): documentação oficial, cursos gratuitos, vídeos, artigos. Inclua os links.`, { buscar: true, max: 8000 });
-  p.pesquisa = { texto: pesq.texto.slice(0, 20000), fontes: pesq.fontes.slice(0, 40) };
+  p.pesquisa = { texto: mat ? '(material: ' + p.documento.nome + ')' : pesq.texto.slice(0, 20000), fontes: pesq.fontes.slice(0, 40) };
   jobs[p.slug] = { etapa: 'Montando módulos e aulas', inicio: jobs[p.slug].inicio }; mostrar(p.slug);
   // 2) estrutura em JSON
-  const est = await ia(`Com base nesta pesquisa, monte o curso "${p.tema}" (objetivo: ${p.objetivo || 'aprender bem'}; aluno: ${p.nivel_atual}).
+  const est = await ia(`Com base ${mat ? 'neste MATERIAL (o documento que o aluno mandou: siga a ordem e o conteúdo dele, sem inventar assuntos fora dele)' : 'nesta pesquisa'}, monte o curso "${p.tema}" (objetivo: ${p.objetivo || 'aprender bem'}; aluno: ${p.nivel_atual}).
 Responda SÓ JSON: {"modulos":[{"nivel":"basico|intermediario|avancado","titulo":"","objetivo":"1 frase","aulas":[{"titulo":"","resumo":"2 frases do que aprende","topicos":["..."],"fontes":[{"titulo":"","url":""}]}]}]}
 Regras: exatamente ${nAulas} aulas no total (cabem no prazo de ${p.prazo_semanas} semanas, ${minSessao} minutos por dia de estudo); divida em módulos de 3 a 6 aulas; os três níveis, nessa ordem${/avan|intermedi/i.test(p.nivel_atual) ? ' (o aluno já sabe o básico: o nível básico pode ser curto, só revisão)' : ''}; use nas fontes SÓ links que aparecem na pesquisa abaixo (se não houver, deixe a lista vazia). Em português.
-PESQUISA:\n${pesq.texto.slice(0, 14000)}\nLINKS DA PESQUISA:\n${pesq.fontes.map(f => `${f.titulo}: ${f.url}`).join('\n')}`, { json: true, max: 12000 });
+${mat ? 'MATERIAL' : 'PESQUISA'}:\n${pesq.texto.slice(0, mat && chave('gemini') ? 200000 : 14000)}\nLINKS DA PESQUISA:\n${pesq.fontes.map(f => `${f.titulo}: ${f.url}`).join('\n')}`, { json: true, max: 12000 });
   const j = jsonDe(est.texto);
   let mi = 0;
   p.modulos = (j.modulos || []).filter(m => m && m.titulo && Array.isArray(m.aulas) && m.aulas.length).map(m => {
@@ -205,6 +212,52 @@ PESQUISA:\n${pesq.texto.slice(0, 14000)}\nLINKS DA PESQUISA:\n${pesq.fontes.map(
 }
 function avisar(t) { try { hooks.notify && hooks.notify('NOVA · estudo', t); } catch (_) {} try { tools.pushEvent('estudo', t); } catch (_) {} }
 
+function material(p) { if (!p.documento) return ''; try { return fs.readFileSync(path.join(pasta(p.slug), 'material.txt'), 'utf8'); } catch (_) { return ''; } }
+const semAcento = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// os pedaços do material que mais falam do assunto da aula (por palavras), na ordem do documento
+function trechoDoMaterial(p, assunto, max = 12000) {
+  const t = material(p); if (!t) return '';
+  if (t.length <= max) return t;
+  const ws = [...new Set(semAcento(assunto).match(/[a-z0-9]{4,}/g) || [])];
+  const blocos = []; for (let i = 0; i < t.length; i += 1500) blocos.push({ i, txt: t.slice(i, i + 1500) });
+  for (const b of blocos) { const x = semAcento(b.txt); b.n = ws.reduce((s, w) => s + (x.split(w).length - 1), 0); }
+  const melhores = blocos.filter(b => b.n > 0).sort((a, b) => b.n - a.n).slice(0, Math.floor(max / 1500)).sort((a, b) => a.i - b.i);
+  return (melhores.length ? melhores : blocos.slice(0, Math.floor(max / 1500))).map(b => b.txt).join('\n[...]\n');
+}
+
+/* ---------- flashcards (repetição espaçada: caixas de 1, 2, 4, 8, 16 e 30 dias) ---------- */
+const CAIXAS = [1, 2, 4, 8, 16, 30];
+async function gerarCartoes(slug, aulaId) {
+  const p = ler(slug); if (!p) return; const r = acharAula(p, aulaId); if (!r) return;
+  p.cartoes = p.cartoes || []; if (p.cartoes.some(c => c.aula === aulaId)) return;
+  let conteudo = ''; try { conteudo = fs.readFileSync(path.join(pasta(p.slug), 'aulas', `${r.a.id} - ${nomeArq(r.a.titulo)}.md`), 'utf8'); } catch (_) {}
+  const g = await ia(`Crie 5 flashcards para revisar a aula "${r.a.titulo}" (${p.tema}). Cada um: pergunta curta na frente, resposta curta (1-2 frases) no verso. Só o que é importante lembrar. Em português.
+Responda SÓ JSON: {"cartoes":[{"frente":"","verso":""}]}\nAULA:\n${(conteudo || r.a.resumo + '\n' + r.a.topicos.join('; ')).slice(0, 9000)}`, { json: true, max: 2500 });
+  const novos = (jsonDe(g.texto).cartoes || []).filter(c => c && c.frente && c.verso).slice(0, 6);
+  const atual = ler(slug); if (!atual) return; atual.cartoes = atual.cartoes || [];
+  if (atual.cartoes.some(c => c.aula === aulaId)) return;
+  let n = atual.cartoes.length;
+  for (const c of novos) atual.cartoes.push({ id: 'C' + (++n), aula: aulaId, frente: String(c.frente).slice(0, 300), verso: String(c.verso).slice(0, 500), caixa: 0, proxima: somaDias(dia(), 1) });
+  gravar(atual);
+}
+const cartoesHoje = p => (p.cartoes || []).filter(c => c.proxima <= dia());
+async function estudo_cartoes_hoje({ slug, mostrar: ver = true } = {}) {
+  const p = planoAtivo(slug); const h = cartoesHoje(p);
+  if (ver) mostrar(p.slug, { cartoes: h.slice(0, 30).map(c => ({ id: c.id, frente: c.frente, verso: c.verso, caixa: c.caixa })) });
+  return { para_revisar_hoje: h.length, total: (p.cartoes || []).length, cartoes: h.slice(0, 30).map(c => ({ id: c.id, frente: c.frente, verso: c.verso })),
+    instrucao: h.length ? 'Os cartões estão no painel. Se ele quiser revisar por voz: leia a frente, espere a resposta, mostre o verso e marque com estudo_cartao_responder (errei, dificil ou facil).' : 'Nenhum cartão para hoje.' };
+}
+async function estudo_cartao_responder({ id, nota = 'facil', slug } = {}) {
+  const p = planoAtivo(slug); const c = (p.cartoes || []).find(x => x.id === id); if (!c) throw new Error('Cartão não encontrado.');
+  const antes = { caixa: c.caixa, proxima: c.proxima };
+  if (nota === 'errei') c.caixa = 0;
+  else if (nota === 'facil') c.caixa = Math.min(CAIXAS.length - 1, c.caixa + 1);
+  c.proxima = somaDias(dia(), nota === 'errei' ? 1 : CAIXAS[c.caixa]); c.revisado = dia();
+  gravar(p);
+  return { ok: true, id: c.id, proxima: diaBR(c.proxima), restam_hoje: cartoesHoje(p).length, _antes: antes };
+}
+async function estudo_cartao_repor({ id, caixa, proxima, slug } = {}) { const p = planoAtivo(slug); const c = (p.cartoes || []).find(x => x.id === id); if (!c) throw new Error('Cartão não encontrado.'); c.caixa = caixa; c.proxima = proxima; gravar(p); return { ok: true }; }
+
 /* ---------- aulas ---------- */
 async function estudo_abrir_aula({ id, slug } = {}) {
   const p = planoAtivo(slug); const r = id ? acharAula(p, id) : (() => { const h = deHoje(p); const it = [...h.atrasados, ...h.hoje].find(i => i.tipo === 'aula'); return it && acharAula(p, it.ref); })();
@@ -212,8 +265,9 @@ async function estudo_abrir_aula({ id, slug } = {}) {
   const { m, a } = r, arq = path.join(pasta(p.slug), 'aulas', `${a.id} - ${nomeArq(a.titulo)}.md`);
   let conteudo = ''; try { conteudo = fs.readFileSync(arq, 'utf8'); } catch (_) {}
   if (!conteudo) {
-    const g = await ia(`Escreva a AULA "${a.titulo}" do curso "${p.tema}" (módulo "${m.titulo}", nível ${NIVEL_TXT[m.nivel]}), para estudar em ${a.minutos} minutos. Tópicos: ${a.topicos.join('; ')}.
-Em português, didático: 1) explicação clara com exemplos práticos (passo a passo quando fizer sentido); 2) "Resumo" com 4 a 6 pontos; 3) "Exercícios" com 3 a 5 exercícios; 4) "Gabarito" no final. Pesquise para não errar. Use markdown simples (títulos ##, listas, blocos de código se for programação).`, { buscar: true, max: 9000 });
+    const trecho = trechoDoMaterial(p, [a.titulo, ...a.topicos].join(' '));
+    const g = await ia(`Escreva a AULA "${a.titulo}" do curso "${p.tema}" (módulo "${m.titulo}", nível ${NIVEL_TXT[m.nivel]}), para estudar em ${a.minutos} minutos. Tópicos: ${a.topicos.join('; ')}.${trecho ? `\nBASE PRINCIPAL: o documento do aluno ("${p.documento.nome}"). Explique o que está nele, com as palavras e os exemplos dele quando ajudar; complemente só o necessário. Trechos:\n${trecho}\n` : ''}
+Em português, didático: 1) explicação clara com exemplos práticos (passo a passo quando fizer sentido); 2) "Resumo" com 4 a 6 pontos; 3) "Exercícios" com 3 a 5 exercícios; 4) "Gabarito" no final. Pesquise para não errar. Use markdown simples (títulos ##, listas, blocos de código se for programação).`, { buscar: !trecho, max: 9000 });
     const fontes = [...(a.fontes || []), ...g.fontes.slice(0, 5)].filter((f, i, l) => l.findIndex(x => x.url === f.url) === i);
     conteudo = `# ${a.titulo}\n\n_${p.tema} · ${m.titulo} · ${NIVEL_TXT[m.nivel]} · ${a.minutos} min_\n\n${g.texto}\n\n## Fontes para conferir\n${fontes.map(f => `- ${f.titulo}: ${f.url}`).join('\n') || '- (sem links desta vez)'}\n\n## Minhas anotações\n`;
     fs.mkdirSync(path.dirname(arq), { recursive: true }); fs.writeFileSync(arq, conteudo);
@@ -230,8 +284,9 @@ async function estudo_concluir_aula({ id, anotacoes = '', slug } = {}) {
   const arq = path.join(pasta(p.slug), 'aulas', `${r.a.id} - ${nomeArq(r.a.titulo)}.md`);
   try { if (anotacoes) fs.appendFileSync(arq, `\n(${diaBR(dia())}) ${String(anotacoes).slice(0, 4000)}\n`); } catch (_) {}
   gravar(p); mostrar(p.slug);
+  gerarCartoes(p.slug, r.a.id).catch(() => {});   // 5 flashcards da aula para revisar nos próximos dias
   const h = deHoje(p), pr = progresso(p);
-  return { ok: true, aula: r.a.titulo, progresso: pr.pct + '%', proximo_hoje: h.hoje.map(i => rotulo(p, i)), instrucao: `Parabenize em 1 frase. Progresso ${pr.pct}%.${h.hoje.length ? ' Ainda tem hoje: ' + h.hoje.map(i => rotulo(p, i)).join(', ') : ' Hoje está feito.'}` };
+  return { ok: true, aula: r.a.titulo, flashcards: 'criando 5 cartões desta aula para revisar', progresso: pr.pct + '%', proximo_hoje: h.hoje.map(i => rotulo(p, i)), instrucao: `Parabenize em 1 frase. Progresso ${pr.pct}%.${h.hoje.length ? ' Ainda tem hoje: ' + h.hoje.map(i => rotulo(p, i)).join(', ') : ' Hoje está feito.'}` };
 }
 
 /* ---------- provas ---------- */
@@ -286,6 +341,10 @@ async function estudo_corrigir({ prova_id, respostas = [] } = {}) {
   return { nota, certas, total: prova.questoes.length, erros: erros.map(q => q.topico), nivel_sugerido: nivelSugerido,
     instrucao: prova.tipo === 'nivelamento' ? `Diga a nota e o nível (${nivelSugerido}) e use isso em nivel_atual ao criar o plano.` : `Diga a nota em 1 frase${erros.length ? ' e que os assuntos que ele errou voltam para revisão em 2 e 7 dias' : ' e parabenize'}.` };
 }
+async function estudo_reabrir_aula({ id, titulo, slug } = {}) {
+  const p = planoAtivo(slug); const a = todasAulas(p).find(x => (id && x.id === id) || (titulo && x.titulo === titulo)); if (!a) throw new Error('Aula não encontrada.');
+  const r = acharAula(p, a.id); r.a.feita = false; delete r.a.feitaEm; gravar(p); mostrar(p.slug); return { reaberta: r.a.titulo };
+}
 async function estudo_revisao_feita({ id, slug } = {}) {
   const p = planoAtivo(slug); const r = id ? p.revisoes.find(x => x.id === id) : p.revisoes.find(x => !x.feita && x.quando <= dia());
   if (!r) throw new Error('Nenhuma revisão pendente.'); r.feita = true; gravar(p); mostrar(p.slug); return { ok: true, topico: r.topico };
@@ -336,7 +395,7 @@ function painel(slug, extra = {}) {
   if (!p) return { ...base, vazio: true };
   if (p.status !== 'ativo') return { ...base, slug: p.slug, tema: p.tema, status: p.status, etapa: (jobs[p.slug] || {}).etapa || '', erro: p.erro || '' };
   const h = deHoje(p);
-  return { ...base, slug: p.slug, tema: p.tema, status: 'ativo', objetivo: p.objetivo, fim: diaBR(p.fim), progresso: progresso(p),
+  return { ...base, slug: p.slug, tema: p.tema, status: 'ativo', objetivo: p.objetivo, cartoesHoje: cartoesHoje(p).length, documento: p.documento ? p.documento.nome : '', fim: diaBR(p.fim), progresso: progresso(p),
     hoje: h.hoje.map(i => ({ ...i, rotulo: rotulo(p, i) })), atrasados: h.atrasados.map(i => ({ ...i, rotulo: rotulo(p, i) })), proximo: h.proximo ? { data: diaBR(h.proximo.data), itens: h.proximo.itens.map(i => rotulo(p, i)) } : null,
     niveis: NIVEIS.filter(n => p.modulos.some(m => m.nivel === n)).map(n => ({ nivel: NIVEL_TXT[n], prova: p.provasNivel[n] && p.provasNivel[n].feita ? p.provasNivel[n].nota : null,
       modulos: p.modulos.filter(m => m.nivel === n).map(m => ({ id: m.id, titulo: m.titulo, prova: m.prova.feita ? m.prova.nota : null, aulas: m.aulas.map(a => ({ id: a.id, titulo: a.titulo, feita: a.feita, data: (p.cronograma.find(c => c.itens.some(i => i.ref === a.id)) || {}).data })) })) })) };
@@ -352,16 +411,17 @@ function start() {
 }
 function checarLembrete() {
     const e = E(); if (!e.lembrete || !e.ativo || e.lembrado === dia()) return;
+    try { if (require('./robo-extras').emFoco()) return; } catch (_) {}   // no foco, o lembrete espera
     const d = new Date(), [h, m] = e.hora.split(':').map(Number); if (d.getHours() * 60 + d.getMinutes() < h * 60 + m) return;
     e.lembrado = dia(); save();
     const p = ler(e.ativo); if (!p || p.status !== 'ativo') return;
-    const hj = deHoje(p), itens = [...hj.atrasados, ...hj.hoje];
-    if (!itens.length) return;
-    const t = `Hora de estudar ${p.tema}: ${itens.slice(0, 2).map(i => rotulo(p, i)).join(' + ')}${itens.length > 2 ? ` (+${itens.length - 2})` : ''}.`;
+    const hj = deHoje(p), itens = [...hj.atrasados, ...hj.hoje], nc = cartoesHoje(p).length;
+    if (!itens.length && !nc) return;
+    const t = itens.length ? `Hora de estudar ${p.tema}: ${itens.slice(0, 2).map(i => rotulo(p, i)).join(' + ')}${itens.length > 2 ? ` (+${itens.length - 2})` : ''}${nc ? ` · 🃏 ${nc} cartões para revisar` : ''}.` : `🃏 ${nc} cartões de ${p.tema} para revisar hoje (5 minutinhos).`;
     try { hooks.hud && hooks.hud({ id: 'estudo-' + dia(), tipo: 'lembrete', quando: '📚 ESTUDO', texto: t, semAdiar: true, acoes: [{ rotulo: 'Abrir o estudo', cmd: 'estudo_abrir' }] }); } catch (_) {}
     avisar(t);
 }
 function stop() { if (timer) clearInterval(timer); timer = null; }
 
-const TOOLS = { estudo_criar, estudo_hoje, estudo_status, estudo_abrir_aula, estudo_concluir_aula, estudo_prova, estudo_corrigir, estudo_revisao_feita, estudo_replanejar, estudo_prazo, estudo_listar, estudo_escolher, estudo_config, estudo_pasta, estudo_painel };
-module.exports = { TOOLS, start, stop, setHooks, _t: { checarLembrete, montarCronograma, sequencia, diasDeEstudo, progresso, deHoje, painel, ler, gravar, somaDias, dia } };
+const TOOLS = { estudo_cartoes_hoje, estudo_cartao_responder, estudo_cartao_repor, estudo_reabrir_aula, estudo_criar, estudo_hoje, estudo_status, estudo_abrir_aula, estudo_concluir_aula, estudo_prova, estudo_corrigir, estudo_revisao_feita, estudo_replanejar, estudo_prazo, estudo_listar, estudo_escolher, estudo_config, estudo_pasta, estudo_painel };
+module.exports = { TOOLS, start, stop, setHooks, _t: { gerarCartoes, trechoDoMaterial, material, checarLembrete, montarCronograma, sequencia, diasDeEstudo, progresso, deHoje, painel, ler, gravar, somaDias, dia } };

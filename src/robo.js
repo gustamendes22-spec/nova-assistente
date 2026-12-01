@@ -49,6 +49,7 @@ async function robo_estado() {
     bloqueada: (() => { try { return require('./security').isLocked(); } catch (_) { return false; } })(),
     temIA: { groq: !!chaveDe('groq'), gemini: !!chaveDe('gemini') },
     confirmacao: (() => { try { return require('./confirmar').estado(); } catch (_) { return null; } })(),
+    extras: (() => { try { return require('./robo-extras').estado(); } catch (_) { return null; } })(),
     tarefa: (() => { try { const t = require('./autonomia').resumoTarefa(); return t && (!t.fim || agora - t.fim < 10 * 60000) ? t : null; } catch (_) { return null; } })(),
   };
 }
@@ -189,6 +190,9 @@ const FERRAMENTAS = [
   D('tarefa_pausar', 'Pausa a tarefa autônoma.'),
   D('tarefa_continuar', 'Continua a tarefa autônoma de onde parou (com a resposta dele, se ela perguntou algo).', { resposta: S('resposta à pergunta, se houver') }),
   D('tarefa_cancelar', 'Cancela a tarefa autônoma.'),
+  D('foco_iniciar', 'Liga o modo foco/Pomodoro no robô (padrão 25 min de foco e 5 de pausa, 4 ciclos).', { minutos: { type: 'NUMBER' }, pausa: { type: 'NUMBER' }, ciclos: { type: 'NUMBER' }, tarefa: S('no que vai focar (opcional)') }),
+  D('foco_parar', 'Desliga o modo foco.'),
+  D('desfazer_ultima', 'Desfaz a última ação que dá para voltar atrás (lembrete, tarefa, anotação, lançamento, arquivo movido…). Diga o que foi desfeito.'),
   D('melhorias_ver', 'Mostra o relatório de melhorias de hoje (sugestões de correções e automações que você mesma fez).'),
   D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir.'),
 ];

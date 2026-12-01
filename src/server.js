@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const tools = require('./tools');
 const security = require('./security');
 const spotify = require('./spotify');
-Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./claude').TOOLS, require('./screen').TOOLS, require('./extras').TOOLS, require('./activity').TOOLS, require('./telegram').TOOLS, require('./health').TOOLS, require('./audit').TOOLS, require('./dev').TOOLS, require('./agenttasks').TOOLS, require('./media3d').TOOLS, require('./email').TOOLS, require('./whatsapp').TOOLS, require('./vigias').TOOLS, require('./zonaazul').TOOLS, require('./ideias').TOOLS, require('./navegador').TOOLS, require('./vida').TOOLS, require('./notebook').TOOLS, require('./cofre').TOOLS, require('./backup').TOOLS, require('./habilidades').TOOLS, require('./documentos').TOOLS, require('./robo').TOOLS, require('./melhorias').TOOLS, require('./visao').TOOLS, require('./confirmar').TOOLS, require('./autonomia').TOOLS, require('./estudo').TOOLS);
+Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./claude').TOOLS, require('./screen').TOOLS, require('./extras').TOOLS, require('./activity').TOOLS, require('./telegram').TOOLS, require('./health').TOOLS, require('./audit').TOOLS, require('./dev').TOOLS, require('./agenttasks').TOOLS, require('./media3d').TOOLS, require('./email').TOOLS, require('./whatsapp').TOOLS, require('./vigias').TOOLS, require('./zonaazul').TOOLS, require('./ideias').TOOLS, require('./navegador').TOOLS, require('./vida').TOOLS, require('./notebook').TOOLS, require('./cofre').TOOLS, require('./backup').TOOLS, require('./habilidades').TOOLS, require('./documentos').TOOLS, require('./robo').TOOLS, require('./melhorias').TOOLS, require('./visao').TOOLS, require('./confirmar').TOOLS, require('./autonomia').TOOLS, require('./estudo').TOOLS, require('./desfazer').TOOLS, require('./robo-extras').TOOLS, require('./doc-leitor').TOOLS);
 const audit = require('./audit');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -30,7 +30,7 @@ function startServer({ port, onLog = () => {}, version = '' }) {
         res.writeHead(403, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'Acesso negado.' }));
       }
       let body = '';
-      req.on('data', c => { body += c; if (body.length > 5e6) req.destroy(); });
+      req.on('data', c => { body += c; if (body.length > 115e6) req.destroy(); /* até ~80 MB de documento arrastado (em base64) */ });
       req.on('end', async () => {
         let name = '?';
         try {

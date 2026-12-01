@@ -126,6 +126,12 @@
   #confirmaBar { display:none; align-items:center; gap:8px; padding:8px 12px; border-radius:12px; border:1px solid #ffb43c; background:rgba(255,180,60,.12); font-size:13px; }
   #confirmaBar.on { display:flex; } #confirmaBar span { flex:1; } #confirmaBar button { padding:5px 16px; }
   body.pergunta #pill { box-shadow:0 0 0 2px #ffb43c, 0 0 16px #ffb43c; }
+  #avisoBar, #focoBar { display:none; align-items:center; gap:8px; padding:7px 12px; border-radius:12px; border:1px solid rgba(110,200,255,.55); background:rgba(60,150,255,.10); font-size:12.5px; }
+  #avisoBar.on, #focoBar.on { display:flex; } #avisoBar > span, #focoBar > span { flex:1; min-width:0; } #avisoBar button, #focoBar button { padding:3px 11px; font-size:12px; flex:none; }
+  #avisoBar .trad { max-height:84px; overflow:auto; white-space:pre-wrap; scrollbar-width:thin; display:block; }
+  #focoBar { border-color:rgba(255,110,90,.6); background:rgba(255,90,60,.09); } #focoBar.pausa { border-color:rgba(110,230,140,.6); background:rgba(40,160,80,.10); }
+  #focoBar b { font-variant-numeric:tabular-nums; font-size:15px; color:#fff; } #focoBar small { color:var(--muted); }
+  .btns .lin2 { display:flex; gap:6px; } .btns .lin2 button { flex:1; } .btns .lin2 #bDesfazer { flex:none; width:40px; }
   #tarefaBox { display:none; padding:8px 12px; border-radius:12px; border:1px solid var(--line); background:rgba(255,255,255,.035); font-size:12.5px; }
   #tarefaBox.on { display:block; } #tarefaBox .l1 { display:flex; gap:8px; align-items:center; } #tarefaBox .l1 b { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #tarefaBox .l1 button { padding:3px 9px; font-size:11.5px; } #tfSt { color:var(--muted); font-size:11.5px; }
@@ -133,7 +139,8 @@
   #tfEtapas span.feita { color:#5fe38a; } #tfEtapas span.fazendo { color:#fff; background:rgba(255,180,60,.2); } #tfEtapas span.travou { color:#ff8a7a; }
   #tarefaBox .l3 { display:flex; gap:8px; align-items:center; color:var(--muted); font-size:11.5px; } #tarefaBox .l3 span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #tfResp { display:none; width:260px; flex:none !important; } #tarefaBox.aguardando #tfResp { display:block; }
-  body.tarefa #atalhos { display:none; }
+  body.tarefa #atalhos, body.barras #atalhos { display:none; }   /* a barra do foco/aviso usa o lugar dos atalhos */
+  body.barras #avisoBar, body.barras #focoBar { padding:4px 12px; }
   body.alarme #pill { box-shadow:0 0 0 2px #ffb43c, 0 0 18px #ffb43c; animation:alarme 1s ease-in-out infinite; } @keyframes alarme { 50% { box-shadow:0 0 0 2px #ff6b3c, 0 0 4px #ff6b3c; } }
 </style>
 </head>
@@ -151,10 +158,13 @@
       <div class="btns">
         <button class="main" id="bTalk">🎙 Falar</button>
         <button id="bOpen">⬜ Abrir NOVA</button>
+        <div class="lin2"><button id="bFoco" title="Modo foco (Pomodoro): 25 min de foco e 5 de pausa. Seguro os avisos que podem esperar.">🍅 Foco</button><button id="bDesfazer" title="Desfazer a última ação da NOVA">↶</button></div>
         <button id="bRecolher" title="Recolhe o entalhe numa alcinha; passe o mouse para mostrar de novo. Arraste a pílula para mudar de lugar.">⤒ Recolher</button>
       </div>
     </div>
     <div id="confirmaBar"><span id="cfTxt"></span><button class="main" id="cfSim">Sim</button><button id="cfNao">Não</button></div>
+    <div id="focoBar"><span id="fcTxt"></span><button id="fcPausar">⏸</button><button id="fcPular" title="Pular para a próxima fase">⏭</button><button id="fcParar" title="Parar o foco">■ Parar</button></div>
+    <div id="avisoBar"><span id="avTxt"></span><span id="avBts" style="flex:none;display:flex;gap:6px"></span></div>
     <div id="tarefaBox"><div class="l1"><b id="tfObj"></b><span id="tfSt"></span><button id="tfPausar">⏸ Pausar</button><button id="tfCont">▶ Continuar</button><button id="tfCanc">✕ Cancelar</button></div>
       <div id="tfEtapas"></div><div class="l3"><span id="tfUlt"></span><input id="tfResp" class="campo" placeholder="Sua resposta (Enter)" maxlength="300"></div></div>
     <div id="atalhos"><span class="sub">Atalhos:</span><span id="listaAt"></span><span id="formAt"><input id="atNome" class="campo" placeholder="Nome" maxlength="30"><input id="atAlvo" class="campo" placeholder="Programa, pasta (C:\\…) ou site"><button id="atOk">Salvar</button></span><button class="mini" id="atMais" title="Novo atalho">＋</button><button class="mini" id="atEdit" title="Apagar atalhos">✎</button></div>
@@ -294,6 +304,7 @@ async function pollState() {
   txt('st', st + (busca && st.length < 40 ? ' · ' + busca : '')); txt('cap', cap);
   const TF = RB && RB.tarefa, STF = TF && TF.etapas[Math.min(TF.etapa, TF.etapas.length - 1)];
   txt('pillSt', RB && RB.confirmacao ? '❓ ' + RB.confirmacao.texto
+    : RB && RB.extras && RB.extras.foco && !on ? (window.__focoTxt || '🍅 Foco')
     : TF && TF.status === 'executando' ? `🤖 ${Math.min(TF.etapa + 1, TF.etapas.length)}/${TF.etapas.length} · ${STF ? STF.texto : ''}`
     : TF && TF.status === 'aguardando' ? '❓ ' + (TF.pergunta || 'A tarefa precisa de você')
     : RB && RB.alarme && !on ? '⏰ ' + RB.alarme.texto

@@ -477,7 +477,9 @@ app.whenReady().then(async () => {
   require('./backup').start();
   // relatório diário de melhorias (ela só recomenda; o prompt vai pronto para colar no Claude)
   const melhorias = require('./melhorias');
-  melhorias.setHooks({ notify, telegram: t => telegram.send(t) });
+  // foco/Pomodoro, área de transferência e pausa: no robô; avisos que podem esperar ficam guardados durante o foco
+  const roboExtras = require('./robo-extras');
+  melhorias.setHooks({ notify: roboExtras.adiavel(notify), telegram: t => telegram.send(t) });
   melhorias.start();
   // tarefas autônomas: Ctrl+Alt+P pausa na hora; uma tarefa interrompida por reinício fica pausada
   const autonomia = require('./autonomia');
@@ -488,10 +490,13 @@ app.whenReady().then(async () => {
   autonomia.aoIniciar();
   // modo estudo: lembrete à noite e o painel do estudo (na NOVA completa)
   const estudo = require('./estudo');
-  estudo.setHooks({ notify, hud: it => extras.TOOLS.hud_popup(it).catch(() => {}) });
+  estudo.setHooks({ notify: roboExtras.adiavel(notify), hud: it => extras.TOOLS.hud_popup(it).catch(() => {}) });
   estudo.start();
+  require('./doc-leitor').setHooks({ hud: it => extras.TOOLS.hud_popup(it).catch(() => {}) });
+  roboExtras.setHooks({ notify, isFullscreen: () => fsHidden, mudou: cutucarRobo });
+  roboExtras.start();
   globalShortcut.register('Control+Alt+P', () => { if (autonomia.pausarAtalho()) notify('NOVA', 'Tarefa pausada.'); });   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
-  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); } catch (_) {} });
+  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); require('./robo-extras').stop(); } catch (_) {} });
   createNotch(); createHud();
   watchFullscreen();
 

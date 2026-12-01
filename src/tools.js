@@ -699,7 +699,12 @@ const TOOLS = {
 async function runTool(name, args) {
   const fn = TOOLS[name];
   if (!fn) throw new Error(`Ferramenta desconhecida: ${name}`);
-  return fn(args || {});
+  // desfazer: guarda o "contrário" de cada ação que dá para voltar atrás
+  if (/^(copiar|gerar_senha|tela_|tarefa_|prancheta_)/.test(name)) module.exports.ultimaFerramenta = { name, t: Date.now() };   // a área de transferência inteligente ignora o que a própria NOVA copiou
+  let D = null, ctx = null; try { D = require('./desfazer'); ctx = D.antes(name, args || {}); } catch (_) {}
+  const r = await fn(args || {});
+  try { D && D.depois(name, args || {}, r, ctx); } catch (_) {}
+  return r;
 }
 
 module.exports = { _corrigeUsuario: corrigeUsuario, realOf, runTool, loadConfig, saveConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,

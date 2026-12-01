@@ -15,7 +15,7 @@
     if (travada && big && document.activeElement !== $('senhaRobo') && !$('senhaRobo').dataset.foco) { $('senhaRobo').dataset.foco = 1; setTimeout(() => $('senhaRobo').focus(), 400); }
     if (!travada) $('senhaRobo').dataset.foco = '';
     if (R.bloqueada !== estavaTravada) { const antes = estavaTravada; estavaTravada = R.bloqueada; if (antes && !R.bloqueada && big) { window.__roboResposta = '🔓 Desbloqueada.'; refreshBig(); } }
-    desenharConfirmacao(); desenharTarefa();
+    desenharConfirmacao(); desenharTarefa(); desenharExtras();
     if (big) { desenharAtalhos(); desenharZona(); drawTimers(); drawWater(); }
     const b = $('bloco'); if (b && document.activeElement !== b && Date.now() - blocoMexido > 3000 && b.value !== (R.bloco || '')) b.value = R.bloco || '';
     // alarme/timer tocou: o robô pisca e apita (até 30 s ou até clicar)
@@ -217,6 +217,61 @@
   }
   window.roboMelhorias = roboMelhorias;
   setInterval(() => roboMelhorias(), 60000); setTimeout(roboMelhorias, 2000);
+
+  /* ---------- modo foco, área de transferência, pausa e desfazer ---------- */
+  let focoFim = 0, eventoVisto = 0, aviso = null;   // aviso local: { texto, botoes:[{r, f, pri}] } (desfazer / tradução)
+  const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const apito = (f = 660, n = 2) => { for (let i = 0; i < n; i++) setTimeout(() => { try { const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = f + i * 220; g.gain.setValueAtTime(.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(.22, c.currentTime + .02); g.gain.exponentialRampToValueAtTime(.0001, c.currentTime + .3); o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + .35); setTimeout(() => c.close(), 500); } catch (_) {} }, i * 260); };
+  function desenharExtras() {
+    const X = R.extras || {};
+    // foco
+    const f = X.foco;
+    if (f) focoFim = f.pausado ? 0 : Date.now() + f.restante_s * 1000;
+    $('focoBar').classList.toggle('on', !!f); $('focoBar').classList.toggle('pausa', !!(f && f.fase === 'pausa'));
+    $('bFoco').textContent = f ? '🍅 ' + (f.fase === 'pausa' ? 'Pausa' : 'Focando') : '🍅 Foco';
+    if (f) { $('fcPausar').textContent = f.pausado ? '▶' : '⏸'; tickFoco(); } else window.__focoTxt = '';
+    // eventos (troca de fase, pausa do corpo): apita uma vez
+    if (X.evento && X.evento.t !== eventoVisto) { const novo = eventoVisto !== 0 || Date.now() - X.evento.t < 8000; eventoVisto = X.evento.t; if (novo) { apito(X.evento.tipo === 'foco_pausa' || X.evento.tipo === 'pausa_corpo' ? 520 : 700, X.evento.tipo === 'foco_fim' ? 3 : 2); window.__roboResposta = X.evento.texto; } }
+    // barra de avisos: o aviso local (desfazer/tradução) tem prioridade; depois a pausa do corpo; depois a área de transferência
+    let a = aviso;
+    if (!a && X.pausa) a = { texto: X.pausa.texto, botoes: [{ r: '✓ Pausei', pri: 1, f: () => sys('pausa_ok', {}) }, { r: 'Depois (15 min)', f: () => sys('pausa_adiar', { minutos: 15 }) }] };
+    if (!a && X.sugestao) a = { texto: X.sugestao.texto, botoes: [...X.sugestao.acoes.map(x => ({ r: x.rotulo, pri: 1, f: () => acaoPrancheta(x.id) })), { r: '✕', f: () => sys('prancheta_acao', { acao: 'fechar' }) }] };
+    const k = a ? a.texto + '|' + a.botoes.map(b => b.r).join() : '';
+    $('avisoBar').classList.toggle('on', !!a); document.body.classList.toggle('barras', !!(a || f));
+    if ($('avisoBar').dataset.k === k) return; $('avisoBar').dataset.k = k;
+    if (!a) return;
+    $('avTxt').innerHTML = a.html || esc(a.texto); $('avTxt').title = a.texto.length > 80 ? a.texto : '';
+    $('avBts').innerHTML = a.botoes.map((b, i) => `<button data-i="${i}" class="${b.pri ? 'main' : ''}">${esc(b.r)}</button>`).join('');
+    $('avBts').querySelectorAll('button').forEach(b => b.onclick = () => { const x = a.botoes[+b.dataset.i]; if (a === aviso) aviso = null; Promise.resolve(x.f && x.f()).catch(e => { window.__roboResposta = '⚠ ' + e.message; }).finally(roboEstado); });
+  }
+  function tickFoco() {
+    const f = (R.extras || {}).foco; if (!f) return;
+    const s = f.pausado ? f.restante_s : Math.max(0, (focoFim - Date.now()) / 1000);
+    const t = `${f.fase === 'pausa' ? '☕ Pausa' : '🍅 Foco'} ${f.ciclos > 1 ? f.ciclo + '/' + f.ciclos + ' ' : ''}`;
+    $('fcTxt').innerHTML = `${t}<b>${mmss(s)}</b>${f.pausado ? ' <small>(pausado)</small>' : ''}${f.tarefa ? ' · ' + esc(f.tarefa) : ''} <small>· hoje ${Math.round((R.extras || {}).foco_hoje_min || 0)} min</small>`;
+    window.__focoTxt = `${t}${mmss(s)}${f.pausado ? ' ⏸' : ''}`;
+  }
+  setInterval(tickFoco, 1000);
+  async function acaoPrancheta(id) {
+    if (id !== 'traduzir') return sys('prancheta_acao', { acao: id });
+    aviso = { texto: '🌎 Traduzindo…', botoes: [] }; desenharExtras();
+    try {
+      const r = await sys('prancheta_acao', { acao: 'traduzir' });
+      aviso = { texto: r.traducao, html: `<span class="trad">${esc(r.traducao)}</span>`, botoes: [{ r: '📋 Copiar', pri: 1, f: () => sys('prancheta_acao', { acao: 'copiar', texto: r.traducao }) }, { r: '✕', f: () => {} }] };
+    } catch (e) { aviso = { texto: '⚠ ' + e.message, botoes: [{ r: 'Ok', f: () => {} }] }; }
+    desenharExtras();
+  }
+  $('bFoco').onclick = () => { if ((R.extras || {}).foco) return; sys('foco_iniciar', { minutos: 25, pausa: 5, ciclos: 4 }).catch(e => { window.__roboResposta = '⚠ ' + e.message; }).finally(roboEstado); };
+  $('fcPausar').onclick = () => sys('foco_pausar', {}).finally(roboEstado);
+  $('fcPular').onclick = () => sys('foco_pular', {}).finally(roboEstado);
+  $('fcParar').onclick = () => sys('foco_parar', {}).then(r => { window.__roboResposta = `Foco parado. Hoje: ${Math.round(r.foco_hoje_min || 0)} min de foco.`; }).finally(roboEstado);
+  // ↶ mostra o que vai desfazer e pede um Sim
+  $('bDesfazer').onclick = async () => {
+    let it = null; try { it = ((await sys('desfazer_listar', {})).itens || [])[0]; } catch (_) {}
+    if (!it) { aviso = { texto: 'Nada recente para desfazer (só as últimas 24 h).', botoes: [{ r: 'Ok', f: () => {} }] }; return desenharExtras(); }
+    aviso = { texto: `↶ Desfazer: ${it.o_que} (${it.quando})?`, botoes: [{ r: 'Desfazer', pri: 1, f: async () => { const r = await sys('desfazer_ultima', { id: it.id }); window.__roboResposta = r.desfeito ? '↶ Desfeito: ' + r.o_que : '⚠ ' + (r.motivo || 'não deu para desfazer'); try { loadTasks(); } catch (_) {} } }, { r: 'Não', f: () => {} }] };
+    desenharExtras();
+  };
 
   window.roboRefreshBig = () => { roboEstado(); vol('ler'); if ($('monitor').style.display !== 'none') roboMonitor(); };
   RoboLive.mudou = () => { try { pollState(); } catch (_) {} };
