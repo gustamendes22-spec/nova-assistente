@@ -433,7 +433,7 @@
       legenda: ($('caption') && !$('caption').classList.contains('fade') ? $('caption').textContent : '').slice(-160),
       ouvido: heardEl ? heardEl.textContent.slice(-140) : '',
       timers: timers.filter(t => t.el.isConnected).map(t => ({ rotulo: t.label, fim: t.end })),
-      tema: cfg.tema || 'ouro', bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, usuario: cfg.user, vozLive: cfg.liveVoice, cor: cfg.corRobo, personalidade: cfg.personalidade,
+      tema: cfg.tema || 'ouro', bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, visivel: window.__novaVisivel !== false && !document.hidden, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, usuario: cfg.user, vozLive: cfg.liveVoice, cor: cfg.corRobo, personalidade: cfg.personalidade,
     };
     const j = JSON.stringify(est);
     if (j === lastPub && Date.now() - lastPubT < 2500) return;

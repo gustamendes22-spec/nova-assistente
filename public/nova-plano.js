@@ -64,6 +64,8 @@
   TOOL_DECLS.push({ name: 'claude_janela', description: 'Abre (ou fecha) o site do Claude (claude.ai, com a conta dele) numa janela da NOVA no meio da tela. Com texto: abre uma conversa nova com o texto já escrito para ELE conferir e enviar. Não é o Claude Code (para programar use claude_programar).',
     parameters: { type: 'OBJECT', properties: { acao: { type: 'STRING', description: 'abrir (padrão) | fechar' }, texto: S('pergunta para já deixar escrita (opcional)') } } });
   ACTION_LABEL.claude_janela = 'Abrindo o Claude';
+  TOOL_DECLS.push({ name: 'barra_tarefas_config', description: 'Liga/desliga: esconder automaticamente a barra de tarefas do Windows enquanto a NOVA completa está aberta (volta como era ao fechar).', parameters: { type: 'OBJECT', properties: { ligado: { type: 'BOOLEAN' } }, required: ['ligado'] } });
+  ACTION_LABEL.barra_tarefas_config = 'Ajustando a barra de tarefas';
   // atalhos diretos (sem depender da IA): "abre o Claude", "fecha o Claude", "pergunta pro Claude: …"
   const _pi = processInput;
   processInput = async function (raw, ...rest) {
