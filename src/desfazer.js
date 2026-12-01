@@ -54,6 +54,8 @@ function inverso(nome, a = {}, r = {}, ctx) {
     case 'memoria_apagar': return ctx && ctx.length && { d: `memória apagada ("${curto(ctx[0].texto)}")`, interno: 'repor_memorias', args: { itens: ctx } };
     case 'memoria_editar': return ctx && ctx.length && { d: `edição da memória "${curto(ctx[0].texto)}"`, interno: 'repor_memorias', args: { itens: ctx } };
     case 'memoria_aplicar_sugestao': return ctx && ctx.length && r.resumo && { d: `organização da memória (${r.resumo})`, interno: 'repor_memorias', args: { itens: ctx } };
+    case 'objetivo_marco': return r._antes && { d: `marco "${curto(r.marco)}" do objetivo ${r.objetivo}`, tool: 'objetivo_marco_repor', args: { objetivo: r._objetivo, texto: r.marco, estado: r._antes } };
+    case 'objetivo_criar': return r.criado && { d: `objetivo "${r.criado.nome}" criado`, tool: 'objetivo_arquivar', args: { nome: r.criado.nome } };
     case 'estudo_cartao_responder': return r._antes && { d: `resposta do cartão ${r.id}`, tool: 'estudo_cartao_repor', args: { id: r.id, ...r._antes } };
     case 'estudo_concluir_aula': return r.aula && { d: `aula marcada como feita ("${curto(r.aula)}")`, tool: 'estudo_reabrir_aula', args: { titulo: r.aula } };
   }

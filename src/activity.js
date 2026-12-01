@@ -29,7 +29,7 @@ function A() { const c = cfg(); c.atividade ||= { ligado: true, excluir: [], pau
 const SAFE = new Set(['abrir_programa', 'abrir_site', 'abrir', 'spotify_tocar', 'spotify_abrir', 'controlar_midia', 'spotify_controle', 'noticias', 'listar_tarefas', 'cotacao', 'falar', 'criar_timer', 'modo_foco', 'despertar', 'mostrar_no_explorador', 'status_pc', 'obter_clima']);
 
 /* ---------------- coleta ---------------- */
-let current = null, lastWrite = 0, firstOfDay = {};
+let current = null, lastWrite = 0, firstOfDay = {}, foraDaNova = null;
 function isExcluded(p, w) { const t = norm(p + ' ' + w); return DEFAULT_EXCL.concat(A().excluir || []).some(x => x && t.includes(norm(x))); }
 function record(sample) {
   const a = A();
@@ -39,6 +39,8 @@ function record(sample) {
   p = String(p).replace(/\.exe$/i, '');
   const priv = isExcluded(p, w);
   current = { p, w: priv ? '(privado)' : String(w || '').slice(0, 140), idle: idle | 0, t: Date.now() };
+  // o que ele estava usando antes de falar com a NOVA (para o "contexto vivo": a janela da NOVA em si não conta)
+  if (!/nova/i.test(p) && !/^nova\b|nova — assistente/i.test(String(w || ''))) foraDaNova = { ...current };
   if (current.idle > 300) return; // ausente: não conta
   const k = dayKey();
   if (!firstOfDay[k] && new Date().getHours() >= 5) { firstOfDay[k] = true; onFirstActivity(); }
@@ -173,6 +175,7 @@ async function atividade_buscar({ texto, dia, de, ate, dias = 7, quantidade = 15
     aviso: a.ligado === false ? 'O diário de atividade está desligado.' : (!res.length ? 'Nada registrado nesse período/busca (o diário guarda só programa e título da janela, por 30 dias).' : undefined),
   };
 }
+function ultimaForaDaNova() { return foraDaNova && Date.now() - foraDaNova.t < 30 * 60000 ? { programa: pretty(foraDaNova.p), janela: foraDaNova.w, ha_min: Math.round((Date.now() - foraDaNova.t) / 60000) } : null; }
 async function atividade_agora() {
   if (!current || Date.now() - current.t > 90000) return { programa: null };
   return { programa: pretty(current.p), janela: current.w, ausente_ha_s: current.idle };
@@ -272,4 +275,4 @@ function routineForPhrase(text) { const n = norm(text).replace(/[?.!,]/g, ''); r
 async function rotina_por_frase({ texto }) { const r = routineForPhrase(texto); return r ? { rotina: r } : { rotina: null }; }
 
 const TOOLS = { atividade_resumo, atividade_buscar, atividade_agora, atividade_pausar, atividade_retomar, atividade_config, atividade_apagar, rotinas_analisar, sugestao_vista, rotina_criar, rotinas_listar, rotina_apagar, rotina_ativar, rotina_executar, rotina_por_frase };
-module.exports = { TOOLS, start, stop, noteTool, record, setFire, setDir, analyze, summarize, SAFE, _t: { checkRoutines, onFirstActivity, dayKey, trechos, resolveDia2 } };
+module.exports = { ultimaForaDaNova, TOOLS, start, stop, noteTool, record, setFire, setDir, analyze, summarize, SAFE, _t: { checkRoutines, onFirstActivity, dayKey, trechos, resolveDia2 } };

@@ -495,8 +495,13 @@ app.whenReady().then(async () => {
   require('./doc-leitor').setHooks({ hud: it => extras.TOOLS.hud_popup(it).catch(() => {}) });
   roboExtras.setHooks({ notify, isFullscreen: () => fsHidden, mudou: cutucarRobo });
   roboExtras.start();
+  // contexto vivo, receitas, objetivos de vários dias e tarefas pausadas pela cota (retomam sozinhas)
+  const contexto = require('./contexto');
+  contexto.setHooks({ notify, telegram: t => telegram.send(t), mudou: cutucarRobo, retomar: id => extras.enfileirar('tarefa_retomar', { id }),
+    idle: () => { try { return require('electron').powerMonitor.getSystemIdleTime(); } catch (_) { return 999; } } });
+  contexto.start();
   globalShortcut.register('Control+Alt+P', () => { if (autonomia.pausarAtalho()) notify('NOVA', 'Tarefa pausada.'); });   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
-  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); require('./robo-extras').stop(); } catch (_) {} });
+  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); require('./robo-extras').stop(); require('./contexto').stop(); } catch (_) {} });
   createNotch(); createHud();
   watchFullscreen();
 

@@ -16,13 +16,14 @@
     const done = plan.etapas.filter(e => e.estado === 'ok' || e.estado === 'erro').length;
     chatEl.innerHTML = '';
     const h = document.createElement('div'); h.className = 'apHead';
-    h.textContent = (plan.fim ? (plan.cancelado ? '⏹ Tarefa interrompida' : '✅ Tarefa concluída') : '🧭 Executando tarefa') + ` · ${done}/${plan.etapas.length}`;
+    h.textContent = (plan.fim ? (plan.pausada ? '⏸ Tarefa pausada (cota da IA)' : plan.cancelado ? '⏹ Tarefa interrompida' : '✅ Tarefa concluída') : '🧭 Executando tarefa') + ` · ${done}/${plan.etapas.length}`;
     const o = document.createElement('div'); o.className = 'apObj'; o.textContent = plan.objetivo;
     chatEl.append(h, o);
     plan.etapas.forEach((e, i) => {
       const r = document.createElement('div'); r.className = 'apStep ' + e.estado;
       const ic = document.createElement('span'); ic.className = 'apIc'; ic.textContent = ST[e.estado] || '○';
       const tx = document.createElement('span'); tx.textContent = `${i + 1}. ${e.texto}` + (e.resultado ? ` — ${e.resultado}` : '');
+      if (e.criterio && e.estado !== 'ok') tx.title = 'Pronto quando: ' + e.criterio;
       r.append(ic, tx); chatEl.appendChild(r);
     });
     if (!plan.fim) {
@@ -41,7 +42,7 @@
     if (typeof DESK === 'undefined' || !DESK || !plan) return;
     const p = plan;
     const row = { id: p.id, pedido: p.pedido, objetivo: p.objetivo, inicio: new Date(p.inicio).toISOString(), ia: window.__iaAtual || '',
-      status: p.fim ? (p.cancelado ? 'interrompida' : (p.etapas.some(e => e.estado === 'ok') || !p.etapas.some(e => e.estado === 'erro') ? 'concluida' : 'falhou')) : 'rodando',
+      replanos: p.replanos || 0, retomar_em: p.retomar_em, status: p.pausada ? 'pausada' : p.fim ? (p.cancelado ? 'interrompida' : (p.etapas.some(e => e.estado === 'ok') || !p.etapas.some(e => e.estado === 'erro') ? 'concluida' : 'falhou')) : 'rodando',
       fim: p.fim ? new Date().toISOString() : undefined, etapas: p.etapas, acoes: p.acoes || [], resposta: p.resposta };
     clearTimeout(saveT);
     const go = () => sysCall('tarefa_agente_salvar', { tarefa: row }).catch(() => {});
@@ -53,6 +54,13 @@
     if (!cancelado && plan.etapas.some(e => e.estado === 'pendente' || e.estado === 'rodando') && !plan.etapas.every(e => e.estado !== 'pendente')) plan.parcial = true;
     plan.etapas.forEach(e => { if (e.estado === 'rodando') e.estado = cancelado ? 'pendente' : 'pendente'; });
     render(); salvar(true);
+    // APRENDER: tarefa terminada (não cancelada) vira "receita" para as próximas parecidas
+    if (!cancelado && !plan.pausada && typeof DESK !== 'undefined' && DESK) {
+      const p = plan, deuCerto = p.etapas.every(e => e.estado === 'ok');
+      sysCall('receita_salvar', { pedido: p.pedido, objetivo: p.objetivo, etapas: p.etapas, acoes: p.acoes || [], deu_certo: deuCerto }).then(r => {
+        if (r && r.sugerir_habilidade) setTimeout(() => addMsg(`💡 Já fiz "${p.objetivo}" algumas vezes. Quer que eu transforme isso numa habilidade? É só dizer "cria uma habilidade disso" e eu faço com as etapas que funcionaram.`, 'sys'), 1500);
+      }).catch(() => {});
+    }
     plan = null; chatEl = null; window.__agentPlan = null;   // __agentMax só zera quando o laço terminar (falta o resumo final)
   }
   function cancelar() {
@@ -68,11 +76,12 @@
     const etapas = (Array.isArray(a.etapas) ? a.etapas : []).map(x => String(x || '').trim()).filter(Boolean).slice(0, 12);
     if (etapas.length < 2) throw new Error('Mande pelo menos 2 etapas curtas.');
     if (plan && !plan.fim) { plan.fim = true; render(); chatEl = null; }   // replanejar
-    plan = { id: 'plan' + Date.now().toString(36), pedido: String(window.__ultimoPedido || '').slice(0, 1000), acoes: [], objetivo: String(a.objetivo || 'Tarefa').slice(0, 160), etapas: etapas.map(t => ({ texto: t.slice(0, 140), estado: 'pendente' })), inicio: Date.now() };
+    const crit = Array.isArray(a.pronto_quando) ? a.pronto_quando : [];
+    plan = { id: 'plan' + Date.now().toString(36), pedido: String(window.__ultimoPedido || '').slice(0, 1000), acoes: [], objetivo: String(a.objetivo || 'Tarefa').slice(0, 160), etapas: etapas.map((t, i) => ({ texto: t.slice(0, 140), estado: 'pendente', criterio: crit[i] ? String(crit[i]).slice(0, 120) : undefined })), inicio: Date.now(), replanos: 0 };
     plan.etapas[0].estado = 'rodando';
     window.__agentPlan = plan; window.__agentMax = 40;
     render();
-    return { ok: true, etapas: plan.etapas.length, instrucao: 'O plano está na tela. Agora execute a etapa 1 com as ferramentas; ao concluir cada etapa chame etapa_concluida.' };
+    return { ok: true, etapas: plan.etapas.length, instrucao: 'O plano está na tela. Agora execute a etapa 1 com as ferramentas; antes de chamar etapa_concluida, CONFIRA o critério de pronto da etapa (ex.: liste a pasta, leia o arquivo). Se uma etapa falhar e o objetivo ainda for possível por outro caminho, chame replanejar_tarefa só com o que falta.' };
   };
   LOCAL_TOOLS.etapa_concluida = async a => {
     if (!plan) return { aviso: 'Não há tarefa em andamento.' };
@@ -87,11 +96,29 @@
     const faltam = plan.etapas.filter(x => x.estado === 'pendente' || x.estado === 'rodando').length;
     render();
     if (!faltam) { const p = plan; lastDone = p; encerrar(false); return { ok: true, faltam: 0, instrucao: 'Todas as etapas concluídas. Agora responda ao usuário com um resumo curto do que foi feito' + (p.etapas.some(x => x.estado === 'erro') ? ' e do que falhou.' : '.') }; }
-    return { ok: true, faltam, proxima: next ? `${plan.etapas.indexOf(next) + 1}. ${next.texto}` : null };
+    return { ok: true, faltam, proxima: next ? `${plan.etapas.indexOf(next) + 1}. ${next.texto}${next.criterio ? ' (pronto quando: ' + next.criterio + ')' : ''}` : null,
+      instrucao: a.ok === false && (plan.replanos || 0) < 3 ? 'A etapa falhou. Se as próximas dependem dela, chame replanejar_tarefa com um caminho diferente para o que falta (não repita o que falhou). Se não dependem, siga.' : undefined };
   };
 
+  // REPLANEJAR: mantém o que já foi feito e troca só as etapas que faltam (no máximo 3 vezes por tarefa)
+  LOCAL_TOOLS.replanejar_tarefa = async a => {
+    if (!plan) return { aviso: 'Não há tarefa em andamento; use planejar_tarefa.' };
+    if ((plan.replanos || 0) >= 3) return { aviso: 'Já replanejei 3 vezes: siga com o que dá e explique o que ficou pendente no fim.' };
+    const novas = (Array.isArray(a.etapas) ? a.etapas : []).map(x => String(x || '').trim()).filter(Boolean);
+    if (!novas.length) throw new Error('Mande as etapas que faltam.');
+    const crit = Array.isArray(a.pronto_quando) ? a.pronto_quando : [];
+    const feitas = plan.etapas.filter(e => e.estado === 'ok' || e.estado === 'erro');
+    plan.etapas = [...feitas, ...novas.slice(0, Math.max(1, 12 - feitas.length)).map((t, i) => ({ texto: t.slice(0, 140), estado: i ? 'pendente' : 'rodando', criterio: crit[i] ? String(crit[i]).slice(0, 120) : undefined, replanejada: true }))];
+    plan.replanos = (plan.replanos || 0) + 1;
+    (plan.acoes ||= []).push({ t: new Date().toISOString(), ferramenta: 'replanejar', ok: true, resumo: String(a.motivo || 'novo caminho').slice(0, 150) });
+    render();
+    return { ok: true, replanos: plan.replanos, proxima: `${feitas.length + 1}. ${plan.etapas[feitas.length].texto}` };
+  };
+  TOOL_DECLS.push({ name: 'replanejar_tarefa', description: 'Durante uma tarefa: troca as etapas que FALTAM por um caminho novo (as já feitas ficam). Use quando uma etapa falhou ou descobriu que o plano não serve.',
+    parameters: { type: 'OBJECT', properties: { motivo: { type: 'STRING', description: 'Por que mudou, em poucas palavras' }, etapas: { type: 'ARRAY', items: { type: 'STRING' }, description: 'As etapas que faltam, na ordem' }, pronto_quando: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Para cada etapa: como saber que ficou pronta (opcional)' } }, required: ['etapas'] } });
+  ACTION_LABEL.replanejar_tarefa = 'Replanejando';
   TOOL_DECLS.push({ name: 'planejar_tarefa', description: 'Mostra um plano de etapas na tela antes de executar uma tarefa GRANDE (3 ou mais ações: organizar pasta, pesquisar+comparar+salvar, vários arquivos). Não use para pedidos simples.',
-    parameters: { type: 'OBJECT', properties: { objetivo: { type: 'STRING', description: 'O pedido resumido em uma frase' }, etapas: { type: 'ARRAY', items: { type: 'STRING' }, description: 'De 2 a 12 etapas curtas, na ordem' } }, required: ['objetivo', 'etapas'] } });
+    parameters: { type: 'OBJECT', properties: { objetivo: { type: 'STRING', description: 'O pedido resumido em uma frase' }, etapas: { type: 'ARRAY', items: { type: 'STRING' }, description: 'De 2 a 12 etapas curtas, na ordem' }, pronto_quando: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Para cada etapa, como conferir que ficou pronta (ex.: "a pasta Fotos tem os .jpg")' } }, required: ['objetivo', 'etapas'] } });
   TOOL_DECLS.push({ name: 'etapa_concluida', description: 'Marca uma etapa do plano como feita (ok) ou falha (ok=false), com um resultado curto. Chame depois de cada etapa.',
     parameters: { type: 'OBJECT', properties: { numero: { type: 'NUMBER' }, ok: { type: 'BOOLEAN' }, resultado: { type: 'STRING', description: 'Resultado em poucas palavras' } }, required: ['numero'] } });
   ACTION_LABEL.planejar_tarefa = 'Planejando'; ACTION_LABEL.etapa_concluida = 'Etapa concluída';
@@ -117,15 +144,28 @@
   // instruções extras enquanto há um plano em andamento (o laço de ferramentas usa isto)
   window.novaAgentPrompt = () => {
     if (!plan) return '';
-    return `\nMODO TAREFA EM ANDAMENTO. Objetivo: ${plan.objetivo}\nEtapas:\n` + plan.etapas.map((e, i) => `${i + 1}. [${e.estado}] ${e.texto}${e.resultado ? ' → ' + e.resultado : ''}`).join('\n') +
+    return `\nMODO TAREFA EM ANDAMENTO. Objetivo: ${plan.objetivo}\nEtapas:\n` + plan.etapas.map((e, i) => `${i + 1}. [${e.estado}] ${e.texto}${e.criterio && e.estado !== 'ok' ? ' (pronto quando: ' + e.criterio + ')' : ''}${e.resultado ? ' → ' + e.resultado : ''}`).join('\n') + (plan.replanos ? `\n(Plano refeito ${plan.replanos}x; restam ${3 - plan.replanos} replanejamentos.)` : '') +
       `\nContinue pela etapa marcada [rodando]. Regras: use as ferramentas para fazer de verdade (nunca finja); confira o resultado quando fizer sentido (ex.: liste a pasta depois de mover); se uma etapa falhar, tente outro caminho UMA vez, senão marque ok=false e siga; chame etapa_concluida ao terminar cada etapa; não fale com o usuário até o fim, exceto para pedir algo indispensável. No final, responda em até 4 frases: o que foi feito, onde ficou (caminhos) e o que ficou pendente.`;
   };
 
   // quando o laço termina (resposta final, erro ou limite), fecha o plano
   const _ra = runAgent;
+  const cotaErr = e => /HTTP 429|sem cota|quota|exceeded|resource.?exhausted|limite grátis/i.test((e && e.message) || '');
   runAgent = async function (...args) {
     let out;
     try { out = await _ra.apply(this, args); return out; }
+    catch (e) {
+      // PAUSA PELA COTA: tarefa com plano no meio e a cota grátis acabou por mais tempo → salva e retoma sozinha depois
+      if (plan && !plan.fim && cotaErr(e) && typeof DESK !== 'undefined' && DESK) {
+        const p = plan; p.pausada = true; p.fim = true;
+        p.etapas.forEach(x => { if (x.estado === 'rodando') x.estado = 'pendente'; });
+        render(); salvar(true); await new Promise(r => setTimeout(r, 600));
+        plan = null; chatEl = null; window.__agentPlan = null;
+        try { const r = await sysCall('tarefa_pausar_cota', { id: p.id, espera_ms: e.esperaMs > 0 ? e.esperaMs : 0, motivo: String(e.message).slice(0, 160) }); p.retomar_em = r.retomar_em; out = r.mensagem.replace(/^⏸\s*/, ''); return out; }
+        catch (_) { throw e; }
+      }
+      throw e;
+    }
     finally {
       if (plan) { const falta = plan.etapas.some(e => e.estado === 'pendente' || e.estado === 'rodando'); plan.resposta = out; encerrar(!!window.__agentCancel || falta); }
       else if (lastDone && out) { lastDone.resposta = out; sysCall('tarefa_agente_ver', { id: lastDone.id }).then(t => sysCall('tarefa_agente_salvar', { tarefa: { ...t, resposta: String(out).slice(0, 800) } })).catch(() => {}); }
@@ -197,6 +237,20 @@
       retomar = null; sysCall('tarefa_agente_marcar', { id: t.id, status: 'interrompida' }).catch(() => {});
     }
     return _pi2.call(this, text, ...rest);
+  };
+  // a cota liberou: o programa manda retomar a tarefa pausada (ele já tinha pedido a tarefa; não pergunta de novo)
+  window.__novaCmdHandlers.tarefa_retomar = async d => {
+    if (plan || window.NovaLocked) return;
+    let t; try { t = await sysCall('tarefa_agente_ver', { id: d && d.id }); } catch (_) { return; }
+    if (!t || t.status !== 'pausada') return;
+    // a cota liberou: esquece os bloqueios de modelo que vieram do limite
+    try { const st = window.novaGroq && window.novaGroq.state; if (st) { st.offUntil = 0; st.modelOff = {}; st.geminiOffUntil = 0; } } catch (_) {}
+    retomar = null; sysCall('tarefa_agente_marcar', { id: t.id, status: 'interrompida' }).catch(() => {});
+    const etapas = (t.etapas || []).map((e, i) => `${i + 1}. [${e.estado}] ${e.texto}${e.resultado ? ' → ' + e.resultado : ''}`).join('\n');
+    window.__mostrarComo = `▶ Retomando: ${t.objetivo}`;
+    window.__tarefaRetomada = t.id;
+    addMsg(`▶ A cota da IA liberou: retomando "${t.objetivo}" de onde parei.`, 'sys');
+    return _pi2.call(window, `Retome a tarefa que foi PAUSADA pela cota da IA. Pedido original: "${t.pedido || t.objetivo}". Situação das etapas:\n${etapas}\nAções já executadas: ${(t.acoes || []).slice(-12).map(a => a.ferramenta + (a.ok ? ' ✓' : ' ✗')).join(', ') || 'nenhuma'}.\nConfira o estado atual antes de refazer algo (a tela e os arquivos podem ter mudado; o que está ✓ já foi feito), chame planejar_tarefa só com o que falta e continue.`);
   };
   window.addEventListener('nova-visivel', () => setTimeout(checarPendente, 12000));
   setTimeout(() => { if (window.__novaVisivel !== false) checarPendente(); }, 15000);

@@ -73,7 +73,7 @@
       let s = 0; for (const w of words) { const st6 = w.slice(0, 6); if (nm.includes(w.slice(0, 5))) s += 3; else if (hay.includes(st6)) s += 1; }
       return { n: d.name, s };
     }).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, compacto ? 5 : (window.__agentPlan ? 10 : 8)).map(x => x.n);
-    const names = new Set([...(compacto ? CORE.slice(0, 2) : CORE), ...scored, ...used, ...(window.__agentPlan ? ['etapa_concluida'] : []), ...(cfg.ideiaAtual ? ['ideia_anotar', 'ideia_concluir', 'ideia_fechar'] : []), ...(/\b(entra|entrar|acessa|acessar|vai|ir|abre|abrir|olha|confere|pesquisa)\b.*\b(site|portal|pagina)\b|\bnavegador\b/.test(t) || [...used].some(n => /^navegador_/.test(n)) ? ['navegador_abrir', 'navegador_ler', 'navegador_procurar', 'navegador_clicar', 'navegador_digitar', 'navegador_rolar', 'navegador_escolher'] : []), ...(/\b(estud|estudar|aula|prova|cronograma|aprender|ensina|nivelamento|modulo)/.test(t) || [...used].some(n => /^estudo_/.test(n)) ? ['modo_estudo', 'estudo_criar', 'estudo_hoje', 'estudo_status', 'estudo_abrir_aula', 'estudo_concluir_aula', 'estudo_prova', 'estudo_corrigir', 'estudo_replanejar', 'estudo_prazo', 'estudo_cartoes_hoje', 'estudo_cartao_responder'] : []), ...(/\b(memoria|memorias|cerebro|lembra(s|nca)?)\b/.test(t) ? ['memoria_cerebro', 'memoria_buscar'] : []), ...(/\b(desfaz|desfazer|volta atras|voltar atras|desfeito)\b/.test(t) ? ['desfazer_ultima', 'desfazer_listar'] : []), ...(/\b(documento|pdf|arquivo|apostila|edital|contrato|resum|pagina)\b/.test(t) || [...used].some(n => /^documento_/.test(n)) ? ['documento_carregar', 'documento_resumir', 'documento_perguntar', 'documento_para_estudo', 'documento_status'] : []), ...(/\b(foco|pomodoro|concentr|pausa)\b/.test(t) ? ['modo_foco', 'parar_foco', 'foco_status', 'foco_pausar', 'pausa_config'] : []), ...(/\b(flashcard|cartoes|cartao|revisar)\b/.test(t) ? ['estudo_cartoes_hoje', 'estudo_cartao_responder'] : []), ...(/\b(tela|janela|clica|clicar|aperta|apertar|botao|campo|digita|escreve|programa|tarefa|excel|word|planilha|bloco de notas|explorador)\b/.test(t) || [...used].some(n => /^(tela_|tarefa_)/.test(n)) ? ['tela_ler', 'tela_clicar_item', 'tela_digitar_item', 'tela_teclas', 'tela_foto_marcada', 'tela_entender', 'tarefa_autonoma', 'tarefa_status', 'tarefa_continuar'] : []), ...(cfg.projetoAtual ? ['rascunho_atualizar', 'enviar_para_claude', 'codigo_buscar', 'aprovar_trabalho_claude', 'git_configurar_identidade'] : [])]);
+    const names = new Set([...(compacto ? CORE.slice(0, 2) : CORE), ...scored, ...used, ...(window.__agentPlan ? ['etapa_concluida'] : []), ...(cfg.ideiaAtual ? ['ideia_anotar', 'ideia_concluir', 'ideia_fechar'] : []), ...(/\b(entra|entrar|acessa|acessar|vai|ir|abre|abrir|olha|confere|pesquisa)\b.*\b(site|portal|pagina)\b|\bnavegador\b/.test(t) || [...used].some(n => /^navegador_/.test(n)) ? ['navegador_abrir', 'navegador_ler', 'navegador_procurar', 'navegador_clicar', 'navegador_digitar', 'navegador_rolar', 'navegador_escolher'] : []), ...(/\b(estud|estudar|aula|prova|cronograma|aprender|ensina|nivelamento|modulo)/.test(t) || [...used].some(n => /^estudo_/.test(n)) ? ['modo_estudo', 'estudo_criar', 'estudo_hoje', 'estudo_status', 'estudo_abrir_aula', 'estudo_concluir_aula', 'estudo_prova', 'estudo_corrigir', 'estudo_replanejar', 'estudo_prazo', 'estudo_cartoes_hoje', 'estudo_cartao_responder'] : []), ...(/\b(objetivo|objetivos|meta|metas|marco|marcos)\b/.test(t) ? ['objetivo_criar', 'objetivo_ver', 'objetivo_marco', 'objetivos_listar', 'objetivo_editar'] : []), ...(/\b(retoma|retomar|pausada)\b/.test(t) ? ['tarefa_retomar_agora'] : []), ...(window.__agentPlan ? ['replanejar_tarefa'] : []), ...(/\b(memoria|memorias|cerebro|lembra(s|nca)?)\b/.test(t) ? ['memoria_cerebro', 'memoria_buscar'] : []), ...(/\b(desfaz|desfazer|volta atras|voltar atras|desfeito)\b/.test(t) ? ['desfazer_ultima', 'desfazer_listar'] : []), ...(/\b(documento|pdf|arquivo|apostila|edital|contrato|resum|pagina)\b/.test(t) || [...used].some(n => /^documento_/.test(n)) ? ['documento_carregar', 'documento_resumir', 'documento_perguntar', 'documento_para_estudo', 'documento_status'] : []), ...(/\b(foco|pomodoro|concentr|pausa)\b/.test(t) ? ['modo_foco', 'parar_foco', 'foco_status', 'foco_pausar', 'pausa_config'] : []), ...(/\b(flashcard|cartoes|cartao|revisar)\b/.test(t) ? ['estudo_cartoes_hoje', 'estudo_cartao_responder'] : []), ...(/\b(tela|janela|clica|clicar|aperta|apertar|botao|campo|digita|escreve|programa|tarefa|excel|word|planilha|bloco de notas|explorador)\b/.test(t) || [...used].some(n => /^(tela_|tarefa_)/.test(n)) ? ['tela_ler', 'tela_clicar_item', 'tela_digitar_item', 'tela_teclas', 'tela_foto_marcada', 'tela_entender', 'tarefa_autonoma', 'tarefa_status', 'tarefa_continuar'] : []), ...(cfg.projetoAtual ? ['rascunho_atualizar', 'enviar_para_claude', 'codigo_buscar', 'aprovar_trabalho_claude', 'git_configurar_identidade'] : [])]);
     if (/\bestud|plano de estudo|aprender\b/.test(t)) names.delete('planejar_tarefa');   // estudo é estudo_criar, não o plano genérico
     return TOOL_DECLS.filter(d => names.has(d.name)).map(d => ({ type: 'function', function: {
       name: d.name, description: String(d.description || '').slice(0, compacto ? 90 : 130), parameters: enxuga(sc(d.parameters || { type: 'OBJECT', properties: {} })) } }));
@@ -121,10 +121,38 @@
     return msgs;
   }
 
-  async function groqGenerate(sys, contents, withTools, tries = 0) {
+  // quanto o Groq mandou esperar: "Please try again in 1m2.5s" / "4.775s" / "530ms" ou [retry-after=12s] (null se não disse)
+  function esperaGroq(msg) {
+    const m = String(msg || '');
+    const ra = m.match(/\[retry-after=([\d.]+)s\]/); if (ra) return Math.ceil(+ra[1] * 1000);
+    const t = m.match(/try again in\s*(?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*(?:([\d.]+)(ms|s))?/i);
+    if (!t || !(t[1] || t[2] || t[3])) return null;
+    return Math.ceil(((+t[1] || 0) * 3600 + (+t[2] || 0) * 60) * 1000 + (t[3] ? (t[4] === 'ms' ? +t[3] : +t[3] * 1000) : 0));
+  }
+  window.novaEsperaGroq = esperaGroq;
+  const ESPERA_MAX = 3 * 60e3;   // até 3 min ela espera sozinha; mais que isso (limite do dia) avisa como antes
+  // espera o limite do Groq passar e tenta de novo, sem ele precisar pedir
+  async function aguardarGroq(ms) {
+    ms = Math.min(ESPERA_MAX, Math.max(1000, ms + 600));
+    const s = Math.ceil(ms / 1000);
+    try { addMsg(`⏳ O Groq pediu um tempinho (limite grátis por minuto). Tento de novo sozinha em ${s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60 ? s % 60 + ' s' : '') : s + ' s'}…`, 'sys'); } catch (_) {}
+    window.__iaAtual = 'Groq · aguardando ' + s + ' s';
+    await new Promise(r => setTimeout(r, ms));
+  }
+  // menor tempo até algum modelo do Groq liberar (para quando todos estão no limite)
+  const proximoLivre = () => { const ts = Object.values(st.modelOff).filter(t => t > Date.now()); return ts.length ? Math.min(...ts) - Date.now() : 0; };
+
+  async function groqGenerate(sys, contents, withTools, tries = 0, esperas = 0) {
     if (tries === 0) { st.grande = false; st.jsonRuim = 0; }
-    const model = await pickModel();
-    if (!model) throw new Error('Groq HTTP 429: todos os modelos do Groq atingiram o limite grátis por agora.');
+    let model = await pickModel();
+    if (!model && !cfg.groqModelo) {
+      // todos no limite: se libera em poucos minutos, espera e tenta de novo sozinha (no máximo 3 esperas seguidas)
+      const falta = proximoLivre();
+      if (falta > 0 && falta <= ESPERA_MAX && esperas < 3 && st.limiteCurto && (!cfg.key || Date.now() < st.geminiOffUntil)) {   // com o Gemini disponível, tenta ele antes de esperar
+        await aguardarGroq(falta); return groqGenerate(sys, contents, withTools, 0, esperas + 1); }
+      const min = Math.ceil(falta / 60e3), quando = falta > 0 ? ` (libera em ~${min >= 60 ? Math.floor(min / 60) + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : '') : min + ' min'})` : '';
+      const e = new Error('Groq HTTP 429: todos os modelos do Groq atingiram o limite grátis por agora' + quando + '.'); e.esperaMs = falta; throw e;
+    }
     st.lastModel = model; window.__iaAtual = 'Groq · ' + model.replace(/^.*\//, '');
     compacto = tries > 0 && st.grande;
     const tools = withTools && typeof TOOL_DECLS !== 'undefined' ? pickTools(contents) : null;
@@ -146,10 +174,16 @@
         if (st.jsonRuim === 2 && !cfg.groqModelo) st.modelOff[model] = Date.now() + 60e3;
         return groqGenerate(sys, contents, withTools, tries + 1);
       }
-      if (/HTTP 429|HTTP 413|rate limit|too large/i.test(e.message) && !cfg.groqModelo && tries < 3) {
-        st.modelOff[model] = Date.now() + (/per day|TPD|RPD|daily/i.test(e.message) ? 3600e3 : 60e3);
-        return groqGenerate(sys, contents, withTools, tries + 1);
+      const espera = esperaGroq(e.message);
+      if (/HTTP 429|HTTP 413|rate limit|too large/i.test(e.message) && !cfg.groqModelo && tries < 6) {
+        // fica fora só o tempo que o Groq pediu (antes: 1 min fixo, ou 1 h no limite do dia)
+        st.modelOff[model] = Date.now() + (espera != null ? espera + 500 : (/per day|TPD|RPD|daily/i.test(e.message) ? 3600e3 : 60e3));
+        st.limiteCurto = espera != null ? espera <= ESPERA_MAX : !/per day|TPD|RPD|daily/i.test(e.message);
+        return groqGenerate(sys, contents, withTools, tries + 1, esperas);
       }
+      // modelo escolhido à mão em Configurar: espera ele mesmo (se for coisa de segundos/minutos)
+      if (/HTTP 429|rate limit/i.test(e.message) && cfg.groqModelo && espera != null && espera <= ESPERA_MAX && esperas < 3) { await aguardarGroq(espera); return groqGenerate(sys, contents, withTools, 0, esperas + 1); }
+      if (espera != null) e.esperaMs = espera;
       throw e;
     }
     const m = (j.choices && j.choices[0] && j.choices[0].message) || {};
@@ -165,14 +199,14 @@
   }
   function noteErr(e) {
     const m = e.message || '';
-    if (/HTTP 429|rate limit/i.test(m)) st.offUntil = Date.now() + 60e3;
+    if (/HTTP 429|rate limit/i.test(m)) st.offUntil = Date.now() + (e.esperaMs != null ? Math.min(e.esperaMs + 500, 3600e3) : 60e3);
     else if (/HTTP 401|inválida|invalid api key/i.test(m)) { st.offUntil = Date.now() + 10 * 60e3; addMsg('⚠ A chave do Groq não foi aceita. Confira em Configurar.', 'sys'); }
     else if (/HTTP 413|too large|tokens/i.test(m)) st.offUntil = Date.now() + 20e3;
   }
   // tarefas internas (memória automática, organizar pesquisas): usam o Groq primeiro para poupar a cota do Gemini
   window.novaPreferGroq = () => has() && cfg.internoGroq !== false && Date.now() > st.offUntil;
   window.novaInternal = async (sys, contents) => {
-    if (window.novaPreferGroq() && !hasImage(contents)) { try { return await groqGenerate(sys, contents, false); } catch (e) { noteErr(e); } }
+    if (window.novaPreferGroq() && !hasImage(contents)) { try { return await groqGenerate(sys, contents, false, 0, 3); } catch (e) { noteErr(e); } }   // tarefas de fundo não ficam esperando
     return geminiWithFallback(sys, contents, false);
   };
   window.novaGroq = { generate: groqGenerate, pickModel, state: st, _t: { toMessages, pickTools, sc } };
@@ -194,7 +228,10 @@
       try { return await groqGenerate(sys, contents, withTools); }
       catch (e) { eg = e; noteErr(e); if (!cfg.key) throw e; }
       try { return await _g(sys, contents, withTools); }
-      catch (e2) { if (quotaErr(e2)) st.geminiOffUntil = Date.now() + 15 * 60e3; throw new Error(`Groq: ${String(eg.message).replace(/^Groq:?\s*/, '').slice(0, 140)} · Gemini: ${quotaErr(e2) ? 'sem cota' : String(e2.message).slice(0, 100)}`); }
+      catch (e2) {
+        if (quotaErr(e2)) st.geminiOffUntil = Date.now() + 15 * 60e3;
+        if (eg.esperaMs > 0 && eg.esperaMs <= ESPERA_MAX) { await aguardarGroq(eg.esperaMs); st.offUntil = 0; return groqGenerate(sys, contents, withTools, 0, 1); }
+        const ex = new Error(`Groq: ${String(eg.message).replace(/^Groq:?\s*/, '').slice(0, 140)} · Gemini: ${quotaErr(e2) ? 'sem cota' : String(e2.message).slice(0, 100)}`); if (eg.esperaMs > 0 && quotaErr(e2)) ex.esperaMs = Math.max(eg.esperaMs, 0); throw ex; }
     }
     try { return await _g(sys, contents, withTools); }
     catch (e) {
@@ -204,7 +241,10 @@
         const r = await groqGenerate(sys, contents, withTools);
         if (Date.now() - st.warned > 10 * 60e3) { st.warned = Date.now(); addMsg(`⚡ O Gemini está ${/quota|cota|exceeded/i.test(e.message) ? 'sem cota' : 'ocupado ou sem cota'}; usando o Groq (${st.lastModel}).`, 'sys'); }
         return r;
-      } catch (e2) { noteErr(e2); throw new Error(`Gemini: ${quotaErr(e) ? 'sem cota' : String(e.message).slice(0, 100)} · Groq: ${String(e2.message).replace(/^Groq:?\s*/, '').slice(0, 140)}`); }
+      } catch (e2) {
+        noteErr(e2);
+        if (e2.esperaMs > 0 && e2.esperaMs <= ESPERA_MAX) { await aguardarGroq(e2.esperaMs); st.offUntil = 0; return groqGenerate(sys, contents, withTools, 0, 1); }
+        const ex = new Error(`Gemini: ${quotaErr(e) ? 'sem cota' : String(e.message).slice(0, 100)} · Groq: ${String(e2.message).replace(/^Groq:?\s*/, '').slice(0, 140)}`); if (e2.esperaMs > 0) ex.esperaMs = e2.esperaMs; throw ex; }
     }
   };
 

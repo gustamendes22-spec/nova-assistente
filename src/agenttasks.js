@@ -13,7 +13,7 @@ function setFile(f) { FILE = f; list = null; }
 function load() { if (list) return list; try { list = JSON.parse(fs.readFileSync(file(), 'utf8')); if (!Array.isArray(list)) list = []; } catch (_) { list = []; } return list; }
 function persist() { try { fs.mkdirSync(path.dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(list.slice(0, 50), null, 1)); } catch (_) {} }
 const S = (v, n) => String(v == null ? '' : v).slice(0, n);
-const STATUS = ['rodando', 'concluida', 'interrompida', 'falhou', 'descartada'];
+const STATUS = ['rodando', 'concluida', 'interrompida', 'falhou', 'descartada', 'pausada'];   // pausada: cota grátis da IA acabou; retoma sozinha em retomar_em
 
 async function tarefa_agente_salvar({ tarefa }) {
   const t = tarefa || {};
@@ -25,6 +25,7 @@ async function tarefa_agente_salvar({ tarefa }) {
     etapas: (Array.isArray(t.etapas) ? t.etapas : []).slice(0, 12).map(e => ({ texto: S(e.texto, 160), estado: S(e.estado, 12), resultado: e.resultado ? S(e.resultado, 160) : undefined })),
     acoes: (Array.isArray(t.acoes) ? t.acoes : []).slice(-60).map(a => ({ t: S(a.t, 30), ferramenta: S(a.ferramenta, 60), ok: !!a.ok, resumo: S(a.resumo, 160) })),
     resposta: t.resposta ? S(t.resposta, 800) : undefined,
+    retomar_em: t.retomar_em ? S(t.retomar_em, 30) : undefined, motivo_pausa: t.motivo_pausa ? S(t.motivo_pausa, 160) : undefined, replanos: +t.replanos || undefined,
   };
   const i = list.findIndex(x => x.id === row.id);
   if (i >= 0) list[i] = row; else list.unshift(row);
@@ -47,7 +48,7 @@ async function tarefa_agente_pendente() {
 async function tarefa_agente_marcar({ id, status }) {
   load(); const t = list.find(x => x.id === id); if (!t) throw new Error('Tarefa não encontrada.');
   if (!STATUS.includes(status)) throw new Error('Status inválido.');
-  t.status = status; if (status !== 'rodando') t.fim = new Date().toISOString(); persist();
+  t.status = status; if (status !== 'rodando' && status !== 'pausada') t.fim = new Date().toISOString(); if (status === 'rodando') { delete t.fim; t.inicio = new Date().toISOString(); } persist();
   return { ok: true };
 }
 

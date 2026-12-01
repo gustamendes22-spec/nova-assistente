@@ -1415,8 +1415,10 @@ async function runAgent(sys){
       catch (e) {
         const lim = /HTTP 429|limite|rate limit|high demand|overloaded|ocupad|demorou demais|unavailable|503/i.test(e.message || '');
         if (!lim || t >= 2 || window.__agentCancel || step === 0 && t >= 1) throw e;
-        const m = String(e.message).match(/try again in (\d+(?:\.\d+)?)\s*(m?s)/i);
-        espera = m ? Math.min(45, Math.ceil(+m[1] / (m[2] === 'ms' ? 1000 : 1)) + 2) : (t === 0 ? 20 : 35);
+        // o Groq diz quanto esperar; limite do dia (horas) não adianta esperar aqui: avisa
+        const ms = e.esperaMs != null ? e.esperaMs : (window.novaEsperaGroq ? window.novaEsperaGroq(e.message) : null);
+        if (ms != null && ms > 3 * 60e3) throw e;
+        espera = ms != null ? Math.min(180, Math.ceil(ms / 1000) + 1) : (t === 0 ? 20 : 35);
         addMsg(`⏳ A IA grátis chegou no limite por minuto; continuo a tarefa em ${espera} s (o que já fiz não se perde).`, 'sys');
         setState('thinking', 'Esperando a IA liberar');
         await sleep(espera * 1000);
@@ -1583,6 +1585,7 @@ if (!DESK){
 <script src="nova-estudo.js"></script>
 <script src="nova-docs.js"></script>
 <script src="nova-cerebro.js"></script>
+<script src="nova-plano.js"></script>
 <script src="nova-navegador.js"></script>
 <script src="nova-vida.js"></script>
 <script src="nova-assistente.js"></script>

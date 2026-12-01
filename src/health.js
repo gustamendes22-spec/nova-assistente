@@ -105,7 +105,9 @@ async function groq_chat({ chave, corpo, listar } = {}) {
     try { j = await r.json(); } catch (_) {}
   } catch (e) { throw new Error('Groq: sem conexão (' + (e.name === 'AbortError' ? 'demorou demais' : e.message) + ')'); }
   finally { clearTimeout(to); }
-  if (!r.ok) throw new Error(`Groq HTTP ${r.status}: ${String((j.error && j.error.message) || '').replace(/gsk_\w+/g, 'gsk_…').slice(0, 300)}`);
+  // o Groq diz quanto esperar (cabeçalho retry-after e/ou "try again in 12.3s"): vai junto no erro para a NOVA tentar sozinha
+  const ra = r.headers && r.headers.get && r.headers.get('retry-after');
+  if (!r.ok) throw new Error(`Groq HTTP ${r.status}: ${String((j.error && j.error.message) || '').replace(/gsk_\w+/g, 'gsk_…').slice(0, 300)}${ra && /^\d+(\.\d+)?$/.test(ra) ? ` [retry-after=${ra}s]` : ''}`);
   return j;
 }
 const TOOLS = { saude, gerar_relatorio, ia_local, groq_chat };

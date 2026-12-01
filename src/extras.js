@@ -23,6 +23,7 @@ async function ui_publicar({ estado }) { ui = { ...ui, ...(estado || {}), ts: Da
 function emAndamento() {
   const out = [];
   try { const z = require('./zonaazul').resumo(); if (z) out.push(z.soTiquete ? { tipo: 'zona_azul', icone: '', titulo: `Tíquete da zona azul${z.placa ? ' · ' + z.placa : ''}`, detalhe: `vence às ${z.tiquete} · aviso 10 min antes` } : { tipo: 'zona_azul', icone: '', titulo: `Zona azul · ${z.placa}`, detalhe: `${z.ultima ? 'conferido às ' + z.ultima : 'começando'} · a cada ${z.a_cada_min} min · até ${z.ate}${z.tiquete ? ' · tíquete até ' + z.tiquete : ''}`, erro: z.erro || undefined }); } catch (_) {}
+  try { out.push(...require('./contexto').andamento()); } catch (_) {}
   try { const vs = (cfg().vigias || []).filter(v => v.ativo && !v.concluido); if (vs.length) out.push({ tipo: 'vigias', icone: '', titulo: `${vs.length} vigia${vs.length > 1 ? 's' : ''} ativa${vs.length > 1 ? 's' : ''}`, detalhe: vs.slice(0, 3).map(v => v.nome || v.tipo || 'vigia').join(' · ') }); } catch (_) {}
   return out;
 }
@@ -63,7 +64,9 @@ async function ui_janela({ acao, alternar, valor }) {
   const n = hooks.hideBrain ? await hooks.hideBrain() : 0;
   return { escondida: n > 0 };
 }
-async function ui_comandos() { const out = cmds.filter(c => Date.now() - c.ts < 45000); cmds.length = 0; return { comandos: out }; }
+// o próprio programa manda um comando para a NOVA completa (ex.: retomar tarefa pausada pela cota): liga escondida se estiver fechada
+function enfileirar(cmd, dados) { cmds.push({ cmd: String(cmd), dados: dados || null, ts: Date.now() }); if (cmds.length > 20) cmds.shift(); if (!brainAlive() && hooks.wakeBrain) hooks.wakeBrain(); }
+async function ui_comandos() { const out = cmds.filter(c => Date.now() - c.ts < (c.cmd === 'tarefa_retomar' ? 300000 : 45000)); cmds.length = 0; return { comandos: out }; }
 async function entalhe_mouse({ ignorar }) { hooks.notchMouse && hooks.notchMouse(!!ignorar); return { ok: true }; }
 async function entalhe_tamanho({ aberto, estado }) { hooks.notchSize && hooks.notchSize(estado || (aberto ? 'big' : 'small')); return { ok: true }; }
 async function entalhe_mover({ dx = 0, fim = false, centro = false } = {}) { return hooks.notchMove ? hooks.notchMove(+dx || 0, !!fim, !!centro) : { ok: false }; }
@@ -433,4 +436,4 @@ try { const { shell } = require('electron'); if (shell && shell.showItemInFolder
 const TOOLS = { em_andamento, diag_voz_salvar, noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mover, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
-module.exports = { TOOLS, setHooks, brainAlive, _t: { parseBingImages, parseDDG, parseBing, pageText } };
+module.exports = { enfileirar, TOOLS, setHooks, brainAlive, _t: { parseBingImages, parseDDG, parseBing, pageText } };
