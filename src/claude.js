@@ -76,49 +76,114 @@ function erroAmigavel(t) {
 const TEST_TOOLS = ['Bash(npm *)', 'Bash(npx *)', 'Bash(node *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(python *)', 'Bash(py *)', 'Bash(pip *)',
   'Bash(pytest *)', 'Bash(dotnet *)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)'].join(',');
 
-async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta = false }) {
+/* ---------- agentes do Claude Code (.claude/agents do projeto e da pasta do usuário) ----------
+   O construtor é a sessão normal (edita). Os outros (revisor, segurança, testador, ideias…) vêm dos arquivos .md
+   com "name:" no cabeçalho; o do projeto vale mais que o geral quando o nome é igual. Agente sem Edit/Write
+   nas ferramentas só lê: pode rodar junto com outros e não precisa de ponto de recuperação. */
+let pastaUsuario = () => path.join(require('os').homedir(), '.claude', 'agents');
+function lerAgentes(dir, origem) {
+  const out = [];
+  const andar = (d, nivel) => {
+    let l = []; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
+    for (const e of l) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) { if (nivel < 2) andar(f, nivel + 1); continue; }
+      if (!/\.md$/i.test(e.name)) continue;
+      let t = ''; try { t = fs.readFileSync(f, 'utf8').slice(0, 4000); } catch (_) { continue; }
+      const fm = t.match(/^---\s*\r?\n([\s\S]*?)\r?\n---/); if (!fm) continue;
+      const campo = k => { const m = fm[1].match(new RegExp('^' + k + ':\\s*(.+)$', 'mi')); return m ? m[1].trim().replace(/^["']|["']$/g, '') : ''; };
+      const nome = campo('name'); if (!/^[\w.-]{1,60}$/.test(nome)) continue;
+      const ferr = campo('tools');
+      out.push({ nome, descricao: campo('description').slice(0, 300), ferramentas: ferr || 'todas', so_le: !!ferr && !/\b(Edit|Write|MultiEdit|NotebookEdit)\b/.test(ferr), web: /\bWeb(Search|Fetch)\b/.test(ferr), origem });
+    }
+  };
+  andar(dir, 0);
+  return out;
+}
+function agentesDe(dir) {
+  const mapa = new Map();
+  for (const a of lerAgentes(pastaUsuario(), 'geral')) mapa.set(a.nome.toLowerCase(), a);
+  if (dir) for (const a of lerAgentes(path.join(dir, '.claude', 'agents'), 'projeto')) mapa.set(a.nome.toLowerCase(), a);
+  return [...mapa.values()].sort((a, b) => a.nome.localeCompare(b.nome));
+}
+// aceita a pasta ou o nome de um projeto cadastrado/analisado
+async function pastaDoProjeto(pasta) {
+  if (!pasta) return null;
+  try { const p = tools.resolvePath(pasta); if (fs.existsSync(p)) return p; } catch (_) {}
+  try {
+    const n = String(pasta).toLowerCase().trim();
+    const l = (await require('./dev').TOOLS.projeto_listar()).projetos || [];
+    const x = l.find(p => String(p.nome || '').toLowerCase() === n) || l.find(p => String(p.nome || '').toLowerCase().includes(n));
+    if (x && x.pasta) return x.pasta;
+  } catch (_) {}
+  return tools.resolvePath(pasta);
+}
+async function claude_agentes({ pasta } = {}) {
+  const dir = pasta ? await pastaDoProjeto(pasta) : null;
+  const ag = agentesDe(dir && fs.existsSync(dir) ? dir : null);
+  return {
+    pasta: dir || undefined,
+    construtor: { nome: 'construtor', descricao: 'A sessão principal do Claude Code: é quem edita o código (com ponto de recuperação antes).', so_le: false },
+    agentes: ag,
+    instrucao: ag.length ? undefined : 'Nenhum agente encontrado. Eles ficam em .claude/agents (no projeto) ou em C:\\Users\\<você>\\.claude\\agents (para todos os projetos).',
+  };
+}
+
+async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta = false, agente } = {}) {
   tarefa = String(tarefa || '').trim();
   if (!tarefa) throw new Error('Diga o que o Claude deve fazer.');
   if (!pasta) throw new Error('Diga em qual pasta do projeto o Claude deve trabalhar.');
-  const dir = tools.resolvePath(pasta);
+  const dir = await pastaDoProjeto(pasta);
   tools.checkAllowed(dir);
   if (!fs.existsSync(dir)) {
     if (!criar_pasta) throw new Error(`A pasta ${dir} não existe. Para criar um projeto novo, peça com criar_pasta.`);
     fs.mkdirSync(dir, { recursive: true });
   }
   if (!fs.statSync(dir).isDirectory()) throw new Error('O caminho precisa ser uma pasta.');
-  if (jobs.some(j => j.status === 'rodando' && j.pasta.toLowerCase() === dir.toLowerCase())) throw new Error('O Claude já está trabalhando nessa pasta. Espere terminar ou cancele.');
+  // agente escolhido (vazio ou "construtor" = sessão normal, que edita)
+  let ag = null;
+  if (agente && !/^(construtor|principal|padrao|padrão)$/i.test(String(agente).trim())) {
+    const lista = agentesDe(dir), q = String(agente).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    ag = lista.find(a => a.nome.toLowerCase() === q) || lista.find(a => a.nome.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').startsWith(q.slice(0, 5)));
+    if (!ag) throw new Error(`Não achei o agente "${agente}" nesse projeto nem nos gerais. Disponíveis: ${lista.map(a => a.nome).join(', ') || 'nenhum'}.`);
+  }
+  const soLe = !!(ag && ag.so_le);
+  // quem edita trabalha sozinho na pasta; agentes que só leem podem rodar juntos (com outros que só leem)
+  const ocupados = jobs.filter(j => j.status === 'rodando' && j.pasta.toLowerCase() === dir.toLowerCase());
+  if (ocupados.length && (!soLe || ocupados.some(j => !j.soLe))) throw new Error(ocupados.some(j => !j.soLe) ? 'O Claude (construtor) está editando essa pasta. Espere terminar ou cancele.' : 'Tem agentes revisando essa pasta agora; o construtor começa quando eles terminarem.');
 
   const exe = await findClaude();
   if (!exe) throw new Error(NAO_INSTALADO);
 
-  // antes de deixar o Claude mexer: ponto de recuperação no Git (não altera nenhum arquivo)
+  // antes de deixar o Claude mexer: ponto de recuperação no Git (não altera nenhum arquivo). Agente que só lê não mexe.
   let ponto = null, gitRaiz = null;
-  try { const dev = require('./dev'); gitRaiz = await dev.gitRoot(dir); if (gitRaiz) ponto = (await dev.TOOLS.git_ponto_recuperacao({ pasta: gitRaiz, descricao: 'antes do Claude Code: ' + tarefa.slice(0, 60) })).ponto; } catch (_) {}
+  try { const dev = require('./dev'); gitRaiz = await dev.gitRoot(dir); if (gitRaiz && !soLe) ponto = (await dev.TOOLS.git_ponto_recuperacao({ pasta: gitRaiz, descricao: 'antes do Claude Code: ' + tarefa.slice(0, 60) })).ponto; } catch (_) {}
 
   const projeto = path.basename(dir);
   const c = cfg();
   const modo = c.claudeModo || 'editar_e_testar';
   const sessions = (c.claudeSessions ||= {});
-  const prev = continuar ? sessions[dir.toLowerCase()] : null;
+  const chaveSessao = dir.toLowerCase() + (ag ? '|' + ag.nome.toLowerCase() : '');
+  const prev = continuar ? sessions[chaveSessao] : null;
 
   const ctx = memory.contextFor(projeto, tarefa);
   const prompt = `${tarefa}\n\n` +
     (ctx ? `Memória do usuário (decisões técnicas, problemas anteriores, tecnologias) — use como contexto:\n${ctx}\n\n` : '') +
-    `Instruções: você está na pasta do projeto "${projeto}". Se for um projeto novo, crie os arquivos necessários. ` +
+    (soLe ? `Instruções: você está na pasta do projeto "${projeto}" como o agente "${ag.nome}". NÃO altere arquivos do projeto. ` : `Instruções: você está na pasta do projeto "${projeto}". Se for um projeto novo, crie os arquivos necessários. `) +
     `Teste o que for possível. No final, escreva uma linha começando com "RESUMO:" em português do Brasil, com no máximo 2 frases ` +
     `dizendo o que foi feito e como o usuário testa. Depois, se houver decisões técnicas importantes, escreva linhas começando com "DECISAO:" (no máximo 3).`;
 
   // stream-json: um evento por linha (cada leitura/edição aparece na hora); o último é o resultado, igual ao json
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', modo === 'auto' ? 'auto' : 'acceptEdits'];
-  if (modo === 'editar_e_testar') args.push('--allowedTools', TEST_TOOLS);
+  if (ag) args.push('--agent', ag.nome);
+  if (modo === 'editar_e_testar' || soLe) args.push('--allowedTools', TEST_TOOLS + (ag && ag.web ? ',WebSearch,WebFetch' : ''));
   if (prev) args.push('--resume', prev);
   if (modelo()) args.push('--model', modelo());
 
   const child = spawnClaude(exe, args, { cwd: dir });
 
   let soltosAntes = null; try { if (gitRaiz) soltosAntes = (await require('./dev').TOOLS.git_soltos({ pasta: gitRaiz })).arquivos; } catch (_) {}
-  const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, ponto, gitRaiz, soltosAntes, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev };
+  const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, ponto, gitRaiz, soltosAntes, agente: ag ? ag.nome : 'construtor', soLe, chaveSessao, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev };
   jobs.unshift(job); if (jobs.length > 20) jobs.pop();
   job.child = child;
   let out = '', err = '', resto = '';
@@ -140,7 +205,7 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
     let j = null; try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch (_) { try { j = JSON.parse(out); } catch (_) {} }
     finish(job, j, (code && !j) ? (err.trim().split('\n').slice(-3).join(' ') || `código ${code}`) : null, code);
   });
-  return { iniciado: true, id: job.id, projeto, pasta: dir, modo, ponto_recuperacao: ponto || (gitRaiz ? undefined : 'sem Git: não há como desfazer automaticamente'), aviso: 'O Claude Code está trabalhando em segundo plano. Eu aviso quando terminar.' };
+  return { iniciado: true, id: job.id, projeto, pasta: dir, modo, agente: job.agente, so_le: soLe || undefined, ponto_recuperacao: ponto || (gitRaiz ? undefined : 'sem Git: não há como desfazer automaticamente'), aviso: 'O Claude Code está trabalhando em segundo plano. Eu aviso quando terminar.' };
 }
 
 // eventos do stream-json → o que o Claude está fazendo agora (para o painel ao vivo)
@@ -199,7 +264,7 @@ async function finish(job, j, errMsg, code) {
 async function finish2(job, j, errMsg, code) {
   if (job.cancelado) { job.status = 'cancelado'; return; }
   const text = j && typeof j.result === 'string' ? j.result : '';
-  if (j && j.session_id) { (cfg().claudeSessions ||= {})[job.pasta.toLowerCase()] = j.session_id; tools.saveConfig(); }
+  if (j && j.session_id) { (cfg().claudeSessions ||= {})[job.chaveSessao || job.pasta.toLowerCase()] = j.session_id; tools.saveConfig(); }
   if (j && typeof j.total_cost_usd === 'number') job.custo_usd = +j.total_cost_usd.toFixed(3);
   const failed = !j || j.is_error || errMsg || job.timeout;
   const m = text.match(/RESUMO:\s*([\s\S]+?)(?:\n(?:DECISAO:|$)|$)/i);
@@ -214,7 +279,9 @@ async function finish2(job, j, errMsg, code) {
   job.status = 'concluido';
   // o que mudou (para revisão)
   if (job.gitRaiz) { try { const dev = require('./dev'); job.alteracoes = (await dev.TOOLS.git_diff({ pasta: job.gitRaiz, resumo: true })).resumo.trim().split('\n').slice(-1)[0]; } catch (_) {} }
-  tools.pushEvent('claude', `O Claude terminou no projeto ${job.projeto}. ${job.resumo || 'Tarefa concluída.'}`, { id: job.id, ok: true });
+  // agentes que só leem: quem chamou (o painel dos agentes) mostra o relatório; aviso extra seria repetido. Nem vira memória.
+  if (job.soLe) return;
+  tools.pushEvent('claude', `${job.agente && job.agente !== 'construtor' ? 'O agente ' + job.agente : 'O Claude'} terminou no projeto ${job.projeto}. ${job.resumo || 'Tarefa concluída.'}`, { id: job.id, ok: true, agente: job.agente });
   // memória automática
   try {
     await memory.save({ texto: `Tarefa: ${job.tarefa} → Resultado: ${job.resumo}`.slice(0, 1000), categoria: 'problema_resolvido', projeto: job.projeto });
@@ -223,7 +290,7 @@ async function finish2(job, j, errMsg, code) {
 }
 
 async function claude_status({ id } = {}) {
-  const pub = j => ({ id: j.id, projeto: j.projeto, pasta: j.pasta, status: j.status, tarefa: j.tarefa, inicio: j.inicio, fim: j.fim, resumo: j.resumo, erro: j.erro, custo_estimado_usd: j.custo_usd,
+  const pub = j => ({ id: j.id, projeto: j.projeto, pasta: j.pasta, agente: j.agente, so_le: j.soLe || undefined, status: j.status, tarefa: j.tarefa, inicio: j.inicio, fim: j.fim, resumo: j.resumo, erro: j.erro, custo_estimado_usd: j.custo_usd,
     agora: j.ultimaAcao, passos: (j.passos || []).slice(-10), arquivos_editados: j.arquivos || [], soltos_antes: j.soltosAntes || undefined, ponto: j.ponto, ponto_recuperacao: j.ponto, alteracoes: j.alteracoes,
     ...(id ? { resposta_completa: j.resposta_completa } : {}) });
   if (id) { const j = jobs.find(x => x.id === id); if (!j) throw new Error('Tarefa não encontrada.'); return pub(j); }
@@ -320,5 +387,5 @@ async function claude_login() {
   return { aberto: true, claude: exe, instrucoes: 'Abri um terminal com o Claude Code. Escolha entrar com a conta do Claude (assinatura Pro/Max), autorize no navegador e, quando terminar, pode fechar o terminal e pedir de novo.' };
 }
 
-const TOOLS = { claude_programar, claude_status, claude_conversa, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao, claude_login };
-module.exports = { TOOLS, findClaude, _t: { sessaoId, claudeEnv, erroAmigavel, andamento, jobs } };
+const TOOLS = { claude_agentes, claude_programar, claude_status, claude_conversa, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao, claude_login };
+module.exports = { TOOLS, findClaude, _t: { sessaoId, claudeEnv, erroAmigavel, andamento, jobs, agentesDe, setPastaUsuario: f => { pastaUsuario = f; }, setExe: p => { exePath = p; } } };

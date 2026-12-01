@@ -196,6 +196,7 @@ const FERRAMENTAS = [
   D('tarefa_retomar_agora', 'Retoma agora a tarefa que foi pausada pela cota da IA.'),
   D('foco_iniciar', 'Liga o modo foco/Pomodoro no robô (padrão 25 min de foco e 5 de pausa, 4 ciclos).', { minutos: { type: 'NUMBER' }, pausa: { type: 'NUMBER' }, ciclos: { type: 'NUMBER' }, tarefa: S('no que vai focar (opcional)') }),
   D('foco_parar', 'Desliga o modo foco.'),
+  D('hud_fechar_avisos', 'Fecha todos os avisos que estão na tela (lembretes, zona azul, painéis), quando ele pedir "fecha os avisos" ou disser que um aviso não fecha.'),
   D('desfazer_ultima', 'Desfaz a última ação que dá para voltar atrás (lembrete, tarefa, anotação, lançamento, arquivo movido…). Diga o que foi desfeito.'),
   D('melhorias_ver', 'Mostra o relatório de melhorias de hoje (sugestões de correções e automações que você mesma fez).'),
   D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir.'),

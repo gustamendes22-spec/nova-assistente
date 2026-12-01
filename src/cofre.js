@@ -6,8 +6,9 @@ const tools = require('./tools');
 
 let safe = null; try { const e = require('electron'); safe = e && e.safeStorage; } catch (_) {}
 const cfg = () => tools.getConfig();
-const MARCA = { gemini: 'cofre-gemini', groq: 'gsk_cofre' };
-const FORMATO = { gemini: /^AIza[0-9A-Za-z_-]{20,}$/, groq: /^gsk_[A-Za-z0-9]{20,}$/ };
+const MARCA = { gemini: 'cofre-gemini', groq: 'gsk_cofre', openrouter: 'sk-or-cofre' };
+const FORMATO = { gemini: /^AIza[0-9A-Za-z_-]{20,}$/, groq: /^gsk_[A-Za-z0-9]{20,}$/, openrouter: /^sk-or-(v1-)?[A-Za-z0-9]{20,}$/ };
+const NOME = { gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter' };
 
 function cifra(t) {
   try { if (safe && safe.isEncryptionAvailable()) return 'dpapi:' + safe.encryptString(t).toString('base64'); } catch (_) {}
@@ -23,18 +24,18 @@ function decifra(v) {
 }
 function chave(nome) { return decifra((cfg().cofre || {})[nome]); }
 
-async function cofre_guardar({ gemini, groq } = {}) {
+async function cofre_guardar({ gemini, groq, openrouter } = {}) {
   const c = (cfg().cofre ||= {}), feito = [];
-  for (const [nome, v] of [['gemini', gemini], ['groq', groq]]) {
+  for (const [nome, v] of [['gemini', gemini], ['groq', groq], ['openrouter', openrouter]]) {
     if (v == null || v === '' || v === MARCA[nome]) continue;
     const t = String(v).trim();
-    if (!FORMATO[nome].test(t)) throw new Error(`A chave do ${nome === 'gemini' ? 'Gemini' : 'Groq'} não parece válida.`);
+    if (!FORMATO[nome].test(t)) throw new Error(`A chave do ${NOME[nome]} não parece válida.`);
     c[nome] = cifra(t); feito.push(nome);
   }
   if (feito.length) tools.saveConfig();
   return { guardadas: feito, criptografia: !!(safe && safe.isEncryptionAvailable()), marcadores: MARCA };
 }
-async function cofre_status() { const c = cfg().cofre || {}; return { gemini: !!c.gemini, groq: !!c.groq, criptografia_windows: !!(safe && safe.isEncryptionAvailable()) }; }
+async function cofre_status() { const c = cfg().cofre || {}; return { gemini: !!c.gemini, groq: !!c.groq, openrouter: !!c.openrouter, criptografia_windows: !!(safe && safe.isEncryptionAvailable()) }; }
 async function cofre_apagar({ nome } = {}) { const c = cfg().cofre || {}; if (nome in MARCA) { delete c[nome]; tools.saveConfig(); } return { apagada: nome }; }
 
 // chamadas ao Gemini vindas da tela: só para o Google, troca o marcador pela chave real

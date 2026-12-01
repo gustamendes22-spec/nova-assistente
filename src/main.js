@@ -79,25 +79,56 @@ function createHud() {
     if (hudVazio && !hudCapt && Date.now() - ultConf < 250) return;   // sem painel na tela: confere no máximo 4x/s (mesmo com o mouse andando)
     ult = k; hudMain = true; ultConf = Date.now();
     if (ocupado) {   // HUD travado: nunca deixa a tela inteira presa capturando o mouse
-      if (Date.now() - ocupado > 1500) { ocupado = 0; if (hudCapt) { hudCapt = false; hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
+      if (Date.now() - ocupado > 1500) { ocupado = 0; hudDiag.erros.push('HUD sem resposta ' + new Date().toISOString()); hudDiag.erros = hudDiag.erros.slice(-5); if (hudCapt) hudAplicar(false, 'travado'); }
       return;
     }
     ocupado = Date.now();
     hudWin.webContents.executeJavaScript(`window.__cursor ? window.__cursor(${k}) : null`, false).then(r => {
       ocupado = 0;
       if (typeof r !== 'number' || !hudWin || hudWin.isDestroyed()) return;
-      hudVazio = r === -1; const on = r === 1;
+      hudVazio = r === -1; const on = r === 1; hudDiag.ultimaResposta = { r, k, t: Date.now() };
       // só volta a deixar o clique passar depois de ~150ms fora do painel (não troca no meio de um clique)
       if (on) foraDesde = 0; else if (hudCapt) { if (!foraDesde) foraDesde = Date.now(); if (Date.now() - foraDesde < 150) return; }
       // reaplica o estado de vez em quando mesmo sem mudança: se o Windows "esquecer" (janela escondida/mostrada, troca de
       // tela cheia), o clique voltava a atravessar o aviso sem a NOVA perceber e nenhum botão respondia
       if (on === hudCapt && Date.now() - hudAplicado < 1000) return;
-      hudCapt = on; hudAplicado = Date.now(); hudWin.setIgnoreMouseEvents(!on, on ? undefined : { forward: true });
+      hudAplicar(on, 'mouse');
     }).catch(() => { ocupado = 0; });
   }, 35);
 }
-function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) { hudWin.showInactive(); hudCapt = false; hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
-function hudMouse(capturar, forcar) { if (hudWin && !hudWin.isDestroyed() && (!hudMain || forcar)) { if (forcar) hudAplicado = Date.now(); hudCapt = !!capturar; if (capturar) hudWin.setIgnoreMouseEvents(false); else hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
+// segura (ou solta) o clique no HUD. No Windows, uma janela "não focável" podia mostrar o botão aceso com o mouse em
+// cima e mesmo assim deixar o clique atravessar: enquanto o mouse está sobre um aviso ela fica focável; ao sair,
+// volta a não ser e, se tinha ganhado o foco com o clique, o programa que estava na frente volta a ter o foco.
+const hudDiag = { trocas: 0, ultimaTroca: null, ultimaResposta: null, erros: [] };
+function hudAplicar(on, origem) {
+  if (!hudWin || hudWin.isDestroyed()) return;
+  hudCapt = on; hudAplicado = Date.now();
+  try {
+    if (on) { if (IS_WIN_HUD) hudWin.setFocusable(true); hudWin.setIgnoreMouseEvents(false); }
+    else {
+      hudWin.setIgnoreMouseEvents(true, { forward: true });
+      if (IS_WIN_HUD) { const tinhaFoco = hudWin.isFocused(); hudWin.setFocusable(false); if (tinhaFoco && /^\d+$/.test(String(fgHwnd || ''))) winctlOut('focushwnd', { NOVA_HW: String(fgHwnd) }); }
+    }
+  } catch (e) { hudDiag.erros.push(String(e.message).slice(0, 120)); hudDiag.erros = hudDiag.erros.slice(-5); }
+  hudDiag.trocas++; hudDiag.ultimaTroca = { on, origem, t: new Date().toISOString() };
+}
+const IS_WIN_HUD = process.platform === 'win32';
+async function hudDiagnostico() {
+  const { screen } = require('electron');
+  const p = screen.getCursorScreenPoint(), d = screen.getDisplayNearestPoint(p);
+  let pagina = null;
+  try { pagina = await Promise.race([hudWin.webContents.executeJavaScript('window.__hudEstado ? window.__hudEstado() : null', false), new Promise(r => setTimeout(() => r('sem resposta em 2s'), 2000))]); } catch (e) { pagina = 'erro: ' + e.message; }
+  return { visivel: !!(hudWin && !hudWin.isDestroyed() && hudWin.isVisible()), capturando: hudCapt, focavel: hudWin && !hudWin.isDestroyed() ? hudWin.isFocusable() : null, focada: hudWin && !hudWin.isDestroyed() ? hudWin.isFocused() : null,
+    tela_cheia_escondida: fsHidden, janela: hudWin && !hudWin.isDestroyed() ? hudWin.getBounds() : null, mouse: p, monitor: { bounds: d.bounds, area: d.workArea, escala: d.scaleFactor }, ...hudDiag, pagina };
+}
+async function hudFecharAvisos() {
+  if (!hudWin || hudWin.isDestroyed()) return { fechados: 0 };
+  const n = await hudWin.webContents.executeJavaScript('window.__hudFecharTudo ? window.__hudFecharTudo() : 0', false).catch(() => 0);
+  hudAplicar(false, 'fechar avisos');
+  return { fechados: n };
+}
+function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) { hudWin.showInactive(); hudAplicar(false, 'mostrar'); } }
+function hudMouse(capturar, forcar) { if (hudWin && !hudWin.isDestroyed() && (!hudMain || forcar)) hudAplicar(!!capturar, forcar ? 'pagina' : 'pagina-sem-main'); }
 function notchSize(estado) {
   if (estado === true) estado = 'big'; else if (estado === false) estado = 'small';
   notchEstado = estado;
@@ -172,7 +203,7 @@ while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$f
     if (notchWin && !notchWin.isDestroyed() && !notchHidden) { const esconder = fs2 || nv; if (esconder && notchWin.isVisible()) notchWin.hide(); else if (!esconder && !notchWin.isVisible()) notchWin.showInactive(); }
     if (fs2 !== fsHidden) {
       fsHidden = fs2;
-      if (hudWin && !hudWin.isDestroyed()) { if (fsHidden) hudWin.hide(); else hudWin.showInactive(); hudCapt = false; hudWin.setIgnoreMouseEvents(true, { forward: true }); }
+      if (hudWin && !hudWin.isDestroyed()) { if (fsHidden) hudWin.hide(); else hudWin.showInactive(); hudAplicar(false, 'tela cheia'); }
     }
   });
   child.on('error', () => {});
@@ -393,6 +424,7 @@ function buildMenu() {
     { label: 'Entalhe de volta ao centro', click: () => notchMove(0, true, true) },
     { label: 'Iniciar junto com o Windows', type: 'checkbox', checked: login.openAtLogin,
       click: item => { app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }); } },
+    { label: 'Fechar os avisos da tela', click: () => hudFecharAvisos() },
     { label: 'Verificar atualizações', enabled: app.isPackaged, click: () => checkUpdates(true) },
     { label: 'Ver registro de atividades', click: () => shell.openPath(logFile()) },
     { type: 'separator' },
@@ -457,7 +489,7 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+N', openUI);
   globalShortcut.register('Control+Alt+Space', () => extras.TOOLS.ui_comando({ cmd: 'ouvir' }));
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
-  extras.setHooks({ foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, isFullscreen: () => fsHidden, roboOuvir });
+  extras.setHooks({ foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');
   activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));

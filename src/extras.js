@@ -336,6 +336,8 @@ async function hud_popup(p) {
   return { id: it.id, destino };
 }
 async function ui_hud({ destino } = {}) { return { itens: (destino === 'nova' ? novaQ : hudQ).splice(0), tema: ui.tema || 'ouro' }; }
+async function hud_diagnostico() { if (!hooks.hudDiagnostico) throw new Error('Só no app.'); return hooks.hudDiagnostico(); }
+async function hud_fechar_avisos() { if (!hooks.hudFecharAvisos) throw new Error('Só no app.'); return hooks.hudFecharAvisos(); }
 async function ui_hud_mouse({ capturar, forcar }) { hooks.hudMouse && hooks.hudMouse(!!capturar, !!forcar); return { ok: true }; }
 
 const decEnt = s => String(s || '').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -435,7 +437,7 @@ async function salvar_imagens({ imagens, pasta, assunto }) {
 let shellOpen = null;
 try { const { shell } = require('electron'); if (shell && shell.showItemInFolder) shellOpen = f => shell.showItemInFolder(f); } catch (_) {}
 
-const TOOLS = { em_andamento, diag_voz_salvar, noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mover, entalhe_mostrar, musica_atual,
+const TOOLS = { hud_diagnostico, hud_fechar_avisos, em_andamento, diag_voz_salvar, noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mover, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
 module.exports = { enfileirar, TOOLS, setHooks, brainAlive, _t: { parseBingImages, parseDDG, parseBing, pageText } };

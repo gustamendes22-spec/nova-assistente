@@ -840,6 +840,18 @@ document.addEventListener('click', e => {
   if (!e.isTrusted || Date.now() - apertouEm > 900) return;
   if (e.target.closest && e.target.closest(ACAO)) { e.stopPropagation(); e.preventDefault(); }   // o clique que vem depois não repete a ação
 }, true);
+// diagnóstico (a NOVA pergunta quando um aviso não fecha) e "fechar todos os avisos" (bandeja / voz), que não depende do clique
+let ultPointer = null;
+document.addEventListener('pointerdown', e => { ultPointer = { x: e.clientX, y: e.clientY, alvo: (e.target && (e.target.dataset && e.target.dataset.a || e.target.className || e.target.tagName)) + '', t: new Date().toISOString() }; }, true);
+window.__hudEstado = () => ({ capt, viaMain, mouse_pagina: pagMouse, mouse_main: ultMain, ultimo_clique: ultPointer, tamanho: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
+  avisos: [...document.querySelectorAll(PAINEIS)].filter(p => !p.classList.contains('sai')).map(p => { const r = p.getBoundingClientRect(); return { classe: p.className.slice(0, 40), x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; }).slice(0, 8) });
+window.__hudFecharTudo = () => {
+  let n = 0;
+  for (const el of document.querySelectorAll('.lembrete:not(.sai)')) { const ok = el.querySelector('[data-a=ok]'); if (ok) ok.click(); else { el.classList.add('sai'); setTimeout(() => el.remove(), 240); } n++; }
+  for (const el of document.querySelectorAll(PAINEIS)) { if (el.classList.contains('sai') || el.classList.contains('lembrete')) continue; const x = el.querySelector('.x, [data-a=fechar], [data-ac=fechar]'); if (x) { x.click(); n++; } }
+  capt = false; recheca();
+  return n;
+};
 window.__hudTest = handle;
 </script>
 </body>

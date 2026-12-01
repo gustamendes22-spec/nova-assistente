@@ -59,6 +59,12 @@ async function lerResposta(url, corpoPedido, r) {
       let modelo = j.model || pedido.model;
       if (!modelo && corpoPedido && typeof corpoPedido.get === 'function') { try { modelo = corpoPedido.get('model'); } catch (_) {} }
       anotar({ provedor: 'groq', modelo: modelo || (audio ? 'whisper' : '?'), entrada: u.prompt_tokens, saida: u.completion_tokens, audio_seg: audio ? (+j.duration || 0) : 0, status: r.status });
+    } else if (host === 'openrouter.ai') {
+      if (!/\/chat\/completions$/.test(new URL(url).pathname)) return;
+      let pedido = {}; try { pedido = typeof corpoPedido === 'string' ? JSON.parse(corpoPedido) : {}; } catch (_) {}
+      let j = {}; try { j = await r.clone().json(); } catch (_) {}
+      const u = j.usage || {};
+      anotar({ provedor: 'openrouter', modelo: j.model || pedido.model || '?', entrada: u.prompt_tokens, saida: u.completion_tokens, status: r.status });
     } else if (host === 'generativelanguage.googleapis.com') {
       if (!/:(generateContent|streamGenerateContent|embedContent|batchEmbedContents)/.test(url)) return;
       let j = {}; try { j = await r.clone().json(); } catch (_) {}
@@ -75,7 +81,7 @@ function instalar() {
   globalThis.fetch = async function (input, init = {}) {
     const url = typeof input === 'string' ? input : (input && (input.href || input.url)) || '';
     const r = await orig.call(this, input, init);
-    if (/^https:\/\/(api\.groq\.com|generativelanguage\.googleapis\.com)\//.test(url)) lerResposta(url, init && init.body, r);
+    if (/^https:\/\/(api\.groq\.com|generativelanguage\.googleapis\.com|openrouter\.ai)\//.test(url)) lerResposta(url, init && init.body, r);
     return r;
   };
 }

@@ -1046,3 +1046,83 @@ test('desfazer mais completo: rotina/hábito/vigia criados e apagados, memória 
   assert.ok(v.desfeito); assert.deepStrictEqual(pedidos, ['C:\\x\\a.txt']);
   delete c.habitos; delete c.rotinas; delete c.robo;
 });
+
+test('agentes do Claude Code: lista (projeto vale mais que o geral), --agent, quem só lê roda junto e sem ponto de recuperação', async () => {
+  const cl = require('../src/claude');
+  const base = path.join(TMP, 'agentes'), geral = path.join(base, 'usuario-agents'), proj = path.join(base, 'proj');
+  const bin = path.join(base, 'bin'), log = path.join(base, 'args.log');
+  fs.mkdirSync(geral, { recursive: true }); fs.mkdirSync(path.join(proj, '.claude', 'agents'), { recursive: true }); fs.mkdirSync(bin, { recursive: true });
+  const ag = (nome, tools, desc) => `---\nname: ${nome}\ndescription: ${desc}\n${tools ? 'tools: ' + tools + '\n' : ''}---\n\ncorpo`;
+  fs.writeFileSync(path.join(geral, 'revisor.md'), ag('revisor', 'Read, Grep', 'geral'));
+  fs.writeFileSync(path.join(geral, 'ideias.md'), ag('ideias', 'Read, WebSearch', 'ideias gerais'));
+  fs.writeFileSync(path.join(proj, '.claude', 'agents', 'revisor.md'), ag('revisor', 'Read, Grep, Glob, Bash', 'do projeto'));
+  fs.writeFileSync(path.join(proj, '.claude', 'agents', 'testador.md'), ag('testador', 'Read, Bash', 'testa'));
+  fs.writeFileSync(path.join(proj, '.claude', 'agents', 'mexedor.md'), ag('mexedor', 'Read, Edit', 'edita'));
+  fs.writeFileSync(path.join(proj, '.claude', 'agents', 'sem-cabecalho.md'), 'nada aqui');
+  cl._t.setPastaUsuario(() => geral);
+  const lista = cl._t.agentesDe(proj);
+  assert.deepStrictEqual(lista.map(a => a.nome), ['ideias', 'mexedor', 'revisor', 'testador']);
+  assert.strictEqual(lista.find(a => a.nome === 'revisor').descricao, 'do projeto');
+  assert.ok(lista.find(a => a.nome === 'ideias').web);
+  assert.ok(!lista.find(a => a.nome === 'mexedor').so_le);
+  // "claude" de mentira: anota os argumentos e demora um pouco
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/usr/bin/env node\nrequire('fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');\nprocess.stdin.resume(); process.stdin.on('end', () => setTimeout(() => { console.log(JSON.stringify({ type: 'result', result: 'Achei 1 problema\\nRESUMO: revisado.', session_id: 's1' })); }, 400));\n`, { mode: 0o755 });
+  const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0; cl._t.setExe(null);
+  const cfgAntes = tools.getConfig().allowedRoots; tools.getConfig().allowedRoots = [...(cfgAntes || []), base];
+  try {
+    const r1 = await cl.TOOLS.claude_programar({ pasta: proj, tarefa: 'revise', agente: 'revisor' });
+    const r2 = await cl.TOOLS.claude_programar({ pasta: proj, tarefa: 'teste', agente: 'Testador' });   // junto: os dois só leem
+    assert.ok(r1.so_le && r2.so_le && !r1.ponto_recuperacao);
+    await assert.rejects(() => cl.TOOLS.claude_programar({ pasta: proj, tarefa: 'muda', agente: 'mexedor' }), /revisando essa pasta/);
+    await assert.rejects(() => cl.TOOLS.claude_programar({ pasta: proj, tarefa: 'x', agente: 'inventado' }), /Não achei o agente/);
+    await new Promise(res => setTimeout(res, 1500));
+    const s1 = await cl.TOOLS.claude_status({ id: r1.id });
+    assert.strictEqual(s1.status, 'concluido'); assert.strictEqual(s1.agente, 'revisor'); assert.match(s1.resposta_completa, /Achei 1 problema/);
+    const args = fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.ok(args.some(a => a.includes('--agent') && a[a.indexOf('--agent') + 1] === 'revisor'));
+    assert.ok(args.some(a => a[a.indexOf('--agent') + 1] === 'testador'));
+    // sessão de cada agente separada da do construtor
+    assert.ok(Object.keys(tools.getConfig().claudeSessions || {}).some(k => k.endsWith('|revisor')));
+    const d = await cl.TOOLS.claude_agentes({ pasta: proj });
+    assert.strictEqual(d.construtor.nome, 'construtor'); assert.strictEqual(d.agentes.length, 4);
+  } finally { process.env.PATH = PATH0; tools.getConfig().allowedRoots = cfgAntes; cl._t.setExe(null); }
+});
+
+test('planejamento com o Nemotron: plano limpo, falhas viram motivo em português, dado pessoal não sai e a chave fica no cofre', async () => {
+  const pl = require('../src/planejador');
+  const cofre = require('../src/cofre');
+  pl._t.setArquivo(path.join(TMP, 'planos.json'));
+  const c = tools.getConfig(); const cofreAntes = c.cofre ? { ...c.cofre } : undefined;
+  try {
+    delete (c.cofre || {}).openrouter;
+    const sem = await pl.TOOLS.planejar_nemotron({ pedido: 'organizar downloads' });
+    assert.ok(!sem.ok && sem.sem_chave);
+    await assert.rejects(() => cofre.TOOLS.cofre_guardar({ openrouter: 'chave-errada' }), /OpenRouter não parece válida/);
+    await cofre.TOOLS.cofre_guardar({ openrouter: 'sk-or-v1-' + 'a'.repeat(64) });
+    assert.ok((await cofre.TOOLS.cofre_status()).openrouter);
+    let enviado = null;
+    pl._t.setChamar(async (corpo, k) => { enviado = { corpo, k }; return { status: 200, j: { choices: [{ message: { content: 'pensei...\n{"objetivo":"Organizar Downloads","etapas":[{"texto":"Listar a pasta","ferramenta":"listar_pasta"},{"texto":"Inventada","ferramenta":"ferramenta_que_nao_existe"},"Mover por tipo"],"duvidas":["Apagar instaladores?"],"riscos":["mover arquivo em uso"],"pronto_quando":"pasta organizada"}' } }] } }; });
+    const r = await pl.TOOLS.planejar_nemotron({ pedido: 'organiza minha pasta downloads', ferramentas: ['listar_pasta', 'mover'], rascunho: ['a', 'b'] });
+    assert.ok(r.ok); assert.strictEqual(r.via, 'Nemotron 3 Ultra');
+    assert.deepStrictEqual(r.etapas.map(e => e.ferramenta), ['listar_pasta', '', '']);   // ferramenta inventada não passa
+    assert.deepStrictEqual(r.duvidas, ['Apagar instaladores?']);
+    assert.strictEqual(enviado.corpo.model, 'nvidia/nemotron-3-ultra-550b-a55b:free');   // sempre o gratuito
+    assert.ok(enviado.k.startsWith('sk-or-v1-'));
+    const st = await pl.TOOLS.planejamento_status();
+    assert.strictEqual(st.usos_hoje, 1); assert.strictEqual(st.planos[0].objetivo, 'Organizar Downloads'); assert.ok(!st.ultimo_erro);
+    // dado pessoal não é enviado
+    enviado = null;
+    const s = await pl.TOOLS.planejar_nemotron({ pedido: 'paga o boleto no banco com meu cartão' });
+    assert.ok(!s.ok && s.sensivel && enviado === null);
+    assert.ok(!(await pl.TOOLS.planejar_nemotron({ pedido: 'arruma o banco de dados da oficina' })).sensivel);
+    // falhas: motivo em português
+    const casos = [[429, { error: { message: 'Rate limit exceeded: free-models-per-day' } }, /cota grátis do dia/], [429, { error: { message: 'Provider returned error' } }, /no limite agora/],
+      [401, { error: { message: 'No auth credentials found' } }, /chave do OpenRouter não foi aceita/], [404, { error: { message: 'No endpoints found matching your data policy' } }, /privacidade/], [503, {}, /fora do ar/]];
+    for (const [status, j, re] of casos) { pl._t.setChamar(async () => ({ status, j })); const f = await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' }); assert.ok(!f.ok); assert.match(f.motivo, re); }
+    pl._t.setChamar(async () => { const e = new Error('t'); e.name = 'TimeoutError'; throw e; });
+    assert.match((await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' })).motivo, /demorou demais/);
+    assert.ok((await pl.TOOLS.planejamento_status()).ultimo_erro);
+    pl._t.setChamar(async () => ({ status: 200, j: { choices: [{ message: { content: 'não sei' } }] } }));
+    assert.match((await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' })).motivo, /sem um plano/);
+  } finally { if (cofreAntes) c.cofre = cofreAntes; else if (c.cofre) delete c.cofre.openrouter; }
+});
