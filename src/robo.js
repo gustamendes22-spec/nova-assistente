@@ -190,6 +190,7 @@ const FERRAMENTAS = [
   D('tarefa_pausar', 'Pausa a tarefa autônoma.'),
   D('tarefa_continuar', 'Continua a tarefa autônoma de onde parou (com a resposta dele, se ela perguntou algo).', { resposta: S('resposta à pergunta, se houver') }),
   D('tarefa_cancelar', 'Cancela a tarefa autônoma.'),
+  D('claude_janela', 'Abre ou fecha o site do Claude (claude.ai) numa janela no meio da tela; com texto, abre uma conversa nova com ele escrito.', { acao: S('abrir | fechar'), texto: S('pergunta (opcional)') }),
   D('objetivos_listar', 'Objetivos de vários dias em andamento (marcos feitos e o próximo).'),
   D('objetivo_marco', 'Marca o marco de um objetivo como feito (sem dizer o marco, o próximo).', { nome: S('objetivo'), marco: S('número ou texto (opcional)') }),
   D('tarefa_retomar_agora', 'Retoma agora a tarefa que foi pausada pela cota da IA.'),

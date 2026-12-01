@@ -60,5 +60,22 @@
     { name: 'objetivo_arquivar', description: 'Arquiva um objetivo (concluído ou desistiu).', parameters: { type: 'OBJECT', properties: { nome: S('objetivo') }, required: ['nome'] } },
     { name: 'receitas_ver', description: 'Mostra como ela já fez tarefas parecidas antes (o que funcionou e o que evitar).', parameters: { type: 'OBJECT', properties: { texto: S('assunto (opcional)') } } },
     { name: 'tarefa_retomar_agora', description: 'Retoma agora a tarefa que foi pausada pela cota da IA (sem esperar o horário).', parameters: { type: 'OBJECT', properties: {} } });
+  /* ---------- janela do Claude (claude.ai com o visual da NOVA) ---------- */
+  TOOL_DECLS.push({ name: 'claude_janela', description: 'Abre (ou fecha) o site do Claude (claude.ai, com a conta dele) numa janela da NOVA no meio da tela. Com texto: abre uma conversa nova com o texto já escrito para ELE conferir e enviar. Não é o Claude Code (para programar use claude_programar).',
+    parameters: { type: 'OBJECT', properties: { acao: { type: 'STRING', description: 'abrir (padrão) | fechar' }, texto: S('pergunta para já deixar escrita (opcional)') } } });
+  ACTION_LABEL.claude_janela = 'Abrindo o Claude';
+  // atalhos diretos (sem depender da IA): "abre o Claude", "fecha o Claude", "pergunta pro Claude: …"
+  const _pi = processInput;
+  processInput = async function (raw, ...rest) {
+    const t = String(raw || '').trim();
+    if (!window.NovaLocked && !/\bclaude\s+code\b/i.test(t)) {
+      const fala = m => { try { (window.announce || reply)(m); } catch (_) { addMsg(m, 'bot'); } };
+      const perg = t.match(/^(?:nova[,\s]+)?(?:pergunt[ae]|manda|mande|envia|envie)(?:\s+isso)?\s+(?:pro|pra o|para o|ao)\s+claude\s*[:,]?\s+(.{3,})$/i);
+      if (perg) { addMsg(t, 'user'); try { await sysCall('claude_janela', { texto: perg[1] }); return fala('Abri o Claude com a sua pergunta escrita. É só conferir e enviar; se não aparecer, cole com Ctrl+V.'); } catch (e) { return fala('Não consegui abrir o Claude: ' + e.message); } }
+      if (/^(?:nova[,\s]+)?(?:abre|abrir|abra|mostra|mostrar|chama|chamar|quero usar|usar)\s+(?:o\s+)?claude(?:\s+ai|\.ai)?\s*[.!]*$/i.test(t)) { addMsg(t, 'user'); try { await sysCall('claude_janela', {}); return fala('Pronto, o Claude está aberto no meio da tela. Dá para arrastar e redimensionar.'); } catch (e) { return fala('Não consegui abrir o Claude: ' + e.message); } }
+      if (/^(?:nova[,\s]+)?(?:fecha|fechar|feche|esconde|esconder)\s+(?:o\s+)?claude\s*[.!]*$/i.test(t)) { addMsg(t, 'user'); try { await sysCall('claude_janela', { acao: 'fechar' }); return fala('Fechei o Claude. A conversa continua lá para a próxima vez.'); } catch (e) { return fala('Não consegui: ' + e.message); } }
+    }
+    return _pi.call(this, raw, ...rest);
+  };
   Object.assign(ACTION_LABEL, { objetivo_criar: 'Criando o objetivo', objetivo_ver: 'Vendo o objetivo', objetivos_listar: 'Vendo os objetivos', objetivo_marco: 'Atualizando o objetivo', objetivo_editar: 'Atualizando o objetivo', objetivo_arquivar: 'Arquivando o objetivo', receitas_ver: 'Lembrando como fiz antes', tarefa_retomar_agora: 'Retomando a tarefa' });
 })();

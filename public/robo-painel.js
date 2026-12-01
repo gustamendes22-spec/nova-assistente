@@ -289,6 +289,7 @@
     } catch (e) { aviso = { texto: '⚠ ' + e.message, botoes: [{ r: 'Ok', f: () => {} }] }; }
     desenharExtras();
   }
+  $('bClaude').onclick = () => sys('claude_janela', { acao: 'alternar' }).catch(e => { window.__roboResposta = '⚠ ' + e.message; });
   $('bFoco').onclick = () => { if ((R.extras || {}).foco) return; sys('foco_iniciar', { minutos: 25, pausa: 5, ciclos: 4 }).catch(e => { window.__roboResposta = '⚠ ' + e.message; }).finally(roboEstado); };
   $('fcPausar').onclick = () => sys('foco_pausar', {}).finally(roboEstado);
   $('fcPular').onclick = () => sys('foco_pular', {}).finally(roboEstado);

@@ -500,6 +500,7 @@ app.whenReady().then(async () => {
   contexto.setHooks({ notify, telegram: t => telegram.send(t), mudou: cutucarRobo, retomar: id => extras.enfileirar('tarefa_retomar', { id }),
     idle: () => { try { return require('electron').powerMonitor.getSystemIdleTime(); } catch (_) { return 999; } } });
   contexto.start();
+  require('./claudejanela').iniciar(ICON);   // janela do Claude (claude.ai com o visual da NOVA)
   globalShortcut.register('Control+Alt+P', () => { if (autonomia.pausarAtalho()) notify('NOVA', 'Tarefa pausada.'); });   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
   app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); require('./robo-extras').stop(); require('./contexto').stop(); } catch (_) {} });
   createNotch(); createHud();
