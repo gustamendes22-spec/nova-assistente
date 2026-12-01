@@ -49,8 +49,8 @@ function inverso(nome, a = {}, r = {}, ctx) {
     case 'robo_agua': return { d: `${+a.mais || 1} copo(s) de água`, tool: 'robo_agua', args: { mais: -(+a.mais || 1) } };
     case 'robo_atalho_salvar': return ctx && { d: `atalho "${curto(a.nome, 30)}"`, interno: 'repor_atalho', args: { nome: a.nome, antes: ctx.antes } };
     case 'robo_atalho_apagar': return null;
-    case 'zona_azul_estacionei': return { d: 'vigia da zona azul ligada', tool: 'zona_azul_sai', args: {} };
-    case 'zona_azul_sai': return { d: 'vigia da zona azul desligada', tool: 'zona_azul_estacionei', args: {} };
+    case 'zona_azul_estacionei': return r.ligado && { d: `vigia da zona azul ligada (${r.carro || r.placa})`, tool: 'zona_azul_sai', args: { placa: r.placa } };
+    case 'zona_azul_sai': return r.estava_ligado && (r.desligados || []).length <= 1 && { d: 'vigia da zona azul desligada', tool: 'zona_azul_estacionei', args: { placa: r.placa } };
     case 'memoria_apagar': return ctx && ctx.length && { d: `memória apagada ("${curto(ctx[0].texto)}")`, interno: 'repor_memorias', args: { itens: ctx } };
     case 'memoria_editar': return ctx && ctx.length && { d: `edição da memória "${curto(ctx[0].texto)}"`, interno: 'repor_memorias', args: { itens: ctx } };
     case 'memoria_aplicar_sugestao': return ctx && ctx.length && r.resumo && { d: `organização da memória (${r.resumo})`, interno: 'repor_memorias', args: { itens: ctx } };

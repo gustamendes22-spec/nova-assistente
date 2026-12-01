@@ -115,24 +115,52 @@
   $('bMudo').onclick = () => vol('mudo'); $('bMic').onclick = () => vol('mic_mudo');
 
   /* ---------- zona azul ---------- */
+  let zAdd = false, zDel = '';
   function desenharZona() {
-    const z = R.zona, placa = R.placa || (z && z.placa) || '';
-    const k = JSON.stringify([z, placa]); if ($('cZona').dataset.k === k) return; $('cZona').dataset.k = k;
+    const z = R.zona, placa = R.placa || (z && z.placa) || '', cs = R.zonaCarros || [];
+    const k = JSON.stringify([z, placa, cs, zAdd, zDel]); if ($('cZona').dataset.k === k) return; $('cZona').dataset.k = k;
+    const feito = r => { window.__roboResposta = r && (r.erro || r.mensagem || r.resposta) || (r && r.precisa_login ? 'Abri o portal do eFácil: faça o login lá e clique de novo.' : 'Zona azul atualizada.'); $('cZona').dataset.k = ''; roboEstado(); };
+    const erro = e => { window.__roboResposta = '⚠ ' + e.message; };
+    const tiqArgs = v => { const hm = v.match(/^(\d{1,2})[:h](\d{2})?$/), mn = v.match(/^(\d{1,3})\s*(min|m)?$/i); return hm ? { ate: `${hm[1].padStart(2, '0')}:${hm[2] || '00'}` } : mn ? { minutos: +mn[1] } : { ate: v }; };
+    const formAdd = '<div class="linha"><input id="zNovaPl" class="campo" placeholder="Placa" maxlength="8" style="flex:.8"><input id="zNovoAp" class="campo" placeholder="Apelido (ex.: carro da esposa)" maxlength="30"><button id="zAddOk" style="flex:none">OK</button><button id="zAddX" style="flex:none">✕</button></div>';
+    const ligarAdd = () => {
+      if (!$('zAddOk')) return;
+      $('zAddX').onclick = () => { zAdd = false; $('cZona').dataset.k = ''; desenharZona(); };
+      const ok = () => { const pl = $('zNovaPl').value.trim(); if (!pl) return $('zNovaPl').focus(); sys('zona_azul_carros', { adicionar: pl, apelido: $('zNovoAp').value.trim() }).then(r => { zAdd = false; feito({ resposta: 'Carro cadastrado: ' + pl.toUpperCase() + '.' }); }).catch(erro); };
+      $('zAddOk').onclick = ok; $('zNovoAp').addEventListener('keydown', e => { if (e.key === 'Enter') ok(); }); setTimeout(() => $('zNovaPl').focus(), 50);
+    };
+    // VÁRIOS CARROS: uma linha por carro, cada um com o seu "Estacionei"/"Saí" e o tíquete escolhendo o carro
+    if (cs.length > 1) {
+      const nome = c => c.apelido ? `<b>${esc(c.apelido)}</b> <span style="opacity:.55;font-size:11px">${esc(c.placa)}</span>` : `<b>${esc(c.placa)}</b>`;
+      $('zonaSt').innerHTML = cs.map(c => `<div class="zcar"><span class="zn">${c.ativo ? '<span style="color:#5fe38a">●</span>' : '<span style="opacity:.35">●</span>'} ${nome(c)}<small>${c.ativo ? `vigiando${c.ate ? ' até ' + esc(c.ate) : ''}${c.ultima ? ' · ✓' + esc(c.ultima) : ''}` : 'desligada'}${c.tiquete ? ' · tíq. ' + esc(c.tiquete) : ''}${c.ativo && c.erro ? ' · ⚠ ' + esc(c.erro) : ''}</small></span>` +
+        `<button data-p="${esc(c.placa)}" class="${c.ativo ? 'zsai' : 'zvig main'}">${c.ativo ? 'Saí' : 'Estacionei'}</button><button data-del="${esc(c.placa)}" class="zdel" title="Tirar este carro">${zDel === c.placa ? 'Tirar?' : '✕'}</button></div>`).join('');
+      $('zonaAcoes').innerHTML = (zAdd ? formAdd : '') +
+        `<div class="linha"><select id="zTiqCar" class="campo" style="flex:1.1" title="Tíquete de qual carro">${cs.map(c => `<option value="${esc(c.placa)}" ${c.ativo && !cs.some(x => x !== c && x.ativo) ? 'selected' : ''}>${esc(c.apelido || c.placa)}</option>`).join('')}</select><input id="zTiq" class="campo" placeholder="Tíquete 60 min / 15:30" title="Tíquete: 60 min ou 15:30" maxlength="12"><button id="zTiqOk" style="flex:none">OK</button></div>`;
+      if (!zAdd && cs.length < 4) $('zonaSt').insertAdjacentHTML('beforeend', '<div style="text-align:right;margin-top:2px"><span id="zMais" style="cursor:pointer;font-size:11px;opacity:.6" title="Cadastrar outro carro">+ outro carro</span></div>');
+      $('zonaSt').querySelectorAll('.zvig').forEach(b => b.onclick = () => sys('zona_azul_estacionei', { placa: b.dataset.p }).then(feito).catch(erro));
+      $('zonaSt').querySelectorAll('.zsai').forEach(b => b.onclick = () => sys('zona_azul_sai', { placa: b.dataset.p }).then(feito).catch(erro));
+      $('zonaSt').querySelectorAll('.zdel').forEach(b => b.onclick = () => { if (zDel !== b.dataset.del) { zDel = b.dataset.del; $('cZona').dataset.k = ''; return desenharZona(); } zDel = ''; sys('zona_azul_carros', { remover: b.dataset.del }).then(() => feito({ resposta: 'Carro removido da zona azul.' })).catch(erro); });
+      if ($('zMais')) $('zMais').onclick = () => { zAdd = true; $('cZona').dataset.k = ''; desenharZona(); };
+      ligarAdd();
+      const tiq = () => { const v = $('zTiq').value.trim(); if (!v) return; sys('zona_azul_tiquete', { ...tiqArgs(v), placa: $('zTiqCar').value }).then(feito).catch(erro); };
+      $('zTiqOk').onclick = tiq; $('zTiq').addEventListener('keydown', e => { if (e.key === 'Enter') tiq(); });
+      return;
+    }
+    // UM CARRO: igual antes (+ botão para cadastrar o segundo)
     let st;
     if (z && !z.soTiquete) st = `<span style="color:#5fe38a">●</span> Vigiando <b>${esc(z.placa)}</b> a cada ${z.a_cada_min || 2} min${z.ate ? ' até ' + esc(z.ate) : ''}.${z.ultima ? '<br>Última conferência: ' + esc(z.ultima) : ''}${z.tiquete ? '<br>Tíquete vence às <b>' + esc(z.tiquete) + '</b>' : ''}${z.erro ? '<br>⚠ ' + esc(z.erro) : ''}`;
     else if (z && z.soTiquete) st = `Tíquete vence às <b>${esc(z.tiquete)}</b> (aviso 10 min antes). Vigia de avisos desligada.`;
     else st = placa ? `Vigia desligada. Placa: <b>${esc(placa)}</b>.` : 'Vigia desligada. Diga a placa para começar.';
     $('zonaSt').innerHTML = st;
     const ativo = z && !z.soTiquete;
-    $('zonaAcoes').innerHTML = (placa ? '' : '<input id="zPlaca" class="campo" placeholder="Placa (ex.: ABC1D23)" maxlength="8">') +
-      `<div class="linha">${ativo ? '<button id="zSai">Saí da vaga</button>' : '<button class="main" id="zVigia">Estacionei · vigiar</button>'}</div>` +
+    $('zonaAcoes').innerHTML = (placa ? '' : '<input id="zPlaca" class="campo" placeholder="Placa (ex.: ABC1D23)" maxlength="8">') + (zAdd ? formAdd : '') +
+      `<div class="linha">${ativo ? '<button id="zSai">Saí da vaga</button>' : '<button class="main" id="zVigia">Estacionei · vigiar</button>'}${placa && !zAdd ? '<button id="zMais" style="flex:none" title="Cadastrar outro carro">+ Carro</button>' : ''}</div>` +
       `<div class="linha"><input id="zTiq" class="campo" placeholder="Tíquete: 60 min ou 15:30" maxlength="12"><button id="zTiqOk" style="flex:none">OK</button></div>`;
-    const feito = r => { window.__roboResposta = r && (r.erro || r.mensagem || r.resposta) || 'Zona azul atualizada.'; $('cZona').dataset.k = ''; roboEstado(); };
-    const erro = e => { window.__roboResposta = '⚠ ' + e.message; };
     if ($('zVigia')) $('zVigia').onclick = () => { const p = $('zPlaca') ? $('zPlaca').value.trim() : ''; if (!placa && !p) { $('zPlaca').focus(); return; } sys('zona_azul_estacionei', p ? { placa: p } : {}).then(feito).catch(erro); };
     if ($('zSai')) $('zSai').onclick = () => sys('zona_azul_sai', {}).then(feito).catch(erro);
-    const tiq = () => { const v = $('zTiq').value.trim(); if (!v) return; const hm = v.match(/^(\d{1,2})[:h](\d{2})?$/), mn = v.match(/^(\d{1,3})\s*(min|m)?$/i);
-      sys('zona_azul_tiquete', hm ? { ate: `${hm[1].padStart(2, '0')}:${hm[2] || '00'}` } : mn ? { minutos: +mn[1] } : { ate: v }).then(feito).catch(erro); };
+    if ($('zMais')) $('zMais').onclick = () => { zAdd = true; $('cZona').dataset.k = ''; desenharZona(); };
+    ligarAdd();
+    const tiq = () => { const v = $('zTiq').value.trim(); if (!v) return; sys('zona_azul_tiquete', tiqArgs(v)).then(feito).catch(erro); };
     $('zTiqOk').onclick = tiq; $('zTiq').addEventListener('keydown', e => { if (e.key === 'Enter') tiq(); });
   }
 
