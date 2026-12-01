@@ -146,5 +146,18 @@ function estado() {
 function start() { stop(); clipT = setInterval(lerClip, 1500); pausaT = setInterval(() => checarPausa(), 60000); }
 function stop() { clearInterval(clipT); clearInterval(pausaT); clearInterval(focoT); clipT = pausaT = null; }
 
-const TOOLS = { modo_foco: a => foco_iniciar({ ciclos: 1, ...a }), parar_foco: () => foco_parar(), foco_iniciar, foco_parar, foco_pular, foco_pausar, foco_status, prancheta_acao, prancheta_config, pausa_ok, pausa_adiar, pausa_config };
+/* ======================= clima pela NOVA (quando o navegador da janela não alcança o open-meteo) ======================= */
+// só os dois endereços do open-meteo (grátis, sem chave); a resposta guarda 10 min para não repetir pedidos
+const climaCache = new Map();
+async function clima_http({ url } = {}) {
+  const u = String(url || '');
+  if (!/^https:\/\/(api|geocoding-api)\.open-meteo\.com\/v1\/(forecast|search)\?/.test(u)) throw new Error('Endereço não permitido.');
+  const c = climaCache.get(u); if (c && Date.now() - c.t < 10 * 60000) return { corpo: c.corpo };
+  const r = await fetch(u, { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('open-meteo respondeu ' + r.status);
+  const corpo = await r.text(); climaCache.set(u, { corpo, t: Date.now() }); if (climaCache.size > 60) climaCache.delete(climaCache.keys().next().value);
+  return { corpo };
+}
+
+const TOOLS = { clima_http, modo_foco: a => foco_iniciar({ ciclos: 1, ...a }), parar_foco: () => foco_parar(), foco_iniciar, foco_parar, foco_pular, foco_pausar, foco_status, prancheta_acao, prancheta_config, pausa_ok, pausa_adiar, pausa_config };
 module.exports = { TOOLS, start, stop, setHooks, estado, emFoco, adiavel, _t: { detectar, checarPausa, tickFoco, get foco() { return foco; }, set ativoMin(v) { ativoMin = v; }, lerClip, setSugestao: s => { sugestao = s && { ...s, t: Date.now() }; } } };

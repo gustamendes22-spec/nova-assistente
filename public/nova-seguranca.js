@@ -22,8 +22,15 @@
       const r = await (init.signal ? Promise.race([p, new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')), { once: true }))]) : p);
       return new Response(r.corpo, { status: r.status, headers: { 'content-type': r.tipo } });
     }
+    // CLIMA: se o navegador da janela não alcançar o open-meteo (proxy, firewall, rede da janela), o programa da NOVA busca
+    if (desk() && /^https:\/\/(api|geocoding-api)\.open-meteo\.com\/v1\/(forecast|search)\?/.test(url) && typeof sysCall === 'function') {
+      if (window.__climaPeloApp) return climaApp(url);
+      try { const r = await _fetch(input, { ...init, signal: init.signal || AbortSignal.timeout(7000) }); if (r.ok) return r; throw new Error('HTTP ' + r.status); }
+      catch (e) { if (init.signal && init.signal.aborted) throw e; console.warn('clima direto falhou (' + (e.message || e) + '); usando o programa da NOVA'); window.__climaPeloApp = true; return climaApp(url); }
+    }
     return _fetch(input, init);
   };
+  async function climaApp(url) { const r = await sysCall('clima_http', { url }); const x = (r && r.result) || r || {}; if (x.error || !x.corpo) throw new Error(x.error || 'sem resposta do clima'); return new Response(x.corpo, { status: 200, headers: { 'content-type': 'application/json' } }); }
   // chave real digitada em Configurar (ou que já estava salva) → vai para o cofre e a tela fica só com o marcador
   let migrando = false;
   async function migrar() {
