@@ -12,6 +12,7 @@ let desfazendo = false;
 const curto = (t, n = 60) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const copia = o => JSON.parse(JSON.stringify(o));
 
+const semVetor = l => l.map(m => { const c = { ...m }; delete c.vec; return c; });   // o vetor é refeito sozinho depois
 // antes de rodar: guarda o que precisa para voltar atrás (o item que vai ser apagado, por exemplo)
 function antes(nome, a = {}) {
   try {
@@ -20,6 +21,8 @@ function antes(nome, a = {}) {
     if (nome === 'apagar_tarefa') { const n = s => String(s || '').toLowerCase(); const t = (c.tarefas || []).find(x => (a.id && x.id === a.id) || (a.texto && n(x.texto).includes(n(a.texto)))); return t && copia(t); }
     if (nome === 'apagar_nota') { const x = (c.notas || []).find(y => y.id === a.id); return x && copia(x); }
     if (nome === 'criar_pasta' || nome === 'escrever_arquivo_texto') { try { return { existia: fs.existsSync(T().resolvePath(a.caminho)) }; } catch (_) { return null; } }
+    if (nome === 'memoria_apagar' || nome === 'memoria_editar') return semVetor(require('./memory').copiaDe([a.id]));
+    if (nome === 'memoria_aplicar_sugestao') return semVetor(require('./memory').copiaDe(require('./memoria-mapa').idsDaSugestao(a.sid)));
     if (nome === 'robo_atalho_salvar') { const at = ((c.robo || {}).atalhos || []).find(x => x.nome.toLowerCase() === String(a.nome || '').toLowerCase()); return { antes: at ? copia(at) : null }; }
   } catch (_) {}
   return null;
@@ -48,6 +51,9 @@ function inverso(nome, a = {}, r = {}, ctx) {
     case 'robo_atalho_apagar': return null;
     case 'zona_azul_estacionei': return { d: 'vigia da zona azul ligada', tool: 'zona_azul_sai', args: {} };
     case 'zona_azul_sai': return { d: 'vigia da zona azul desligada', tool: 'zona_azul_estacionei', args: {} };
+    case 'memoria_apagar': return ctx && ctx.length && { d: `memória apagada ("${curto(ctx[0].texto)}")`, interno: 'repor_memorias', args: { itens: ctx } };
+    case 'memoria_editar': return ctx && ctx.length && { d: `edição da memória "${curto(ctx[0].texto)}"`, interno: 'repor_memorias', args: { itens: ctx } };
+    case 'memoria_aplicar_sugestao': return ctx && ctx.length && r.resumo && { d: `organização da memória (${r.resumo})`, interno: 'repor_memorias', args: { itens: ctx } };
     case 'estudo_cartao_responder': return r._antes && { d: `resposta do cartão ${r.id}`, tool: 'estudo_cartao_repor', args: { id: r.id, ...r._antes } };
     case 'estudo_concluir_aula': return r.aula && { d: `aula marcada como feita ("${curto(r.aula)}")`, tool: 'estudo_reabrir_aula', args: { titulo: r.aula } };
   }
@@ -70,6 +76,7 @@ async function executarInterno(x) {
   if (x.interno === 'repor_nota') { (c.notas ||= []).push(x.args); return { reposta: x.args.texto }; }
   if (x.interno === 'repor_atalho') { const r = (c.robo ||= {}); r.atalhos = (r.atalhos || []).filter(y => y.nome.toLowerCase() !== String(x.args.nome).toLowerCase()); if (x.args.antes) r.atalhos.push(x.args.antes); return { ok: true }; }
   if (x.interno === 'apagar_pasta_vazia') { const p = x.args.caminho; if (fs.existsSync(p) && fs.readdirSync(p).length) throw new Error('A pasta já tem arquivos: não apago.'); if (fs.existsSync(p)) fs.rmdirSync(p); return { apagada: p }; }
+  if (x.interno === 'repor_memorias') return require('./memory').repor(x.args.itens);
   throw new Error('não sei desfazer isso');
 }
 async function desfazer_ultima({ id } = {}) {

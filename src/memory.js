@@ -17,7 +17,8 @@ function load() {
   try { mem = JSON.parse(fs.readFileSync(file(), 'utf8')); if (!Array.isArray(mem)) mem = []; } catch (_) { mem = []; }
   return mem;
 }
-function persist() { try { fs.writeFileSync(file(), JSON.stringify(mem, null, 1)); } catch (_) {} }
+let versao = 0;
+function persist() { versao++; try { fs.writeFileSync(file(), JSON.stringify(mem, null, 1)); } catch (_) {} }
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\s.#+-]/g, ' ').replace(/\s+/g, ' ').trim();
 const STOP = new Set('a o e de da do das dos em no na nos nas um uma para pra com que se por os as ao eu meu minha voce isso esse essa como mais'.split(' '));
 const tokens = s => norm(s).split(' ').filter(w => w.length > 1 && !STOP.has(w));
@@ -41,7 +42,7 @@ async function memoria_salvar({ texto, categoria = 'outro', projeto = '', status
     if (old) { old.texto = texto; old.atualizado = new Date().toISOString(); delete old.vec; persist(); return { salvo: true, atualizado: true, id: old.id, total: mem.length }; }
   }
   const m = { id: crypto.randomBytes(4).toString('hex'), texto, categoria, projeto: pj, status: STATUS.includes(status) ? status : 'confirmado', criado: new Date().toISOString(), usos: 0 };
-  mem.push(m); persist();
+  mem.push(m); persist(); atividade('nova', [m.id]);
   return { salvo: true, id: m.id, total: mem.length };
 }
 
@@ -70,7 +71,7 @@ function search(termo, projeto, max = 12, vetor = null, opts = {}) {
 
 async function memoria_buscar({ termo = '', projeto = '', max = 12, vetor = null, somente_projeto = false, incluir_desatualizadas = false }) {
   const r = search(termo, projeto, Math.max(1, Math.min(30, +max || 12)), vetor, { somenteProjeto: !!somente_projeto, desatualizadas: !!incluir_desatualizadas });
-  r.forEach(m => m.usos = (m.usos || 0) + 1); if (r.length) persist();
+  r.forEach(m => m.usos = (m.usos || 0) + 1); if (r.length) { persist(); atividade('lembrou', r.map(m => m.id)); }
   return { encontradas: r.length, memorias: r.map(view) };
 }
 async function memoria_listar({ categoria, projeto, limite = 60 } = {}) {
@@ -162,4 +163,13 @@ async function memoria_salvar_diario({ dia, texto }) {
 
 const TOOLS = { memoria_editar, memoria_projetos, memoria_exportar, memoria_salvar, memoria_buscar, memoria_listar, memoria_apagar, memoria_vetores_pendentes, memoria_definir_vetores, memoria_do_dia, memoria_salvar_diario };
 function setFile(f) { FILE = f; mem = null; }
-module.exports = { TOOLS, contextFor, setFile, save: memoria_salvar };
+// o que a memória fez agora há pouco (o cérebro da tela mostra como pulsos): lembrou / nova
+const feitos = []; let seqAt = 0;
+function atividade(tipo, ids) { feitos.push({ n: ++seqAt, tipo, ids: ids.slice(0, 12), t: Date.now() }); if (feitos.length > 40) feitos.shift(); }
+function atividadeDesde(n = 0) { return { ultimo: seqAt, versao, itens: feitos.filter(x => x.n > n) }; }
+// para o cérebro e o organizador (e para o desfazer repor exatamente como estava)
+const todas = () => load();
+const copiaDe = ids => { load(); return mem.filter(m => ids.includes(m.id)).map(m => JSON.parse(JSON.stringify(m))); };
+function repor(objs) { load(); for (const o of objs || []) { const i = mem.findIndex(m => m.id === o.id); if (i >= 0) mem[i] = o; else mem.push(o); } persist(); return { repostas: (objs || []).length }; }
+function remover(ids) { load(); const antes = mem.length; for (let i = mem.length - 1; i >= 0; i--) if (ids.includes(mem[i].id)) mem.splice(i, 1); persist(); return antes - mem.length; }
+module.exports = { TOOLS, contextFor, setFile, save: memoria_salvar, todas, copiaDe, repor, remover, atividadeDesde, CATS, norm, tokens, validVec, cos };
