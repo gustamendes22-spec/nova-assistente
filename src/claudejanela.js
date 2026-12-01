@@ -12,7 +12,32 @@ const BARRA = 44, BORDA = 6, MIN_W = 480, MIN_H = 420;
 const SITE = 'https://claude.ai/';
 const hostOk = u => { try { const h = new URL(u).hostname; return /(^|\.)claude\.ai$|(^|\.)anthropic\.com$/.test(h); } catch (_) { return false; } };
 const loginOk = u => { try { const h = new URL(u).hostname; return /(^|\.)accounts\.google\.com$|(^|\.)appleid\.apple\.com$|(^|\.)claude\.ai$|(^|\.)anthropic\.com$|(^|\.)google\.com$/.test(h); } catch (_) { return false; } };
-let win = null, view = null, fixado = false, ICONE, ultimoBlur = 0, painel = null, maxAntes = null, dentro = false;
+let win = null, view = null, fixado = false, ICONE, ultimoBlur = 0, painel = null, maxAntes = null, dentro = false, cssChave = null, antes = null;
+let hooks = { primeiroPlano: null, focar: null };
+function setHooks(h) { hooks = { ...hooks, ...h }; }
+
+/* ---------- TEMA NOVA dentro do Claude: modo escuro + tons quentes e dourado (só nesta janela; dá para desligar) ---------- */
+const temaLigado = () => cfgJ().tema !== false;
+// o Claude usa variáveis de cor (H S% L%); se mudarem de nome, nada quebra: só deixa de pintar
+const CSS_NOVA = `
+:root, [data-theme], [data-mode], .dark, html.dark, html[data-theme="dark"], html[data-mode="dark"] {
+  --bg-000: 32 26% 9% !important; --bg-100: 30 28% 6% !important; --bg-200: 30 26% 5% !important; --bg-300: 32 22% 12% !important; --bg-400: 32 20% 15% !important; --bg-500: 32 18% 18% !important;
+  --text-000: 40 45% 93% !important; --text-100: 40 35% 88% !important; --text-200: 38 18% 72% !important; --text-300: 36 12% 60% !important; --text-400: 36 10% 50% !important; --text-500: 36 8% 42% !important;
+  --accent-main-000: 38 95% 52% !important; --accent-main-100: 38 100% 59% !important; --accent-main-200: 38 100% 66% !important;
+  --accent-brand: 38 100% 59% !important; --accent-pro-000: 38 95% 52% !important; --accent-pro-100: 38 100% 59% !important;
+  --border-100: 38 70% 55% !important; --border-200: 38 60% 50% !important; --border-300: 38 45% 45% !important; --border-400: 38 35% 40% !important;
+  --oncolor-100: 30 30% 6% !important; color-scheme: dark !important; }
+html, body { background: hsl(30 28% 6%) !important; }
+::selection { background: rgba(255,178,46,.35) !important; }
+::-webkit-scrollbar-thumb { background: rgba(255,178,46,.28) !important; border-radius: 8px; } ::-webkit-scrollbar-track { background: transparent !important; }`;
+async function aplicarTema() {
+  if (!view) return; const wc = view.webContents;
+  try {
+    if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+    await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: temaLigado() ? 'dark' : 'light' }] });
+  } catch (_) {}
+  try { if (cssChave) { await wc.removeInsertedCSS(cssChave); cssChave = null; } if (temaLigado()) cssChave = await wc.insertCSS(CSS_NOVA, { cssOrigin: 'user' }); } catch (_) {}
+}
 
 const cfgJ = () => { const c = tools.getConfig(); return c.claudeJanela || (c.claudeJanela = {}); };
 const tela = () => { const { screen } = E(); return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); };
@@ -66,6 +91,8 @@ function criar() {
   });
   wc.on('will-navigate', (e, url) => { if (!loginOk(url)) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
   for (const ev of ['did-finish-load', 'did-start-loading', 'did-stop-loading', 'page-title-updated']) wc.on(ev, () => enviarEstado());
+  wc.on('dom-ready', () => { cssChave = null; aplicarTema(); });
+  aplicarTema();
   win.webContents.on('did-finish-load', () => enviarEstado());
   win.on('blur', () => { ultimoBlur = Date.now(); });
   // fechar = esconder (a conversa continua aberta para a próxima vez)
@@ -75,9 +102,11 @@ function criar() {
 }
 function enviarEstado() {
   if (!win || win.isDestroyed()) return;
-  try { win.webContents.send('estado', { painel, fixado, max: !!maxAntes, titulo: view ? view.webContents.getTitle() : '', carregando: view ? view.webContents.isLoading() : false, podeVoltar: view ? view.webContents.navigationHistory.canGoBack() : false }); } catch (_) {}
+  try { win.webContents.send('estado', { tema: temaLigado(), painel, fixado, max: !!maxAntes, titulo: view ? view.webContents.getTitle() : '', carregando: view ? view.webContents.isLoading() : false, podeVoltar: view ? view.webContents.navigationHistory.canGoBack() : false }); } catch (_) {}
 }
 function mostrar() {
+  // lembra quem estava na frente (para devolver ao fechar), se não for a própria janela do Claude
+  if (!win || win.isDestroyed() || !win.isVisible() || !win.isFocused()) { try { const f = hooks.primeiroPlano && hooks.primeiroPlano(); if (f) antes = f; } catch (_) {} }
   if (!win || win.isDestroyed()) criar();
   const w = win;
   // se o monitor mudou (ou a resolução), a camada acompanha
@@ -91,13 +120,20 @@ function mostrar() {
   setTimeout(() => { if (!w.isDestroyed()) { w.setAlwaysOnTop(fixado, 'floating'); w.focus(); if (view) view.webContents.focus(); } }, 700);
   enviarEstado();
 }
+function esconder() {
+  if (!win || win.isDestroyed()) return;
+  win.hide();
+  // devolve a frente para quem estava antes (ex.: a NOVA em tela cheia): assim a barra de tarefas não aparece
+  try { if (antes && hooks.focar) hooks.focar(antes); } catch (_) {}
+}
 function setMouse(noPainel) { if (!win || win.isDestroyed() || noPainel === dentro) return; dentro = noPainel; win.setIgnoreMouseEvents(!noPainel, { forward: true }); }
 // ações da barra (vêm da página da camada, pelo preload)
 function acao(a, dados) {
   if (!win || win.isDestroyed()) return;
   const b = win.getBounds(), full = { x: 0, y: 0, width: b.width, height: b.height };
-  if (a === 'fechar') win.hide();
-  else if (a === 'minimizar') win.minimize();
+  if (a === 'fechar') esconder();
+  else if (a === 'minimizar') { win.minimize(); try { if (antes && hooks.focar) hooks.focar(antes); } catch (_) {} }
+  else if (a === 'tema') { cfgJ().tema = !temaLigado(); tools.saveConfig(); aplicarTema(); }
   else if (a === 'mouse') setMouse(!!dados);
   else if (a === 'painel' && dados && typeof dados === 'object') { maxAntes = null; aplicarPainel(dados); }
   else if (a === 'max') { if (maxAntes) { const p = maxAntes; maxAntes = null; aplicarPainel(p); } else { maxAntes = painel; aplicarPainel(full, false); } }
@@ -112,9 +148,9 @@ function acao(a, dados) {
 
 async function claude_janela({ acao: ac = 'abrir', texto = '' } = {}) {
   ac = String(ac || 'abrir');
-  if (ac === 'fechar') { if (win && !win.isDestroyed()) win.hide(); return { fechado: true }; }
+  if (ac === 'fechar') { esconder(); return { fechado: true }; }
   // alternar (botão ✦ do robô): se estava na frente agora há pouco, esconde; se estava atrás/escondida, traz para a frente
-  if (ac === 'alternar' && win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && (win.isFocused() || Date.now() - ultimoBlur < 1500)) { win.hide(); return { fechado: true }; }
+  if (ac === 'alternar' && win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && (win.isFocused() || Date.now() - ultimoBlur < 1500)) { esconder(); return { fechado: true }; }
   mostrar();
   texto = String(texto || '').trim().slice(0, 8000);
   if (texto) {
@@ -131,4 +167,4 @@ function iniciar(icone) {
 }
 function fechar() { try { if (win && !win.isDestroyed()) win.destroy(); } catch (_) {} }
 const TOOLS = { claude_janela };
-module.exports = { TOOLS, iniciar, fechar, _t: { hostOk, loginOk, uaChrome, limitar, painelPadrao, get painel() { return painel; }, get dentro() { return dentro; } } };
+module.exports = { TOOLS, iniciar, fechar, setHooks, _t: { hostOk, loginOk, uaChrome, limitar, painelPadrao, get painel() { return painel; }, get dentro() { return dentro; } } };

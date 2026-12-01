@@ -224,11 +224,13 @@ public class NovaW { public delegate bool EP(IntPtr h, IntPtr p);
  public static List<IntPtr> Find(string t){ var l=new List<IntPtr>(); EnumWindows((h,p)=>{ var s=new StringBuilder(512); GetWindowText(h,s,512); var c=new StringBuilder(256); GetClassName(h,c,256);
    if(s.ToString().Contains(t) && c.ToString().StartsWith("Chrome_WidgetWin")) l.Add(h); return true; }, IntPtr.Zero); return l; } }
 '@
+if($env:NOVA_A -eq 'focushwnd'){ $h=[IntPtr][int64]$env:NOVA_HW; [NovaW]::keybd_event(0x12,0,0,[UIntPtr]::Zero); [NovaW]::keybd_event(0x12,0,2,[UIntPtr]::Zero); [void][NovaW]::SetForegroundWindow($h); "N=1"; exit }
 $l=[NovaW]::Find($env:NOVA_T); $n=0
-if(@('f11','f11t','isfull','close') -contains $env:NOVA_A){ $v=@($l | Where-Object { [NovaW]::IsWindowVisible($_) }); if($v.Count -gt 0){ $l=@($v[0]) } elseif($l.Count -gt 0){ $l=@($l[0]) } }
+if(@('f11','f11t','isfull','close','focus') -contains $env:NOVA_A){ $v=@($l | Where-Object { [NovaW]::IsWindowVisible($_) }); if($v.Count -gt 0){ $l=@($v[0]) } elseif($l.Count -gt 0){ $l=@($l[0]) } }
 foreach($h in $l){ $n++
  if($env:NOVA_A -eq 'hide'){ [void][NovaW]::ShowWindow($h,0) }
  elseif($env:NOVA_A -eq 'isfull'){ if([NovaW]::Full($h)){ "FULL=1" } else { "FULL=0" } }
+ elseif($env:NOVA_A -eq 'focus'){ if([NovaW]::IsWindowVisible($h)){ [NovaW]::keybd_event(0x12,0,0,[UIntPtr]::Zero); [NovaW]::keybd_event(0x12,0,2,[UIntPtr]::Zero); [void][NovaW]::SetForegroundWindow($h) } }
  elseif($env:NOVA_A -eq 'close'){ [void][NovaW]::PostMessage($h,0x0010,[IntPtr]::Zero,[IntPtr]::Zero) }
  elseif($env:NOVA_A -like 'f11*'){
    if($env:NOVA_A -eq 'f11' -and [NovaW]::Full($h)){ [void][NovaW]::ShowWindow($h,5); [void][NovaW]::SetForegroundWindow($h); "F11=ja" }
@@ -239,13 +241,13 @@ foreach($h in $l){ $n++
    [void][NovaW]::SetForegroundWindow($h) } }
 "N=$n"`;
 function winctl(action) { return winctlOut(action).then(o => +((o.match(/N=(\d+)/) || [])[1] || 0)); }
-function winctlOut(action) {
+function winctlOut(action, extra) {
   return new Promise(res => {
     if (process.platform !== 'win32') return res('');
     const { screen } = require('electron');
     const wa = screen.getPrimaryDisplay().workArea;
     const w = Math.min(1400, wa.width - 40), h = Math.min(860, wa.height - 40);
-    const env = { ...process.env, NOVA_T: WIN_TITLE, NOVA_A: action, NOVA_X: String(wa.x + Math.round((wa.width - w) / 2)), NOVA_Y: String(wa.y + Math.round((wa.height - h) / 2)), NOVA_W: String(w), NOVA_H: String(h) };
+    const env = { ...process.env, ...(extra || {}), NOVA_T: WIN_TITLE, NOVA_A: action, NOVA_X: String(wa.x + Math.round((wa.width - w) / 2)), NOVA_Y: String(wa.y + Math.round((wa.height - h) / 2)), NOVA_W: String(w), NOVA_H: String(h) };
     const enc = Buffer.from(WINCTL_PS, 'utf16le').toString('base64');
     require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], { windowsHide: true, env, timeout: 15000 }, (e, out) => {
       res(String(out || ''));
@@ -500,7 +502,9 @@ app.whenReady().then(async () => {
   contexto.setHooks({ notify, telegram: t => telegram.send(t), mudou: cutucarRobo, retomar: id => extras.enfileirar('tarefa_retomar', { id }),
     idle: () => { try { return require('electron').powerMonitor.getSystemIdleTime(); } catch (_) { return 999; } } });
   contexto.start();
-  require('./claudejanela').iniciar(ICON);   // janela do Claude (claude.ai com o visual da NOVA)
+  require('./claudejanela').iniciar(ICON);
+  // ao fechar o Claude, a frente volta para quem estava antes (a NOVA em tela cheia, por exemplo): a barra de tarefas não aparece
+  require('./claudejanela').setHooks({ primeiroPlano: () => fgHwnd, focar: alvo => alvo === 'nova' ? winctlOut('focus') : (/^\d+$/.test(String(alvo)) ? winctlOut('focushwnd', { NOVA_HW: String(alvo) }) : null) });   // janela do Claude (claude.ai com o visual da NOVA)
   globalShortcut.register('Control+Alt+P', () => { if (autonomia.pausarAtalho()) notify('NOVA', 'Tarefa pausada.'); });   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
   app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); require('./robo-extras').stop(); require('./contexto').stop(); } catch (_) {} });
   createNotch(); createHud();

@@ -41,6 +41,7 @@
         <button title="Metade esquerda da tela" data-a="esquerda">◧</button>
         <button title="No meio da tela" data-a="centro">▣</button>
         <button title="Metade direita da tela" data-a="direita">◨</button>
+        <button id="bTema" title="Tema da NOVA no Claude (escuro e dourado) — liga/desliga" data-a="tema">🎨</button>
         <button id="bFixar" title="Manter por cima das outras janelas" data-a="fixar">📌</button>
         <span class="sep"></span>
         <button title="Minimizar" data-a="minimizar">—</button>
@@ -58,7 +59,7 @@
   const desenhar = p => { if (!p) return; Object.assign(P.style, { left: p.x + 'px', top: p.y + 'px', width: p.width + 'px', height: p.height + 'px' }); P.classList.add('on'); };
   janela.estado(s => {
     if (s.painel && !arrasto) { pn = s.painel; desenhar(pn); }
-    document.getElementById('bFixar').classList.toggle('on', !!s.fixado);
+    document.getElementById('bFixar').classList.toggle('on', !!s.fixado); document.getElementById('bTema').classList.toggle('on', !!s.tema);
     document.getElementById('bMax').textContent = s.max ? '❐' : '□';
     const bv = document.getElementById('bVoltar'); bv.disabled = !s.podeVoltar; bv.style.opacity = s.podeVoltar ? 1 : .35;
     document.getElementById('sub').textContent = s.titulo && !/^claude$/i.test(s.titulo) ? s.titulo : 'claude.ai · sua conta';
