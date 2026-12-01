@@ -52,9 +52,19 @@
     const linha = (rot, x) => `${rot}: ${x.pedidos} pedidos · ${mil(x.tokens_entrada + x.tokens_saida)} tokens${x.audio_min ? ` · ${x.audio_min} min de áudio` : ''}${x.vezes_no_limite ? ` · ${x.vezes_no_limite}× no limite` : ''}`;
     box.append(el('div', '', linha('Hoje', r.hoje)), el('div', '', linha('No mês', r.mes)));
     const max = Math.max(1, ...r.por_dia.map(d => d.tokens));
-    const graf = el('div', 'display:flex;align-items:flex-end;gap:3px;height:54px;margin:8px 0 2px');
-    for (const d of r.por_dia) { const b = el('div', `flex:1;min-width:6px;height:${Math.max(2, Math.round(50 * d.tokens / max))}px;border-radius:3px;background:${d.limite ? '#ffb454' : 'rgba(110,225,255,.75)'}`); b.title = `${d.dia.split('-').reverse().join('/')}: ${d.pedidos} pedidos, ${mil(d.tokens)} tokens${d.limite ? `, ${d.limite}× no limite` : ''}`; graf.append(b); }
-    if (r.por_dia.length) box.append(graf, el('div', 'opacity:.6;font-size:11px', 'últimos dias (laranja = bateu no limite)'));
+    // últimos 14 dias, um por coluna (dia sem uso fica só com a linha de base), com o dia do mês embaixo
+    const graf = el('div', 'display:flex;align-items:flex-end;gap:4px;height:58px;margin:10px 0 0;border-bottom:1px solid rgba(110,225,255,.25)');
+    const datas = el('div', 'display:flex;gap:4px;margin-top:3px');
+    const ultimo = r.por_dia.length - 1;
+    r.por_dia.forEach((d, i) => {
+      const h = d.tokens ? Math.max(4, Math.round(54 * d.tokens / max)) : 0;
+      const col = el('div', 'flex:1;display:flex;align-items:flex-end;height:100%');
+      const b = el('div', `width:100%;height:${h}px;border-radius:3px 3px 0 0;background:${d.limite ? '#ffb454' : i === ultimo ? 'rgba(110,225,255,.95)' : 'rgba(110,225,255,.6)'}`);
+      col.title = `${d.dia.split('-').reverse().join('/')}: ${d.pedidos ? `${d.pedidos} pedidos, ${mil(d.tokens)} tokens${d.limite ? `, ${d.limite}× no limite` : ''}` : 'sem uso'}`;
+      col.append(b); graf.append(col);
+      datas.append(el('div', `flex:1;text-align:center;font-size:10px;opacity:${i === ultimo ? .9 : .5}`, i === ultimo ? 'hoje' : String(+d.dia.slice(8))));
+    });
+    box.append(graf, datas, el('div', 'opacity:.6;font-size:11px;margin-top:2px', 'tokens por dia nas últimas 2 semanas (laranja = bateu no limite)'));
     if (r.mes.por_modelo.length) box.append(el('div', 'margin-top:6px;opacity:.85', 'Mais usados no mês: ' + r.mes.por_modelo.slice(0, 4).map(m => `${m.modelo} (${mil(m.tokens)})`).join(', ')));
     const est = r.estimativa_mes_cheio || [];
     box.append(el('div', 'margin-top:8px;font-weight:600', 'Se fosse pago, um mês como este custaria:'));

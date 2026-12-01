@@ -110,7 +110,9 @@ async function ia_uso({ dias = 30 } = {}) {
   const nHoje = somar([d.dias[hoje]]), nMes = somar(lista.filter(k => k.startsWith(mes)).map(k => d.dias[k]));
   const n = Math.max(1, Math.min(90, +dias || 30)), desde = diaDe(new Date(Date.now() - (n - 1) * 864e5));
   const ultimos = lista.filter(k => k >= desde);
-  const porDia = ultimos.map(k => { const s = somar([d.dias[k]]).t; return { dia: k, pedidos: s.pedidos, tokens: s.entrada + s.saida, limite: s.limite }; });
+  // todos os dias do período, inclusive os sem uso (o gráfico mostra a linha do tempo inteira)
+  const porDia = [];
+  for (let i = n - 1; i >= 0; i--) { const k = diaDe(new Date(Date.now() - i * 864e5)); const s = somar([d.dias[k]]).t; porDia.push({ dia: k, pedidos: s.pedidos, tokens: s.entrada + s.saida, limite: s.limite }); }
   const diasComUso = porDia.filter(x => x.pedidos).length || 1;
   const nPer = somar(ultimos.map(k => d.dias[k]));
   const mediaMes = { entrada: nPer.t.entrada / diasComUso * 30, saida: nPer.t.saida / diasComUso * 30, audio_seg: nPer.t.audio_seg / diasComUso * 30 };
