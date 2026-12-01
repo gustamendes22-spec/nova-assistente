@@ -1065,6 +1065,8 @@ test('agentes do Claude Code: lista (projeto vale mais que o geral), --agent, qu
   assert.strictEqual(lista.find(a => a.nome === 'revisor').descricao, 'do projeto');
   assert.ok(lista.find(a => a.nome === 'ideias').web);
   assert.ok(!lista.find(a => a.nome === 'mexedor').so_le);
+  // a parte abaixo usa um "claude" de mentira em script de Linux; no build do Windows (GitHub) só a lista é testada
+  if (process.platform === 'win32') return;
   // "claude" de mentira: anota os argumentos e demora um pouco
   fs.writeFileSync(path.join(bin, 'claude'), `#!/usr/bin/env node\nrequire('fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');\nprocess.stdin.resume(); process.stdin.on('end', () => setTimeout(() => { console.log(JSON.stringify({ type: 'result', result: 'Achei 1 problema\\nRESUMO: revisado.', session_id: 's1' })); }, 400));\n`, { mode: 0o755 });
   const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0; cl._t.setExe(null);
