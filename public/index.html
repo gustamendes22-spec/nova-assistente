@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
+<!-- tela preta desde o primeiro quadro: a interface só aparece depois que a inicialização decide se toca a animação
+     (antes a interface aparecia por um instante e só então começava o "carregando") -->
+<style id="preBootCss">html.preboot, html.preboot body { background:#000 !important; } html.preboot body > :not(#novaBoot) { visibility:hidden !important; }</style>
+<script>document.documentElement.classList.add('preboot'); setTimeout(function () { document.documentElement.classList.remove('preboot'); }, 8000);</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NOVA — Assistente de voz</title>

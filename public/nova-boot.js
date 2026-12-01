@@ -48,6 +48,7 @@
   const el = document.createElement('div'); el.id = 'novaBoot'; el.style.display = 'none';
   document.body.appendChild(el);
 
+  const libera = () => document.documentElement.classList.remove('preboot');   // tira a tela preta do primeiro quadro (index.html)
   let state = 'off', runId = 0, skipFast = false, armTimer = null;
   // a janela está de fato na tela? (aberta em segundo plano começa invisível)
   window.__novaVisivel = !FUNDO;
@@ -64,7 +65,7 @@
   // tela preta esperando (enquanto a janela está escondida)
   function arm() {
     if (!shouldPlay() || state === 'running') return;
-    state = 'armed'; el.style.display = 'block'; el.classList.remove('hide');
+    state = 'armed'; el.style.display = 'block'; el.classList.remove('hide'); libera();
     el.innerHTML = '<div id="bootArm"><span class="cur"></span></div>';
     clearInterval(armTimer);
     // se a janela aparecer sem o aviso de "boot", começa sozinha
@@ -78,7 +79,7 @@
   }
   function finish(myRun) {
     if (myRun !== runId) return;
-    state = 'off'; clearInterval(armTimer);
+    state = 'off'; clearInterval(armTimer); libera();
     el.classList.add('hide');
     setTimeout(() => { if (state === 'off') { el.style.display = 'none'; el.innerHTML = ''; } }, 750);
   }
@@ -91,7 +92,7 @@
     if (state === 'running') return;
     const my = ++runId; state = 'running'; skipFast = false;
     try { localStorage.setItem('nova.bootDia', today()); } catch (_) {}
-    el.style.display = 'block'; el.classList.remove('hide');
+    el.style.display = 'block'; el.classList.remove('hide'); libera();
     el.innerHTML = `<div id="bootMain"></div><div id="bootSide"></div><div id="bootRing"></div>
       <div id="bootPct"><span id="bootStage">INICIALIZANDO</span><span id="bootNum">0%</span></div><div id="bootBar"><i></i></div>
       <div id="bootEnd"><div class="logo">N.O.V.A</div><div class="s1">SISTEMA ONLINE</div><div class="s2"></div><div class="s3">PRESSIONE QUALQUER TECLA PARA ENTRAR</div></div>
@@ -230,6 +231,7 @@
 
   // ao carregar: escondida → tela preta esperando; aberta direto → toca agora
   if (FUNDO) arm(); else { ensureFull(); if (shouldPlay()) play(true); }
+  if (state === 'off') libera();   // sem animação: mostra a interface já
 
   /* ---------- configurações ---------- */
   const box = document.createElement('div');
