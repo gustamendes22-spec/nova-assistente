@@ -51,10 +51,39 @@ const IRREVERSIVEL = /\b(enviar|envie|send|postar|publicar|publish|excluir|delet
 const MENSAGEIROS = /whatsapp|telegram|discord|slack|teams|outlook|thunderbird|signal|messenger|mail|gmail/i;
 const TECLAS_IRREV = /(^|\s)(alt\+f4|shift\+(delete|del)|ctrl\+shift\+(delete|del))(\s|$)/i;
 function proibida(j) { return PROIBIDO.test(`${j.titulo} ${j.programa}`); }
-function riscoClique(j, it) { return IRREVERSIVEL.test(it.nome || '') || IRREVERSIVEL.test(it.aid || '') ? `clicar em "${it.nome || it.aid}" em ${j.programa || j.titulo}` : ''; }
-function riscoDigitar(j, it, texto, enter) { return enter && MENSAGEIROS.test(`${j.titulo} ${j.programa}`) ? `enviar a mensagem "${String(texto).slice(0, 80)}" no ${j.programa || j.titulo}` : ''; }
+// CONTEXTO: além do nome do botão, olha o que a janela/aviso está dizendo. Um "OK", "Sim", "Continuar" (ou botão sem
+// nome) numa janela que fala em excluir, pagar, enviar, instalar, substituir… também pede o "sim" dele.
+const CONTEXTO_PERIGO = /(exclu[ií]|apag(ar|ue|a )|delet|remov(er|e |ido)|permanente|definitiv|n[aã]o (poder[aá]|pode) ser desfeit|cannot be undone|can't be undone|lixeira|pagamento|pagar|payment|compra|purchase|checkout|cart[aã]o de cr[eé]dito|credit card|\bpix\b|transfer[eê]ncia|transferir|enviar|send|publicar|publish|instal|uninstall|desinstal|formatar|format |substitu[ií]|sobrescrev|replace|overwrite|redefinir|restaurar padr|factory reset|esvaziar|assinatura|subscription|encerrar (a )?conta|cancelar (a )?(conta|assinatura)|sair sem salvar|n[aã]o salvar|descartar|discard)/i;
+const GENERICO = /^(ok|okay|sim|yes|continuar|continue|prosseguir|proceed|aceitar|accept|concordo|agree|avan[cç]ar|next|seguinte|pr[oó]ximo|concluir|finish|done|aplicar|apply|salvar|save|entendi|got it|executar|run|abrir|open|permitir|allow)$/i;
+const SEGURO = /^(cancelar|cancel|n[aã]o|no|fechar|close|voltar|back|ajuda|help|minimizar|minimize|maximizar|maximize|restaurar)$/i;
+const BOTAO = /^(Button|SplitButton|Hyperlink|MenuItem)$/;
+const limpaNome = t => String(t || '').replace(/[&_.…:!]/g, '').replace(/\s+/g, ' ').trim();
+function contextoPerigo(j) {
+  const l = ultimo && ultimo.janela && ultimo.janela.hwnd === j.hwnd ? ultimo : null;
+  const txt = [j.titulo, ...(l ? l.textos : []), ...(l ? l.itens.filter(x => !BOTAO.test(x.tipo)).map(x => x.nome) : [])].join(' \n ');
+  const m = CONTEXTO_PERIGO.exec(txt); if (!m) return '';
+  // devolve o trecho da frase em volta (ex.: "excluir permanentemente este arquivo"), não só o pedaço da palavra
+  const linha = txt.lastIndexOf('\n', m.index) + 1; let ini = Math.max(linha, m.index - 25); if (ini > linha) { const sp = txt.indexOf(' ', ini); if (sp >= 0 && sp < m.index) ini = sp + 1; }
+  const fim = txt.indexOf('\n', m.index);
+  return txt.slice(ini, Math.min(fim < 0 ? txt.length : fim, m.index + 45)).replace(/\s+/g, ' ').trim();
+}
+function riscoClique(j, it) {
+  if (IRREVERSIVEL.test(it.nome || '') || IRREVERSIVEL.test(it.aid || '')) return `clicar em "${it.nome || it.aid}" em ${j.programa || j.titulo}`;
+  const nome = limpaNome(it.nome);
+  if (BOTAO.test(it.tipo) && !SEGURO.test(nome) && (!nome || GENERICO.test(nome))) {
+    const c = contextoPerigo(j);
+    if (c) return `clicar em "${nome || 'botão sem nome'}" numa janela que fala em "${c}" (${j.programa || j.titulo})`;
+  }
+  return '';
+}
+function riscoDigitar(j, it, texto, enter) {
+  if (enter && MENSAGEIROS.test(`${j.titulo} ${j.programa}`)) return `enviar a mensagem "${String(texto).slice(0, 80)}" no ${j.programa || j.titulo}`;
+  if (enter) { const c = contextoPerigo(j); if (c) return `escrever e apertar Enter numa janela que fala em "${c}" (${j.programa || j.titulo})`; }
+  return '';
+}
 function riscoTeclas(j, teclas) {
   if (TECLAS_IRREV.test(teclas)) return `apertar ${teclas} em ${j.programa || j.titulo}`;
+  if (/(^|\s)(enter|space|espa[cç]o|alt\+[a-z])(\s|$)/i.test(teclas)) { const c = contextoPerigo(j); if (c) return `apertar ${teclas} numa janela que fala em "${c}" (pode confirmar) em ${j.programa || j.titulo}`; }
   if (/(^|\s)(delete|del)(\s|$)/i.test(teclas) && /^explorer$/i.test(j.programa || '')) return `apertar ${teclas} no Explorador de Arquivos (apaga o que estiver selecionado)`;
   if (/(^|\s)(enter|ctrl\+enter)(\s|$)/i.test(teclas) && MENSAGEIROS.test(`${j.titulo} ${j.programa}`)) return `apertar ${teclas} (pode enviar a mensagem) no ${j.programa || j.titulo}`;
   return '';
@@ -192,4 +221,4 @@ async function tela_entender({ pergunta = 'O que está acontecendo nesta janela?
 }
 
 const TOOLS = { tela_ler, tela_clicar_item, tela_digitar_item, tela_teclas, tela_foto_marcada, tela_entender };
-module.exports = { TOOLS, ler, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };
+module.exports = { _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };

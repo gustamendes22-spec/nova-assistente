@@ -201,8 +201,23 @@ const FERRAMENTAS = [
   D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir.'),
 ];
 const PERMITIDAS = new Set(FERRAMENTAS.map(f => f.name));
+/* ---------- pedidos DE LONGE (Telegram) com a NOVA completa fechada: mesma regra da NOVA completa ----------
+   • só ler/consultar: livre;  • mexer na tela/tarefas no PC: não pelo robô (ninguém está no PC para confirmar);
+   • o resto (lembretes, música, programas, anotações, zona azul…): pede o PIN do Telegram, se ele definiu um. */
+const SO_LEITURA_REMOTO = new Set(['listar_lembretes', 'zona_azul_status', 'musica_atual', 'listar_notas', 'listar_tarefas', 'status_pc', 'noticias', 'cotacao', 'buscar_na_web', 'memoria_buscar', 'tarefa_status', 'objetivos_listar', 'melhorias_ver']);
+const TELA_REMOTO = /^(tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
+let remoto = false, pinPendente = null;
+const ROTULO = { criar_lembrete: 'criar um lembrete', cancelar_lembrete: 'cancelar um lembrete', zona_azul_estacionei: 'ligar a vigia da zona azul', zona_azul_sai: 'desligar a vigia da zona azul', zona_azul_tiquete: 'marcar o tíquete da zona azul', controlar_midia: 'controlar a música', robo_volume: 'mexer no volume', spotify_tocar: 'tocar no Spotify', abrir_programa: 'abrir um programa no PC', abrir_site: 'abrir um site no PC', robo_atalho_abrir: 'abrir um atalho no PC', anotar: 'fazer uma anotação', criar_tarefa: 'criar uma tarefa', memoria_salvar: 'salvar na memória', robo_agua: 'marcar água', claude_janela: 'abrir o Claude no PC', objetivo_marco: 'marcar um objetivo', foco_iniciar: 'ligar o modo foco', foco_parar: 'desligar o modo foco', desfazer_ultima: 'desfazer a última ação', abrir_nova: 'abrir a NOVA completa', tarefa_pausar: 'pausar a tarefa', tarefa_cancelar: 'cancelar a tarefa' };
 async function robo_executar({ nome, args } = {}) {
   if (!PERMITIDAS.has(nome)) return { erro: 'Essa ação não está disponível no robô. Para isso, abra a NOVA completa.' };
+  if (remoto) {
+    if (TELA_REMOTO.test(nome)) return { erro: 'Por segurança, mexer na tela do PC de longe não é feito pelo robô (não há ninguém no PC para confirmar as ações). Diga que isso fica para quando ele estiver no computador.' };
+    let pin = false; try { pin = !!tools.getConfig().telegramPin; } catch (_) {}
+    if (!SO_LEITURA_REMOTO.has(nome) && pin) {
+      pinPendente = { nome, args: args || {}, t: Date.now() };
+      return { erro: 'precisa_pin', instrucao: `Por segurança, diga que para ${ROTULO[nome] || nome} ele precisa mandar o PIN aqui no Telegram; a ação só acontece depois do PIN certo. Não diga que já fez.` };
+    }
+  }
   try {
     if (nome === 'abrir_nova') { await tools.runTool('ui_comando', { cmd: 'abrir_nova' }); return { ok: true }; }
     if (nome === 'criar_lembrete' && args && args.em_minutos == null && !args.data_hora) return { erro: 'Diga quando: em_minutos ou data_hora.' };
@@ -285,7 +300,9 @@ async function robo_perguntar({ texto, origem = 'robo' } = {}) {
   const sys = (await robo_contexto({})).texto + (origem === 'telegram' ? ' A mensagem veio pelo Telegram (ele está longe do PC).' : '');
   const h = histRobo.slice(-10);
   let resposta = '', erro = '';
-  for (const f of [viaGroq, viaGemini]) { try { resposta = await f(sys, h, texto); break; } catch (e) { erro = e.message; } }
+  remoto = origem === 'telegram';
+  try { for (const f of [viaGroq, viaGemini]) { try { resposta = await f(sys, h, texto); break; } catch (e) { erro = e.message; } } }
+  finally { remoto = false; }
   if (!resposta) resposta = /sem chave/.test(erro) && !chaveDe('groq') && !chaveDe('gemini') ? 'Ainda não tenho as chaves das IAs no cofre. Abra a NOVA e cole a chave do Groq ou do Gemini em Configurar.'
     : /429/.test(erro) ? 'As IAs grátis chegaram no limite agora. Tenta de novo em um minuto.' : /conex/.test(erro) ? 'Estou sem internet agora.' : 'Não consegui responder agora. Tenta de novo?';
   histRobo.push({ role: 'user', content: texto }, { role: 'assistant', content: resposta }); while (histRobo.length > 20) histRobo.shift();
@@ -294,6 +311,19 @@ async function robo_perguntar({ texto, origem = 'robo' } = {}) {
     r.pedidos.l.push({ h: new Date().toTimeString().slice(0, 5), origem, pedido: texto.slice(0, 160), nao_fez: /NOVA completa|não consegui|não está disponível|não tenho|não posso|sem chave/i.test(resposta) });
     r.pedidos.l = r.pedidos.l.slice(-40); save(); } catch (_) {}
   return { resposta };
+}
+// resposta do PIN (próxima mensagem do Telegram depois do pedido): confere e, se certo, faz a ação que estava esperando
+async function robo_pin_resposta({ texto } = {}) {
+  const p = pinPendente; if (!p) return { sem_pendente: true };
+  if (Date.now() - p.t > 3 * 60000) { pinPendente = null; return { sem_pendente: true, expirou: true } ; }
+  const t = String(texto || '').trim();
+  if (!/^\D*\d{4,8}\D*$/.test(t)) { pinPendente = null; return { cancelado: true, resposta: /^(n[aã]o|cancela|deixa)/i.test(t) ? 'Ok, cancelei.' : null }; }
+  const r = await tools.runTool('seg_pin_conferir', { pin: t.replace(/\D/g, '') }).catch(() => ({ ok: false }));
+  if (r.bloqueado) { pinPendente = null; return { resposta: '🔒 PIN errado 3 vezes: bloqueado por 15 minutos. Ação cancelada.' }; }
+  if (!r.ok) return { resposta: `PIN errado. Restam ${r.restam} tentativa(s).` };
+  pinPendente = null;
+  const res = await robo_executar({ nome: p.nome, args: p.args });
+  return { resposta: res && res.erro ? `✅ PIN certo, mas não consegui ${ROTULO[p.nome] || p.nome}: ${res.erro}` : `✅ PIN certo. Feito: ${ROTULO[p.nome] || p.nome}.` };
 }
 let modeloLive = { m: '', t: 0 };
 async function robo_live_config() {
@@ -311,6 +341,6 @@ async function robo_live_config() {
   return { modelo: modeloLive.m, voz: R().vozLive || 'Kore', sistema: (await robo_contexto({ live: true })).texto, ferramentas: FERRAMENTAS };
 }
 
-const TOOLS = { robo_estado, robo_modo, robo_agua, robo_alarme_ok, robo_monitor, robo_volume, robo_atalho_salvar, robo_atalho_apagar, robo_atalho_abrir, robo_bloco, robo_perguntar, robo_executar, robo_live_config };
+const TOOLS = { robo_pin_resposta, robo_estado, robo_modo, robo_agua, robo_alarme_ok, robo_monitor, robo_volume, robo_atalho_salvar, robo_atalho_apagar, robo_atalho_abrir, robo_bloco, robo_perguntar, robo_executar, robo_live_config };
 function pedidosDoDia() { const p = R().pedidos; return p && p.d === hoje() ? p.l : []; }
-module.exports = { TOOLS, espelhar, notarAlarme, modoRobo, FERRAMENTAS, pedidosDoDia, _t: { aguaHoje, PERMITIDAS } };
+module.exports = { TOOLS, espelhar, notarAlarme, modoRobo, FERRAMENTAS, pedidosDoDia, temPinPendente: () => !!pinPendente, _t: { aguaHoje, PERMITIDAS, setRemoto: v => { remoto = v; } } };

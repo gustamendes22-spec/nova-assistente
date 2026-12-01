@@ -12,6 +12,16 @@ Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./
 const audit = require('./audit');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+// o caminho pedido fica MESMO dentro de public/? (path.relative em vez de startsWith: "public2/..." ou "public-x/..." não passam;
+// e o caminho real — sem atalhos/links — também precisa estar dentro)
+function dentroDoPublic(rel) {
+  if (/\0/.test(rel)) return null;
+  const file = path.resolve(PUBLIC_DIR, '.' + path.sep + rel);
+  const r = path.relative(PUBLIC_DIR, file);
+  if (!r || r.startsWith('..') || path.isAbsolute(r)) return null;
+  try { const real = fs.realpathSync(file), base = fs.realpathSync(PUBLIC_DIR), r2 = path.relative(base, real); if (!r2 || r2.startsWith('..') || path.isAbsolute(r2)) return null; } catch (_) { /* não existe (404 adiante) ou está dentro do pacote */ }
+  return file;
+}
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.bin': 'application/octet-stream', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
 
@@ -54,9 +64,9 @@ function startServer({ port, onLog = () => {}, version = '' }) {
     if (url.pathname === '/spotify/callback' && req.method === 'GET') return spotify.handleCallback(url, res);
 
     // arquivos estáticos (lidos do disco a cada pedido: editar + Ctrl+R já atualiza)
-    let rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-    const file = path.normalize(path.join(PUBLIC_DIR, rel));
-    if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end(); }
+    let rel; try { rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname); } catch (_) { res.writeHead(400); return res.end(); }
+    const file = dentroDoPublic(rel);
+    if (!file) { res.writeHead(403); return res.end(); }
     fs.readFile(file, (err, data) => {
       if (err) { res.writeHead(404); return res.end('not found'); }
       const ext = path.extname(file).toLowerCase();
@@ -75,4 +85,4 @@ function startServer({ port, onLog = () => {}, version = '' }) {
   });
 }
 
-module.exports = { startServer };
+module.exports = { _dentroDoPublic: dentroDoPublic, startServer };

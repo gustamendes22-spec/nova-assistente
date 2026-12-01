@@ -44,6 +44,8 @@ async function comandoNoRobo(cmd, dados) {
   if (cmd === 'ouvir') { if (hooks.roboOuvir) hooks.roboOuvir(); return { ok: true, robo: true }; }   // Ctrl+Alt+Espaço / Falar: Live no robô
   if (cmd === 'agua') { const a = await robo.TOOLS.robo_agua({ mais: 1 }); return { ok: true, robo: true, ...a }; }
   if (cmd === 'remoto') {   // pedido pelo Telegram: o robô responde (com as ferramentas dele)
+    // estava esperando o PIN de uma ação pedida antes? confere primeiro
+    if (robo.temPinPendente()) { const p = await robo.TOOLS.robo_pin_resposta({ texto: dados.texto }); if (p.resposta) { try { await require('./telegram').send(p.resposta); } catch (_) {} return { ok: true, robo: true }; } }
     const r = await robo.TOOLS.robo_perguntar({ texto: dados.texto, origem: dados.origem || 'telegram' }).catch(e => ({ resposta: 'Não consegui: ' + e.message }));
     try { if (dados.origem === 'telegram' || !dados.origem) await require('./telegram').send(r.resposta); } catch (_) {}
     return { ok: true, robo: true };
