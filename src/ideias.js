@@ -104,4 +104,4 @@ async function ideia_apagar({ id, titulo } = {}) {
 }
 
 const TOOLS = { ideia_abrir, ideia_anotar, ideia_ver, ideias_listar, ideia_concluir, ideia_para_rascunho, ideia_apagar };
-module.exports = { TOOLS, setArquivo };
+module.exports = { TOOLS, setArquivo, arquivoDados: { ler, gravar } };

@@ -878,3 +878,171 @@ test('segurança: cofre guarda as chaves cifradas, proxy só fala com o Google, 
   const JSZip = require('jszip'); const z = await JSZip.loadAsync(fs.readFileSync(b.salvo));
   assert.ok(z.file('memoria.json') && z.file('LEIA-ME.txt')); assert.ok(!Object.keys(z.files).some(k => /Partitions|Cache\//.test(k)));
 });
+
+test('abrir_programa: nome parcial, erro de digitação, dúvida entre parecidos e escolha lembrada', async () => {
+  const abertos = [];
+  const APPS = [
+    { Name: 'Adobe Photoshop 2024', AppID: 'ps' }, { Name: 'Excel', AppID: 'xl' }, { Name: 'Word', AppID: 'wd' },
+    { Name: 'Microsoft Teams', AppID: 't1' }, { Name: 'Microsoft Teams (work or school)', AppID: 't2' },
+    { Name: 'Bloco de Notas', AppID: 'np' }, { Name: 'Desinstalar Photoshop', AppID: 'un' },
+  ];
+  tools._programasTeste(APPS, a => abertos.push(a.AppID));
+  const cfgAntes = tools.getConfig().programaEscolhas; delete tools.getConfig().programaEscolhas;
+  try {
+    const ab = a => tools.TOOLS.abrir_programa(a);
+    assert.strictEqual((await ab({ nome: 'photoshop' })).aberto, 'Adobe Photoshop 2024');          // parcial
+    assert.strictEqual((await ab({ nome: 'fotoshop' })).aberto, 'Adobe Photoshop 2024');          // erro de digitação
+    assert.strictEqual((await ab({ nome: 'exel' })).aberto, 'Excel');
+    // dois Teams quase empatados: quem conversa recebe as opções em vez de um chute
+    const d = await ab({ nome: 'teams', confirmar_duvida: true });
+    assert.ok(d.ambiguo && d.aberto === null);
+    assert.deepStrictEqual(d.opcoes.sort(), ['Microsoft Teams', 'Microsoft Teams (work or school)']);
+    const nAntes = abertos.length;
+    // sem confirmar_duvida (rotinas/atalhos salvos) continua abrindo o mais provável, como antes
+    assert.strictEqual((await ab({ nome: 'teams' })).aberto, 'Microsoft Teams');
+    // escolheu o segundo: lembra e não pergunta mais
+    assert.strictEqual((await ab({ nome: 'Microsoft Teams (work or school)', lembrar_como: 'teams' })).aberto, 'Microsoft Teams (work or school)');
+    assert.strictEqual((await ab({ nome: 'teams', confirmar_duvida: true })).aberto, 'Microsoft Teams (work or school)');
+    assert.strictEqual(abertos.length, nAntes + 3);
+    // uma frase que não é programa não "casa" com nada por tolerância
+    await assert.rejects(() => ab({ nome: 'prefeitura de sao roque e ve o horario de atendimento', confirmar_duvida: true }), /Não achei o programa/);
+    await assert.rejects(() => ab({ nome: 'wordpad' }), /Não achei/);
+    assert.ok(!abertos.includes('un'));
+  } finally { tools._programasTeste(null); if (cfgAntes) tools.getConfig().programaEscolhas = cfgAntes; else delete tools.getConfig().programaEscolhas; }
+});
+
+test('relatório de melhorias: erros agrupados com origem, frase dele e exemplos (para o prompt acertar a causa)', () => {
+  const mel = require('../src/melhorias');
+  for (const f of ['prefeitura de sao roque e ve o horario de atendimento', 'o banco e ve meu saldo'])
+    audit.registrar('abrir_programa', { nome: f, confirmar_duvida: true }, false, `Não achei o programa "${f}" no menu Iniciar.`, { via: 'atalho', pedido: 'abre a ' + f });
+  audit.registrar('abrir_programa', { nome: 'xyz' }, false, 'Não achei o programa "xyz" no menu Iniciar. Parecidos: X.');
+  const a = mel._t.auditoriaDeHoje();
+  const grupos = Object.entries(a.erros).filter(([k]) => /^abrir_programa: Não achei o programa/.test(k));
+  assert.strictEqual(grupos.length, 1);
+  const g = grupos[0][1];
+  assert.strictEqual(g.vezes, 3);
+  assert.deepStrictEqual(g.origem, { atalho: 2, nao_marcada: 1 });
+  assert.ok(g.exemplos.some(e => e.frase_dele === 'abre a prefeitura de sao roque e ve o horario de atendimento'));
+  assert.match(mel._t.INSTRUCAO, /DIAGNÓSTICO ANTES DA SOLUÇÃO/);
+  assert.match(mel._t.INSTRUCAO, /CAUSA PROVÁVEL/);
+});
+
+test('uso da IA: lê tokens do Groq e do Gemini, conta limite (429) e estima custo pago', async () => {
+  const uso = require('../src/ia-uso');
+  uso.setArquivo(path.join(TMP, 'ia-uso.json'));
+  const resp = (status, j) => new Response(JSON.stringify(j), { status, headers: { 'Content-Type': 'application/json' } });
+  await uso._t.lerResposta('https://api.groq.com/openai/v1/chat/completions', JSON.stringify({ model: 'openai/gpt-oss-120b' }), resp(200, { model: 'openai/gpt-oss-120b', usage: { prompt_tokens: 1000, completion_tokens: 500 } }));
+  await uso._t.lerResposta('https://api.groq.com/openai/v1/chat/completions', JSON.stringify({ model: 'openai/gpt-oss-120b' }), resp(429, { error: { message: 'rate limit' } }));
+  await uso._t.lerResposta('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', '{}', resp(200, { usageMetadata: { promptTokenCount: 2000, candidatesTokenCount: 300, thoughtsTokenCount: 200 } }));
+  const fd = new FormData(); fd.append('model', 'whisper-large-v3-turbo');
+  await uso._t.lerResposta('https://api.groq.com/openai/v1/audio/transcriptions', fd, resp(200, { text: 'oi', duration: 120 }));
+  const r = await require('../src/ia-uso').TOOLS.ia_uso({});
+  assert.strictEqual(r.hoje.pedidos, 4);
+  assert.strictEqual(r.hoje.tokens_entrada, 3000);
+  assert.strictEqual(r.hoje.tokens_saida, 1000);
+  assert.strictEqual(r.hoje.vezes_no_limite, 1);
+  assert.strictEqual(r.hoje.audio_min, 2);
+  assert.ok(r.hoje.por_modelo.some(m => /whisper-large-v3-turbo/.test(m.modelo)));
+  const groq = r.custo_hoje_se_fosse_pago.find(c => /Groq/.test(c.opcao));
+  // 3000 entrada × 0,15 + 1000 saída × 0,60 por milhão + 2 min de áudio × 0,04/h
+  assert.ok(Math.abs(groq.dolares - (3000 / 1e6 * 0.15 + 1000 / 1e6 * 0.6 + 120 / 3600 * 0.04)) < 1e-4);
+});
+
+test('transcrição: junta as partes em ordem, salva sem sobrescrever, resume e cria só o que ele marcar', async () => {
+  const tr = require('../src/transcricao');
+  Object.assign(tools.TOOLS, require('../src/extras').TOOLS);
+  const leitor = require('../src/doc-leitor');
+  const falas = { 1: 'Primeira parte da reunião.', 2: 'Ficou combinado mandar o orçamento até sexta.' };
+  tr._t.setWhisper(async (buf) => ({ texto: falas[buf.toString()], seg: 600 }));
+  const origGroq = leitor.ia.groq;
+  leitor.ia.groq = async () => JSON.stringify({ titulo: 'Reunião do orçamento', resumo: 'Falaram do orçamento.', decisoes: ['mandar orçamento'], tarefas: [{ texto: 'Mandar o orçamento', data: '2026-12-04' }, { texto: 'x', data: 'sexta' }], lembretes: [{ texto: 'Ligar pro João', quando: '' }] });
+  const kfOrig = tools.knownFolders;
+  try {
+    const b = t => Buffer.from(t).toString('base64');
+    // a parte 2 chega antes da 1
+    await tr.TOOLS.audio_transcrever({ b64: b('2'), nome: 'reuniao.webm', sessao: 'S1', parte: 2, total: 2 });
+    await tr.TOOLS.audio_transcrever({ b64: b('1'), nome: 'reuniao.webm', sessao: 'S1', parte: 1, total: 2 });
+    await assert.rejects(() => tr.TOOLS.audio_transcrever({ b64: b('1'), nome: 'virus.exe', sessao: 'S2' }), /Transcrevo áudios/);
+    const r = await tr.TOOLS.audio_resumir({ sessao: 'S1' });
+    const txt = fs.readFileSync(r.arquivo, 'utf8');
+    assert.ok(txt.indexOf('Primeira parte') < txt.indexOf('Ficou combinado'));
+    assert.strictEqual(r.duracao, '20min00s');
+    assert.strictEqual(r.titulo, 'Reunião do orçamento');
+    assert.deepStrictEqual(r.tarefas.map(t => t.data), ['2026-12-04', '']);   // data inválida não vira data
+    assert.strictEqual(leitor._t.atual.tipo, 'transcrição');                 // dá para perguntar sobre a transcrição
+    const r2 = await tr.TOOLS.audio_resumir({ sessao: 'S1' });
+    assert.notStrictEqual(r2.arquivo, r.arquivo);                            // nunca sobrescreve
+    const antes = (tools.getConfig().tarefas || []).length;
+    const c = await tr.TOOLS.audio_criar_itens({ tarefas: [r.tarefas[0]], lembretes: r.lembretes });
+    assert.strictEqual(c.criados.length, 1);
+    assert.match(c.erros[0], /sem data/);
+    assert.strictEqual((tools.getConfig().tarefas || []).length, antes + 1);
+    for (const f of [r.arquivo, r2.arquivo]) fs.rmSync(f, { force: true });
+  } finally { leitor.ia.groq = origGroq; }
+});
+
+test('limpeza: acha temporários velhos, Downloads antigos e duplicados; só manda para a Lixeira o que foi marcado e dentro das pastas', async () => {
+  const lim = require('../src/limpeza');
+  const base = path.join(TMP, 'limpeza'), temp = path.join(base, 'Temp'), dl = path.join(base, 'Downloads'), doc = path.join(base, 'Documentos'), desk = path.join(base, 'Desktop');
+  for (const d of [temp, dl, doc, desk]) fs.mkdirSync(d, { recursive: true });
+  const velho = (p, dias) => { const t = new Date(Date.now() - dias * 864e5); fs.utimesSync(p, t, t); };
+  fs.writeFileSync(path.join(temp, 'velho.tmp'), 'x'.repeat(5000)); velho(path.join(temp, 'velho.tmp'), 10);
+  fs.writeFileSync(path.join(temp, 'novo.tmp'), 'x');
+  fs.writeFileSync(path.join(dl, 'instalador.exe'), 'y'.repeat(9000)); velho(path.join(dl, 'instalador.exe'), 200);
+  fs.writeFileSync(path.join(dl, 'recente.pdf'), 'z');
+  const grande = Buffer.alloc(300 * 1024, 7);
+  fs.writeFileSync(path.join(doc, 'foto.jpg'), grande); velho(path.join(doc, 'foto.jpg'), 30);
+  fs.writeFileSync(path.join(desk, 'foto (1).jpg'), grande);
+  const lixo = [];
+  lim._t.set({ temp: () => temp, pastas: () => ({ downloads: dl, documentos: doc, desktop: desk }), lixeira: async p => { lixo.push(p); } });
+  const r = await lim.TOOLS.limpeza_analisar({});
+  const cat = k => r.categorias.find(c => c.chave === k);
+  assert.strictEqual(cat('temporarios').itens, 1);
+  assert.strictEqual(cat('downloads').itens, 1);
+  assert.strictEqual(cat('duplicados').itens, 1);
+  assert.strictEqual(cat('duplicados').exemplos[0].nome, 'foto (1).jpg');   // fica a mais antiga
+  await assert.rejects(() => lim.TOOLS.limpeza_executar({ analise: 'outra', categorias: ['temporarios'] }), /análise de novo/);
+  const x = await lim.TOOLS.limpeza_executar({ analise: r.analise, categorias: ['temporarios', 'duplicados'] });
+  assert.strictEqual(x.enviados_para_lixeira, 2);
+  assert.deepStrictEqual(lixo.map(p => path.basename(p)).sort(), ['foto (1).jpg', 'velho.tmp']);
+  // desfazer: a limpeza registra a volta da Lixeira
+  const inv = require('../src/desfazer')._t.inverso('limpeza_executar', {}, x, null);
+  assert.strictEqual(inv.interno, 'restaurar_lixeira');
+  assert.strictEqual(inv.args.caminhos.length, 2);
+});
+
+test('desfazer mais completo: rotina/hábito/vigia criados e apagados, memória salva, lançamento e atalho apagados', async () => {
+  const D = require('../src/desfazer');
+  const c = tools.getConfig();
+  const roda = async (nome, a, fn) => { const ctx = D.antes(nome, a); const r = await fn(); D.depois(nome, a, r, ctx); return r; };
+  c.habitos = [{ id: 'h1', nome: 'Ler' }];
+  await roda('habito_criar', { nome: 'Correr' }, async () => { c.habitos.push({ id: 'h2', nome: 'Correr' }); return { criado: true }; });
+  let u = await D.TOOLS.desfazer_listar(); assert.match(u.itens[0].o_que, /hábito "Correr" criado/);
+  await D.TOOLS.desfazer_ultima({});
+  assert.deepStrictEqual(c.habitos.map(h => h.id), ['h1']);
+  await roda('habito_apagar', { nome: 'Ler' }, async () => { c.habitos = []; return { apagado: 'Ler' }; });
+  await D.TOOLS.desfazer_ultima({});
+  assert.deepStrictEqual(c.habitos.map(h => h.nome), ['Ler']);
+  c.rotinas = [{ id: 'r1', nome: 'Manhã', acoes: [1] }];
+  await roda('rotina_criar', { nome: 'Manhã' }, async () => { c.rotinas = [{ id: 'r1', nome: 'Manhã', acoes: [1, 2] }]; return {}; });   // editou a mesma
+  await D.TOOLS.desfazer_ultima({});
+  assert.deepStrictEqual(c.rotinas[0].acoes, [1]);
+  // memória nova some; a que já existia não
+  const mem = require('../src/memory');
+  const m = await roda('memoria_salvar', { texto: 'gosto de café forte' }, () => mem.TOOLS.memoria_salvar({ texto: 'gosto de café forte' }));
+  await D.TOOLS.desfazer_ultima({});
+  assert.ok(!(await mem.TOOLS.memoria_listar({})).memorias?.some?.(x => x.id === m.id));
+  // atalho do robô apagado volta
+  c.robo = { atalhos: [{ nome: 'Banco', alvo: 'https://banco.com' }] };
+  await roda('robo_atalho_apagar', { nome: 'Banco' }, async () => { c.robo.atalhos = []; return {}; });
+  await D.TOOLS.desfazer_ultima({});
+  assert.strictEqual(c.robo.atalhos[0].alvo, 'https://banco.com');
+  // enviar para a Lixeira registra a volta para o lugar
+  const inv = D._t.inverso('enviar_para_lixeira', {}, { enviado_para_lixeira: 'C:\\x\\a.txt' }, null);
+  assert.deepStrictEqual(inv.args.caminhos, ['C:\\x\\a.txt']);
+  let pedidos = null; D._t.setRestaurar(async l => { pedidos = l; return { restaurados: l.length, faltaram: 0 }; });
+  c.desfazer.push({ id: 'Ux', t: Date.now(), acao: 'enviar_para_lixeira', ...inv });
+  const v = await D.TOOLS.desfazer_ultima({});
+  assert.ok(v.desfeito); assert.deepStrictEqual(pedidos, ['C:\\x\\a.txt']);
+  delete c.habitos; delete c.rotinas; delete c.robo;
+});

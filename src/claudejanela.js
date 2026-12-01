@@ -158,7 +158,9 @@ async function claude_janela({ acao: ac = 'abrir', texto = '' } = {}) {
   texto = String(texto || '').trim().slice(0, 8000);
   if (texto) {
     try { E().clipboard.writeText(texto); } catch (_) {}
-    view.webContents.loadURL(SITE + 'new?q=' + encodeURIComponent(texto));
+    // texto curto vai no endereço (?q=); texto longo (contexto) é escrito na caixa depois que a página carrega — ele confere e envia
+    if (encodeURIComponent(texto).length <= 6000) view.webContents.loadURL(SITE + 'new?q=' + encodeURIComponent(texto));
+    else { view.webContents.loadURL(SITE + 'new'); preencher(view.webContents, texto); }
     return { aberto: true, texto_preenchido: true, copiado: true, instrucao: 'Abri o Claude numa conversa nova com o texto. Diga que ele confira e envie; se o texto não aparecer na caixa, é só colar (Ctrl+V), que eu já copiei.' };
   }
   return { aberto: true, instrucao: 'O Claude está aberto no meio da tela (dá para arrastar e redimensionar). Na primeira vez ele entra com a conta dele ali; a NOVA não vê a senha.' };
@@ -169,5 +171,53 @@ function iniciar(icone) {
   ipcMain.on('claude-janela', (e, a, dados) => { if (win && !win.isDestroyed() && e.sender === win.webContents) acao(String(a), dados); });
 }
 function fechar() { try { if (win && !win.isDestroyed()) win.destroy(); } catch (_) {} }
-const TOOLS = { claude_janela };
+// escreve na caixa de mensagem do claude.ai (não envia: quem envia é ele)
+function preencher(wc, texto, tentativas = 20) {
+  const vai = async () => {
+    if (!wc || wc.isDestroyed()) return;
+    let achou = false;
+    try { achou = await wc.executeJavaScript(`(() => { const e = document.querySelector('div[contenteditable="true"]'); if (!e) return false; e.focus(); return document.activeElement === e || e.contains(document.activeElement); })()`); } catch (_) {}
+    if (achou) { try { wc.insertText(texto); } catch (_) {} return; }
+    if (--tentativas > 0) setTimeout(vai, 600);
+  };
+  setTimeout(vai, 1200);
+}
+
+// "manda isso pro Claude": junta o que ele está fazendo (janela, erro na tela, documento aberto, tarefa, conversa) e abre o Claude
+// com tudo escrito na caixa. Nada é enviado sozinho. Senhas e chaves saem do texto; programa de banco/senhas: só o nome da janela.
+async function claude_contexto({ pedido = '', tarefa = '', conversa = '', tela = true } = {}) {
+  const limpa = t => { try { return require('./audit').semSegredos(t).replace(/\b(senha|password|pin)\s*[:=]\s*\S+/gi, '$1: [omitido]'); } catch (_) { return String(t || ''); } };
+  const partes = [];
+  let janela = '';
+  try {
+    const w = require('./activity').ultimaForaDaNova();
+    if (w && w.janela && w.janela !== '(privado)') janela = `${w.programa} — "${w.janela}"`;
+  } catch (_) {}
+  if (tela) {
+    try {
+      const v = require('./visao');
+      const l = await Promise.race([v.ler({ max: 80 }), new Promise((_, rej) => setTimeout(() => rej(new Error('demorou')), 12000))]);
+      if (!janela && l.janela) janela = `${l.janela.programa} — "${l.janela.titulo}"`;
+      if (!v._t.proibida(l.janela)) {
+        const textos = [...new Set([...(l.textos || []), ...l.itens.filter(i => !i.senha).map(i => i.nome)].map(x => String(x || '').trim()).filter(x => x.length > 2))];
+        const erro = /(erro|error|falh|exception|exce[cç][aã]o|aviso|warning|n[aã]o foi poss|failed|denied|negado|traceback|cannot|could not)/i;
+        const ordem = [...textos.filter(t => erro.test(t)), ...textos.filter(t => !erro.test(t))];
+        let txt = ''; for (const t of ordem) { if (txt.length + t.length > 1800) break; txt += (txt ? '\n' : '') + t; }
+        if (txt) partes.push('Texto que está na tela agora (o que parece erro/aviso vem primeiro):\n' + limpa(txt));
+      } else partes.push('(A janela é de banco/senhas: não copiei o conteúdo dela.)');
+    } catch (_) {}
+  }
+  if (janela) partes.unshift('Estou na janela: ' + limpa(janela));
+  try {
+    const d = require('./doc-leitor')._t.atual;
+    if (d) { const tr = require('./doc-leitor')._t.trechos(d.texto, pedido || d.nome, 2500); partes.push(`Documento aberto: ${d.nome}${d.paginas ? ` (${d.paginas} páginas)` : ''}. Trechos:\n` + limpa(Array.isArray(tr) ? tr.join('\n') : (tr && tr.texto) || String(tr || '')).slice(0, 2600)); }
+  } catch (_) {}
+  if (tarefa) partes.push('Tarefa em andamento na NOVA:\n' + limpa(tarefa).slice(0, 1200));
+  if (conversa) partes.push('O que eu estava conversando com a NOVA:\n' + limpa(conversa).slice(0, 1500));
+  const texto = `${String(pedido || '').trim() || 'Me ajuda com isso?'}\n\n--- Contexto (juntado pela NOVA) ---\n${partes.join('\n\n') || '(não achei nada na tela)'}`.slice(0, 8000);
+  const r = await module.exports.TOOLS.claude_janela({ texto });
+  return { ...r, caracteres: texto.length, partes: partes.length, instrucao: 'Abri o Claude com o pedido e o contexto escritos na caixa. Diga para ele conferir (dá para apagar o que não quiser mandar) e enviar; se não aparecer, é só colar com Ctrl+V.' };
+}
+
+const TOOLS = { claude_janela, claude_contexto };
 module.exports = { TOOLS, iniciar, fechar, setHooks, _t: { hostOk, loginOk, uaChrome, limitar, painelPadrao, get painel() { return painel; }, get dentro() { return dentro; } } };

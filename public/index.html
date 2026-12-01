@@ -862,7 +862,7 @@ let pendingConfirm = null;
    Desktop bridge (só existe quando aberto pelo app NOVA)
    ========================================================= */
 async function sysCall(name, args){
-  const r = await fetch('/api/tool', { method:'POST', headers:{'Content-Type':'application/json','x-nova-token':window.NOVA_TOKEN}, body: JSON.stringify({name, args}) });
+  const r = await fetch('/api/tool', { method:'POST', headers:{'Content-Type':'application/json','x-nova-token':window.NOVA_TOKEN}, body: JSON.stringify({name, args, ctx: window.__novaCtx || undefined}) });
   let j = {}; try { j = await r.json(); } catch(_){}
   if (!r.ok) throw new Error(j.error || ('Falha na ponte com o computador (HTTP ' + r.status + ')'));
   return j.result;
@@ -1032,6 +1032,16 @@ async function processInput(raw){
     if (/^(sim|pode|confirmo|abre|claro|ok)/.test(n)) return pendingConfirm(true);
     if (/^(nao|cancela|deixa)/.test(n)) return pendingConfirm(false);
   }
+  // origem do pedido (vai junto para o registro, para o relatório de melhorias saber de onde veio uma falha)
+  window.__novaCtx = { pedido: String(raw).slice(0, 200), via: 'ia' };
+
+  // resposta a "qual desses programas?"
+  if (pendingPrograma){
+    const pp = pendingPrograma; pendingPrograma = null; if (pp.box) pp.box.remove();
+    const escolhido = escolhaDaLista(n, pp.opcoes);
+    if (escolhido) return abrirEscolhido(escolhido, pp.pedido);
+    if (/^(nenhum|nao|cancela|deixa)/.test(n)) return reply('Tá bom, não abri nada.');
+  }
 
   // answering "which city?" for the weather
   // só vale como cidade uma resposta curta, logo depois da pergunta, que não seja outra pergunta/pedido
@@ -1146,12 +1156,18 @@ async function processInput(raw){
           const r = await sysCall('abrir', {caminho: folder[4]});
           return reply(`Abrindo ${folder[4]}.`);
         }
-        if (!/^(pasta|arquivo|o arquivo|a pasta) /.test(target)){
-          const r = await sysCall('abrir_programa', {nome: target});
+        // só tenta como programa o que parece NOME de programa; um pedido ("abre a prefeitura e vê o horário…")
+        // vai para a IA, que entende e pesquisa (antes ia inteiro para abrir_programa e falhava)
+        if (!/^(pasta|arquivo|o arquivo|a pasta) /.test(target) && pareceNomeDePrograma(target)){
+          window.__novaCtx = { pedido: String(raw).slice(0, 200), via: 'atalho' };
+          const r = await sysCall('abrir_programa', {nome: target, confirmar_duvida: true});
+          window.__novaCtx = { pedido: String(raw).slice(0, 200), via: 'ia' };
+          if (r && r.ambiguo) return perguntarPrograma(target, r.opcoes);
           return reply(`Abrindo ${r.aberto}.`);
         }
       }catch(e){
-        if (!cfg.key) return reply(e.message);
+        window.__novaCtx = { pedido: String(raw).slice(0, 200), via: 'ia' };
+        if (!cfg.key && !cfg.groqKey) return reply(e.message);
         // deixa a IA tentar entender (ex.: "abre o PDF do contrato")
       }
     } else {
@@ -1207,8 +1223,8 @@ const TOOL_DECLS = [
     parameters:{ type:'OBJECT', properties:{ caminho:T('STRING','Caminho do arquivo'), conteudo:T('STRING','Texto'), adicionar:T('BOOLEAN','true para adicionar ao final em vez de substituir') }, required:['caminho','conteudo'] } },
   { name:'listar_programas', description:'Lista os programas instalados (menu Iniciar), opcionalmente filtrando pelo nome.',
     parameters:{ type:'OBJECT', properties:{ filtro:T('STRING','Parte do nome') } } },
-  { name:'abrir_programa', description:'Abre um programa instalado pelo nome (ex.: Word, Spotify, Calculadora, WhatsApp, Configurações).',
-    parameters:{ type:'OBJECT', properties:{ nome:T('STRING','Nome do programa') }, required:['nome'] } },
+  { name:'abrir_programa', description:'Abre um programa instalado pelo nome (ex.: Word, Spotify, Calculadora, WhatsApp, Configurações). Só para programas: pedido de informação ("vê o horário da prefeitura") é pesquisa, não programa. Se voltar ambiguo:true, pergunte qual das opcoes e depois chame de novo com o nome exato e lembrar_como.',
+    parameters:{ type:'OBJECT', properties:{ nome:T('STRING','Nome do programa'), lembrar_como:T('STRING','O que ele tinha pedido, quando é a resposta a uma escolha entre opções') }, required:['nome'] } },
   { name:'abrir_site', description:'Só ABRE um site no navegador do usuário para ELE ver. Se for para você ler, conferir, pesquisar dentro do site ou preencher algo ("entra no site X e vê…"), use navegador_abrir.',
     parameters:{ type:'OBJECT', properties:{ url:T('STRING','Endereço') }, required:['url'] } },
   { name:'info_sistema', description:'Informações do computador: sistema, memória, processador, pastas do usuário e pastas permitidas.',
@@ -1280,9 +1296,40 @@ const LOCAL_TOOLS = {
   criar_timer: async a => { const sec = Math.max(1, Math.round((+a.minutos || 1) * 60)); const label = a.rotulo || (sec >= 60 ? `${Math.round(sec/60)} min` : `${sec} s`); addTimer(sec, label); return { iniciado: label }; },
   bloquear_nova: async () => { setTimeout(() => window.lockNova && window.lockNova(), 1500); return { bloqueando: true }; },
 };
+/* ---------- "abre X": é nome de programa? e escolha quando há mais de um parecido ---------- */
+let pendingPrograma = null;
+function pareceNomeDePrograma(t){
+  const w = t.split(/\s+/).filter(Boolean);
+  if (!w.length || w.length > 5 || t.length > 40) return false;
+  // conectivos/verbos de pedido: "… e vê", "… pra ver", "horário", "quanto", "pesquisa"…
+  return !/\b(e|que|qual|quais|quando|onde|como|porque|horarios?|pesquis\w*|procur\w*|busc\w*|ve|veja|ver|olha|mostra|quanto|depois|sobre|me fala|me diz)\b/.test(t);
+}
+function escolhaDaLista(n, opcoes){
+  const ord = [/^(o |a )?(1|um|primeir\w*)\b/, /^(o |a )?(2|dois|segund\w*)\b/, /^(o |a )?(3|tres|terceir\w*)\b/, /^(o |a )?(4|quatro|quart\w*)\b/];
+  for (let i = 0; i < opcoes.length; i++) if (ord[i] && ord[i].test(n)) return opcoes[i];
+  const t = n.replace(/^(o|a|abre|abrir|esse|essa|pode ser)\s+/g, '').trim();
+  if (t.length < 2) return null;
+  const hits = opcoes.filter(o => norm(o) === t || norm(o).includes(t));
+  return hits.length === 1 ? hits[0] : (hits.find(o => norm(o) === t) || null);
+}
+async function abrirEscolhido(nome, pedido){
+  try{ const r = await sysCall('abrir_programa', {nome, lembrar_como: pedido}); return reply(`Abrindo ${r.aberto}. Da próxima vez que pedir "${pedido}", já abro esse.`); }
+  catch(e){ return reply('Não consegui abrir: ' + e.message); }
+}
+function perguntarPrograma(pedido, opcoes){
+  const box = document.createElement('div'); box.className = 'confirm';
+  for (const o of opcoes){ const b = document.createElement('button'); b.textContent = o; b.onclick = () => { if (pendingPrograma) pendingPrograma = null; box.remove(); addMsg(o, 'user'); abrirEscolhido(o, pedido); }; box.append(b); }
+  pendingPrograma = { pedido, opcoes, box };
+  const fala = opcoes.length === 2 ? `${opcoes[0]} ou ${opcoes[1]}` : opcoes.slice(0, -1).join(', ') + ' ou ' + opcoes[opcoes.length - 1];
+  addMsg(`Achei mais de um programa parecido com “${pedido}”. Qual deles?`, 'bot', box);
+  setState('idle');
+  return speak(`Qual deles: ${fala}?`).then(() => { if (pendingPrograma && !continuous && !(window.Live && Live.on)) startListening(); });
+}
+
 async function executeTool(name, args){
   if (LOCAL_TOOLS[name]) return LOCAL_TOOLS[name](args || {});
   if (!DESK) throw new Error('Essa ação só funciona no app NOVA para Windows.');
+  if (name === 'abrir_programa') args = { ...(args || {}), confirmar_duvida: true };   // na dúvida entre 2+ programas, pergunta
   let r = await sysCall(name, args);
   // Spotify abriu mas o play automático falhou: a NOVA olha a tela e clica no play verde
   if (name === 'spotify_tocar' && r && r.precisa_clique && window.visualClick){
@@ -1590,6 +1637,7 @@ if (!DESK){
 <script src="nova-vida.js"></script>
 <script src="nova-assistente.js"></script>
 <script src="nova-sentidos.js"></script>
+<script src="nova-utilidades.js"></script>
 <script type="module">
 import { FilesetResolver, FaceLandmarker, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
 

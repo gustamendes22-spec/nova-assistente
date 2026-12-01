@@ -47,7 +47,7 @@ function avaliar(d, agora = Date.now()) {
   }
   for (const x of d.discos || []) {
     const pct = x.total ? Math.round(100 * x.livre / x.total) : 100;
-    add(pct < 8 ? 'ruim' : pct < 15 ? 'atencao' : 'ok', `Disco ${x.d}`, `${x.livre} GB livres de ${x.total} GB (${pct}%)`, pct < 15 ? 'libere espaço (Downloads, temporários, lixeira)' : '');
+    add(pct < 8 ? 'ruim' : pct < 15 ? 'atencao' : 'ok', `Disco ${x.d}`, `${x.livre} GB livres de ${x.total} GB (${pct}%)`, pct < 15 ? 'libere espaço: diga "limpa o PC" (temporários, Downloads antigos, duplicados)' : '');
   }
   for (const f of d.fisicos || []) if (f.saude && !/healthy|saudavel|íntegro|integro/i.test(f.saude)) add('ruim', 'Saúde do disco', `${f.nome}: ${f.saude}`, 'faça backup já e verifique o disco');
   if (d.boot) { const dias = Math.floor((agora - Date.parse(d.boot)) / 864e5); add(dias >= 14 ? 'atencao' : 'ok', 'Reinício', dias ? `ligado há ${dias} dia${dias > 1 ? 's' : ''} sem reiniciar` : 'reiniciado hoje', dias >= 14 ? 'reiniciar de vez em quando deixa o Windows mais leve' : ''); }
@@ -55,7 +55,7 @@ function avaliar(d, agora = Date.now()) {
   if (d.ram_pct != null) add(d.ram_pct >= 90 ? 'ruim' : d.ram_pct >= 80 ? 'atencao' : 'ok', 'Memória', `${d.ram_pct}% em uso de ${d.ram_gb} GB`, d.ram_pct >= 80 ? 'feche programas que não está usando' : '');
   if (d.temp_c != null && d.temp_c > 0 && d.temp_c < 120) add(d.temp_c >= 90 ? 'ruim' : d.temp_c >= 80 ? 'atencao' : 'ok', 'Temperatura', `${d.temp_c} °C`, d.temp_c >= 80 ? 'deixe as saídas de ar livres; limpeza interna pode ajudar' : '');
   if (d.inicializacao != null) add(d.inicializacao > 15 ? 'atencao' : 'ok', 'Inicialização', `${d.inicializacao} programa(s) abrem junto com o Windows`, d.inicializacao > 15 ? 'desligue os que não precisa no Gerenciador de Tarefas → Inicializar' : '');
-  if (d.temp_mb != null) add(d.temp_mb > 5000 ? 'atencao' : 'ok', 'Temporários', `${(d.temp_mb / 1024).toFixed(1)} GB em arquivos temporários`, d.temp_mb > 5000 ? 'dá para limpar em Configurações → Sistema → Armazenamento' : '');
+  if (d.temp_mb != null) add(d.temp_mb > 5000 ? 'atencao' : 'ok', 'Temporários', `${(d.temp_mb / 1024).toFixed(1)} GB em arquivos temporários`, d.temp_mb > 5000 ? 'diga "limpa o PC" e eu mostro o que dá para mandar para a Lixeira' : '');
   if (d.av) {
     const dias = d.av.ultima_rapida ? Math.floor((agora - Date.parse(d.av.ultima_rapida)) / 864e5) : null;
     const prob = !d.av.ligado || !d.av.tempo_real;
@@ -80,6 +80,14 @@ async function notebook_saude({ forcar = false } = {}) {
   if (!forcar && cache && Date.now() - cache.t < 10 * 60000) return cache.r;
   const dados = await coletar();
   const r = { verificado: new Date().toISOString(), ...avaliar(dados) };
+  // limpeza segura: se temporários velhos + Downloads esquecidos passam de 1 GB, sugere (vai tudo para a Lixeira, depois do sim)
+  try {
+    const l = await Promise.race([require('./limpeza').resumoRapido(), new Promise(res => setTimeout(() => res(null), 20000))]);
+    if (l && l.bytes > 1073741824) {
+      r.itens.push({ nivel: 'atencao', area: 'Limpeza', texto: `${l.tamanho} em temporários velhos e Downloads esquecidos`, dica: 'diga "limpa o PC": eu mostro o que é e, depois do seu sim, mando para a Lixeira' });
+      if (r.geral === 'ok') { r.geral = 'atencao'; r.resumo = r.itens.filter(i => i.nivel === 'atencao').length + ' ponto(s) de atenção'; }
+    }
+  } catch (_) {}
   cache = { t: Date.now(), r };
   return r;
 }

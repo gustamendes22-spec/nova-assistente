@@ -166,7 +166,7 @@ const FERRAMENTAS = [
   D('robo_volume', 'Volume do PC e microfone.', { acao: S('ler | definir | mais | menos | mudo | mic_mudo | mic_ligar | mic_desligar'), valor: { type: 'NUMBER', description: '0 a 100, para definir' } }, ['acao']),
   D('spotify_tocar', 'Toca no Spotify.', { busca: S('música, artista, álbum ou playlist'), o_que: S('musica | artista | album | playlist | curtidas') }, ['busca']),
   D('musica_atual', 'O que está tocando agora.'),
-  D('abrir_programa', 'Abre um programa do PC pelo nome.', { nome: S('nome do programa') }, ['nome']),
+  D('abrir_programa', 'Abre um programa do PC pelo nome. Se voltar ambiguo:true, pergunte qual das opcoes e depois chame de novo com o nome exato e lembrar_como.', { nome: S('nome do programa'), lembrar_como: S('o que ele tinha pedido, quando é a resposta a uma escolha') }, ['nome']),
   D('abrir_site', 'Abre um site no navegador.', { url: S('endereço') }, ['url']),
   D('robo_atalho_abrir', 'Abre um dos atalhos favoritos do robô pelo nome.', { nome: S('nome do atalho') }, ['nome']),
   D('anotar', 'Guarda uma anotação.', { texto: S('o que anotar') }, ['texto']),
@@ -221,6 +221,7 @@ async function robo_executar({ nome, args } = {}) {
   try {
     if (nome === 'abrir_nova') { await tools.runTool('ui_comando', { cmd: 'abrir_nova' }); return { ok: true }; }
     if (nome === 'criar_lembrete' && args && args.em_minutos == null && !args.data_hora) return { erro: 'Diga quando: em_minutos ou data_hora.' };
+    if (nome === 'abrir_programa') args = { ...(args || {}), confirmar_duvida: true };   // na dúvida entre 2+ programas, pergunta
     return await tools.runTool(nome, args || {});
   } catch (e) { return { erro: e.message }; }
 }

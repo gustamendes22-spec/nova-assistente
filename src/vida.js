@@ -250,4 +250,4 @@ function start() { if (!timer) timer = setInterval(() => tick().catch(() => {}),
 function stop() { clearInterval(timer); timer = null; }
 
 const TOOLS = { financa_lancar, financa_apagar, financa_resumo, financa_listar, habito_criar, habito_marcar, habitos_ver, habito_apagar, agenda_configurar, agenda_eventos };
-module.exports = { TOOLS, start, stop, setHooks, setBase, _t: { parseIcs, categoria, progresso, habitosDevidos, tick, diaLocal } };
+module.exports = { TOOLS, start, stop, setHooks, setBase, financas: { ler: () => fin(), gravar: d => gravar(FIN, d) }, _t: { parseIcs, categoria, progresso, habitosDevidos, tick, diaLocal } };

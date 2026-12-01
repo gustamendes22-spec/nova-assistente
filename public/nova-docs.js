@@ -53,7 +53,7 @@
     if (on && !capa) {
       capa = document.createElement('div');
       capa.style.cssText = 'position:fixed;inset:14px;z-index:9999;border:2px dashed rgba(110,225,255,.8);border-radius:22px;background:rgba(3,12,32,.72);display:grid;place-items:center;color:#bff3ff;font:600 20px system-ui;letter-spacing:.5px;pointer-events:none;backdrop-filter:blur(3px)';
-      capa.innerHTML = '<div style="text-align:center">📄 Solte o documento aqui<br><small style="font-weight:400;font-size:13px;opacity:.8">PDF, Word, planilha ou texto · eu leio aqui no PC</small></div>';
+      capa.innerHTML = '<div style="text-align:center">📄 Solte o arquivo aqui<br><small style="font-weight:400;font-size:13px;opacity:.8">PDF, Word, planilha, texto ou áudio · eu leio (ou transcrevo) aqui no PC</small></div>';
       document.body.appendChild(capa);
     } else if (!on && capa) { capa.remove(); capa = null; }
   }
@@ -65,6 +65,7 @@
     if (!temArquivo(e)) return; e.preventDefault(); mostrarCapa(false);
     const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (!f) return;
     if (window.NovaLocked) return;
+    if (/\.(mp3|m4a|wav|ogg|oga|opus|webm|flac|mp4|mpeg|mpga|aac)$/i.test(f.name)) return;   // áudio: quem cuida é a transcrição (nova-utilidades.js)
     const diz = m => { try { addMsg(m, 'sys'); } catch (_) {} };
     if (!OK.test(f.name)) return diz('📄 Leio PDF, Word (.docx), planilhas (.xlsx, .csv) e texto (.txt, .md).');
     if (f.size > 80 * 1024 * 1024) return diz('📄 Esse arquivo é grande demais (mais de 80 MB).');

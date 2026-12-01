@@ -321,6 +321,7 @@ const BUILTIN = {
 
 let appsCache = { at: 0, list: [] };
 function getStartApps() {
+  if (appsCache.teste) return Promise.resolve(appsCache.list);
   if (!IS_WIN) return Promise.resolve([]);
   if (Date.now() - appsCache.at < 10 * 60 * 1000 && appsCache.list.length) return Promise.resolve(appsCache.list);
   return new Promise(resolve => {
@@ -350,9 +351,39 @@ async function listar_programas({ filtro } = {}) {
 }
 
 const SITE_FALLBACK = { youtube: 'https://www.youtube.com', 'you tube': 'https://www.youtube.com', netflix: 'https://www.netflix.com', gmail: 'https://mail.google.com', 'google drive': 'https://drive.google.com', drive: 'https://drive.google.com', instagram: 'https://www.instagram.com', facebook: 'https://www.facebook.com', twitter: 'https://x.com', x: 'https://x.com', chatgpt: 'https://chatgpt.com', github: 'https://github.com', linkedin: 'https://www.linkedin.com', 'prime video': 'https://www.primevideo.com', twitch: 'https://www.twitch.tv', tiktok: 'https://www.tiktok.com', 'mercado livre': 'https://www.mercadolivre.com.br', 'whatsapp web': 'https://web.whatsapp.com', 'google agenda': 'https://calendar.google.com', 'google tradutor': 'https://translate.google.com' };
-async function abrir_programa({ nome }) {
-  const q = norm(nome).replace(/[.!?,]+$/, '').replace(/\s+(pra|para|pro)\s+(mim|gente|nos)\b.*$/, '').replace(/\s+(de novo|novamente|outra vez|por favor|agora|ai|aí|rapidinho)$/g, '').replace(/\s+(de novo|novamente|outra vez|por favor)$/g, '').trim()
+// distância de edição (erros de digitação: "fotoshop" → photoshop, "exel" → excel)
+function distancia(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  let ant = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(ant[j] + 1, cur[j - 1] + 1, ant[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    ant = cur;
+  }
+  return ant[b.length];
+}
+// nota de quanto um nome do menu Iniciar combina com o pedido (0 = nada)
+function notaPrograma(n, q) {
+  let s = 0;
+  if (n === q) s = 100; else if (n.startsWith(q)) s = 80; else if (n.split(/\s+/).includes(q)) s = 70; else if (n.includes(q)) s = 50;
+  else if (q.split(/\s+/).every(w => n.includes(w))) s = 40;
+  else if (q.length >= 4 && !/\s/.test(q)) {
+    // só para nomes curtos de uma palavra: tolera 1 letra errada (2 em nomes compridos)
+    const lim = q.length >= 7 ? 2 : 1;
+    if (n.split(/[\s\-_.]+/).some(w => w.length >= 3 && (distancia(w, q) <= lim || (w.length > q.length && distancia(w.slice(0, q.length), q) <= lim && q.length >= 5)))) s = 35;
+  }
+  if (s && /desinstal|uninstall|readme|leia-me|help|ajuda/.test(n)) s -= 60;
+  return s > 0 ? s - n.length * 0.05 : 0;
+}
+let lancarApp = a => launchDetached('explorer.exe', [`shell:AppsFolder\\${a.AppID}`]);
+const escolhas = () => { const c = config; return (c.programaEscolhas && typeof c.programaEscolhas === 'object') ? c.programaEscolhas : (c.programaEscolhas = {}); };
+// confirmar_duvida: quem pede (a NOVA/robô conversando) prefere perguntar quando há 2+ programas quase empatados.
+// Sem ele (rotinas, atalhos salvos) continua como antes: abre o mais provável.
+// lembrar_como: depois que ele escolhe, guarda "pedido → programa" para não perguntar de novo.
+async function abrir_programa({ nome, confirmar_duvida, lembrar_como } = {}) {
+  const limpa = v => norm(v).replace(/[.!?,]+$/, '').replace(/\s+(pra|para|pro)\s+(mim|gente|nos)\b.*$/, '').replace(/\s+(de novo|novamente|outra vez|por favor|agora|ai|aí|rapidinho)$/g, '').replace(/\s+(de novo|novamente|outra vez|por favor)$/g, '').trim()
     .replace(/^(o|a|os|as)\s+/, '').replace(/^(programa|aplicativo|app)\s+/, '');
+  const q = limpa(nome);
   if (!q) throw new Error('Qual programa?');
   if (BUILTIN[q]) {
     const target = BUILTIN[q];
@@ -361,14 +392,16 @@ async function abrir_programa({ nome }) {
     return { aberto: nome };
   }
   const apps = await getStartApps();
-  const scored = apps.map(a => {
-    const n = norm(a.Name);
-    let s = 0;
-    if (n === q) s = 100; else if (n.startsWith(q)) s = 80; else if (n.split(/\s+/).includes(q)) s = 70; else if (n.includes(q)) s = 50;
-    else if (q.split(/\s+/).every(w => n.includes(w))) s = 40;
-    if (/desinstal|uninstall|readme|leia-me|help|ajuda/.test(n)) s -= 60;
-    return { a, s: s - n.length * 0.05 };
-  }).filter(x => x.s > 0).sort((x, y) => y.s - x.s);
+  const abre = (a, extra = {}) => {
+    const lc = lembrar_como && limpa(lembrar_como);
+    if (lc && lc !== norm(a.Name)) { escolhas()[lc] = a.Name; try { saveConfig(); } catch (_) {} }
+    lancarApp(a);
+    return { aberto: a.Name, ...extra };
+  };
+  // já escolheu antes para esse mesmo pedido
+  const lembrada = escolhas()[q] && apps.find(a => a.Name === escolhas()[q]);
+  if (lembrada) return abre(lembrada);
+  const scored = apps.map(a => ({ a, s: notaPrograma(norm(a.Name), q) })).filter(x => x.s > 0).sort((x, y) => y.s - x.s);
   if (!scored.length && SITE_FALLBACK[q]) {
     if (!shell) throw new Error('Só funciona dentro do app.');
     await shell.openExternal(SITE_FALLBACK[q]); return { aberto: q, site: SITE_FALLBACK[q] };
@@ -377,9 +410,13 @@ async function abrir_programa({ nome }) {
     const sug = apps.filter(a => q.split(/\s+/).some(w => w.length > 2 && norm(a.Name).includes(w))).slice(0, 5).map(a => a.Name);
     throw new Error(`Não achei o programa "${nome}" no menu Iniciar.` + (sug.length ? ` Parecidos: ${sug.join(', ')}.` : ''));
   }
-  const best = scored[0].a;
-  launchDetached('explorer.exe', [`shell:AppsFolder\\${best.AppID}`]);
-  return { aberto: best.Name };
+  const top = scored[0];
+  const empatados = scored.filter(x => x.s >= top.s - 6 && x.a.Name !== top.a.Name);
+  if (confirmar_duvida && top.s < 95 && empatados.length) {
+    const opcoes = [top, ...empatados].slice(0, 4).map(x => x.a.Name);
+    return { aberto: null, ambiguo: true, opcoes, pergunta: `Achei mais de um programa parecido com "${nome}": ${opcoes.join(', ')}. Qual deles? (para abrir, chame abrir_programa com o nome exato e lembrar_como: "${q}")` };
+  }
+  return abre(top.a, top.s < 45 ? { aviso: `Não achei "${nome}" exato; abri o mais parecido.` } : {});
 }
 
 async function abrir_site({ url }) {
@@ -707,5 +744,5 @@ async function runTool(name, args) {
   return r;
 }
 
-module.exports = { _corrigeUsuario: corrigeUsuario, realOf, runTool, loadConfig, saveConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
+module.exports = { _corrigeUsuario: corrigeUsuario, _notaPrograma: notaPrograma, _programasTeste: (list, lancar) => { appsCache = { at: Date.now(), list, teste: !!list }; if (lancar) lancarApp = lancar; }, realOf, runTool, loadConfig, saveConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
   setHooks, pushEvent, startScheduler, mdToHtml, parseWingetTable };

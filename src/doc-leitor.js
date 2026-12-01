@@ -131,4 +131,6 @@ function mostrar(extra = {}) {
 }
 
 const TOOLS = { documento_carregar, documento_resumir, documento_perguntar, documento_para_estudo, documento_status, documento_fechar, documento_painel };
-module.exports = { TOOLS, setHooks, _t: { trechos, get atual() { return atual; } } };
+// um texto que não veio de arquivo (ex.: a transcrição de um áudio) vira o "documento" atual: dá para perguntar sobre ele
+function carregarTexto(nome, texto, tipo = 'texto') { atual = { nome, tipo, paginas: null, texto: String(texto || ''), cortado: false, carregado: new Date().toISOString(), caminho: null }; mostrar(); return atual; }
+module.exports = { TOOLS, setHooks, carregarTexto, ia: { groq, gemini }, _t: { trechos, get atual() { return atual; } } };

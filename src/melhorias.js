@@ -30,7 +30,18 @@ function auditoriaDeHoje() {
       if (!l) continue; let r; try { r = JSON.parse(l); } catch (_) { continue; }
       if (hoje(new Date(r.t)) !== dia) continue;
       out.total++; const a = out.porAcao[r.acao] ||= { ok: 0, falhou: 0 }; r.ok ? a.ok++ : a.falhou++;
-      if (!r.ok && r.erro) { const k = `${r.acao}: ${String(r.erro).slice(0, 140)}`; out.erros[k] = (out.erros[k] || 0) + 1; }
+      if (!r.ok && r.erro) {
+        // agrupa pelo tipo de erro (sem o trecho entre aspas, que muda a cada pedido) e guarda exemplos reais
+        const tipo = String(r.erro).replace(/"[^"]*"|“[^”]*”/g, '"…"').replace(/Parecidos:.*$/, '').trim().slice(0, 140);
+        const k = `${r.acao}: ${tipo}`;
+        const e = out.erros[k] ||= { vezes: 0, origem: {}, exemplos: [] };
+        e.vezes++; const via = r.via || 'nao_marcada'; e.origem[via] = (e.origem[via] || 0) + 1;
+        if (e.exemplos.length < 4) {
+          const ex = { args: JSON.stringify(r.args || {}).slice(0, 160), erro: String(r.erro).slice(0, 160) };
+          if (r.pedido) ex.frase_dele = r.pedido;
+          if (!e.exemplos.some(x => x.args === ex.args)) e.exemplos.push(ex);
+        }
+      }
     }
   } catch (_) {}
   return out;
@@ -47,7 +58,8 @@ async function coletar() {
   return {
     data: hoje(),
     acoes_da_nova: { total: aud.total, mais_usadas: Object.entries(aud.porAcao).sort((a, b) => (b[1].ok + b[1].falhou) - (a[1].ok + a[1].falhou)).slice(0, 15).map(([k, v]) => `${k} (${v.ok} ok, ${v.falhou} falhas)`),
-      erros: Object.entries(aud.erros).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => `${k} ×${v}`) },
+      erros: Object.entries(aud.erros).sort((a, b) => b[1].vezes - a[1].vezes).slice(0, 12).map(([k, v]) => ({ erro: k, vezes: v.vezes, de_onde_veio: v.origem, exemplos: v.exemplos })) },
+    como_ler_os_erros: MAPA,
     pedidos_pelo_robo_ou_telegram: pedidosRobo.slice(-25),
     uso_do_pc: at ? { inicio: at.inicio, fim: at.fim, minutos_ativos: at.minutos_ativos, programas: (at.programas || []).slice(0, 10), pedidos_a_nova: at.pedidos_a_nova } : null,
     padroes_que_se_repetem: rot && rot.sugestoes ? rot.sugestoes.slice(0, 6).map(s => s.texto || s.titulo || s.descricao || s.id) : [],
@@ -57,6 +69,14 @@ async function coletar() {
 }
 
 /* ---------- a IA escreve as sugestões (com o prompt pronto para o Claude) ---------- */
+// o que ela precisa saber do próprio código para não errar o diagnóstico
+const MAPA = {
+  atalho: 'via "atalho" = atalho local de public/index.html (processInput): regex que reconhece frases como "abre …", "pesquisa …", "quanto é …" e chama a ferramenta DIRETO, sem passar pela IA. O texto que ele falou vai inteiro (ou quase) como argumento.',
+  ia: 'via "ia" = a IA (Groq em public/nova-groq.js ou Gemini) escolheu a ferramenta e montou os argumentos.',
+  nao_marcada: 'sem origem marcada = robô/Telegram (src/robo.js), rotinas automáticas (src/autonomia.js) ou versões antigas.',
+  ferramentas: 'as ferramentas do PC ficam em src/tools.js e em src/*.js registradas em src/server.js.',
+};
+
 const INSTRUCAO = `Você é a NOVA, assistente do Gustavo no PC (app Electron para Windows; repositório gustamendes22-spec/nova-assistente).
 Analise os DADOS DO DIA abaixo e proponha melhorias PARA VOCÊ MESMA. Responda SÓ com JSON neste formato:
 {"resumo":"1 a 2 frases sobre o dia","melhorias":[{"tipo":"correcao|melhoria","titulo":"curto","motivo":"o que você viu nos dados que justifica","prompt":"..."}],"automacoes":[{"titulo":"curto","pergunta":"Quer que eu…? (1 frase)","motivo":"o padrão que você viu","prompt":"..."}]}
@@ -64,7 +84,9 @@ Regras:
 - No máximo 3 melhorias e 2 automações. Pode ser menos (ou nenhuma) se os dados não mostrarem nada que valha.
 - Baseie tudo nos dados. Nada genérico ("melhorar a interface"). Correção = algo que falhou (erros); melhoria = algo que ele pediu e você não fez bem; automação = algo repetitivo que ele faz e você poderia fazer sozinha (abrir os mesmos programas toda manhã, mesma pesquisa, etc.).
 - Não repita o que está em "ja_sugerido_antes" nem "ele_nao_quis".
-- "prompt" é o texto que o Gustavo vai colar no Claude (o assistente que programa a NOVA). Escreva em português, completo e autossuficiente (até ~900 caracteres): comece com "No projeto NOVA (gustamendes22-spec/nova-assistente), …", descreva o que foi observado (com os erros/números exatos dos dados), o comportamento desejado e como testar. Termine SEMPRE com: "Não reconstrua nem duplique funções que já existem, não use APIs pagas, rode os testes e me pergunte antes de publicar."
+- DIAGNÓSTICO ANTES DA SOLUÇÃO (importante): para cada erro, olhe "exemplos" (args e frase_dele) e "de_onde_veio" e pergunte-se: o argumento é mesmo o tipo de coisa que a ferramenta espera (ex.: um NOME de programa para abrir_programa)? Se a frase dele era outro tipo de pedido (pesquisa, pergunta, várias ações juntas) e foi parar inteira numa ferramenta, o defeito está em QUEM CHAMOU (o atalho local ou a escolha da IA), não na ferramenta — e "deixar a ferramenta mais tolerante" pioraria (poderia abrir/fazer a coisa errada). Erros de configuração/internet/limite de cota não são defeito de código.
+- No prompt, separe: FATOS (o que os dados mostram, com 1 a 3 exemplos exatos, incluindo a frase dele e a origem), CAUSA PROVÁVEL (como hipótese, citando o arquivo do "como_ler_os_erros" onde olhar) e o RESULTADO ESPERADO (o que deveria ter acontecido com aqueles exemplos). Peça para o Claude CONFIRMAR a causa no código antes de mudar e deixe a solução em aberto se não tiver certeza. Não invente nomes de funções nem de arquivos fora dos citados.
+- "prompt" é o texto que o Gustavo vai colar no Claude (o assistente que programa a NOVA). Escreva em português, completo e autossuficiente (até ~1300 caracteres): comece com "No projeto NOVA (gustamendes22-spec/nova-assistente), …", descreva o que foi observado (com os erros/números exatos dos dados), o comportamento desejado e como testar. Termine SEMPRE com: "Não reconstrua nem duplique funções que já existem, não use APIs pagas, rode os testes e me pergunte antes de publicar."
 - Em português do Brasil, sem markdown.`;
 async function viaIA(dados) {
   const user = 'DADOS DO DIA:\n' + JSON.stringify(dados).slice(0, 12000);

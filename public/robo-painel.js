@@ -296,10 +296,18 @@
   $('fcParar').onclick = () => sys('foco_parar', {}).then(r => { window.__roboResposta = `Foco parado. Hoje: ${Math.round(r.foco_hoje_min || 0)} min de foco.`; }).finally(roboEstado);
   // ↶ mostra o que vai desfazer e pede um Sim
   $('bDesfazer').onclick = async () => {
-    let it = null; try { it = ((await sys('desfazer_listar', {})).itens || [])[0]; } catch (_) {}
-    if (!it) { aviso = { texto: 'Nada recente para desfazer (só as últimas 24 h).', botoes: [{ r: 'Ok', f: () => {} }] }; return desenharExtras(); }
-    aviso = { texto: `↶ Desfazer: ${it.o_que} (${it.quando})?`, botoes: [{ r: 'Desfazer', pri: 1, f: async () => { const r = await sys('desfazer_ultima', { id: it.id }); window.__roboResposta = r.desfeito ? '↶ Desfeito: ' + r.o_que : '⚠ ' + (r.motivo || 'não deu para desfazer'); try { loadTasks(); } catch (_) {} } }, { r: 'Não', f: () => {} }] };
-    desenharExtras();
+    let itens = []; try { itens = (await sys('desfazer_listar', {})).itens || []; } catch (_) {}
+    if (!itens.length) { aviso = { texto: 'Nada recente para desfazer (só as últimas 24 h).', botoes: [{ r: 'Ok', f: () => {} }] }; return desenharExtras(); }
+    // mostra um por vez (o mais recente primeiro); "Anterior" passa para o próximo do histórico
+    const mostra = i => {
+      const it = itens[i];
+      const bts = [{ r: 'Desfazer', pri: 1, f: async () => { const r = await sys('desfazer_ultima', { id: it.id }); window.__roboResposta = r.desfeito ? '↶ Desfeito: ' + r.o_que : '⚠ ' + (r.motivo || 'não deu para desfazer'); try { loadTasks(); } catch (_) {} } }];
+      if (i + 1 < itens.length) bts.push({ r: 'Anterior ›', f: () => setTimeout(() => mostra(i + 1), 0) });
+      bts.push({ r: 'Não', f: () => {} });
+      aviso = { texto: `↶ ${itens.length > 1 ? `(${i + 1}/${itens.length}) ` : ''}Desfazer: ${it.o_que} (${it.quando})?`, botoes: bts };
+      desenharExtras();
+    };
+    mostra(0);
   };
 
   window.roboRefreshBig = () => { roboEstado(); vol('ler'); if ($('monitor').style.display !== 'none') roboMonitor(); };
