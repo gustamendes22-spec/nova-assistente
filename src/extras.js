@@ -336,7 +336,7 @@ async function hud_popup(p) {
   return { id: it.id, destino };
 }
 async function ui_hud({ destino } = {}) { return { itens: (destino === 'nova' ? novaQ : hudQ).splice(0), tema: ui.tema || 'ouro' }; }
-async function ui_hud_mouse({ capturar }) { hooks.hudMouse && hooks.hudMouse(!!capturar); return { ok: true }; }
+async function ui_hud_mouse({ capturar, forcar }) { hooks.hudMouse && hooks.hudMouse(!!capturar, !!forcar); return { ok: true }; }
 
 const decEnt = s => String(s || '').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 function parseBingImages(html) {

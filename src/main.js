@@ -11,6 +11,7 @@ const PORT = 47811; // fixo: as configurações da interface ficam salvas por en
 const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
 let hudMain = false;
 let hudCursorT = null, hudCapt = false;
+let hudAplicado = 0;
 let tray = null, srv = null, fallbackWin = null, notchWin = null, hudWin = null, notchHidden = false, fsHidden = false;
 const extras = require('./extras');
 
@@ -65,7 +66,7 @@ function createHud() {
   hudWin.on('closed', () => { hudWin = null; clearInterval(hudCursorT); });
   // manda a posição do mouse para o HUD saber quando está sobre um botão (✕ etc.) e capturar o clique.
   // No Windows o repasse de mousemove (forward) para janelas transparentes falha às vezes; isto não depende dele.
-  const { screen } = require('electron'); let ult = '', ocupado = 0, foraDesde = 0, ultConf = 0, hudVazio = false, hudAplicado = 0;
+  const { screen } = require('electron'); let ult = '', ocupado = 0, foraDesde = 0, ultConf = 0, hudVazio = false; hudAplicado = 0;
   clearInterval(hudCursorT);
   hudCursorT = setInterval(() => {
     if (!hudWin || hudWin.isDestroyed() || !hudWin.isVisible()) return;
@@ -96,7 +97,7 @@ function createHud() {
   }, 35);
 }
 function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) { hudWin.showInactive(); hudCapt = false; hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
-function hudMouse(capturar) { if (hudWin && !hudWin.isDestroyed() && !hudMain) { hudCapt = !!capturar; if (capturar) hudWin.setIgnoreMouseEvents(false); else hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
+function hudMouse(capturar, forcar) { if (hudWin && !hudWin.isDestroyed() && (!hudMain || forcar)) { if (forcar) hudAplicado = Date.now(); hudCapt = !!capturar; if (capturar) hudWin.setIgnoreMouseEvents(false); else hudWin.setIgnoreMouseEvents(true, { forward: true }); } }
 function notchSize(estado) {
   if (estado === true) estado = 'big'; else if (estado === false) estado = 'small';
   notchEstado = estado;

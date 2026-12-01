@@ -71,7 +71,7 @@ function alertar(av, z = Z()) {
   const texto = `ATENÇÃO: aviso de zona azul ${varios && z.apelido ? 'no ' + z.apelido + ', placa ' : 'na placa '}${z.placa}${av.local ? ' em ' + av.local : ''}. ` +
     (resta > 0 ? `Você tem até ${hhmm(limite)} (uns ${resta} minuto${resta === 1 ? '' : 's'}) para regularizar.` : `O prazo de ${PRAZO_MIN} minutos pode já ter passado (aviso das ${dt ? hhmm(dt) : '?'}).`);
   tools.pushEvent('zona_azul', texto, { aviso: av.aviso, ate: limite.toISOString() });
-  try { hooks.hud && hooks.hud({ id: 'za-' + av.aviso, tipo: 'lembrete', texto: '🚗 ' + texto, quando: 'ZONA AZUL · até ' + hhmm(limite), semAdiar: true, acoes: [{ rotulo: 'Abrir o portal', cmd: 'zona_azul_portal' }] }); } catch (_) {}
+  try { hooks.hud && hooks.hud({ id: 'za-' + av.aviso, tipo: 'lembrete', texto: '🚗 ' + texto, quando: 'ZONA AZUL · até ' + hhmm(limite), ate: limite.toISOString(), semAdiar: true, acoes: [{ rotulo: 'Abrir o portal', cmd: 'zona_azul_portal' }] }); } catch (_) {}
   try { hooks.notify && hooks.notify('Zona azul — ' + z.placa, texto); } catch (_) {}
   try { hooks.telegram && hooks.telegram(`🚨 ${texto}\n${av.motivo ? 'Motivo: ' + av.motivo + '\n' : ''}Aviso ${av.aviso}\nRegularizar: ${Z().url || PORTAL}`); } catch (_) {}
   return texto;
