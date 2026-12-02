@@ -500,7 +500,8 @@ app.whenReady().then(async () => {
   vigias.start();
   // zona azul (eFácil): só enquanto ele está estacionado; login feito por ele numa janela própria
   const zona = require('./zonaazul'), portal = require('./zonaportal');
-  zona.setHooks({ lerPortal: portal.lerPortal, abrirPortal: portal.abrirPortal, hud: it => extras.TOOLS.hud_popup(it), notify, telegram: t => telegram.send(t) });
+  zona.setHooks({ lerPortal: portal.lerPortal, abrirPortal: portal.abrirPortal, prepararEmissao: portal.prepararEmissao, emitir: portal.emitir, hud: it => extras.TOOLS.hud_popup(it), notify, telegram: t => telegram.send(t), telegramFoto: (png, cap) => telegram.sendPhoto(png, cap) });
+  telegram.interceptar(t => zona.responderCaptcha(t));
   zona.start();
   // hábitos (cutucadas) e agenda (aviso 15 min antes)
   const vida = require('./vida');

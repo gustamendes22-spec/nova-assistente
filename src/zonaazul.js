@@ -2,7 +2,11 @@
 // e só há 10 minutos para regularizar. Enquanto o usuário estiver estacionado ("estacionei" … "saí"), a NOVA
 // abre o portal do eFácil numa janela escondida — com o login que o PRÓPRIO usuário fez nessa janela (a NOVA
 // nunca vê nem guarda a senha) — pesquisa a placa como ele faria e avisa alto (voz, tela, Telegram) quando
-// aparece um aviso novo que não está "Regularizado"/"Cancelado". Só leitura: não paga, não regulariza nada.
+// aparece um aviso novo que não está "Regularizado"/"Cancelado". Não regulariza (isso custa R$ 10).
+// CANCELAR COM E-TÍQUETE (v2.49): emitir um e-Tíquete de R$ 2 dentro dos 10 minutos cancela o aviso sozinho. Com um aviso
+// novo, a NOVA abre a emissão já preenchida (placa, 1 hora, saldo) e para no captcha: você digita na janela ou responde a
+// imagem no Telegram (aí ela digita a sua resposta e clica em Gerar). Travas: só a placa do aviso, só o valor exato,
+// só com saldo, só dentro do prazo, até 3 por dia; ela nunca resolve captcha sozinha nem digita senha.
 const tools = require('./tools');
 
 const PORTAL = 'https://www.estacionamentofacil.com.br/efacil/?actusuario/regularizaV2';
@@ -34,7 +38,7 @@ function acharCarro({ placa, carro } = {}) {
   return null;
 }
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
-let hooks = { lerPortal: null, abrirPortal: null, hud: null, telegram: null, notify: null };
+let hooks = { lerPortal: null, abrirPortal: null, hud: null, telegram: null, notify: null, prepararEmissao: null, emitir: null, telegramFoto: null };
 function setHooks(h) { hooks = { ...hooks, ...h }; }
 
 function placaOk(p) {
@@ -73,7 +77,8 @@ function alertar(av, z = Z()) {
   tools.pushEvent('zona_azul', texto, { aviso: av.aviso, ate: limite.toISOString() });
   try { hooks.hud && hooks.hud({ id: 'za-' + av.aviso, tipo: 'lembrete', texto: '🚗 ' + texto, quando: 'ZONA AZUL · até ' + hhmm(limite), ate: limite.toISOString(), semAdiar: true, acoes: [{ rotulo: 'Abrir o portal', cmd: 'zona_azul_portal' }] }); } catch (_) {}
   try { hooks.notify && hooks.notify('Zona azul — ' + z.placa, texto); } catch (_) {}
-  try { hooks.telegram && hooks.telegram(`🚨 ${texto}\n${av.motivo ? 'Motivo: ' + av.motivo + '\n' : ''}Aviso ${av.aviso}\nRegularizar: ${Z().url || PORTAL}`); } catch (_) {}
+  try { hooks.telegram && hooks.telegram(`🚨 ${texto}\n${av.motivo ? 'Motivo: ' + av.motivo + '\n' : ''}Aviso ${av.aviso}${cancelamento().ligado && hooks.prepararEmissao ? '\nVou abrir a emissão do e-Tíquete para cancelar (R$ ' + reais(cancelamento().valor) + ').' : '\nRegularizar: ' + (Z().url || PORTAL)}`); } catch (_) {}
+  if (resta > 0) prepararCancelamento(av, z, limite.getTime()).catch(() => {});
   return texto;
 }
 
@@ -87,10 +92,82 @@ async function conferir(z = Z()) {
   z.ultimaVez = new Date().toISOString(); z.erro = null; z.falhas = 0;
   const textos = novos.map(av => alertar(av, z));
   if (novos.length) z.ultimoAviso = new Date().toISOString();
+  const esp = conta.aguardandoCancelamento && linhas.find(l => l.aviso === conta.aguardandoCancelamento);
+  if (esp && resolvido(esp.situacao)) { conta.aguardandoCancelamento = null; const t = `✅ O aviso ${esp.aviso} da placa ${z.placa} aparece como "${esp.situacao}" no portal.`; tools.pushEvent('zona_azul', t); try { hooks.telegram && hooks.telegram(t); } catch (_) {} }
+  if (pend && linhas.some(l => l.aviso === pend.aviso && resolvido(l.situacao))) pend = null;   // ele mesmo emitiu na janela
   save();
   return { linhas, novos, textos };
 }
 
+/* ---------- cancelar o aviso com um e-Tíquete (o captcha é sempre com o usuário) ---------- */
+const VALOR_PADRAO = 2, MAX_DIA = 3, TENTATIVAS = 3;
+const reais = v => (+v).toFixed(2).replace('.', ',');
+const diaHoje = () => new Date().toISOString().slice(0, 10);
+function cancelamento() { const z = Z(); return { ligado: z.cancelarComTiquete !== false, valor: +z.valorTiquete > 0 ? +z.valorTiquete : VALOR_PADRAO }; }
+let pend = null;   // { aviso, placa, limite, tentativas, saldo }
+function avisarTudo(t, tg = true) {
+  tools.pushEvent('zona_azul', t);
+  try { hooks.hud && hooks.hud({ id: 'za-tq-emissao', tipo: 'lembrete', texto: '🚗 ' + t, quando: 'ZONA AZUL · E-TÍQUETE', semAdiar: true }); } catch (_) {}
+  if (tg) try { hooks.telegram && hooks.telegram(t); } catch (_) {}
+}
+async function prepararCancelamento(av, z, limite, novaTentativa) {
+  const c = cancelamento(); if (!c.ligado || !hooks.prepararEmissao) return { pulado: true };
+  const conta = Z();
+  if (!novaTentativa) {
+    const cont = conta.tiquetesAuto && conta.tiquetesAuto.dia === diaHoje() ? conta.tiquetesAuto.n : 0;
+    if (cont >= MAX_DIA) { avisarTudo(`Já emiti ${cont} e-Tíquetes para cancelar avisos hoje (limite ${MAX_DIA}). Este você resolve no app.`); return { limite: true }; }
+  }
+  if (Date.now() > limite - 45000) { avisarTudo('Não dá mais tempo de cancelar com e-Tíquete (passou dos 10 minutos).'); return { tarde: true }; }
+  let r;
+  try { r = await hooks.prepararEmissao({ placa: z.placa, url: conta.url || PORTAL, urlEmissao: conta.urlEmissao }); }
+  catch (e) { avisarTudo(`Não consegui abrir a emissão do e-Tíquete (${e.message}). Emita pelo app para cancelar o aviso.`); return { erro: e.message }; }
+  if (r.precisaLogin) { avisarTudo('O login do portal caiu: abri a janela para você entrar e emitir o e-Tíquete.'); return { login: true }; }
+  if (r.url && /estacionamentofacil\.com\.br/.test(r.url)) { conta.urlEmissao = r.url; save(); }
+  const so = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const problema = so(r.placa) !== so(z.placa) ? `a placa na tela é ${r.placa || '?'}, não ${z.placa}`
+    : r.total == null || Math.abs(r.total - c.valor) > 0.001 ? `o total na tela é R$ ${r.total == null ? '?' : reais(r.total)}, não R$ ${reais(c.valor)}`
+    : !/saldo/i.test(r.pagamento || '') ? 'não consegui escolher "Utilizar saldo atual"'
+    : r.saldo != null && r.saldo < c.valor ? `o saldo é R$ ${reais(r.saldo)}, menor que R$ ${reais(c.valor)}: compre crédito ou emita pelo app`
+    : !r.temCaptcha || !r.temBotao ? 'não achei o captcha ou o botão Gerar' : '';
+  if (problema) { pend = null; avisarTudo(`Não vou emitir o e-Tíquete: ${problema}.`); return { problema }; }
+  pend = { aviso: av.aviso, placa: z.placa, limite, tentativas: novaTentativa ? pend.tentativas : 0, saldo: r.saldo };
+  const ate = hhmm(new Date(limite));
+  avisarTudo(`Abri a emissão do e-Tíquete já preenchida (placa ${z.placa}, 1 hora, R$ ${reais(c.valor)} do saldo${r.saldo != null ? ' de R$ ' + reais(r.saldo) : ''}). Digite o captcha na janela e clique em "Gerar e-Tíquete" até ${ate}${r.captchaPng && hooks.telegramFoto ? ' — ou responda o captcha no Telegram' : ''}.`, false);
+  if (r.captchaPng && hooks.telegramFoto) { try { await hooks.telegramFoto(r.captchaPng, `${novaTentativa ? 'Captcha novo. ' : ''}Para CANCELAR o aviso ${av.aviso} (até ${ate}): responda com as letras/números desta imagem (maiúsculas). Vou usar R$ ${reais(c.valor)} do saldo${r.saldo != null ? ' (saldo R$ ' + reais(r.saldo) + ')' : ''}. Responda "não" para não emitir.`); } catch (_) {} }
+  else try { hooks.telegram && hooks.telegram(`Para cancelar o aviso ${av.aviso}, emita o e-Tíquete de R$ ${reais(c.valor)} até ${ate} (abri a tela no PC; o captcha é com você).`); } catch (_) {}
+  return { pronto: true, saldo: r.saldo, total: r.total };
+}
+// resposta do usuário ao captcha (Telegram ou "o captcha é …" na NOVA). Devolve a mensagem para ele, ou null se não for para cá
+async function responderCaptcha(texto) {
+  if (!pend) return null;
+  const t = String(texto || '').trim();
+  if (/^(n[aã]o|n|cancela|deixa|nao emite|não emite)$/i.test(t)) { pend = null; return 'Certo, não emiti o e-Tíquete.'; }
+  if (!/^[A-Za-z0-9]{4,8}$/.test(t)) return null;
+  if (Date.now() > pend.limite) { pend = null; return 'Passou o prazo de 10 minutos: não emiti (o aviso não seria mais cancelado).'; }
+  if (!hooks.emitir) { pend = null; return 'A emissão só funciona com a NOVA aberta no PC.'; }
+  const c = cancelamento(), p = pend; p.tentativas++;
+  let r; try { r = await hooks.emitir({ placa: p.placa, captcha: t.toUpperCase(), valor: c.valor }); } catch (e) { pend = null; return `Não consegui emitir: ${e.message}`; }
+  if (r.recusado) { pend = null; return `Não emiti: ${r.recusado}.`; }
+  const tx = String(r.texto || ''), n = norm(tx);
+  const capErrado = /(captcha|codigo)[^.]{0,40}(invalid|incorret|errad|nao confere)|(invalid|incorret|errad)[^.]{0,40}(captcha|codigo)/.test(n);
+  const ok = !capErrado && /sucesso|gerad[oa]|emitid[oa]/.test(n) && !/insuficiente|erro/.test(n);
+  if (ok) {
+    pend = null;
+    const conta = Z(); conta.tiquetesAuto = { dia: diaHoje(), n: (conta.tiquetesAuto && conta.tiquetesAuto.dia === diaHoje() ? conta.tiquetesAuto.n : 0) + 1 };
+    conta.aguardandoCancelamento = p.aviso;
+    const carro = acharCarro({ placa: p.placa }); if (carro) { carro.tiqueteAte = new Date(Date.now() + 60 * 60000).toISOString(); carro.tiqueteAvisado = false; carro.ultimoCiclo = 0; }
+    save();
+    tools.pushEvent('zona_azul', `e-Tíquete de R$ ${reais(c.valor)} emitido para ${p.placa}. Vou conferir se o aviso ${p.aviso} foi cancelado.`);
+    return `✅ e-Tíquete gerado (R$ ${reais(c.valor)}, 1 hora, placa ${p.placa}). Vou conferir no portal se o aviso ${p.aviso} foi cancelado e te aviso antes do tíquete vencer.`;
+  }
+  if (capErrado && p.tentativas < TENTATIVAS && Date.now() < p.limite - 45000) {
+    const z = acharCarro({ placa: p.placa }) || Z();
+    const nv = await prepararCancelamento({ aviso: p.aviso }, z, p.limite, true).catch(() => null);
+    return nv && nv.pronto ? 'O captcha não conferiu. Mandei um novo: responda com as letras dele.' : 'O captcha não conferiu e não consegui um novo. Emita pelo app.';
+  }
+  pend = null;
+  return `Não consegui emitir o e-Tíquete. O portal respondeu: "${tx.replace(/\s+/g, ' ').slice(0, 160)}". Emita pelo app para cancelar o aviso.`;
+}
 let rodando = false, timer = null;
 function avisoTiquete(agora = Date.now(), z = Z()) {
   const varios = carros().length > 1; if (!z.tiqueteAte || z.tiqueteAvisado) return null;
@@ -161,10 +238,12 @@ async function zona_azul_estacionei({ placa, carro, horas } = {}) {
   z.vistos = [...new Set([...(z.vistos || []), ...linhas.map(l => l.aviso)])].slice(-2000);
   Object.assign(c, { ativo: true, inicio: new Date().toISOString(), ate: new Date(Date.now() + h * 3600e3).toISOString(), ultimoCiclo: Date.now(), ultimaVez: new Date().toISOString(), erro: null, falhas: 0, avisouLogin: false });
   save();
-  return { ligado: true, placa: c.placa, apelido: c.apelido || undefined, carro: nomeCarro(c), confere_a_cada_min: INTERVALO_MIN, ate: hhmm(new Date(c.ate)), telegram: !!(cfg().telegram && cfg().telegram.chatId),
+  let saldo; const cc = cancelamento();
+  if (cc.ligado && hooks.prepararEmissao) { try { const r = await hooks.prepararEmissao({ placa: c.placa, url: z.url || PORTAL, urlEmissao: z.urlEmissao, mostrar: false }); if (r && r.saldo != null) saldo = r.saldo; if (r && r.url) { z.urlEmissao = r.url; save(); } } catch (_) {} }
+  return { ligado: true, placa: c.placa, saldo: saldo != null ? 'R$ ' + reais(saldo) : undefined, saldo_baixo: saldo != null && saldo < cc.valor ? true : undefined, apelido: c.apelido || undefined, carro: nomeCarro(c), confere_a_cada_min: INTERVALO_MIN, ate: hhmm(new Date(c.ate)), telegram: !!(cfg().telegram && cfg().telegram.chatId),
     outros_vigiando: carros().filter(x => x !== c && x.ativo).map(nomeCarro),
     avisos_no_historico: linhas.length, avisos_em_aberto_agora: abertos.map(l => ({ aviso: l.aviso, data: l.data, local: l.local, motivo: l.motivo, situacao: l.situacao })),
-    instrucao: abertos.length ? 'Existe aviso que não está regularizado: conte isso a ele já.' : undefined };
+    instrucao: [abertos.length ? 'Existe aviso que não está regularizado: conte isso a ele já.' : '', saldo != null && saldo < cc.valor ? `O saldo do eFácil é R$ ${reais(saldo)}: se vier um aviso não dá para cancelar com o e-Tíquete de R$ ${reais(cc.valor)}. Avise para ele comprar crédito.` : ''].filter(Boolean).join(' ') || undefined };
 }
 // sem dizer o carro: desliga todos (como antes); com placa/apelido: só aquele
 async function zona_azul_sai({ placa, carro } = {}) {
@@ -246,5 +325,11 @@ async function zona_azul_tiquete({ minutos, ate, cancelar = false, placa, carro 
   const aviso = new Date(fim.getTime() - TIQUETE_ANTES_MIN * 60000);
   return { tiquete_ate: hhmm(fim), aviso_as: hhmm(aviso < new Date() ? new Date() : aviso), vigia_ligada: !!z.ativo, carro: l.length > 1 ? nomeCarro(z) : undefined, telegram: !!(cfg().telegram && cfg().telegram.chatId) };
 }
-const TOOLS = { zona_azul_carros, zona_azul_tiquete, zona_azul_estacionei, zona_azul_sai, zona_azul_status, zona_azul_conferir_agora, zona_azul_entrar };
-module.exports = { TOOLS, start, stop, setHooks, resumo, carrosTela, PORTAL, _t: { acharCarro, carros, ciclo, conferir, placaOk, dataDoAviso, resolvido, avisoTiquete } };
+async function zona_azul_cancelamento({ ligado, valor } = {}) {
+  const z = Z(); if (ligado != null) z.cancelarComTiquete = !!ligado;
+  if (valor != null) { const v = +String(valor).replace(',', '.'); if (!(v > 0 && v <= 10)) throw new Error('Valor do e-Tíquete inválido (até R$ 10).'); z.valorTiquete = v; }
+  save(); const c = cancelamento(); return { ligado: c.ligado, valor: 'R$ ' + reais(c.valor), pendente: pend ? { aviso: pend.aviso, ate: hhmm(new Date(pend.limite)) } : null, hoje: z.tiquetesAuto && z.tiquetesAuto.dia === diaHoje() ? z.tiquetesAuto.n : 0, limite_dia: MAX_DIA };
+}
+async function zona_azul_captcha({ texto } = {}) { const r = await responderCaptcha(texto); return { resposta: r || 'Não há e-Tíquete esperando captcha agora.' }; }
+const TOOLS = { zona_azul_cancelamento, zona_azul_captcha, zona_azul_carros, zona_azul_tiquete, zona_azul_estacionei, zona_azul_sai, zona_azul_status, zona_azul_conferir_agora, zona_azul_entrar };
+module.exports = { TOOLS, start, stop, setHooks, resumo, carrosTela, PORTAL, responderCaptcha, _t: { prepararCancelamento, get pend() { return pend; }, set pend(v) { pend = v; }, cancelamento, acharCarro, carros, ciclo, conferir, placaOk, dataDoAviso, resolvido, avisoTiquete } };

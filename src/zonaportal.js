@@ -93,4 +93,94 @@ function abrirPortal(url) {
   loginWin.loadURL(url).catch(() => {});
 }
 
-module.exports = { lerPortal, abrirPortal, _t: { script, hostOk } };
+/* ---------- e-Tíquete para CANCELAR um aviso (emitir dentro dos 10 minutos cancela sozinho) ----------
+   A NOVA abre a "Emissão de e-Tíquete" numa janela VISÍVEL (mesma sessão do login), preenche placa, tarifa de 1 hora,
+   1 período e "Utilizar saldo atual", confere o total e o saldo, e para no captcha: quem resolve o captcha é você
+   (digitando na janela, ou respondendo a imagem no Telegram — aí a NOVA só digita a sua resposta e clica em Gerar).
+   Ela nunca resolve captcha sozinha, nunca digita senha e nunca paga outro valor. */
+let emissaoWin = null;
+function scriptEmissao(placa, captcha, gerar, valor) {
+  return `(function (placa, captcha, gerar, valor) {
+    const vis = el => !!el && el.offsetParent !== null;
+    const n = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim();
+    const so = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const body = n(document.body ? document.body.innerText : '');
+    const pw = [...document.querySelectorAll('input[type=password]')].some(vis);
+    const ehEmissao = /emissao de e-?tiquete/.test(body);
+    // o campo de um rótulo ("SALDO ATUAL", "Placa", "Total R$"…): o input/select na mesma linha do rótulo
+    function campo(re) {
+      const rots = [...document.querySelectorAll('span,label,div,td,th,button,p,b,strong')].filter(e => vis(e) && e.children.length <= 1 && re.test(n(e.innerText)) && n(e.innerText).length < 30);
+      for (const r of rots) { let p = r.parentElement; for (let k = 0; k < 3 && p; k++, p = p.parentElement) { const c = [...p.querySelectorAll('input,select')].find(x => vis(x) && x.type !== 'checkbox' && x.type !== 'hidden'); if (c) return c; } }
+      return null;
+    }
+    const val = c => !c ? '' : c.tagName === 'SELECT' ? (c.options[c.selectedIndex] ? c.options[c.selectedIndex].text : '') : c.value;
+    const num = t => { const m = String(t || '').replace(/\\./g, '').replace(',', '.').match(/-?\\d+(\\.\\d+)?/); return m ? +m[0] : null; };
+    const escolhe = (sel, re) => { if (!sel || sel.tagName !== 'SELECT') return false; const o = [...sel.options].find(o => re.test(n(o.text))); if (!o) return false; if (sel.value !== o.value) { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); } return true; };
+    const setv = (inp, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; d.call(inp, v); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); };
+    if (pw) return { pw: true };
+    if (!ehEmissao) { const links = [...document.querySelectorAll('a')].filter(vis).map(a => ({ t: n(a.innerText), h: a.href })); return { ehEmissao: false, links }; }
+    const cPlaca = campo(/^placa$/), cTarifa = campo(/^tarifa$/), cPer = campo(/^periodos?$/), cTotal = campo(/^total r\\$$/), cSaldo = campo(/^saldo atual$/);
+    const cPag = [...document.querySelectorAll('select')].find(s => vis(s) && [...s.options].some(o => /saldo/.test(n(o.text))));
+    const cCap = [...document.querySelectorAll('input')].find(i => vis(i) && /captcha/i.test((i.placeholder || '') + ' ' + (i.name || '') + ' ' + (i.id || '')));
+    const img = cCap ? [...document.querySelectorAll('img')].filter(vis).sort((a, b) => Math.abs(a.getBoundingClientRect().top - cCap.getBoundingClientRect().top) - Math.abs(b.getBoundingClientRect().top - cCap.getBoundingClientRect().top)).find(i => i.getBoundingClientRect().bottom <= cCap.getBoundingClientRect().top + 4) : null;
+    const btn = [...document.querySelectorAll('button,input[type=submit],input[type=button],a')].find(b => vis(b) && /gerar e-?tiquete/.test(n(b.innerText || b.value)));
+    if (!gerar) {
+      if (cPlaca && so(val(cPlaca)) !== so(placa)) { if (cPlaca.tagName === 'SELECT') { const o = [...cPlaca.options].find(o => so(o.text) === so(placa)); if (o) { cPlaca.value = o.value; cPlaca.dispatchEvent(new Event('change', { bubbles: true })); } } else setv(cPlaca, placa); }
+      escolhe(cTarifa, /\\b1 hora\\b/); escolhe(cPer, /^1$/); escolhe(cPag, /saldo/);
+    }
+    const r = { ehEmissao: true, placa: val(cPlaca), tarifa: val(cTarifa), periodos: val(cPer), pagamento: val(cPag), total: num(val(cTotal)), saldo: num(val(cSaldo)), temCaptcha: !!cCap, temBotao: !!btn,
+      captchaRect: img ? (b => ({ x: Math.round(b.left), y: Math.round(b.top), width: Math.round(b.width), height: Math.round(b.height) }))(img.getBoundingClientRect()) : null };
+    if (gerar && cCap && btn) {
+      // trava: só clica se for a placa certa, o total exato e pagando com o saldo
+      if (so(r.placa) !== so(placa)) { r.recusado = 'a placa na tela (' + r.placa + ') não é a ' + placa; return r; }
+      if (r.total == null || Math.abs(r.total - valor) > 0.001) { r.recusado = 'o total na tela é R$ ' + r.total + ', não R$ ' + valor; return r; }
+      if (!/saldo/.test(n(r.pagamento))) { r.recusado = 'o pagamento não está em "Utilizar saldo atual"'; return r; }
+      if (r.saldo != null && r.saldo < valor) { r.recusado = 'saldo insuficiente (R$ ' + r.saldo + ')'; return r; }
+      setv(cCap, captcha); setTimeout(() => btn.click(), 80); r.clicou = true;
+    }
+    return r;
+  })(${JSON.stringify(placa)}, ${JSON.stringify(captcha || '')}, ${gerar ? 'true' : 'false'}, ${JSON.stringify(+valor || 0)})`;
+}
+function janelaEmissao() {
+  if (emissaoWin && !emissaoWin.isDestroyed()) return emissaoWin;
+  emissaoWin = new (E().BrowserWindow)({ width: 1180, height: 860, title: 'eFácil — e-Tíquete para cancelar o aviso (o captcha é com você)', autoHideMenuBar: true, show: false, webPreferences: PREFS });
+  protege(emissaoWin);
+  emissaoWin.on('page-title-updated', e => e.preventDefault());
+  emissaoWin.webContents.on('will-navigate', (e, url) => { if (!hostOk(url)) e.preventDefault(); });
+  emissaoWin.on('closed', () => { emissaoWin = null; });
+  return emissaoWin;
+}
+async function prepararEmissao({ placa, url, urlEmissao, mostrar = true }) {
+  const w = janelaEmissao();
+  let alvo = urlEmissao && hostOk(urlEmissao) ? urlEmissao : url;
+  if (!hostOk(alvo)) throw new Error('Endereço do portal inesperado.');
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    await w.loadURL(alvo).catch(e => { if (!/ERR_ABORTED/.test(e.message)) throw new Error('Não consegui abrir o portal (' + e.message.replace(/^.*?(ERR_\w+).*$/, '$1') + ').'); });
+    await espera(900);
+    let r = await w.webContents.executeJavaScript(scriptEmissao(placa, '', false));
+    if (r.pw) { w.show(); return { precisaLogin: true }; }
+    if (r.ehEmissao) {
+      await espera(900);   // o total recalcula depois de escolher tarifa/períodos
+      r = await w.webContents.executeJavaScript(scriptEmissao(placa, '', false));
+      let png = null;
+      if (r.captchaRect && r.captchaRect.width > 10) { try { png = (await w.webContents.capturePage(r.captchaRect)).toPNG(); } catch (_) {} }
+      if (mostrar) { w.show(); w.focus(); }
+      return { ...r, url: w.webContents.getURL(), captchaPng: png };
+    }
+    // não é a emissão: segue o link do menu (Início / e-Tíquetes)
+    const l = (r.links || []).find(x => /^inicio$/.test(x.t) && hostOk(x.h)) || (r.links || []).find(x => /e-?tiquetes?/.test(x.t) && hostOk(x.h));
+    if (!l) break; alvo = l.h;
+  }
+  throw new Error('Não achei a tela "Emissão de e-Tíquete" no portal.');
+}
+async function emitir({ placa, captcha, valor }) {
+  const w = emissaoWin; if (!w || w.isDestroyed()) throw new Error('A janela da emissão foi fechada. Vou preparar de novo.');
+  const r = await w.webContents.executeJavaScript(scriptEmissao(placa, captcha, true, valor));
+  if (!r.ehEmissao) throw new Error('A janela não está mais na emissão do e-Tíquete.');
+  if (r.recusado) return { recusado: r.recusado };
+  if (!r.clicou) throw new Error('Não achei o campo do captcha ou o botão "Gerar e-Tíquete".');
+  let txt = '';
+  for (let i = 0; i < 15; i++) { await espera(1000); try { txt = await w.webContents.executeJavaScript('(document.body ? document.body.innerText : "").slice(0, 3000)'); } catch (_) { continue; } if (/sucesso|gerad[oa]|emitid[oa]|inv[aá]lid|incorret|errad|insuficiente|n[aã]o foi poss/i.test(txt)) break; }
+  return { texto: txt };
+}
+module.exports = { lerPortal, abrirPortal, prepararEmissao, emitir, _t: { script, hostOk, scriptEmissao } };

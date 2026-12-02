@@ -8,6 +8,9 @@ const cfg = () => tools.getConfig();
 const save = () => tools.saveConfig();
 const T = () => (cfg().telegram ||= {});
 let running = false, offset = 0, botName = '', lastError = '', hooks = {};
+const interceptores = [];   // respostas que um módulo espera (ex.: o captcha da zona azul) antes de virar pedido para a NOVA
+function interceptar(f) { interceptores.push(f); }
+async function sendPhoto(png, legenda) { if (!T().chatId || !png) return; const fd = new FormData(); fd.append('chat_id', String(T().chatId)); if (legenda) fd.append('caption', String(legenda).slice(0, 1000)); fd.append('photo', new Blob([png], { type: 'image/png' }), 'captcha.png'); await api('sendPhoto', fd, 60000).catch(e => { lastError = e.message; }); }
 function setHooks(h) { hooks = { ...hooks, ...h }; }
 
 async function api(method, body, ms = 20000) {
@@ -41,6 +44,7 @@ async function handle(u) {
   if (/^\/status/i.test(text)) { const ui = await tools.TOOLS.ui_estado().catch(() => ({})); return send(`PC ligado ✅ · NOVA ${ui.cerebro_ativo ? 'ativa' : 'dormindo (vou acordar no próximo pedido)'}${ui.bloqueada ? ' · 🔒 bloqueada' : ''}`); }
   if (!text) return send('Por enquanto eu só entendo mensagens de texto.');
   try { if (require('./security').isLocked()) return send('🔒 A NOVA está bloqueada no computador. Desbloqueie lá (rosto ou senha) para usar pelo Telegram.'); } catch (_) {}
+  for (const f of interceptores) { let r = null; try { r = await f(text); } catch (e) { r = '⚠ ' + e.message; } if (r) return send(r); }
   await api('sendChatAction', { chat_id: t.chatId, action: 'typing' }).catch(() => {});
   await tools.TOOLS.ui_comando({ cmd: 'remoto', dados: { texto: text.slice(0, 2000), origem: 'telegram' } });
 }
@@ -83,4 +87,4 @@ async function telegram_enviar_arquivo({ caminho, legenda }) {
   return { enviado: path.basename(p) };
 }
 const TOOLS = { telegram_config, telegram_status, telegram_desconectar, telegram_enviar, telegram_enviar_arquivo };
-module.exports = { TOOLS, start, setHooks, send, _t: { handle } };
+module.exports = { TOOLS, start, setHooks, send, sendPhoto, interceptar, _t: { handle } };

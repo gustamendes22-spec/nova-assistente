@@ -1830,3 +1830,56 @@ test('especialistas: criados na conversa, agenda, limite por dia, pausa, histór
   assert.strictEqual((await E.TOOLS.especialistas_devidos({ agora: t0 + 65 * 6e4 })).devidos.length, 1);
   assert.strictEqual((await E.TOOLS.especialistas_devidos({ agora: t0 + 20 * 36e5 })).devidos.length, 0);    // perdeu a hora: não roda atrasado
 });
+
+test('zona azul: aviso novo → e-Tíquete de R$ 2 preparado para cancelar; captcha sempre com o usuário; travas', async () => {
+  const za = require('../src/zonaazul');
+  const cfg = tools.getConfig(); delete cfg.zonaAzul;
+  const agora = new Date(), p2 = x => String(x).padStart(2, '0');
+  const d = `${p2(agora.getDate())}/${p2(agora.getMonth() + 1)}/${agora.getFullYear()} ${p2(agora.getHours())}:${p2(agora.getMinutes())}`;
+  let linhas = [{ aviso: 'AV000100001', data: '01/11/2026 09:00', situacao: 'Cancelado' }];
+  let tela = { ehEmissao: true, placa: 'DQZ-1643', total: 2, saldo: 5, pagamento: 'UTILIZAR SALDO ATUAL', temCaptcha: true, temBotao: true, url: 'https://www.estacionamentofacil.com.br/efacil/?actusuario/home', captchaPng: Buffer.from('png') };
+  const tg = [], fotos = [], hud = [], emitidos = []; let resposta = 'e-Tiquete gerado com sucesso';
+  za.setHooks({ lerPortal: async () => ({ linhas }), abrirPortal: () => {}, hud: it => hud.push(it), telegram: t => tg.push(t), notify: () => {},
+    prepararEmissao: async a => ({ ...tela, mostrou: a.mostrar !== false }), emitir: async a => { emitidos.push(a); return { texto: resposta }; }, telegramFoto: async (png, cap) => fotos.push(cap) });
+  // ao estacionar: confere o saldo (sem mostrar a janela)
+  tela.saldo = 1;
+  const e = await za.TOOLS.zona_azul_estacionei({ placa: 'DQZ-1643', horas: 2 });
+  assert.equal(e.saldo, 'R$ 1,00'); assert.equal(e.saldo_baixo, true); assert.match(e.instrucao, /comprar crédito/);
+  // aviso novo com saldo baixo: NÃO prepara
+  linhas = [{ aviso: 'AV000200001', data: d, local: 'Rua A', situacao: 'Aguardando' }, ...linhas];
+  await za._t.ciclo(Date.now() + 3 * 60000); await new Promise(r => setTimeout(r, 30));
+  assert.match(tg.join('\n'), /Não vou emitir o e-Tíquete: o saldo é R\$ 1,00/); assert.equal(za._t.pend, null);
+  // aviso novo, total diferente: NÃO prepara
+  tela = { ...tela, saldo: 5, total: 4 };
+  linhas = [{ aviso: 'AV000200002', data: d, situacao: 'Aguardando' }, ...linhas];
+  await za._t.ciclo(Date.now() + 6 * 60000); await new Promise(r => setTimeout(r, 30));
+  assert.match(tg.join('\n'), /o total na tela é R\$ 4,00, não R\$ 2,00/); assert.equal(za._t.pend, null);
+  // tudo certo: prepara e manda o captcha (a NOVA não resolve)
+  tela = { ...tela, total: 2 };
+  linhas = [{ aviso: 'AV000200003', data: d, situacao: 'Aguardando' }, ...linhas];
+  await za._t.ciclo(Date.now() + 9 * 60000); await new Promise(r => setTimeout(r, 30));
+  assert.equal(za._t.pend.aviso, 'AV000200003'); assert.match(fotos[0], /responda com as letras/); assert.match(fotos[0], /R\$ 2,00/);
+  assert.equal(await za.responderCaptcha('oi, tudo bem?'), null);             // conversa normal não é captcha
+  // captcha errado: pede outro; depois certo: emite com a placa e o valor exatos
+  resposta = 'Captcha inválido, tente novamente';
+  assert.match(await za.responderCaptcha('8caa61'), /não conferiu\. Mandei um novo/); assert.equal(fotos.length, 2);
+  resposta = 'e-Tiquete gerado com sucesso';
+  const ok = await za.responderCaptcha('8CAA62');
+  assert.match(ok, /e-Tíquete gerado/); assert.deepStrictEqual(emitidos[1], { placa: 'DQZ-1643', captcha: '8CAA62', valor: 2 });
+  assert.equal(za._t.pend, null); assert.ok(cfg.zonaAzul.tiqueteAte); assert.equal(cfg.zonaAzul.tiquetesAuto.n, 1);
+  // o portal mostra o aviso cancelado: avisa
+  linhas = linhas.map(l => l.aviso === 'AV000200003' ? { ...l, situacao: 'Cancelado' } : l);
+  await za._t.ciclo(Date.now() + 12 * 60000);
+  assert.match(tg.join('\n'), /AV000200003 da placa DQZ-1643 aparece como "Cancelado"/);
+  // "não" desiste; sem pendência, a resposta segue para a NOVA
+  linhas = [{ aviso: 'AV000200004', data: d, situacao: 'Aguardando' }, ...linhas];
+  await za._t.ciclo(Date.now() + 15 * 60000); await new Promise(r => setTimeout(r, 30));
+  assert.match(await za.responderCaptcha('não'), /não emiti/); assert.equal(await za.responderCaptcha('ABCD12'), null);
+  // desligado: só avisa, como antes
+  await za.TOOLS.zona_azul_cancelamento({ ligado: false });
+  linhas = [{ aviso: 'AV000200005', data: d, situacao: 'Aguardando' }, ...linhas];
+  const nFotos = fotos.length; await za._t.ciclo(Date.now() + 18 * 60000); await new Promise(r => setTimeout(r, 30));
+  assert.equal(fotos.length, nFotos); assert.match(tg[tg.length - 1], /Regularizar:/);
+  await assert.rejects(za.TOOLS.zona_azul_cancelamento({ valor: 50 }), /inválido/);
+  za.setHooks({ prepararEmissao: null, emitir: null, telegramFoto: null }); delete cfg.zonaAzul;
+});
