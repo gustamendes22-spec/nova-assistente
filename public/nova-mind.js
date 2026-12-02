@@ -21,6 +21,7 @@
   }
   async function embed(texts, task) {
     if (!cfg.key || cfg.memoriaSignificado === false || Date.now() < embOff || !texts.length) return null;
+    if (window.novaSensivel && texts.some(t => window.novaSensivel(t))) return null;   // dado sensível não sai do PC para virar vetor (fica a busca por palavra)
     const req = t => embSimple ? { model: 'models/' + EMB, content: { parts: [{ text: String(t).slice(0, 2000) }] } }
       : { model: 'models/' + EMB, content: { parts: [{ text: String(t).slice(0, 2000) }] }, taskType: task, outputDimensionality: DIM };
     try {

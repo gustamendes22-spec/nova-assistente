@@ -132,7 +132,7 @@
       ...debate.slice(0, 3).map(i => ({ n: '💬', titulo: `Em debate: ${i.titulo}`, sub: i.falhas_em_aberto ? `${i.falhas_em_aberto} falha(s) em aberto` : '', cmd: 'ideia_retomar', dados: { id: i.id } })),
     ];
     await push({ tipo: 'lista', id: 'painel-projeto', icone: '📊', rotulo: '◈ PAINEL DO PROJETO', titulo: p.nome, sub: p.pasta, itens, duracao: 5 * 60000,
-      botoes: [{ rotulo: '↻ Atualizar', cmd: 'projeto_painel' }, { rotulo: '💡 Ideias', cmd: 'ideias_mesa' }, { rotulo: '🤖 Agentes', cmd: 'agentes_menu' }] });
+      botoes: [{ rotulo: '↻ Atualizar', cmd: 'projeto_painel' }, { rotulo: '💡 Ideias', cmd: 'ideias_mesa' }, { rotulo: '🤖 Agentes', cmd: 'agentes_menu' }, { rotulo: '🧠 Memória → CLAUDE.md', cmd: 'mem_claude_md' }] });
     return { projeto: p.nome, ...g, testes: t || null, ideias_aprovadas: aprov.map(i => i.titulo), em_debate: debate.map(i => i.titulo), claude_rodando: !!rodando };
   }
   LOCAL_TOOLS.projeto_painel = async () => ({ ...(await painelProjeto()), instrucao: 'O painel está na tela. Diga em 1-2 frases o principal.' });

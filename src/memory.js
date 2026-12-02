@@ -24,9 +24,24 @@ const STOP = new Set('a o e de da do das dos em no na nos nas um uma para pra co
 const tokens = s => norm(s).split(' ').filter(w => w.length > 1 && !STOP.has(w));
 
 const STATUS = ['confirmado', 'hipotese', 'desatualizado'];
-function view(m) { return { id: m.id, texto: m.texto, categoria: m.categoria, projeto: m.projeto || undefined, data: m.criado.slice(0, 10), status: m.status && m.status !== 'confirmado' ? m.status : undefined }; }
+// PRIVACIDADE: memória pessoal ou com dado sensível não ganha vetor (o vetor é calculado fora, pelo Gemini); a busca
+// dessas é só por palavra, aqui no PC. Mesmo critério do planejador (src/planejador.js).
+const SENSIVEL = /\b(senhas?|password|pin|token|chave (de api|pix)|cart[aã]o|cvv|banco(?! de dados)|bancari\w*|extrato|saldo|pix|cpf|cnpj|rg\b|sa[uú]de|m[eé]dic\w*|exame|doen[cç]a|rem[eé]dio|diagn[oó]stic\w*|sal[aá]rio|d[ií]vida|endere[cç]o|telefone|celular)\b|\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\b(?:\d[ -]?){13,19}\b|@\w+\.\w+/i;
+const sensivel = t => SENSIVEL.test(String(t || ''));
+const privada = m => !!m && (m.categoria === 'pessoal' || sensivel(m.texto));
+// VALIDADE: o que é temporário ("por enquanto", "este mês", "estou usando a versão…") ganha data para a NOVA perguntar se ainda vale
+function diasDeValidade(t) {
+  const n = norm(t);
+  if (/\b(esta|essa) semana|\bhoje\b|\bamanha\b/.test(n)) return 10;
+  if (/\b(este|esse) mes|\bpor enquanto|\bno momento|\btemporari|\bultimamente|\bate (o fim|o final)/.test(n)) return 35;
+  if (/\batualmente|\bagora (eu )?(estou|uso|trabalho|faco)|\bestou (usando|testando|fazendo|estudando|trabalhando|aprendendo)|\bversao \d|\bv\d+\.\d+/.test(n)) return 60;
+  if (/\b(este|esse) ano\b/.test(n)) return 180;
+  return 0;
+}
+const maisDias = d => new Date(Date.now() + d * 864e5).toISOString();
+function view(m) { return { id: m.id, texto: m.texto, categoria: m.categoria, projeto: m.projeto || undefined, data: m.criado.slice(0, 10), status: m.status && m.status !== 'confirmado' ? m.status : undefined, privada: privada(m) || undefined, revisar_em: m.revisar_em ? m.revisar_em.slice(0, 10) : undefined }; }
 
-async function memoria_salvar({ texto, categoria = 'outro', projeto = '', status = 'confirmado' }) {
+async function memoria_salvar({ texto, categoria = 'outro', projeto = '', status = 'confirmado', revisar_em_dias }) {
   texto = String(texto || '').trim().slice(0, 1200);
   if (!texto) throw new Error('Nada para lembrar.');
   load();
@@ -42,8 +57,11 @@ async function memoria_salvar({ texto, categoria = 'outro', projeto = '', status
     if (old) { old.texto = texto; old.atualizado = new Date().toISOString(); delete old.vec; persist(); return { salvo: true, atualizado: true, id: old.id, total: mem.length }; }
   }
   const m = { id: crypto.randomBytes(4).toString('hex'), texto, categoria, projeto: pj, status: STATUS.includes(status) ? status : 'confirmado', criado: new Date().toISOString(), usos: 0 };
+  const dias = +revisar_em_dias > 0 ? Math.min(3650, +revisar_em_dias) : diasDeValidade(texto);
+  if (dias && categoria !== 'diario') m.revisar_em = maisDias(dias);
+  m.validade_vista = true;
   mem.push(m); persist(); atividade('nova', [m.id]);
-  return { salvo: true, id: m.id, total: mem.length };
+  return { salvo: true, id: m.id, total: mem.length, privada: privada(m) || undefined, revisar_em: m.revisar_em ? m.revisar_em.slice(0, 10) : undefined };
 }
 
 // vetores de significado (calculados no app pela IA e guardados aqui): permitem achar memórias sem palavras em comum
@@ -104,6 +122,7 @@ async function memoria_editar({ id, texto, categoria, projeto, status }) {
   if (!m) throw new Error('Memória não encontrada.');
   if (texto != null && String(texto).trim()) { m.texto = String(texto).trim().slice(0, 1200); delete m.vec; }
   if (categoria && CATS.includes(categoria)) m.categoria = categoria;
+  if (privada(m)) delete m.vec;
   if (projeto != null) m.projeto = String(projeto).trim().slice(0, 80);
   if (status && STATUS.includes(status)) m.status = status;
   m.atualizado = new Date().toISOString(); persist();
@@ -131,15 +150,19 @@ async function memoria_exportar({ pasta } = {}) {
 }
 async function memoria_vetores_pendentes({ max = 40 } = {}) {
   load();
-  const p = mem.filter(m => !validVec(m.vec)).slice(0, Math.max(1, Math.min(100, +max || 40)));
-  return { pendentes: p.map(m => ({ id: m.id, texto: m.texto + (m.projeto ? ' (projeto ' + m.projeto + ')' : '') })), total_sem_vetor: mem.filter(m => !validVec(m.vec)).length };
+  // as privadas nunca saem para virar vetor; e as que já tinham vetor de antes perdem (a busca delas fica só por palavra)
+  let limpou = 0; for (const m of mem) if (privada(m) && m.vec) { delete m.vec; limpou++; }
+  if (limpou) persist();
+  const sem = mem.filter(m => !validVec(m.vec) && !privada(m));
+  const p = sem.slice(0, Math.max(1, Math.min(100, +max || 40)));
+  return { pendentes: p.map(m => ({ id: m.id, texto: m.texto + (m.projeto ? ' (projeto ' + m.projeto + ')' : '') })), total_sem_vetor: sem.length, privadas: mem.filter(privada).length };
 }
 async function memoria_definir_vetores({ itens }) {
   load();
   let n = 0;
   for (const it of Array.isArray(itens) ? itens.slice(0, 100) : []) {
     const m = mem.find(x => x.id === it.id);
-    if (m && validVec(it.vec)) { m.vec = unit(it.vec); n++; }
+    if (m && validVec(it.vec) && !privada(m)) { m.vec = unit(it.vec); n++; }
   }
   if (n) persist();
   return { atualizadas: n };
@@ -161,7 +184,24 @@ async function memoria_salvar_diario({ dia, texto }) {
   return { salvo: true, id: m.id };
 }
 
-const TOOLS = { memoria_editar, memoria_projetos, memoria_exportar, memoria_salvar, memoria_buscar, memoria_listar, memoria_apagar, memoria_vetores_pendentes, memoria_definir_vetores, memoria_do_dia, memoria_salvar_diario };
+// validade: o que está vencido para perguntar "isso ainda vale?" (as antigas ganham data na primeira vez)
+async function memoria_para_revisar({ max = 3 } = {}) {
+  load(); let mudou = false;
+  for (const m of mem) if (!m.validade_vista) { m.validade_vista = true; mudou = true; const d = diasDeValidade(m.texto); if (d && m.categoria !== 'diario') { const base = Date.parse(m.atualizado || m.criado) || Date.now(); m.revisar_em = new Date(base + d * 864e5).toISOString(); } }
+  if (mudou) persist();
+  const agora = new Date().toISOString();
+  const r = mem.filter(m => m.revisar_em && m.revisar_em <= agora && m.status !== 'desatualizado').sort((a, b) => a.revisar_em.localeCompare(b.revisar_em));
+  return { vencidas: r.length, memorias: r.slice(0, Math.max(1, Math.min(10, +max || 3))).map(view) };
+}
+// "ainda vale" → pergunta de novo daqui a 90 dias (ou o que ele disser); "sem prazo" → não pergunta mais
+async function memoria_confirmar_validade({ id, dias = 90, sem_prazo = false } = {}) {
+  load(); const m = mem.find(x => x.id === id); if (!m) throw new Error('Memória não encontrada.');
+  if (sem_prazo) delete m.revisar_em; else m.revisar_em = maisDias(Math.max(7, Math.min(3650, +dias || 90)));
+  m.atualizado = new Date().toISOString(); m.status = 'confirmado'; persist();
+  return { ok: true, revisar_em: m.revisar_em ? m.revisar_em.slice(0, 10) : null };
+}
+
+const TOOLS = { memoria_para_revisar, memoria_confirmar_validade, memoria_editar, memoria_projetos, memoria_exportar, memoria_salvar, memoria_buscar, memoria_listar, memoria_apagar, memoria_vetores_pendentes, memoria_definir_vetores, memoria_do_dia, memoria_salvar_diario };
 function setFile(f) { FILE = f; mem = null; }
 // o que a memória fez agora há pouco (o cérebro da tela mostra como pulsos): lembrou / nova
 const feitos = []; let seqAt = 0;
@@ -172,4 +212,4 @@ const todas = () => load();
 const copiaDe = ids => { load(); return mem.filter(m => ids.includes(m.id)).map(m => JSON.parse(JSON.stringify(m))); };
 function repor(objs) { load(); for (const o of objs || []) { const i = mem.findIndex(m => m.id === o.id); if (i >= 0) mem[i] = o; else mem.push(o); } persist(); return { repostas: (objs || []).length }; }
 function remover(ids) { load(); const antes = mem.length; for (let i = mem.length - 1; i >= 0; i--) if (ids.includes(mem[i].id)) mem.splice(i, 1); persist(); return antes - mem.length; }
-module.exports = { TOOLS, contextFor, setFile, save: memoria_salvar, todas, copiaDe, repor, remover, atividadeDesde, CATS, norm, tokens, validVec, cos };
+module.exports = { TOOLS, privada, sensivel, diasDeValidade, contextFor, setFile, save: memoria_salvar, todas, copiaDe, repor, remover, atividadeDesde, CATS, norm, tokens, validVec, cos };

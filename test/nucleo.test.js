@@ -1385,3 +1385,69 @@ test('olho de deus: camadas (câmeras extras, aviões com cota, satélites, chuv
   assert.ok(!cm.extraPermitida(new URL('https://s3-eu-west-1.amazonaws.com/outro-bucket/x')));
   assert.ok(!ol._t.base().dominios.has('streamlock.net') && !ol._t.base().dominios.has('amazonaws.com'));
 });
+
+test('memória: privadas sem vetor, validade com "ainda vale?", retrato fixo e memória do projeto no CLAUDE.md (com desfazer)', async () => {
+  const M = require('../src/memory'), X = require('../src/memoria-extra');
+  M.setFile(path.join(TMP, 'mem-extra.json')); X._t.setArquivo(path.join(TMP, 'retrato-extra.json'));
+  const s = n => M.TOOLS.memoria_salvar(n);
+  // 1) privacidade: pessoal e sensível não viram vetor (e perdem o que tinham)
+  const a = await s({ texto: 'Gustavo prefere respostas curtas em português', categoria: 'preferencia' });
+  const b = await s({ texto: 'A mãe do Gustavo faz exame de saúde todo mês', categoria: 'outro' });
+  const c = await s({ texto: 'Gustavo mora em São Roque', categoria: 'pessoal' });
+  assert.ok(!a.privada && b.privada && c.privada);
+  const v = Array.from({ length: 64 }, (_, i) => i + 1);
+  await M.TOOLS.memoria_definir_vetores({ itens: [a, b, c].map(x => ({ id: x.id, vec: v })) });
+  const p = await M.TOOLS.memoria_vetores_pendentes({});
+  assert.strictEqual(p.privadas, 2); assert.ok(!p.pendentes.some(x => x.id === b.id || x.id === c.id));
+  assert.ok(M.todas().find(m => m.id === a.id).vec && !M.todas().find(m => m.id === b.id).vec);
+  M.todas().find(m => m.id === c.id).vec = v.map(x => x / 100);           // vetor antigo de antes da regra
+  await M.TOOLS.memoria_vetores_pendentes({}); assert.ok(!M.todas().find(m => m.id === c.id).vec);
+  assert.strictEqual((await M.TOOLS.memoria_buscar({ termo: 'São Roque' })).encontradas, 1);   // privada ainda acha por palavra
+  // 2) validade
+  const t1 = await s({ texto: 'Atualmente estou usando o Node 22 na oficina', categoria: 'tecnologia', projeto: 'oficina' });
+  assert.ok(t1.revisar_em); assert.ok(!a.revisar_em);
+  const t2 = await s({ texto: 'Por enquanto a oficina usa SQLite', categoria: 'decisao_tecnica', projeto: 'oficina', revisar_em_dias: 1 });
+  M.todas().find(m => m.id === t2.id).revisar_em = new Date(Date.now() - 1000).toISOString();
+  const velha = M.todas().find(m => m.id === a.id); delete velha.validade_vista;
+  const r = await M.TOOLS.memoria_para_revisar({});
+  assert.strictEqual(r.vencidas, 1); assert.strictEqual(r.memorias[0].id, t2.id);
+  await M.TOOLS.memoria_confirmar_validade({ id: t2.id, dias: 30 });
+  assert.strictEqual((await M.TOOLS.memoria_para_revisar({})).vencidas, 0);
+  await M.TOOLS.memoria_confirmar_validade({ id: t1.id, sem_prazo: true }); assert.ok(!M.todas().find(m => m.id === t1.id).revisar_em);
+  // 3) retrato: material sem privadas; linhas curtas; o editado por ele não é sobrescrito pelo automático
+  const mat = await X.TOOLS.memoria_retrato_material();
+  assert.ok(mat.memorias.some(x => /respostas curtas/.test(x)) && !mat.memorias.some(x => /São Roque|exame/.test(x)));
+  assert.ok((await X.TOOLS.memoria_retrato()).precisa_gerar);
+  await X.TOOLS.memoria_retrato_salvar({ texto: '- Gustavo, de São Roque\n• Prefere respostas curtas\n' + 'x'.repeat(300), fonte: 'auto' });
+  const rt = await X.TOOLS.memoria_retrato();
+  assert.strictEqual(rt.linhas.length, 3); assert.ok(rt.linhas[2].length <= 151); assert.ok(!rt.precisa_gerar);
+  await X.TOOLS.memoria_retrato_salvar({ texto: 'Gustavo, de São Roque (editado)', fonte: 'voce' });
+  assert.ok((await X.TOOLS.memoria_retrato_salvar({ texto: 'automático', fonte: 'auto' })).ignorado);
+  assert.deepStrictEqual((await X.TOOLS.memoria_retrato()).linhas, ['Gustavo, de São Roque (editado)']);
+  // 4) CLAUDE.md: prévia, só grava com o código, mexe só no bloco da NOVA, e o desfazer volta
+  const dev = require('../src/dev');
+  const proj = path.join(ROOT, 'Projetos', 'oficina-mem'); fs.mkdirSync(proj, { recursive: true });
+  fs.writeFileSync(path.join(proj, 'CLAUDE.md'), '# Oficina\n\nRegras minhas.\n');
+  await dev.TOOLS.projeto_cadastrar({ pasta: proj, nome: 'oficina' });
+  const pv = await X.TOOLS.memoria_claude_md({ projeto: 'oficina' });
+  assert.ok(pv.previa && pv.itens === 2 && pv.existe && !pv.ja_tinha_secao);
+  assert.match(pv.secao, /\*\*decisão\*\*.*SQLite/); assert.ok(!/São Roque|exame/.test(pv.secao));
+  await assert.rejects(() => X.TOOLS.memoria_claude_md({ projeto: 'oficina', autorizacao: 'falsa' }), /expirou/);
+  Object.assign(tools.TOOLS, X.TOOLS);
+  const gr = await tools.runTool('memoria_claude_md', { projeto: 'oficina', autorizacao: pv.autorizacao });
+  const txt = fs.readFileSync(path.join(proj, 'CLAUDE.md'), 'utf8');
+  assert.ok(gr.gravado && txt.startsWith('# Oficina\n\nRegras minhas.') && txt.includes(X._t.INI) && txt.includes('Node 22'));
+  await s({ texto: 'A oficina resolveu o bug do login trocando o cookie', categoria: 'problema_resolvido', projeto: 'oficina' });
+  const pv2 = await X.TOOLS.memoria_claude_md({ projeto: 'oficina' });
+  const gr2 = await X.TOOLS.memoria_claude_md({ projeto: 'oficina', autorizacao: pv2.autorizacao });
+  const txt2 = fs.readFileSync(path.join(proj, 'CLAUDE.md'), 'utf8');
+  assert.strictEqual(txt2.split(X._t.INI).length, 2); assert.ok(txt2.includes('cookie'));   // substitui o bloco, não duplica
+  assert.ok((await X.TOOLS.memoria_claude_md({ projeto: 'oficina' })).igual);
+  assert.throws(() => X.desfazerClaudeMd(gr.desfazer_id), /mudou depois/);
+  X.desfazerClaudeMd(gr2.desfazer_id); assert.strictEqual(fs.readFileSync(path.join(proj, 'CLAUDE.md'), 'utf8'), txt);   // voltou como estava
+  const D = require('../src/desfazer');
+  const ult = (tools.getConfig().desfazer || []).filter(x => x.interno === 'claude_md_voltar');
+  assert.ok(ult.length >= 1);
+  await assert.rejects(() => X.TOOLS.memoria_claude_md({ projeto: 'nao-existe' }), /Não achei a pasta/);
+  void D;
+});

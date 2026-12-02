@@ -54,6 +54,7 @@ function inverso(nome, a = {}, r = {}, ctx) {
   }
   switch (nome) {
     case 'memoria_salvar': return r.id && !r.ja_existia && !r.atualizado && { d: `memória "${curto(a.texto)}"`, interno: 'memoria_tirar', args: { ids: [r.id] } };
+    case 'memoria_claude_md': return r.gravado && r.desfazer_id && { d: `memória do projeto no ${path.basename(path.dirname(r.arquivo))}/CLAUDE.md`, interno: 'claude_md_voltar', args: { id: r.desfazer_id } };
     case 'financa_apagar': { if (!ctx || !ctx.lancamentos) return null; const ids = new Set(require('./vida').financas.ler().lancamentos.map(x => x.id)); const s = ctx.lancamentos.filter(x => !ids.has(x.id)); return s.length && { d: `lançamento apagado (${curto(s[0].descricao || s[0].categoria, 30)})`, interno: 'repor_lancamentos', args: { itens: s } }; }
     case 'ideia_apagar': { if (!ctx || !ctx.ideias) return null; const ids = new Set(require('./ideias').arquivoDados.ler().ideias.map(x => x.id)); const s = ctx.ideias.filter(x => !ids.has(x.id)); return s.length && { d: `ideia apagada ("${curto(s[0].titulo, 40)}")`, interno: 'repor_ideias', args: { itens: s } }; }
     case 'enviar_para_lixeira': return r.enviado_para_lixeira && { d: `${path.basename(r.enviado_para_lixeira)} enviado para a Lixeira (volta para o lugar)`, interno: 'restaurar_lixeira', args: { caminhos: [r.enviado_para_lixeira] } };
@@ -107,6 +108,7 @@ async function executarInterno(x) {
   if (x.interno === 'apagar_pasta_vazia') { const p = x.args.caminho; if (fs.existsSync(p) && fs.readdirSync(p).length) throw new Error('A pasta já tem arquivos: não apago.'); if (fs.existsSync(p)) fs.rmdirSync(p); return { apagada: p }; }
   if (x.interno === 'repor_memorias') return require('./memory').repor(x.args.itens);
   if (x.interno === 'memoria_tirar') return { tiradas: require('./memory').remover(x.args.ids) };
+  if (x.interno === 'claude_md_voltar') return require('./memoria-extra').desfazerClaudeMd(x.args.id);
   if (x.interno === 'colecao_tirar') { const ids = new Set(x.args.ids); c[x.args.col] = (c[x.args.col] || []).filter(y => !ids.has(y.id || y.nome)); return { ok: true }; }
   if (x.interno === 'colecao_repor') { const l = (c[x.args.col] ||= []); for (const it of x.args.itens) { const k = it.id || it.nome; const i = l.findIndex(y => (y.id || y.nome) === k); if (i >= 0) l[i] = it; else l.push(it); } return { ok: true }; }
   if (x.interno === 'repor_lancamentos') { const F = require('./vida').financas, d = F.ler(); for (const it of x.args.itens) if (!d.lancamentos.some(y => y.id === it.id)) d.lancamentos.push(it); F.gravar(d); return { ok: true }; }
