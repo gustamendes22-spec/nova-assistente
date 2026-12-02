@@ -1735,7 +1735,8 @@ test('identidade dinâmica: registro dos modos, cores geradas a partir do dourad
   assert.ok(!/--warn|--ok:/.test(css));
   assert.match(css, /--sem-erro:#ff4d6d/);
   const reger = require('child_process').execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'gerar-tema-modos.js')], { encoding: 'utf8' });
-  assert.match(reger, /6 modos/); assert.strictEqual(fs.readFileSync(path.join(__dirname, '..', 'public', 'tema-modos.css'), 'utf8'), css);
+  assert.match(reger, /6 modos/); const sem = t => t.replace(/\r\n/g, '\n');   // no Windows o Git pode trocar o fim de linha
+  assert.strictEqual(sem(fs.readFileSync(path.join(__dirname, '..', 'public', 'tema-modos.css'), 'utf8')), sem(css));
 });
 
 test('modo Pesquisa: achados confirmados só com fonte real, hipóteses, conclusões, comparação, relatório e memória', async () => {
