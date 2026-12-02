@@ -64,6 +64,24 @@
     acompanhar();
     return r;
   }
+  // Central de desenvolvimento (nova-fluxo.js): manda um prompt pronto (do ChatGPT ou de correção), sem mexer no rascunho
+  async function enviarPrompt({ prompt, objetivo, pasta, continuar, fluxoId } = {}) {
+    if (job) throw new Error('O Claude já está trabalhando. Espere terminar ou cancele.');
+    const dir = pasta || (atual() && atual().pasta); if (!dir) throw new Error('Abra um projeto primeiro.');
+    const r = await sysCall('claude_programar', { pasta: dir, tarefa: prompt, continuar: !!continuar });
+    job = { id: r.id, objetivo, inicio: Date.now(), pasta: dir, ponto: r.ponto_recuperacao, fluxoId };
+    ultimoTrabalho = null;
+    acompanhar();
+    return r;
+  }
+  // depois de recarregar a tela: volta a acompanhar um trabalho que já estava em andamento (ou que terminou sem revisão)
+  function reatar({ id, objetivo, pasta, fluxoId, inicio } = {}) {
+    if (job || !id) return false;
+    job = { id, objetivo, inicio: inicio || Date.now(), pasta, fluxoId };
+    acompanhar(); return true;
+  }
+  const aoTerminar = [];   // ganchos chamados quando um trabalho termina (com o diff, os testes e a revisão da NOVA)
+  const avisarFim = (j, s, extra) => { for (const f of aoTerminar) { try { f(j, s, extra || {}); } catch (_) {} } };
   LOCAL_TOOLS.enviar_para_claude = async a => {
     await preparar(a.ajuste);
     const r = await enviar();
@@ -143,7 +161,7 @@
       ...debate.slice(0, 3).map(i => ({ n: '💬', titulo: `Em debate: ${i.titulo}`, sub: i.falhas_em_aberto ? `${i.falhas_em_aberto} falha(s) em aberto` : '', cmd: 'ideia_retomar', dados: { id: i.id } })),
     ];
     await push({ tipo: 'lista', id: 'painel-projeto', icone: '📊', rotulo: '◈ PAINEL DO PROJETO', titulo: p.nome, sub: p.pasta, itens, duracao: 5 * 60000,
-      botoes: [{ rotulo: '↻ Atualizar', cmd: 'projeto_painel' }, { rotulo: '💡 Ideias', cmd: 'ideias_mesa' }, { rotulo: '🤖 Agentes', cmd: 'agentes_menu' }, { rotulo: '🧠 Memória → CLAUDE.md', cmd: 'mem_claude_md' }, { rotulo: '☁️ GitHub', cmd: 'projeto_github' }] });
+      botoes: [{ rotulo: '🧭 Central', cmd: 'central_dev' }, { rotulo: '↻ Atualizar', cmd: 'projeto_painel' }, { rotulo: '💡 Ideias', cmd: 'ideias_mesa' }, { rotulo: '🧠 Memória → CLAUDE.md', cmd: 'mem_claude_md' }, { rotulo: '☁️ GitHub', cmd: 'projeto_github' }] });
     return { projeto: p.nome, ...g, testes: t || null, ideias_aprovadas: aprov.map(i => i.titulo), em_debate: debate.map(i => i.titulo), claude_rodando: !!rodando };
   }
   LOCAL_TOOLS.projeto_painel = async () => ({ ...(await painelProjeto()), instrucao: 'O painel está na tela. Diga em 1-2 frases o principal.' });
@@ -160,7 +178,8 @@
     if (s.status !== 'concluido') {
       ultimoTrabalho = { ...j, ponto: s.ponto || j.ponto, soltos: s.soltos_antes, pasta: s.pasta || j.pasta };
       await push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE · ' + (s.status === 'cancelado' ? 'CANCELADO' : 'PROBLEMA'), titulo: tituloJob(j, s), sub: s.erro || s.status,
-        itens: [], vazio: s.erro || 'Interrompido.', botoes: [...(s.ponto ? [{ rotulo: '↶ Desfazer o que ele mexeu', cmd: 'oficina_desfazer' }] : []), { rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: j.id } }] });
+        itens: [], vazio: s.erro || 'Interrompido.', botoes: [...(s.ponto ? [{ rotulo: '↶ Desfazer o que ele mexeu', cmd: 'oficina_desfazer' }] : []), { rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: j.id } }, ...(j.fluxoId ? [{ rotulo: '🧭 Central', cmd: 'fluxo_abrir', dados: { id: j.fluxoId } }] : [])] });
+      avisarFim(j, s, {});
       return;
     }
     let diff = null, testes = null;
@@ -180,7 +199,11 @@
         { n: '✎', titulo: s.resumo || 'Concluído.', sub: (s.arquivos_editados || []).join(' · ') },
         ...linhas.slice(0, -1).slice(0, 8).map(l => ({ n: '·', titulo: l.trim() }))],
       rodape: 'o ponto de antes está guardado', duracao: 15 * 60000,
-      botoes: [{ rotulo: '✓ Aprovar', cmd: 'oficina_aprovar' }, { rotulo: '✎ Pedir ajuste', cmd: 'oficina_ajuste' }, { rotulo: '↶ Desfazer', cmd: 'oficina_desfazer' }, { rotulo: 'Ver mudanças', cmd: 'oficina_diff' }, { rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: j.id } }] });
+      botoes: j.fluxoId
+        ? [{ rotulo: '🔍 Auditar (ChatGPT)', cmd: 'fluxo_abrir', dados: { id: j.fluxoId } }, { rotulo: '↶ Desfazer', cmd: 'oficina_desfazer' }, { rotulo: 'Ver mudanças', cmd: 'oficina_diff' }, { rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: j.id } }]
+        : [{ rotulo: '✓ Aprovar', cmd: 'oficina_aprovar' }, { rotulo: '✎ Pedir ajuste', cmd: 'oficina_ajuste' }, { rotulo: '↶ Desfazer', cmd: 'oficina_desfazer' }, { rotulo: 'Ver mudanças', cmd: 'oficina_diff' }, { rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: j.id } }] });
+    avisarFim(j, s, { diff, testes, rev });
+    if (j.fluxoId) return fala(`O Claude terminou. ${tTxt}. Próximo passo: a auditoria com o ChatGPT, na Central de desenvolvimento.`);
     if (window.Live && Live.on && window.liveAnnounce) window.liveAnnounce(`O Claude terminou "${j.objetivo}". Resumo: ${s.resumo}. ${tTxt}. Revisão da NOVA: ${rev ? rev.riscos.slice(0, 4).map(r => r.nivel + ': ' + r.texto).join('; ') || 'nada preocupante' : 'não rodou'}. Conte em 1-2 frases e pergunte se ele aprova, quer ajuste ou quer desfazer.`);
     else fala(`O Claude terminou. ${s.resumo || ''} ${tTxt}.${rev && rev.riscos.some(r => r.nivel === 'alto') ? ' Atenção: ' + rev.riscos.filter(r => r.nivel === 'alto').map(r => r.texto).slice(0, 2).join('; ') + '.' : ''} Quer aprovar, pedir ajuste ou desfazer?`);
   }
@@ -280,7 +303,7 @@
   buildSystemPrompt = function () {
     const a = atual();
     const emCurso = job ? `\nCLAUDE TRABALHANDO AGORA no projeto ${(atual() && atual().nome) || ''} há ${dur(Date.now() - job.inicio)} (${job.objetivo || 'tarefa'}). Para "quando fica pronto", "como está", "terminou?": chame claude_status e diga o que ele está fazendo e há quanto tempo; não dá para prever o fim exato (costuma levar de alguns minutos a uns 20). Você avisa quando terminar.` : '';
-    return _b.apply(this, arguments) + emCurso + '\nPROJETO NOVO: "cria um projeto/sistema/repositório novo" → projeto_criar (pergunte só o nome se faltar; o resto se planeja depois). Repositório no GitHub só quando ele pedir → projeto_github_criar (privado por padrão); enviar código → git_publicar com prévia.' + (a ? `\nOFICINA (modo trabalho, projeto ${a.nome}${a.novo ? ', PROJETO NOVO criado do zero: planeje público, funcionalidades da 1ª versão, tecnologias, fora do escopo e critérios antes de mandar' : ''}): você é a parceira de ideias do ${cfg.user || 'usuário'} antes de mandar trabalho ao Claude Code. Discuta de verdade: entenda o objetivo, faça UMA pergunta por vez quando faltar algo (o que, para quem, como saber que ficou pronto), aponte riscos e alternativas curtas; quando precisar, olhe o código (codigo_buscar/codigo_ler/projeto_analisar). A cada decisão chame rascunho_atualizar (sem ler o rascunho em voz alta). Só chame enviar_para_claude quando ele mandar ("manda", "pode mandar", "executa"). Se aprovar falhar porque o Git não sabe nome/e-mail, pergunte os dois e chame git_configurar_identidade e depois aprovar_trabalho_claude. Depois que o Claude terminar: aprovar_trabalho_claude, enviar_para_claude com "ajuste", ou desfazer_trabalho_claude, conforme ele pedir.` : '');
+    return _b.apply(this, arguments) + emCurso + '\nPROJETO NOVO: "cria um projeto/sistema/repositório novo" → projeto_criar (pergunte só o nome se faltar; o resto se planeja depois). Repositório no GitHub só quando ele pedir → projeto_github_criar (privado por padrão); enviar código → git_publicar com prévia.' + (a ? `\nOFICINA (modo trabalho, projeto ${a.nome}${a.novo ? ', PROJETO NOVO criado do zero: planeje público, funcionalidades da 1ª versão, tecnologias, fora do escopo e critérios antes de mandar' : ''}): você é a parceira de ideias do ${cfg.user || 'usuário'} antes de mandar trabalho ao Claude Code. Discuta de verdade: entenda o objetivo, faça UMA pergunta por vez quando faltar algo (o que, para quem, como saber que ficou pronto), aponte riscos e alternativas curtas; quando precisar, olhe o código (codigo_buscar/codigo_ler/projeto_analisar). A cada decisão chame rascunho_atualizar (sem ler o rascunho em voz alta). Só chame enviar_para_claude quando ele mandar ("manda", "pode mandar", "executa"). Se aprovar falhar porque o Git não sabe nome/e-mail, pergunte os dois e chame git_configurar_identidade e depois aprovar_trabalho_claude. Depois que o Claude terminar: aprovar_trabalho_claude, enviar_para_claude com "ajuste", ou desfazer_trabalho_claude, conforme ele pedir.\nTarefa maior (planejar e auditar com o ChatGPT) → abrir_central_dev.` : '');
   };
   // ao abrir um projeto, mostra o rascunho que tiver (ou vazio, convidando a conversar)
   const _h = H.trabalhar;
@@ -376,5 +399,5 @@
     return _piGh.call(this, raw, ...rest);
   };
 
-  window.novaOficina = { msgCommit, preparar, enviar, revisar, aprovar, desfazer, estado: () => ({ job, ultimoTrabalho, ajustando }) };
+  window.novaOficina = { msgCommit, preparar, enviar, enviarPrompt, reatar, aoTerminar, revisar, aprovar, desfazer, estado: () => ({ job, ultimoTrabalho, ajustando }) };
 })();

@@ -1,9 +1,10 @@
-// NOVA — NOVO SISTEMA (modo trabalho): planejar com o Claude, criar o projeto e acionar a equipe de agentes.
-// 1) Conversa de planejamento com o Claude (Claude Code do PC, pela ASSINATURA — nunca a API paga): ele pergunta o que
-//    muda o plano e devolve sempre o plano atualizado (funcionalidades da 1ª versão, tecnologias, telas, dados, etapas).
+// NOVA — NOVO SISTEMA (modo trabalho): planejar, criar o projeto e construir etapa por etapa.
+// 1) Planejamento com o ChatGPT (site, conta do usuário): a NOVA prepara o texto para colar (sistema_prompt_chatgpt) e
+//    importa o plano que ele devolver (sistema_importar_plano). Sem API, sem automação. (sistema_planejar, que conversa
+//    com o Claude Code, continua existindo, mas a tela não usa mais: gastava o limite do Claude.)
 // 2) "Criar o projeto": pasta em Documentos\Projetos com Git (projeto_criar), PLANO.md e CLAUDE.md do projeto, commit local.
-// 3) A tela manda o construtor fazer etapa por etapa (com a confirmação e a revisão do modo trabalho) e chama os
-//    revisores (revisor, segurança, testador) depois de cada etapa. Nada é publicado.
+// 3) Cada etapa vira uma tarefa da Central de desenvolvimento (src/trabalho-fluxo.js): Claude executa numa sessão só,
+//    o ChatGPT audita. Nada é publicado.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -77,6 +78,52 @@ async function sistema_planejar({ id, nome, ideia, mensagem } = {}) {
   return { id: s.id, nome: s.nome, resposta: fala, pronto: s.pronto, plano: s.plano, conversa: s.conversa, segundos: r.segundos };
 }
 
+// ---- planejamento pelo ChatGPT (copiar e colar) ----
+const FORMATO_PLANO = `{"nome":"…","resumo":"2 frases","publico":"…","problema":"…","funcionalidades_v1":["…"],"fora_da_v1":["…"],
+ "tecnologias":[{"nome":"…","motivo":"…"}],"arquitetura":"como as partes se ligam, 2-4 frases","telas":["…"],"dados":["o que guarda"],
+ "etapas":[{"titulo":"…","descricao":"…","pronto_quando":"…"}],"riscos":["…"]}`;
+async function sistema_prompt_chatgpt({ id, nome, ideia } = {}) {
+  const d = ler();
+  let s;
+  if (id) s = achar(d, id);
+  else {
+    const i = String(ideia || '').trim(); if (!i) throw new Error('Conte a ideia do sistema.');
+    s = { id: 'S' + Date.now().toString(36), criado: new Date().toISOString(), nome: String(nome || '').trim().slice(0, 60), ideia: i.slice(0, 3000), conversa: [], plano: null, pronto: false, etapas_feitas: [], pasta: null, via: 'chatgpt' };
+    d.sistemas.unshift(s); d.sistemas = d.sistemas.slice(0, 20);
+  }
+  if (s.pasta) throw new Error('Esse sistema já foi criado; o plano está no PLANO.md do projeto.');
+  s.atualizado = new Date().toISOString(); gravar(d);
+  const texto = `Você é o arquiteto de software que vai planejar comigo um SISTEMA NOVO. Quem vai programar é o Claude Code, no meu PC, etapa por etapa. Não sou programador.
+Como conversar:
+- Português do Brasil, curto e direto. No máximo 3 perguntas por vez, só as que mudam o plano (para quem é, o problema, o que a 1ª versão precisa ter, onde vai rodar, dados que guarda).
+- Se eu não souber algo técnico, decida pela opção mais simples e explique em 1 frase.
+- Primeira versão PEQUENA; o resto vai para "fora_da_v1".
+- Prefira o que é grátis e roda no PC (sem serviços pagos, sem chaves no código). Segurança e backup dos dados desde o começo.
+- Etapas pequenas, na ordem certa, cada uma testável ("pronto_quando"). A etapa 1 é o esqueleto que já roda.
+
+IDEIA${s.nome ? ` (nome: ${s.nome})` : ''}: ${s.ideia}
+${s.plano ? `\nPLANO ATUAL (vamos ajustar este):\n${JSON.stringify(s.plano)}\n` : ''}
+Comece com a sua primeira versão do plano em texto e as perguntas que mais mudam o resultado. Quando eu disser "pode gerar o plano", responda EXATAMENTE assim:
+=== PLANO ===
+${FORMATO_PLANO}
+=== FIM DO PLANO ===`;
+  const san = require('./trabalho-fluxo')._t.sanitizar(texto);
+  return { id: s.id, texto: san.texto, removidos: Object.keys(san.achados).length ? san.achados : undefined };
+}
+async function sistema_importar_plano({ id, texto } = {}) {
+  const d = ler(), s = achar(d, id);
+  if (s.pasta) throw new Error('Esse sistema já foi criado; o plano está no PLANO.md do projeto.');
+  const t = String(texto || '');
+  const bloco = (t.match(/=+\s*PLANO\s*=+([\s\S]*?)=+\s*FIM DO PLANO\s*=+/i) || [])[1] || t;
+  let j; try { j = jsonDe(bloco.replace(/```(?:json)?/gi, '')); } catch (_) { throw new Error('Não achei o plano no formato certo. Peça ao ChatGPT: "pode gerar o plano" (ele responde entre === PLANO === e === FIM DO PLANO ===).'); }
+  const p = limparPlano(j.plano && typeof j.plano === 'object' ? j.plano : j, s.nome);
+  if (!p.etapas.length) throw new Error('O plano veio sem etapas de construção. Peça ao ChatGPT para incluir as etapas.');
+  s.plano = p; s.pronto = true; if (!s.nome && p.nome) s.nome = p.nome;
+  s.conversa.push({ de: 'claude', texto: `Plano importado do ChatGPT: ${p.etapas.length} etapas.`, t: Date.now() });
+  s.atualizado = new Date().toISOString(); gravar(d);
+  return { id: s.id, nome: s.nome, plano: p, etapas: p.etapas.length };
+}
+
 function planoMd(s) {
   const p = s.plano, L = [];
   L.push(`# ${p.nome || s.nome} — Plano`, '', p.resumo || '', '');
@@ -90,7 +137,7 @@ function planoMd(s) {
   sec('Telas', p.telas); sec('Dados guardados', p.dados);
   if (p.etapas.length) { L.push('## Etapas de construção', ''); p.etapas.forEach((e, i) => L.push(`### Etapa ${i + 1} — ${e.titulo}`, '', e.descricao || '', ...(e.pronto_quando ? ['', `**Pronto quando:** ${e.pronto_quando}`] : []), '')); }
   sec('Riscos', p.riscos);
-  L.push('---', `Planejado com o Claude pela NOVA em ${new Date().toLocaleDateString('pt-BR')}.`, '');
+  L.push('---', `Planejado pela NOVA em ${new Date().toLocaleDateString('pt-BR')}.`, '');
   return L.join('\n');
 }
 function claudeMd(s) {
@@ -99,7 +146,7 @@ function claudeMd(s) {
     '## Regras', '', '- Responda em português do Brasil.', '- Tecnologias do plano: ' + (p.tecnologias.map(t => t.nome).join(', ') || 'as do PLANO.md') + '. Não troque sem perguntar.',
     '- Nada de serviços pagos nem chaves/senhas no código (use .env, que já está no .gitignore).', '- Cada etapa termina com testes automáticos rodando e passando; diga exatamente o que foi validado.',
     '- Não publique (push/deploy) e não apague dados sem autorização.', '- Não reescreva o que já funciona; mudanças pequenas.', '',
-    '## Equipe', '', 'Você é o construtor (o único que edita). Ao fim de cada etapa, a NOVA chama `revisor`, `seguranca` e `testador`; corrija o que eles apontarem.', ''].join('\n');
+    '## Como trabalhar', '', 'Uma sessão só, sem subagentes. Ao fim de cada etapa, a NOVA prepara uma auditoria com o ChatGPT; as correções que ele apontar voltam para você.', ''].join('\n');
 }
 async function sistema_criar({ id, pasta_base } = {}) {
   const d = ler(), s = achar(d, id);
@@ -109,7 +156,7 @@ async function sistema_criar({ id, pasta_base } = {}) {
   const escrever = (nomeArq, txt) => { const f = path.join(r.pasta, nomeArq); if (!fs.existsSync(f)) fs.writeFileSync(f, txt, 'utf8'); };   // nunca sobrescreve
   escrever('PLANO.md', planoMd(s));
   escrever('CLAUDE.md', claudeMd(s));
-  try { await dev().git_commit_local({ pasta: r.pasta, mensagem: 'Plano do sistema (feito com o Claude pela NOVA)' }); } catch (_) {}
+  try { await dev().git_commit_local({ pasta: r.pasta, mensagem: 'Plano do sistema (feito pela NOVA)' }); } catch (_) {}
   s.pasta = r.pasta; s.nome = r.nome; s.criado_projeto = new Date().toISOString();
   gravar(d);
   return { criado: true, pasta: r.pasta, nome: r.nome, etapas: s.plano.etapas.length };
@@ -148,5 +195,5 @@ async function sistema_listar() { return { sistemas: ler().sistemas.map(s => ({ 
 async function sistema_ver({ id } = {}) { const s = achar(ler(), id); return s; }
 async function sistema_apagar({ id } = {}) { const d = ler(); const s = achar(d, id); if (s.pasta) throw new Error('Esse já virou projeto: o planejamento fica guardado com ele.'); d.sistemas = d.sistemas.filter(x => x.id !== id); gravar(d); return { apagado: true }; }
 
-module.exports = { TOOLS: { sistema_planejar, sistema_criar, sistema_etapa, sistema_etapa_feita, sistema_github, github_estado, sistema_listar, sistema_ver, sistema_apagar },
+module.exports = { TOOLS: { sistema_planejar, sistema_prompt_chatgpt, sistema_importar_plano, sistema_criar, sistema_etapa, sistema_etapa_feita, sistema_github, github_estado, sistema_listar, sistema_ver, sistema_apagar },
   _t: { setArquivo: f => { ARQ = f; }, setPerguntarClaude: f => { perguntarClaude = f; }, setDev: f => { dev = f; }, planoMd, limparPlano } };

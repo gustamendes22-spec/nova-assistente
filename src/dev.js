@@ -246,7 +246,7 @@ async function git_publicar({ pasta, mensagem, previa = false, autorizacao }) {
     const token = crypto.randomBytes(6).toString('hex');
     PREVIAS.set(token, { chave, ate: Date.now() + 10 * 60e3 });
     return { previa: true, autorizacao: token, repositorio: r, remoto, branch: e.branch, destino: e.upstream || `origin/${e.branch} (nova no GitHub)`,
-      arquivos: arquivos.slice(0, 40).map(l => l.slice(3)), total_arquivos: arquivos.length, resumo: stat, commits_ja_prontos: e.frente || 0, atras_do_github: e.atras || 0, mensagem: msg || undefined };
+      arquivos: arquivos.slice(0, 40).map(l => l.slice(3) + (l.startsWith('??') && require('./trabalho-fluxo').segredo(l.slice(3)) ? ' (segredo: fica fora)' : '')), total_arquivos: arquivos.length, resumo: stat, commits_ja_prontos: e.frente || 0, atras_do_github: e.atras || 0, mensagem: msg || undefined };
   }
   const p = PREVIAS.get(String(autorizacao || ''));
   if (!p || p.ate < Date.now() || p.chave !== chave) throw new Error('Publicação sem autorização válida (ou algo mudou desde a prévia). Peça de novo para eu mostrar o que vai subir.');
@@ -255,7 +255,12 @@ async function git_publicar({ pasta, mensagem, previa = false, autorizacao }) {
   if (arquivos.length) {
     if (!msg) throw new Error('Falta a mensagem do commit.');
     const a = await git(r, ['add', '-A']); if (a.code !== 0) throw new Error('git add falhou: ' + a.err.trim());
-    const c = await git(r, ['commit', '-m', msg]); if (c.code !== 0) throw new Error('git commit falhou: ' + cut(c.err || c.out, 500));
+    const novosAdd = (await git(r, ['diff', '--cached', '--name-only', '--diff-filter=A', '-z'])).out.split('\0').filter(Boolean);
+    const fora = novosAdd.filter(f => require('./trabalho-fluxo').segredo(f));   // segredo novo nunca sobe
+    if (fora.length) await git(r, ['reset', '-q', '--', ...fora]);
+    if ((await git(r, ['diff', '--cached', '--name-only'])).out.trim()) {
+      const c = await git(r, ['commit', '-m', msg]); if (c.code !== 0) throw new Error('git commit falhou: ' + cut(c.err || c.out, 500));
+    }
   }
   const ps = await new Promise(resolve => execFile(gitExe(), ['push', ...(e.upstream ? [] : ['-u']), 'origin', 'HEAD'], { cwd: r, windowsHide: true, timeout: 5 * 60000, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
     (err, out, se) => resolve({ code: err ? 1 : 0, err: String(se || (err && err.message) || '') })));
@@ -866,13 +871,18 @@ async function git_commit_local({ pasta, mensagem }) {
   if (!st) return { commit: false, aviso: 'Não há alterações para salvar.' };
   const msg = String(mensagem || '').trim().slice(0, 200) || 'Alterações feitas com a NOVA';
   const a = await git(r, ['add', '-A']); if (a.code !== 0) throw new Error('git add falhou: ' + cut(a.err, 300));
+  // arquivo de segredo NOVO (.env, chave .pem, credenciais…) nunca entra no commit, mesmo sem .gitignore
+  const novosAdd = (await git(r, ['diff', '--cached', '--name-only', '--diff-filter=A', '-z'])).out.split('\0').filter(Boolean);
+  const fora = novosAdd.filter(f => require('./trabalho-fluxo').segredo(f));
+  if (fora.length) await git(r, ['reset', '-q', '--', ...fora]);
+  if (!(await git(r, ['diff', '--cached', '--name-only'])).out.trim()) return { commit: false, aviso: `Só havia arquivo de segredo para salvar (${fora.join(', ')}); ele fica fora do Git.`, fora_do_commit: fora };
   const c = await git(r, ['commit', '-m', msg]);
   if (c.code !== 0) {
     if (/identity unknown|tell me who you are|user\.email/i.test(c.err + c.out)) throw new Error('O Git deste PC ainda não sabe seu nome e e-mail (precisa uma vez só). Num terminal: git config --global user.name "Seu Nome" e git config --global user.email "seu@email.com" — depois aprove de novo. As alterações continuam lá.');
     throw new Error('git commit falhou: ' + cut(c.err || c.out, 400));
   }
   const sha = (await git(r, ['rev-parse', '--short', 'HEAD'])).out.trim();
-  return { commit: true, sha, arquivos: st.split('\n').length, mensagem: msg, aviso: 'Salvo só no PC. Para enviar ao GitHub, peça para publicar.' };
+  return { commit: true, sha, arquivos: st.split('\n').length - fora.length, mensagem: msg, aviso: 'Salvo só no PC. Para enviar ao GitHub, peça para publicar.' + (fora.length ? ` Deixei fora do commit (segredo): ${fora.join(', ')}.` : ''), fora_do_commit: fora.length ? fora : undefined };
 }
 // nome/e-mail que o Git usa nos commits (global, uma vez só). Só grava o que o usuário informou; não troca um já existente sem "substituir".
 async function git_configurar_identidade({ nome, email, substituir } = {}) {

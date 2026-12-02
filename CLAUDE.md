@@ -4,20 +4,13 @@ NOVA é uma assistente para Windows (app Electron na bandeja). O "cérebro" roda
 `http://127.0.0.1:47811`, o robô (entalhe) é `public/notch.html` e os avisos são `public/hud-popups.html`.
 O dono é o Gustavo (São Roque-SP). **Responda sempre em português.**
 
-## Equipe de agentes
+## Como trabalhar
 
-A sessão principal é o **construtor**: é a única que edita arquivos. No fim de cada mudança importante, chame
-os revisores em paralelo (eles só leem, então não há conflito):
+Trabalhe **numa sessão só, sem subagentes** (eles multiplicam o gasto do limite). A auditoria do que você fizer é
+feita depois pelo ChatGPT, pelo fluxo do modo trabalho da NOVA: então termine cada tarefa com os testes rodando e
+um resumo honesto do que foi validado e do que não foi.
 
-- `revisor` — bugs, casos esquecidos, duplicação, o que pode quebrar o que já funciona
-- `seguranca` — chaves, permissões, entradas abusáveis, dados pessoais, o que vai para a internet
-- `testador` — roda os testes e usa o sistema como o Gustavo usaria, para provar que funciona
-- `ideias` — só quando pedido: sugere melhorias que agregam ao projeto, dentro das regras abaixo
-
-Corrija o que eles apontarem (ou explique por que não) **antes** de dizer que está pronto ou de pedir para publicar.
-Os revisores não são chamados para mudanças triviais (texto, um ajuste de uma linha).
-
-## Regras do projeto (valem para todos os agentes)
+## Regras do projeto (valem sempre)
 
 - **Não reconstruir o projeto do zero nem criar funcionalidades duplicadas.** Procure antes se já existe algo parecido.
 - **Não alterar funções que já funcionam** sem necessidade. Prefira acrescentar a mudar.

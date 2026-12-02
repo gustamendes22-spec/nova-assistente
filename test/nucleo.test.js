@@ -1047,46 +1047,24 @@ test('desfazer mais completo: rotina/hábito/vigia criados e apagados, memória 
   delete c.habitos; delete c.rotinas; delete c.robo;
 });
 
-test('agentes do Claude Code: lista (projeto vale mais que o geral), --agent, quem só lê roda junto e sem ponto de recuperação', async () => {
+test('Claude Code numa sessão só: sem agentes, subagentes desligados, uma execução por pasta', async () => {
   const cl = require('../src/claude');
-  const base = path.join(TMP, 'agentes'), geral = path.join(base, 'usuario-agents'), proj = path.join(base, 'proj');
-  const bin = path.join(base, 'bin'), log = path.join(base, 'args.log');
-  fs.mkdirSync(geral, { recursive: true }); fs.mkdirSync(path.join(proj, '.claude', 'agents'), { recursive: true }); fs.mkdirSync(bin, { recursive: true });
-  const ag = (nome, tools, desc) => `---\nname: ${nome}\ndescription: ${desc}\n${tools ? 'tools: ' + tools + '\n' : ''}---\n\ncorpo`;
-  fs.writeFileSync(path.join(geral, 'revisor.md'), ag('revisor', 'Read, Grep', 'geral'));
-  fs.writeFileSync(path.join(geral, 'ideias.md'), ag('ideias', 'Read, WebSearch', 'ideias gerais'));
-  fs.writeFileSync(path.join(proj, '.claude', 'agents', 'revisor.md'), ag('revisor', 'Read, Grep, Glob, Bash', 'do projeto'));
-  fs.writeFileSync(path.join(proj, '.claude', 'agents', 'testador.md'), ag('testador', 'Read, Bash', 'testa'));
-  fs.writeFileSync(path.join(proj, '.claude', 'agents', 'mexedor.md'), ag('mexedor', 'Read, Edit', 'edita'));
-  fs.writeFileSync(path.join(proj, '.claude', 'agents', 'sem-cabecalho.md'), 'nada aqui');
-  cl._t.setPastaUsuario(() => geral);
-  const lista = cl._t.agentesDe(proj);
-  assert.deepStrictEqual(lista.map(a => a.nome), ['ideias', 'mexedor', 'revisor', 'testador']);
-  assert.strictEqual(lista.find(a => a.nome === 'revisor').descricao, 'do projeto');
-  assert.ok(lista.find(a => a.nome === 'ideias').web);
-  assert.ok(!lista.find(a => a.nome === 'mexedor').so_le);
-  // a parte abaixo usa um "claude" de mentira em script de Linux; no build do Windows (GitHub) só a lista é testada
-  if (process.platform === 'win32') return;
-  // "claude" de mentira: anota os argumentos e demora um pouco
+  assert.ok(!cl.TOOLS.claude_agentes);                                   // a lista de agentes saiu
+  if (process.platform === 'win32') return;                             // o "claude" de mentira abaixo é script de Linux
+  const base = path.join(TMP, 'sessao-unica'), proj = path.join(base, 'proj'), bin = path.join(base, 'bin'), log = path.join(base, 'args.log');
+  fs.mkdirSync(proj, { recursive: true }); fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, 'claude'), `#!/usr/bin/env node\nrequire('fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');\nprocess.stdin.resume(); process.stdin.on('end', () => setTimeout(() => { console.log(JSON.stringify({ type: 'result', result: 'Achei 1 problema\\nRESUMO: revisado.', session_id: 's1' })); }, 400));\n`, { mode: 0o755 });
   const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0; cl._t.setExe(null);
   const cfgAntes = tools.getConfig().allowedRoots; tools.getConfig().allowedRoots = [...(cfgAntes || []), base];
   try {
-    const r1 = await cl.TOOLS.claude_programar({ pasta: proj, tarefa: 'revise', agente: 'revisor' });
-    const r2 = await cl.TOOLS.claude_programar({ pasta: proj, tarefa: 'teste', agente: 'Testador' });   // junto: os dois só leem
-    assert.ok(r1.so_le && r2.so_le && !r1.ponto_recuperacao);
-    await assert.rejects(() => cl.TOOLS.claude_programar({ pasta: proj, tarefa: 'muda', agente: 'mexedor' }), /revisando essa pasta/);
-    await assert.rejects(() => cl.TOOLS.claude_programar({ pasta: proj, tarefa: 'x', agente: 'inventado' }), /Não achei o agente/);
+    const r1 = await cl.TOOLS.claude_programar({ pasta: proj, tarefa: 'faça a etapa 1', agente: 'revisor' });   // "agente" é ignorado
+    await assert.rejects(() => cl.TOOLS.claude_programar({ pasta: proj, tarefa: 'outra' }), /já está trabalhando/);
     await new Promise(res => setTimeout(res, 1500));
-    const s1 = await cl.TOOLS.claude_status({ id: r1.id });
-    assert.strictEqual(s1.status, 'concluido'); assert.strictEqual(s1.agente, 'revisor'); assert.match(s1.resposta_completa, /Achei 1 problema/);
+    assert.strictEqual((await cl.TOOLS.claude_status({ id: r1.id })).status, 'concluido');
     const args = fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l));
-    assert.ok(args.some(a => a.includes('--agent') && a[a.indexOf('--agent') + 1] === 'revisor'));
-    assert.ok(args.some(a => a[a.indexOf('--agent') + 1] === 'testador'));
-    // sessão de cada agente separada da do construtor
-    assert.ok(Object.keys(tools.getConfig().claudeSessions || {}).some(k => k.endsWith('|revisor')));
-    const d = await cl.TOOLS.claude_agentes({ pasta: proj });
-    assert.strictEqual(d.construtor.nome, 'construtor'); assert.strictEqual(d.agentes.length, 4);
+    assert.strictEqual(args.length, 1);
+    assert.ok(!args[0].includes('--agent'));
+    assert.strictEqual(args[0][args[0].indexOf('--disallowedTools') + 1], 'Task,Agent');
   } finally { process.env.PATH = PATH0; tools.getConfig().allowedRoots = cfgAntes; cl._t.setExe(null); }
 });
 
@@ -1480,4 +1458,131 @@ test('PC pesado: mede quem usa o processador agora e explica o que é cada progr
   ex._t.setLerProcessos(async () => [{ nome: 'explorer', cpu_pct: 1 }]);
   assert.match((await ex.TOOLS.processos_pesados()).resumo, /nenhum programa está pesando/);
   assert.strictEqual(ex._t.nomeAmigavel('claude'), 'Claude Code');
+});
+
+test('modo trabalho: ChatGPT planeja e audita, Claude executa — estados, sanitização, auditoria e correções (máx. 2)', { skip: !temGit && 'git não instalado' }, async () => {
+  const F = require('../src/trabalho-fluxo'); const T = F.TOOLS;
+  F._t.setArquivo(path.join(TMP, 'fluxo.json'));
+  const d = path.join(ROOT, 'fluxo-proj'); fs.mkdirSync(d);
+  const g = (...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8' });
+  g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
+  fs.writeFileSync(path.join(d, 'app.js'), 'const x = 1;\n'); fs.writeFileSync(path.join(d, 'README.md'), '# Loja\nSistema da loja. Contato: dono@empresa.com.br\n');
+  g('add', '.'); g('commit', '-qm', 'inicio');
+
+  // sanitização
+  const s = F._t.sanitizar('API_KEY="gsk_abcdefghijklmnopqrstuvwxyz123" e senha: hunter2222 cpf 123.456.789-09');
+  assert.doesNotMatch(s.texto, /gsk_abc|hunter2222|123\.456/);
+  assert.ok(s.achados['chave de API'] && s.achados['valor sensível'] && s.achados.CPF);
+  assert.ok(F._t.proibido('.env') && F._t.proibido('config/.env.local') && !F._t.proibido('.env.example') && F._t.proibido('chave.pem') && !F._t.proibido('src/app.js'));
+
+  const t = await T.tarefa_criar({ pasta: d, objetivo: 'Criar tela de login' });
+  assert.strictEqual(t.estado, 'PLANNING');
+  await assert.rejects(T.tarefa_criar({ pasta: path.join(FORA) , objetivo: 'xxxxxx' }));            // fora das pastas liberadas
+  const c = await T.tarefa_contexto_planejamento({ id: t.id });
+  assert.match(c.texto, /=== PROMPT PARA O CLAUDE CODE ===/); assert.match(c.texto, /Criar tela de login/); assert.match(c.texto, /Sistema da loja/);
+  assert.doesNotMatch(c.texto, /dono@empresa/);                                                        // e-mail real sai
+  assert.strictEqual(c.tarefa.estado, 'WAITING_CHATGPT');
+  await assert.rejects(T.tarefa_pacote_auditoria({ id: t.id }), /depois que o Claude/);                 // não pula etapa
+
+  const resp = 'Ótimo!\n=== ESPECIFICAÇÃO ===\nLogin com e-mail e senha.\n=== FIM DA ESPECIFICAÇÃO ===\n=== PROMPT PARA O CLAUDE CODE ===\nCrie login.js com validação. Token: sk-ant-abcdefghijklmnopqrstuvwxyz\n=== FIM DO PROMPT ===';
+  const imp = await T.tarefa_importar_prompt({ id: t.id, texto: resp });
+  assert.strictEqual(imp.tarefa.estado, 'PROMPT_READY'); assert.match(imp.tarefa.especificacao, /Login com e-mail/);
+  assert.match(imp.tarefa.prompt, /^Crie login\.js/); assert.doesNotMatch(imp.tarefa.prompt, /sk-ant/);
+
+  const pre = await T.tarefa_pre_execucao({ id: t.id });
+  assert.strictEqual(pre.git, true); assert.strictEqual(pre.alteracoes_pendentes, 0);
+  await T.tarefa_execucao_inicio({ id: t.id, job_id: 'j1', ponto: 'refs/nova/pontos/x', soltos: [] });
+  await assert.rejects(T.tarefa_criar({ pasta: d, objetivo: 'outra coisa' }), /trabalhando/);          // uma execução por projeto
+  // o "Claude" trabalha: muda app.js, cria login.js e um .env com segredo
+  fs.writeFileSync(path.join(d, 'app.js'), 'const x = 2;\n');
+  fs.writeFileSync(path.join(d, 'login.js'), 'const senha = "segredo12345";\n');
+  fs.writeFileSync(path.join(d, '.env'), 'GROQ=gsk_abcdefghijklmnopqrstuvwxyz123\n');
+  let r = await T.tarefa_execucao_fim({ id: t.id, ok: true, resumo: 'Criei login.js', arquivos: ['login.js', 'app.js'], testes: { ok: true, comando: 'npm test', resumo: '3 passaram' } });
+  assert.strictEqual(r.estado, 'WAITING_AUDIT');
+
+  const p = await T.tarefa_pacote_auditoria({ id: t.id });
+  assert.match(p.texto, /=== AUDITORIA ===/); assert.match(p.texto, /PASSARAM/); assert.match(p.texto, /login\.js/); assert.match(p.texto, /\+const x = 2;/);
+  assert.doesNotMatch(p.texto, /gsk_abc|segredo12345/);                                                // segredo nunca vai
+  assert.deepStrictEqual(p.omitidos, ['.env']); assert.ok(p.aviso_sensivel);
+  assert.strictEqual(p.tarefa.estado, 'AUDITING');
+
+  await assert.rejects(T.tarefa_importar_auditoria({ id: t.id, texto: 'achei tudo ótimo' }), /Não reconheci/);
+  const rel = '=== AUDITORIA ===\nITEM | GRAVIDADE | ARQUIVO | PROBLEMA | SOLUÇÃO\n|---|---|---|---|---|\n| 1 | **ALTO** | login.js | senha fixa no código | ler do .env |\n| 2 | BAIXO | app.js | nome x ruim | renomear |\n| 3 | APROVADO | app.js | ok | - |\nTESTES: só análise estática; os testes rodados pela NOVA passaram\nCONCLUSÃO: PRECISA DE CORREÇÕES\n=== FIM DA AUDITORIA ===';
+  let a = await T.tarefa_importar_auditoria({ id: t.id, texto: rel });
+  assert.deepStrictEqual(a.resumo, { 'CRÍTICO': 0, 'ALTO': 1, 'MÉDIO': 0, 'BAIXO': 1, 'APROVADO': 1 });
+  assert.strictEqual(a.tarefa.estado, 'CORRECTION_REQUIRED'); assert.match(a.tarefa.auditorias[0].testes, /análise estática/);
+  const pc = await T.tarefa_prompt_correcao({ id: t.id });
+  assert.strictEqual(pc.itens, 1); assert.match(pc.prompt, /\[ALTO\] login\.js[\s\S]*ler do \.env/); assert.match(pc.prompt, /rodada 1 de 2/);
+
+  // duas rodadas; a terceira é recusada
+  for (let k = 1; k <= 2; k++) {
+    r = await T.tarefa_execucao_inicio({ id: t.id, job_id: 'c' + k }); assert.strictEqual(r.estado, 'CORRECTING'); assert.strictEqual(r.rodadas_correcao, k);
+    await T.tarefa_execucao_fim({ id: t.id, ok: true, resumo: 'corrigi' });
+    const p2 = await T.tarefa_pacote_auditoria({ id: t.id });
+    assert.strictEqual(p2.tarefa.estado, 'RE_AUDITING'); assert.match(p2.texto, /auditoria anterior[\s\S]*senha fixa/);
+    a = await T.tarefa_importar_auditoria({ id: t.id, texto: rel });
+  }
+  assert.ok(a.limite_atingido);
+  await assert.rejects(T.tarefa_execucao_inicio({ id: t.id }), /2 rodadas/);
+
+  // crítico bloqueia a finalização normal
+  const t2 = await T.tarefa_criar({ pasta: d, objetivo: 'Outra tarefa qualquer' });
+  await T.tarefa_definir_prompt({ id: t2.id, prompt: 'Faça a outra tarefa direito' });
+  await T.tarefa_execucao_inicio({ id: t2.id }); await T.tarefa_execucao_fim({ id: t2.id, ok: true });
+  await assert.rejects(T.tarefa_finalizar({ id: t2.id }), /auditoria/);
+  await T.tarefa_pacote_auditoria({ id: t2.id });
+  a = await T.tarefa_importar_auditoria({ id: t2.id, texto: '=== AUDITORIA ===\n1 | CRÍTICO | db.js | SQL injection | usar parâmetros\nCONCLUSÃO: PRECISA DE CORREÇÕES\n=== FIM DA AUDITORIA ===' });
+  assert.strictEqual(a.tarefa.estado, 'SECURITY_BLOCKED');
+  await assert.rejects(T.tarefa_finalizar({ id: t2.id }), /CRÍTICO/);
+  const fim2 = await T.tarefa_finalizar({ id: t2.id, decisao: 'encerrar_com_risco' });
+  assert.strictEqual(fim2.relatorio.status, 'INTERROMPIDO POR SEGURANÇA');
+
+  const fim = await T.tarefa_finalizar({ id: t.id });
+  assert.strictEqual(fim.relatorio.status, 'PENDENTE DE CORREÇÃO'); assert.ok(fim.relatorio.pendencias.length >= 2);
+  assert.ok(fim.historico.length >= 10 && fim.historico.every(h => h.quando));                          // transições registradas
+  const lista = await T.tarefa_listar({ pasta: d });
+  assert.strictEqual(lista.tarefas.length, 2);
+  assert.strictEqual((await T.tarefa_aberta({ pasta: d })).tarefa, null);
+  assert.ok(memory.todas().some(m => /Tarefa "Criar tela de login"/.test(m.texto) && m.projeto === 'fluxo-proj'));
+
+  // cancelamento volta ao prompt pronto; aprovado sem ressalvas = CONCLUÍDO
+  const t3 = await T.tarefa_criar({ pasta: d, objetivo: 'Terceira tarefa' });
+  await T.tarefa_definir_prompt({ id: t3.id, prompt: 'Faça a terceira tarefa' });
+  assert.strictEqual((await T.tarefa_aberta({ pasta: d })).tarefa.id, t3.id);                         // retomar
+  await T.tarefa_execucao_inicio({ id: t3.id }); r = await T.tarefa_execucao_fim({ id: t3.id, cancelado: true });
+  assert.strictEqual(r.estado, 'PROMPT_READY');
+  await T.tarefa_execucao_inicio({ id: t3.id }); await T.tarefa_execucao_fim({ id: t3.id, ok: true });
+  await T.tarefa_pacote_auditoria({ id: t3.id });
+  await T.tarefa_importar_auditoria({ id: t3.id, texto: '=== AUDITORIA ===\n1 | APROVADO | app.js | correto | - \nCONCLUSÃO: APROVADO\n=== FIM DA AUDITORIA ===' });
+  assert.strictEqual((await T.tarefa_finalizar({ id: t3.id })).relatorio.status, 'CONCLUÍDO');
+});
+
+test('novo sistema: plano feito no ChatGPT (texto para colar e importar o plano)', async () => {
+  const S = require('../src/sistema-novo'); S._t.setArquivo(path.join(TMP, 'sist-gpt.json'));
+  const p = await S.TOOLS.sistema_prompt_chatgpt({ ideia: 'Controle de estoque da loja', nome: 'Estoque' });
+  assert.match(p.texto, /=== PLANO ===[\s\S]*=== FIM DO PLANO ===/); assert.match(p.texto, /Controle de estoque/);
+  await assert.rejects(S.TOOLS.sistema_importar_plano({ id: p.id, texto: 'ainda conversando' }), /formato certo/);
+  await assert.rejects(S.TOOLS.sistema_importar_plano({ id: p.id, texto: '=== PLANO ===\n{"nome":"Estoque"}\n=== FIM DO PLANO ===' }), /sem etapas/);
+  const r = await S.TOOLS.sistema_importar_plano({ id: p.id, texto: 'Aqui está:\n=== PLANO ===\n```json\n{"nome":"Estoque","resumo":"Controla produtos.","etapas":[{"titulo":"Esqueleto","pronto_quando":"abre no navegador"},{"titulo":"Cadastro"}]}\n```\n=== FIM DO PLANO ===' });
+  assert.strictEqual(r.etapas, 2);
+  const v = await S.TOOLS.sistema_ver({ id: p.id });
+  assert.strictEqual(v.pronto, true); assert.strictEqual(v.plano.etapas[0].pronto_quando, 'abre no navegador');
+  const p2 = await S.TOOLS.sistema_prompt_chatgpt({ id: p.id });                     // ajustar depois: leva o plano atual
+  assert.match(p2.texto, /PLANO ATUAL[\s\S]*Esqueleto/);
+});
+
+test('commit local nunca leva arquivo de segredo novo (.env, .pem) mesmo sem .gitignore', { skip: !temGit && 'git não instalado' }, async () => {
+  const d = path.join(ROOT, 'segredo-proj'); fs.mkdirSync(d);
+  const g = (...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8' });
+  g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
+  fs.writeFileSync(path.join(d, 'a.js'), '1'); g('add', '.'); g('commit', '-qm', 'i');
+  fs.writeFileSync(path.join(d, 'a.js'), '2'); fs.writeFileSync(path.join(d, '.env'), 'K=1'); fs.writeFileSync(path.join(d, 'chave.pem'), 'x'); fs.writeFileSync(path.join(d, '.env.example'), 'K=');
+  const r = await dev.TOOLS.git_commit_local({ pasta: d, mensagem: 'm' });
+  assert.strictEqual(r.commit, true); assert.deepStrictEqual(r.fora_do_commit.sort(), ['.env', 'chave.pem']);
+  const no = g('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort();
+  assert.deepStrictEqual(no, ['.env.example', 'a.js']);
+  assert.match(g('status', '--porcelain'), /\?\? \.env/);
+  fs.rmSync(path.join(d, 'chave.pem'));
+  const r2 = await dev.TOOLS.git_commit_local({ pasta: d, mensagem: 'm2' });
+  assert.strictEqual(r2.commit, false); assert.match(r2.aviso, /segredo/);
 });
