@@ -36,11 +36,23 @@ jobs:
             gh release create "$V" --draft --title "$V" --notes "Atualização da NOVA $V" --target "$GITHUB_SHA"
           fi
 
-      # 2) gera o instalador e envia os arquivos para esse rascunho
+      # 2) gera o instalador (sem o electron-builder procurar a versão: a lista do GitHub às vezes demora a mostrar
+      #    o rascunho recém-criado e aí os arquivos não eram anexados)
       - name: Gerar o instalador
-        run: npx electron-builder --win nsis --publish always
+        run: npx electron-builder --win nsis --publish never
+
+      # 2b) anexa os arquivos à versão pelo nome (o latest.yml aponta para o nome com hífens)
+      - name: Enviar os arquivos
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd dist
+          N="${V#v}"
+          cp "NOVA Setup $N.exe" "NOVA-Setup-$N.exe"
+          cp "NOVA Setup $N.exe.blockmap" "NOVA-Setup-$N.exe.blockmap"
+          test -f latest.yml
+          gh release upload "$V" "NOVA-Setup-$N.exe" "NOVA-Setup-$N.exe.blockmap" latest.yml --clobber
 
       # 3) publica a versão (só agora os apps instalados enxergam a atualização)
       - name: Publicar a versão
@@ -48,5 +60,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view "$V" --json assets --jq '.assets[].name'
+          gh release view "$V" --json assets --jq '.assets[].name' | tee nomes.txt
+          grep -q '^latest.yml$' nomes.txt && grep -q '\.exe$' nomes.txt
           gh release edit "$V" --draft=false --latest
