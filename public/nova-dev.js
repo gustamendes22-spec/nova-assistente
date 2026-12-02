@@ -59,7 +59,7 @@
     const pv = await sysCall('git_publicar', { ...a, previa: true });
     const lista = (pv.arquivos || []).slice(0, 15).map(f => '  • ' + f).join('\n') + (pv.total_arquivos > 15 ? `\n  … e mais ${pv.total_arquivos - 15}` : '');
     const txt = `Enviar para o GitHub?\n\nProjeto: ${pv.repositorio}\nDestino: ${pv.remoto} → ${pv.destino}\n` +
-      (pv.total_arquivos ? `Mensagem: "${pv.mensagem || ''}"\nArquivos (${pv.total_arquivos}):\n${lista}\n${pv.resumo || ''}` : `${pv.commits_ja_prontos} commit(s) já prontos para enviar.`) +
+      (pv.total_arquivos ? `Mensagem: "${pv.mensagem || ''}"\nArquivos (${pv.total_arquivos}):\n${lista}\n${pv.resumo || ''}` : /nova no GitHub/.test(pv.destino || '') && !pv.commits_ja_prontos ? 'Primeiro envio: todo o histórico do projeto (commits já salvos no PC).' : `${pv.commits_ja_prontos} commit(s) já prontos para enviar.`) +
       (pv.atras_do_github ? `\n\n⚠ O GitHub tem ${pv.atras_do_github} commit(s) mais novos; o envio vai ser recusado até atualizar.` : '');
     const ok = await askConfirm(txt, `Posso enviar ${pv.total_arquivos || pv.commits_ja_prontos} alteração(ões) para a branch ${pv.branch} no GitHub?`);
     if (!ok) return { cancelado: 'O usuário NÃO autorizou a publicação.' };

@@ -6,6 +6,15 @@
    4) Revisão: o que mudou + testes → Aprovar (commit local) · Pedir ajuste (mesma sessão do Claude) · Desfazer (volta ao ponto). */
 (function () {
   // título curto para os avisos (o pedido inteiro pode ter páginas, como o de corrigir o que os agentes apontaram)
+  // mensagem de commit curta (o pedido ao Claude pode ter páginas)
+  const msgCommit = obj => {
+    const t = String(obj || '').replace(/[*#`]/g, '');
+    let m = t.match(/Construa S[ÓO] a etapa (\d+) de \d+: "([^"]+)"/i); if (m) return `Etapa ${m[1]}: ${m[2]}`.slice(0, 72);
+    if (/^\s*Corrija os problemas apontados pelos agentes/i.test(t)) return 'Correções apontadas pelos revisores';
+    m = t.match(/Revise a etapa (\d+) \("([^"]+)"\)/i); if (m) return `Etapa ${m[1]}: ${m[2]} (revisão)`.slice(0, 72);
+    const l = (t.split('\n').find(x => x.trim()) || '').trim().replace(/\s+/g, ' ');
+    return l ? (l.length > 72 ? l.slice(0, 69).replace(/\s+\S*$/, '') + '…' : l) : 'Alterações do Claude Code';
+  };
   const tituloJob = (j, s) => { const t = String((j && j.objetivo) || '').split('\n').find(l => l.trim()) || ''; const c = t.replace(/[*#`]/g, '').trim(); return c ? (c.length > 110 ? c.slice(0, 107).replace(/\s+\S*$/, '') + '…' : c) : (s && s.projeto) || 'Claude Code'; };
   if (typeof sysCall !== 'function' || typeof LOCAL_TOOLS === 'undefined') return;
   const push = p => sysCall('hud_popup', p).catch(() => null);
@@ -134,7 +143,7 @@
       ...debate.slice(0, 3).map(i => ({ n: '💬', titulo: `Em debate: ${i.titulo}`, sub: i.falhas_em_aberto ? `${i.falhas_em_aberto} falha(s) em aberto` : '', cmd: 'ideia_retomar', dados: { id: i.id } })),
     ];
     await push({ tipo: 'lista', id: 'painel-projeto', icone: '📊', rotulo: '◈ PAINEL DO PROJETO', titulo: p.nome, sub: p.pasta, itens, duracao: 5 * 60000,
-      botoes: [{ rotulo: '↻ Atualizar', cmd: 'projeto_painel' }, { rotulo: '💡 Ideias', cmd: 'ideias_mesa' }, { rotulo: '🤖 Agentes', cmd: 'agentes_menu' }, { rotulo: '🧠 Memória → CLAUDE.md', cmd: 'mem_claude_md' }] });
+      botoes: [{ rotulo: '↻ Atualizar', cmd: 'projeto_painel' }, { rotulo: '💡 Ideias', cmd: 'ideias_mesa' }, { rotulo: '🤖 Agentes', cmd: 'agentes_menu' }, { rotulo: '🧠 Memória → CLAUDE.md', cmd: 'mem_claude_md' }, { rotulo: '☁️ GitHub', cmd: 'projeto_github' }] });
     return { projeto: p.nome, ...g, testes: t || null, ideias_aprovadas: aprov.map(i => i.titulo), em_debate: debate.map(i => i.titulo), claude_rodando: !!rodando };
   }
   LOCAL_TOOLS.projeto_painel = async () => ({ ...(await painelProjeto()), instrucao: 'O painel está na tela. Diga em 1-2 frases o principal.' });
@@ -177,7 +186,7 @@
   }
   async function aprovar() {
     const t = ultimoTrabalho; if (!t) throw new Error('Não há trabalho do Claude para aprovar.');
-    const r = await sysCall('git_commit_local', { pasta: t.pasta, mensagem: t.objetivo || 'Alterações do Claude Code' });
+    const r = await sysCall('git_commit_local', { pasta: t.pasta, mensagem: msgCommit(t.objetivo) });
     ultimoTrabalho = null; push({ tipo: 'lista_fechar', id: 'claude' });
     if (r.commit && cfg.projetoAtual && cfg.projetoAtual.novo) { cfg.projetoAtual.novo = false; saveCfg(); }   // a 1ª versão existe: daqui em diante é projeto em andamento
     return r;
@@ -192,7 +201,7 @@
   LOCAL_TOOLS.aprovar_trabalho_claude = async () => { const r = await aprovar(); return { ...r, instrucao: 'Diga em uma frase que salvou (commit local) e que para mandar ao GitHub é só pedir para publicar.' }; };
   TOOL_DECLS.push({ name: 'aprovar_trabalho_claude', description: 'MODO TRABALHO: aprova o que o Claude Code acabou de fazer (faz commit LOCAL, não publica).', parameters: { type: 'OBJECT', properties: {} } });
   ACTION_LABEL.aprovar_trabalho_claude = 'Salvando (commit)';
-  CONFIRM.aprovar_trabalho_claude = () => [`Salvar (commit local) o que o Claude fez${ultimoTrabalho && ultimoTrabalho.objetivo ? ': “' + ultimoTrabalho.objetivo + '”' : ''}?`, 'Posso salvar as alterações?'];
+  CONFIRM.aprovar_trabalho_claude = () => [`Salvar (commit local) o que o Claude fez${ultimoTrabalho && ultimoTrabalho.objetivo ? ': “' + msgCommit(ultimoTrabalho.objetivo) + '”' : ''}?`, 'Posso salvar as alterações?'];
   LOCAL_TOOLS.desfazer_trabalho_claude = async () => desfazer();
   TOOL_DECLS.push({ name: 'desfazer_trabalho_claude', description: 'MODO TRABALHO: desfaz o que o Claude Code acabou de fazer (volta ao ponto de recuperação; arquivos novos vão para a Lixeira).', parameters: { type: 'OBJECT', properties: {} } });
   ACTION_LABEL.desfazer_trabalho_claude = 'Desfazendo';
@@ -318,5 +327,54 @@
   ACTION_LABEL.projeto_github_ligar = 'Ligando ao GitHub';
   H.novo_projeto = () => processInput('quero criar um projeto novo');
 
-  window.novaOficina = { preparar, enviar, revisar, aprovar, desfazer, estado: () => ({ job, ultimoTrabalho, ajustando }) };
+  /* ---------- GitHub do projeto atual: atalhos diretos (não dependem da IA nem passam pelo Claude Code) ---------- */
+  const falar = t => { try { (window.announce || reply)(t); } catch (_) {} };
+  async function githubCriar() {
+    const a = atual(); if (!a) return falar('Abra o projeto no modo trabalho primeiro.');
+    try {
+      const args = { nome: a.nome, privado: true }, [txt, voz] = CONFIRM.projeto_github_criar(args);
+      if (!(await askConfirm(txt, voz))) return falar('Certo, não criei.');
+      const r = await LOCAL_TOOLS.projeto_github_criar(args);
+      if (r.manual) return falar('O GitHub CLI não está pronto neste PC, então abri a página do GitHub já preenchida e privada. Crie sem README e depois me diga: liga ao repositório, e o endereço.');
+      return falar(`Repositório privado criado${r.url ? ': ' + r.url.replace(/^https:\/\//, '') : ''}. Quando quiser enviar o código, diga: publica o projeto.`);
+    } catch (e) { return falar('Não consegui criar: ' + e.message); }
+  }
+  async function githubEnviar() {
+    const a = atual(); if (!a) return falar('Abra o projeto no modo trabalho primeiro.');
+    if (job) return falar('O Claude ainda está trabalhando. Espere terminar.');
+    if (ultimoTrabalho) return falar('Aprove ou desfaça o trabalho do Claude antes de enviar; assim só sobe o que você revisou.');
+    try {
+      const g = await sysCall('github_estado', { pasta: a.pasta });
+      if (!g.ligado) return falar('O projeto ainda não está ligado a um repositório. Diga: cria o repositório no GitHub.');
+      const r = await executeTool('git_publicar', { pasta: a.pasta, mensagem: 'Atualização do ' + a.nome });   // prévia + confirmação
+      if (r && r.cancelado) return falar('Certo, não enviei.');
+      return falar('Enviado para o GitHub.' + (g.link ? ' Está em ' + g.link.replace(/^https:\/\//, '') + '.' : ''));
+    } catch (e) { return falar('Não enviei: ' + e.message); }
+  }
+  H.projeto_github = async () => {
+    const a = atual(); if (!a) return falar('Abra o projeto primeiro.');
+    let g; try { g = await sysCall('github_estado', { pasta: a.pasta }); } catch (e) { return falar(e.message); }
+    if (!g.ligado) return push({ tipo: 'lista', id: 'github', icone: '☁️', rotulo: '◈ GITHUB · ' + a.nome, titulo: 'Ainda só no seu PC', sub: 'nada vai para o GitHub sem você mandar', itens: [],
+      botoes: [{ rotulo: '☁️ Criar no GitHub (privado)', cmd: 'projeto_github_criar_btn' }] });
+    const pend = (g.a_enviar || 0) + (g.alterados ? 1 : 0);
+    push({ tipo: 'lista', id: 'github', icone: '☁️', rotulo: '◈ GITHUB · ' + a.nome, titulo: g.link || g.remoto,
+      sub: !g.enviado_alguma_vez ? `nada enviado ainda (${g.a_enviar} commit(s) no PC)` : pend ? `${g.a_enviar || 0} commit(s) para enviar${g.alterados ? ` · ${g.alterados} arquivo(s) sem salvar` : ''}` : 'tudo enviado ✓', itens: [],
+      botoes: [...(pend || !g.enviado_alguma_vez ? [{ rotulo: '🚀 Enviar para o GitHub', cmd: 'projeto_github_enviar_btn' }] : []), ...(g.link ? [{ rotulo: 'Abrir no GitHub', cmd: 'projeto_github_abrir' }] : [])] });
+  };
+  H.projeto_github_criar_btn = () => githubCriar();
+  H.projeto_github_enviar_btn = () => githubEnviar();
+  H.projeto_github_abrir = async () => { const a = atual(); if (!a) return; try { const g = await sysCall('github_estado', { pasta: a.pasta }); if (g.link) await sysCall('abrir_site', { url: g.link }); } catch (_) {} };
+  const _piGh = processInput;
+  processInput = async function (raw, ...rest) {
+    const t = String(raw || '').trim(), n = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[?!.]+$/, '').trim();
+    if (!window.NovaLocked && !(window.Live && Live.on)) {
+      if (/\b(cria|crie|criar|faz|faca|fazer|abre|abrir) (o |um )?(meu )?repositorio( privado)?( (no|pro|para o|do) github)?\b/.test(n) && !/\b(projeto|sistema) novo\b/.test(n)) { addMsg(t, 'user'); return githubCriar(); }
+      const lg = t.match(/\blig(?:a|ar|ue)\s+(?:ao|no|o)\s+reposit[oó]rio\s+(\S*github\.com\/\S+)/i);
+      if (lg) { addMsg(t, 'user'); try { await LOCAL_TOOLS.projeto_github_ligar({ url: lg[1] }); return falar('Ligado ao GitHub. Para enviar o código, diga: publica o projeto.'); } catch (e) { return falar(e.message); } }
+      if (atual() && /^(nova,? )?(pode )?(publica|publicar|sobe|subir|envia|enviar|manda|mandar)( o| os)? (projeto|codigo|commits?|tudo|alteracoes)?( (pro|para o|no) github)?$/.test(n) && /(projeto|codigo|github|commit|tudo|alteracoes)/.test(n)) { addMsg(t, 'user'); return githubEnviar(); }
+    }
+    return _piGh.call(this, raw, ...rest);
+  };
+
+  window.novaOficina = { msgCommit, preparar, enviar, revisar, aprovar, desfazer, estado: () => ({ job, ultimoTrabalho, ajustando }) };
 })();

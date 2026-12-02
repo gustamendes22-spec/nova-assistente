@@ -128,7 +128,13 @@ async function sistema_etapa_feita({ id, n } = {}) { const d = ler(), s = achar(
 async function sistema_github({ id } = {}) {
   const s = achar(ler(), id);
   if (!s.pasta) throw new Error('Crie o projeto primeiro.');
+  return estadoGit(s.pasta);
+}
+// o mesmo para qualquer projeto (painel do projeto no modo trabalho): só pastas permitidas
+async function github_estado({ pasta } = {}) { return estadoGit(require('./tools').checkAllowed(pasta)); }
+async function estadoGit(dir) {
   const g = require('./dev').git;
+  const s = { pasta: dir };
   const [rem, st, ab] = await Promise.all([g(s.pasta, ['remote', 'get-url', 'origin']), g(s.pasta, ['status', '--porcelain']), g(s.pasta, ['rev-list', '--left-right', '--count', '@{u}...HEAD'])]);
   const remoto = rem.code === 0 ? rem.out.trim() : '';
   const alterados = st.out.split('\n').filter(Boolean).length;
@@ -142,5 +148,5 @@ async function sistema_listar() { return { sistemas: ler().sistemas.map(s => ({ 
 async function sistema_ver({ id } = {}) { const s = achar(ler(), id); return s; }
 async function sistema_apagar({ id } = {}) { const d = ler(); const s = achar(d, id); if (s.pasta) throw new Error('Esse já virou projeto: o planejamento fica guardado com ele.'); d.sistemas = d.sistemas.filter(x => x.id !== id); gravar(d); return { apagado: true }; }
 
-module.exports = { TOOLS: { sistema_planejar, sistema_criar, sistema_etapa, sistema_etapa_feita, sistema_github, sistema_listar, sistema_ver, sistema_apagar },
+module.exports = { TOOLS: { sistema_planejar, sistema_criar, sistema_etapa, sistema_etapa_feita, sistema_github, github_estado, sistema_listar, sistema_ver, sistema_apagar },
   _t: { setArquivo: f => { ARQ = f; }, setPerguntarClaude: f => { perguntarClaude = f; }, setDev: f => { dev = f; }, planoMd, limparPlano } };
