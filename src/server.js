@@ -11,7 +11,7 @@ const spotify = require('./spotify');
 Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./claude').TOOLS, require('./screen').TOOLS, require('./extras').TOOLS, require('./activity').TOOLS, require('./telegram').TOOLS, require('./health').TOOLS, require('./audit').TOOLS, require('./dev').TOOLS, require('./agenttasks').TOOLS, require('./media3d').TOOLS, require('./email').TOOLS, require('./whatsapp').TOOLS, require('./vigias').TOOLS, require('./zonaazul').TOOLS, require('./ideias').TOOLS, require('./navegador').TOOLS, require('./vida').TOOLS, require('./notebook').TOOLS, require('./cofre').TOOLS, require('./backup').TOOLS, require('./habilidades').TOOLS, require('./documentos').TOOLS, require('./robo').TOOLS, require('./melhorias').TOOLS, require('./visao').TOOLS, require('./confirmar').TOOLS, require('./autonomia').TOOLS, require('./estudo').TOOLS, require('./desfazer').TOOLS, require('./robo-extras').TOOLS, require('./doc-leitor').TOOLS, require('./memoria-mapa').TOOLS, require('./contexto').TOOLS, require('./claudejanela').TOOLS);
 // contador de uso da IA (só observa as respostas do Groq/Gemini), transcrição de áudio e limpeza segura
 const iaUso = require('./ia-uso'); iaUso.instalar();
-Object.assign(tools.TOOLS, iaUso.TOOLS, require('./transcricao').TOOLS, require('./limpeza').TOOLS, require('./planejador').TOOLS, require('./sistema-novo').TOOLS);
+Object.assign(tools.TOOLS, iaUso.TOOLS, require('./transcricao').TOOLS, require('./limpeza').TOOLS, require('./planejador').TOOLS, require('./sistema-novo').TOOLS, require('./olho').TOOLS);
 const audit = require('./audit');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -65,6 +65,8 @@ function startServer({ port, onLog = () => {}, version = '' }) {
 
     // retorno do login do Spotify (aberto no navegador padrão)
     if (url.pathname === '/spotify/callback' && req.method === 'GET') return spotify.handleCallback(url, res);
+    // Olho de Deus: repasse do vídeo das câmeras públicas da base (só esses servidores; exige o token da página)
+    if (url.pathname === '/olho/proxy' && req.method === 'GET') return require('./olho').proxy(req, res, url, token);
 
     // arquivos estáticos (lidos do disco a cada pedido: editar + Ctrl+R já atualiza)
     let rel; try { rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname); } catch (_) { res.writeHead(400); return res.end(); }

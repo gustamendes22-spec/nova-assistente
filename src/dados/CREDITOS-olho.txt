@@ -1,0 +1,18 @@
+OLHO DE DEUS — créditos dos dados
+
+olho-cameras.json
+  Live Environment Streams v4.0.0 (2026-11-03), William Ricchiuti
+  https://github.com/william-ricchiuti/Live-Environment-Streams
+  Licença: CC BY 4.0. Cada câmera mantém o crédito ("attribution") do órgão público de origem,
+  mostrado na tela ao abrir a câmera. Só fontes que o projeto liberou na revisão de licenças
+  (SOURCES-REVIEW.md); a NOVA apenas reduziu os campos (nome, posição, tipo, endereço, órgão).
+
+public/olho/terra.json
+  Natural Earth (domínio público) via world-atlas (ISC), https://github.com/topojson/world-atlas
+
+public/olho/hls.light.min.js
+  hls.js 1.7.4, Apache-2.0 (licença em public/olho/hls.LICENSE.txt)
+
+Trânsito
+  CCI da ARTESP (Governo do Estado de São Paulo), https://cci.artesp.sp.gov.br/ — lido sob demanda,
+  guardado por 2 minutos.

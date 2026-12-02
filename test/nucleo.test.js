@@ -1249,3 +1249,66 @@ test('novo sistema: estado no GitHub (não ligado, ligado sem envio, tudo enviad
   g(pasta, 'remote', 'set-url', 'origin', 'https://github.com/gustavo/agenda.git');
   assert.strictEqual((await sn.TOOLS.sistema_github({ id })).link, 'https://github.com/gustavo/agenda');
 });
+
+test('olho de deus: câmeras públicas (busca, crédito), trânsito da ARTESP lido do site e repasse só para as fontes da base', async () => {
+  const ol = require('../src/olho');
+  // base: só fontes públicas, cada câmera com crédito
+  const b = await ol.TOOLS.olho_base();
+  assert.ok(b.cams.length > 6000); assert.match(b.licenca, /CC BY 4\.0/);
+  assert.ok(b.fontes.every(f => f.credito));
+  const ny = await ol.TOOLS.cameras_buscar({ texto: 'seattle', limite: 5 });
+  assert.ok(ny.total > 0 && ny.cameras.length === 5 && ny.cameras.every(c => /seattle/i.test(c.nome) && c.credito));
+  const no = await ol.TOOLS.cameras_buscar({ pais: 'noruega', limite: 3 });
+  assert.ok(no.cameras.every(c => c.pais === 'NO'));
+  const perto = await ol.TOOLS.cameras_buscar({ lat: 47.6, lon: -122.33, limite: 3 });
+  assert.ok(perto.cameras[0].distancia_km < 30);
+  const nada = await ol.TOOLS.cameras_buscar({ texto: 'sao roque' });
+  assert.strictEqual(nada.total, 0); assert.match(nada.aviso, /concessionárias não publicam/);
+  // trânsito: lê o texto do site (dois jeitos de montar o HTML) e resume
+  const html = `<html><head><meta charset="utf-8"></head><body><h1>MONITORAMENTO DO TRÁFEGO POR: CCI</h1>
+  <div class="b"><div>L34-RAPOSO CASTELLO  | Castello Branco (leste)</div><div>km inicial:  54,140 km final:  13,290</div><div>Destino(s):  Capital</div><div>RAPOSO CASTELLO</div><div>SP 280</div><div>LESTE</div>
+   <div>tr&aacute;fego: interditado</div><div>local:  pista expressa</div><div>km inicial:  21,000</div><div>km final:  21,000</div><div>causa:  acidente em atendimento</div><div>tempo:  tempo bom</div><div>   OC14781      26/04/2025 00:34  por  CCI (RG)</div></div>
+  <div class="b"><span>L34-RAPOSO CASTELLO  | Castello Branco (oeste)</span><br><span>km inicial:</span><span>13,290</span> <span>km final:</span><span>54,140</span><br>Destino(s):  Interior<br>RAPOSO CASTELLO<br>SP 280<br>OESTE<br><b>tráfego:</b> normal</div>
+  <div>L33-SOROCABANA  | Castello Branco (leste)</div><div>km inicial:  79,740 km final:  54,140</div><div>Destino(s): Capital</div><div>SOROCABANA</div><div>SP 280</div><div>LESTE</div><div>tráfego: normal</div>
+  <div>L33-SOROCABANA  | Raposo Tavares (leste)</div><div>km inicial:  115,760 km final:  34,065</div><div>Destino(s): Capital</div><div>SOROCABANA</div><div>SP 270</div><div>LESTE</div><div>tráfego: normal</div>
+  <div>L33-SOROCABANA  | José Ermirio De Moraes / Dep. Archimedes Lammoglia (norte)</div><div>km inicial:  0,000 km final:  15,695</div><div>Destino(s): Itu</div><div>SOROCABANA</div><div>SP 075</div><div>NORTE</div><div>Operação 5x5  do km 40,000 ao km 56,000</div><div>tráfego: normal</div>
+  </body></html>`;
+  const tr = ol._t.lerCci(html);
+  assert.strictEqual(tr.length, 5);
+  assert.deepStrictEqual([tr[0].km_inicial, tr[0].km_final, tr[0].destino, tr[0].rodovia, tr[0].sentido], [54.14, 13.29, 'Capital', 'SP 280', 'leste']);
+  assert.deepStrictEqual(tr[0].interdicao, { local: 'pista expressa', km_inicial: 21, km_final: 21, causa: 'acidente em atendimento', tempo: 'tempo bom', registro: 'OC14781', quando: '26/04/2025 00:34' });
+  assert.deepStrictEqual([tr[1].km_inicial, tr[1].km_final, tr[1].trafego, tr[1].interdicao], [13.29, 54.14, 'normal', null]);
+  assert.strictEqual(tr[4].trecho, 'José Ermirio De Moraes / Dep. Archimedes Lammoglia'); assert.strictEqual(tr[4].operacoes.length, 1);
+  let chamadas = 0; ol._t.setHtml(async () => { chamadas++; return html; });
+  const c = await ol.TOOLS.transito_rodovias({ rodovia: 'castelo' });
+  assert.strictEqual(c.trechos.length, 3); assert.strictEqual(c.interdicoes, 1);
+  assert.match(c.resposta, /Castello Branco sentido Capital: interditado no km 21 \(pista expressa\), acidente em atendimento, registrado 00:34/);
+  const pad = await ol.TOOLS.transito_rodovias({});                          // sem rodovia: as dele (Castello e Raposo)
+  assert.ok(pad.trechos.some(t => /Raposo/.test(t.trecho)) && pad.trechos.some(t => /Castello/.test(t.trecho)));
+  assert.match((await ol.TOOLS.transito_rodovias({ rodovia: 'castelinho' })).resposta, /José Ermirio.*normal nos dois sentidos.*Operação 5x5/);
+  assert.match((await ol.TOOLS.transito_rodovias({ rodovia: 'SP-270' })).resposta, /Raposo Tavares: normal/);
+  assert.strictEqual(chamadas, 1);                                            // guarda por 2 minutos
+  assert.ok((await ol.TOOLS.transito_rodovias({ rodovia: 'dutra' })).federal);
+  assert.match((await ol.TOOLS.transito_rodovias({ rodovia: 'estrada da lua' })).resposta, /não lista/);
+  ol._t.setHtml(async () => { throw new Error('ECONNRESET'); });
+  await assert.rejects(() => ol.TOOLS.transito_rodovias({ rodovia: 'raposo' }), /Não consegui ler o site da ARTESP/);
+  ol._t.setHtml(async () => '<html>manutenção</html>');
+  await assert.rejects(() => ol.TOOLS.transito_rodovias({ rodovia: 'raposo', forcar: true }), /mudou/);
+  // repasse: token, só servidores da base
+  const http = require('http');
+  const cam = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' }); r.end('#EXTM3U\n'); });
+  await new Promise(ok => cam.listen(0, '127.0.0.1', ok));
+  const porta = cam.address().port;
+  const srv = http.createServer((q, r) => ol.proxy(q, r, new URL(q.url, 'http://x'), 'TOK'));
+  await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+  const pedir = async (u, t = 'TOK') => { const r = await fetch(`http://127.0.0.1:${srv.address().port}/olho/proxy?t=${t}&u=${encodeURIComponent(u)}`); return { s: r.status, txt: await r.text() }; };
+  try {
+    assert.strictEqual((await pedir(`http://127.0.0.1:${porta}/a.m3u8`)).s, 403);           // fora da base
+    assert.strictEqual((await pedir('file:///etc/passwd')).s, 403);
+    ol._t.base().hosts.add('127.0.0.1');
+    assert.strictEqual((await pedir(`http://127.0.0.1:${porta}/a.m3u8`, 'errado')).s, 403);   // sem o token da página
+    const ok = await pedir(`http://127.0.0.1:${porta}/a.m3u8`);
+    assert.strictEqual(ok.s, 200); assert.match(ok.txt, /EXTM3U/);
+  } finally { ol._t.base().hosts.delete('127.0.0.1'); cam.close(); srv.close(); }
+  assert.strictEqual(ol._t.dominio('wzmedia.dot.ca.gov'), 'ca.gov'); assert.strictEqual(ol._t.dominio('cctv.dishub.go.id'), 'dishub.go.id');
+});
