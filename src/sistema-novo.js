@@ -124,9 +124,23 @@ async function sistema_etapa({ id, n } = {}) {
     revisao: `Revise a etapa ${i} ("${e.titulo}") deste projeto, conforme o PLANO.md: as alterações atuais (git diff) ou, se já salvas, o último commit.` };
 }
 async function sistema_etapa_feita({ id, n } = {}) { const d = ler(), s = achar(d, id); if (!s.etapas_feitas.includes(+n)) s.etapas_feitas.push(+n); gravar(d); return { etapas_feitas: s.etapas_feitas }; }
+// como o projeto está em relação ao GitHub: ligado ou não, e o que falta enviar
+async function sistema_github({ id } = {}) {
+  const s = achar(ler(), id);
+  if (!s.pasta) throw new Error('Crie o projeto primeiro.');
+  const g = require('./dev').git;
+  const [rem, st, ab] = await Promise.all([g(s.pasta, ['remote', 'get-url', 'origin']), g(s.pasta, ['status', '--porcelain']), g(s.pasta, ['rev-list', '--left-right', '--count', '@{u}...HEAD'])]);
+  const remoto = rem.code === 0 ? rem.out.trim() : '';
+  const alterados = st.out.split('\n').filter(Boolean).length;
+  let a_enviar = null;
+  if (ab.code === 0) a_enviar = +ab.out.trim().split(/\s+/)[1] || 0;
+  else if (remoto) { const c = await g(s.pasta, ['rev-list', '--count', 'HEAD']); a_enviar = +c.out.trim() || 0; }   // nunca enviado: tudo
+  const web = (remoto.match(/github\.com[:/]([\w.-]+\/[\w.-]+?)(\.git)?$/) || [])[1];
+  return { ligado: !!remoto, remoto, link: web ? 'https://github.com/' + web : '', alterados, a_enviar, enviado_alguma_vez: ab.code === 0 };
+}
 async function sistema_listar() { return { sistemas: ler().sistemas.map(s => ({ id: s.id, nome: s.nome, ideia: s.ideia.slice(0, 160), pronto: s.pronto, pasta: s.pasta, etapas: s.plano ? s.plano.etapas.length : 0, etapas_feitas: s.etapas_feitas || [], atualizado: s.atualizado || s.criado })) }; }
 async function sistema_ver({ id } = {}) { const s = achar(ler(), id); return s; }
 async function sistema_apagar({ id } = {}) { const d = ler(); const s = achar(d, id); if (s.pasta) throw new Error('Esse já virou projeto: o planejamento fica guardado com ele.'); d.sistemas = d.sistemas.filter(x => x.id !== id); gravar(d); return { apagado: true }; }
 
-module.exports = { TOOLS: { sistema_planejar, sistema_criar, sistema_etapa, sistema_etapa_feita, sistema_listar, sistema_ver, sistema_apagar },
+module.exports = { TOOLS: { sistema_planejar, sistema_criar, sistema_etapa, sistema_etapa_feita, sistema_github, sistema_listar, sistema_ver, sistema_apagar },
   _t: { setArquivo: f => { ARQ = f; }, setPerguntarClaude: f => { perguntarClaude = f; }, setDev: f => { dev = f; }, planoMd, limparPlano } };

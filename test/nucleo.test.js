@@ -1222,3 +1222,30 @@ test('novo sistema: conversa de planejamento com o Claude, plano limpo, projeto 
   const l = await sn.TOOLS.sistema_listar(); assert.strictEqual(l.sistemas[0].etapas_feitas[0], 1);
   await assert.rejects(() => sn.TOOLS.sistema_apagar({ id: r1.id }), /já virou projeto/);
 });
+
+test('novo sistema: estado no GitHub (não ligado, ligado sem envio, tudo enviado)', { skip: !temGit && 'git não instalado' }, async () => {
+  const sn = require('../src/sistema-novo');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t.com', ...a], { cwd, encoding: 'utf8' });
+  const pasta = fs.mkdtempSync(path.join(TMP, 'sgh-')); const nuvem = fs.mkdtempSync(path.join(TMP, 'sgh-remoto-'));
+  g(pasta, 'init', '-q', '-b', 'main'); fs.writeFileSync(path.join(pasta, 'a.txt'), '1'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'um');
+  g(nuvem, 'init', '-q', '--bare');
+  sn._t.setArquivo(path.join(TMP, 'sistemas-gh.json'));
+  sn._t.setPerguntarClaude(async () => ({ resposta: JSON.stringify({ resposta: 'ok', pronto: true, plano: { nome: 'X', etapas: ['um'] } }) }));
+  const { id } = await sn.TOOLS.sistema_planejar({ ideia: 'teste' });
+  await assert.rejects(() => sn.TOOLS.sistema_github({ id }), /Crie o projeto/);
+  sn._t.setDev(() => ({ projeto_criar: async ({ nome }) => ({ criado: true, nome, pasta }), git_commit_local: async () => ({}) }));
+  await sn.TOOLS.sistema_criar({ id });
+  let s = await sn.TOOLS.sistema_github({ id });
+  assert.ok(!s.ligado);
+  g(pasta, 'remote', 'add', 'origin', nuvem);
+  s = await sn.TOOLS.sistema_github({ id });
+  assert.ok(s.ligado && !s.enviado_alguma_vez); assert.strictEqual(s.a_enviar, 1); assert.strictEqual(s.alterados, 2);   // PLANO.md e CLAUDE.md sem commit (dev simulado)
+  g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'plano'); g(pasta, 'push', '-q', '-u', 'origin', 'main');
+  s = await sn.TOOLS.sistema_github({ id });
+  assert.ok(s.enviado_alguma_vez); assert.strictEqual(s.a_enviar, 0); assert.strictEqual(s.alterados, 0);
+  fs.writeFileSync(path.join(pasta, 'b.txt'), '2'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'dois');
+  assert.strictEqual((await sn.TOOLS.sistema_github({ id })).a_enviar, 1);
+  g(pasta, 'remote', 'set-url', 'origin', 'https://github.com/gustavo/agenda.git');
+  assert.strictEqual((await sn.TOOLS.sistema_github({ id })).link, 'https://github.com/gustavo/agenda');
+});

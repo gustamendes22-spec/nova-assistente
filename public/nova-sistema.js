@@ -2,7 +2,8 @@
    Aba "🆕 Novo sistema": 1) você conta a ideia; 2) conversa com o Claude (assinatura do Claude Code, nunca a API paga),
    que pergunta o que muda o plano e vai montando o plano ao lado; 3) "Criar o projeto" faz a pasta com Git, PLANO.md e
    CLAUDE.md (commit só no PC); 4) cada etapa vai para o construtor pelo modo trabalho (confirmação, ponto de recuperação,
-   revisão) e, quando ele termina, os revisores (revisor, segurança, testador) olham o que foi feito. Nada é publicado.
+   revisão) e, quando ele termina, os revisores (revisor, segurança, testador) olham o que foi feito. 5) Quadro do GitHub:
+   cria o repositório PRIVADO e envia o código só quando você clica, com a prévia dos arquivos e a sua confirmação.
    Abre pelo botão na lista do modo trabalho, "novo sistema" (voz/texto) ou window.novaSistema.abrir(). */
 (function () {
   if (typeof sysCall !== 'function' || typeof LOCAL_TOOLS === 'undefined' || typeof DESK === 'undefined' || !DESK) return;
@@ -20,6 +21,7 @@
   .sist .corpo{padding:14px 18px;overflow:auto;display:grid;gap:12px;align-content:start;flex:1}
   .sist textarea,.sist input[type=text]{width:100%;background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:10px;color:inherit;padding:10px;font:inherit;font-size:13px}
   .sist textarea{min-height:70px;resize:vertical}
+  .sist [hidden]{display:none!important}
   .sist .linha{display:flex;gap:8px;flex-wrap:wrap;align-items:center} .sist .sub{font-size:11.5px;opacity:.65}
   .sist .passos{display:flex;gap:6px;font-size:11px;letter-spacing:.08em} .sist .passos span{padding:4px 9px;border-radius:999px;border:1px solid var(--line);opacity:.55}
   .sist .passos span.on{opacity:1;border-color:var(--cyan2)}
@@ -55,6 +57,9 @@
           <div class="sub" id="sistPasta"></div>
           <label class="sub" style="display:flex;gap:6px;align-items:center;cursor:pointer;margin-top:6px"><input type="checkbox" id="sistAuto" checked> chamar os revisores (revisor, segurança, testador) quando o construtor terminar cada etapa</label>
           <div id="sistEtapas" style="display:grid;gap:8px;margin-top:8px"></div>
+          <div class="etapa" id="sistGit" style="margin-top:8px"><b>☁️ GitHub</b><div class="sub" id="sistGitEstado">verificando…</div>
+            <div class="linha" id="sistGitBotoes"></div>
+            <div class="linha" id="sistGitLigar" hidden><input type="text" id="sistGitUrl" placeholder="github.com/seu-usuario/projeto" style="flex:1"><button id="sistGitLigarOk">Ligar</button></div></div>
           <div class="linha" style="margin-top:8px"><button id="sistRevisar">🔍 Chamar os revisores agora</button><button id="sistIdeias">💡 Ideias para o sistema</button><button id="sistAbrirProj">📂 Abrir no modo trabalho</button></div>
         </div>
         <div class="plano" id="sistPlano"></div>
@@ -193,7 +198,8 @@
       if (!feita) { const f = el('button', '', '✓ Marcar como feita'); f.onclick = async () => { await sys('sistema_etapa_feita', { id: atual.id, n }); atual = await sys('sistema_ver', { id: atual.id }); render(); }; l.append(f); }
       d.append(l); box.append(d);
     });
-    if (!proxima) box.append(el('div', 'sub', '🎉 Todas as etapas feitas. Para publicar no GitHub, peça "publica o projeto" (com prévia e confirmação).'));
+    if (!proxima) box.append(el('div', 'sub', '🎉 Todas as etapas feitas. Envie para o GitHub no quadro abaixo quando quiser.'));
+    renderGit();
   }
   async function construir(n) {
     try {
@@ -222,6 +228,59 @@
       catch (err) { addMsg('⚠ Revisores: ' + err.message, 'sys'); }
     }, 2000);
   }
+  /* ---------- GitHub: criar o repositório (privado) e enviar, sempre com confirmação ---------- */
+  async function renderGit() {
+    if (!atual || !atual.pasta) return;
+    const est = $('sistGitEstado'), bt = $('sistGitBotoes');
+    let g; try { g = await sys('sistema_github', { id: atual.id }); } catch (e) { est.textContent = '⚠ ' + e.message; return; }
+    bt.innerHTML = '';
+    if (!g.ligado) {
+      est.textContent = 'Ainda só no seu PC. Crie o repositório (privado) quando quiser; o código só sobe quando você mandar enviar.';
+      const b = el('button', '', '☁️ Criar no GitHub (privado)'); b.onclick = criarNoGithub; bt.append(b);
+      const l = el('button', '', 'Já criei: ligar pelo endereço'); l.onclick = () => { $('sistGitLigar').hidden = false; $('sistGitUrl').focus(); }; bt.append(l);
+      return;
+    }
+    $('sistGitLigar').hidden = true;
+    const pend = (g.a_enviar || 0) + (g.alterados ? 1 : 0);
+    est.textContent = `Ligado a ${g.link || g.remoto}. ` + (!g.enviado_alguma_vez ? `Nada enviado ainda (${g.a_enviar} commit${g.a_enviar === 1 ? '' : 's'} no PC).` : pend ? `${g.a_enviar ? g.a_enviar + ' commit(s) para enviar' : ''}${g.a_enviar && g.alterados ? ' e ' : ''}${g.alterados ? g.alterados + ' arquivo(s) alterados ainda não salvos' : ''}.` : 'Tudo enviado ✓');
+    const e = el('button', pend || !g.enviado_alguma_vez ? 'primary' : '', '🚀 Enviar para o GitHub'); e.disabled = !(pend || !g.enviado_alguma_vez); e.onclick = enviarGithub; bt.append(e);
+    if (g.link) { const v = el('button', '', 'Abrir no GitHub'); v.onclick = () => sysCall('abrir_site', { url: g.link }).catch(() => {}); bt.append(v); }
+  }
+  async function criarNoGithub() {
+    try {
+      await garantirProjeto();
+      const ok = await askConfirm(`Criar o repositório "${atual.nome}" no seu GitHub, PRIVADO?\n\nSó cria e liga ao projeto: o código ainda não é enviado (isso é no botão "Enviar", com prévia).`, 'Posso criar o repositório no GitHub?');
+      if (!ok) return;
+      $('sistGitEstado').textContent = 'Criando no GitHub…';
+      const r = await LOCAL_TOOLS.projeto_github_criar({ nome: atual.nome, descricao: (atual.plano && atual.plano.resumo) || '', privado: true });
+      if (r.manual) {
+        $('sistGitLigar').hidden = false;
+        fala('O GitHub CLI não está pronto neste PC, então abri a página do GitHub já preenchida e privada. Crie sem README e cole aqui o endereço.');
+      } else fala('Repositório privado criado e ligado. Quando quiser, clique em Enviar para o GitHub.');
+    } catch (e) { addMsg('⚠ ' + e.message, 'sys'); fala('Não consegui: ' + e.message); }
+    renderGit();
+  }
+  $('sistGitLigarOk').onclick = async () => {
+    const url = $('sistGitUrl').value.trim(); if (!url) return;
+    try { await garantirProjeto(); await LOCAL_TOOLS.projeto_github_ligar({ url }); $('sistGitUrl').value = ''; fala('Ligado ao GitHub.'); }
+    catch (e) { addMsg('⚠ ' + e.message, 'sys'); fala(e.message); }
+    renderGit();
+  };
+  async function enviarGithub() {
+    const est = window.novaOficina ? novaOficina.estado() : {};
+    if (est.job) return fala('O construtor ainda está trabalhando. Espere terminar.');
+    if (est.ultimoTrabalho) return fala('Aprove ou desfaça o trabalho do construtor antes de enviar; assim só sobe o que você revisou.');
+    const feitas = (atual.etapas_feitas || []).slice().sort((a, b) => a - b);
+    const ult = feitas.length ? atual.plano.etapas[feitas[feitas.length - 1] - 1] : null;
+    const mensagem = ult ? `Etapa ${feitas[feitas.length - 1]}: ${ult.titulo}` : 'Atualização do ' + atual.nome;
+    try {
+      const r = await executeTool('git_publicar', { pasta: atual.pasta, mensagem });   // prévia dos arquivos + sua confirmação
+      if (r && r.publicado) fala('Enviado para o GitHub.');
+      else if (r && r.cancelado) fala('Certo, não enviei.');
+    } catch (e) { addMsg('⚠ ' + e.message, 'sys'); fala('Não enviei: ' + e.message); }
+    renderGit();
+  }
+
   $('sistRevisar').onclick = () => window.novaAgentes.rodar(REVISORES, '', atual.pasta).then(() => fala('Chamei os revisores. O andamento está na tela.')).catch(e => fala('Não consegui: ' + e.message));
   $('sistIdeias').onclick = () => window.novaAgentes.rodar(['ideias'], 'Leia o PLANO.md e o código atual e sugira ideias que agreguem a este sistema (sem sair do escopo da primeira versão sem avisar).', atual.pasta).then(() => fala('Chamei o agente de ideias.')).catch(e => fala('Não consegui: ' + e.message));
   $('sistAbrirProj').onclick = () => garantirProjeto().catch(e => fala(e.message));
@@ -242,5 +301,6 @@
   TOOL_DECLS.push({ name: 'abrir_novo_sistema', description: 'Abre a aba "Novo sistema" do modo trabalho: planejar um sistema novo conversando com o Claude, criar o projeto com o plano e construir etapa por etapa com os agentes (construtor + revisores).', parameters: { type: 'OBJECT', properties: {} } });
   ACTION_LABEL.abrir_novo_sistema = 'Abrindo novo sistema';
 
+  setInterval(() => { if (aba.classList.contains('open') && atual && atual.pasta && !ocupado) renderGit(); }, 15000);   // após aprovar uma etapa, o quadro se atualiza
   window.novaSistema = { abrir, estado: () => ({ atual, ocupado, vigiando: !!vigia }) };
 })();
