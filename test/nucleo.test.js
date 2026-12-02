@@ -1182,3 +1182,43 @@ test('planejamento com o Nemotron: plano limpo, falhas viram motivo em portuguê
     assert.ok((await pl.TOOLS.planejar_nemotron({ pedido: 'cria um sistema para guardar a senha do banco' })).sensivel && perguntas === 0);
   } finally { if (cofreAntes) c.cofre = cofreAntes; else if (c.cofre) { delete c.cofre.openrouter; delete c.cofre.gemini; } }
 });
+
+test('novo sistema: conversa de planejamento com o Claude, plano limpo, projeto criado com PLANO.md e CLAUDE.md sem sobrescrever', async () => {
+  const sn = require('../src/sistema-novo');
+  sn._t.setArquivo(path.join(TMP, 'sistemas.json'));
+  const pedidos = [];
+  let resposta = { resposta: 'Para quem é? Precisa funcionar no celular?', pronto: false, plano: { nome: 'Agenda do Salão', resumo: 'Agenda de clientes.', funcionalidades_v1: ['agendar', 'listar o dia'], tecnologias: ['Node', { nome: 'SQLite', motivo: 'grátis e local' }], etapas: [{ titulo: 'Esqueleto', descricao: 'servidor e página', pronto_quando: 'abre no navegador' }, 'Cadastro de clientes'], perguntas: ['Para quem é?'] } };
+  sn._t.setPerguntarClaude(async a => { pedidos.push(a.pergunta); return { resposta: 'ok\n' + JSON.stringify(resposta), segundos: 3 }; });
+  await assert.rejects(() => sn.TOOLS.sistema_planejar({ ideia: '' }), /ideia/);
+  const r1 = await sn.TOOLS.sistema_planejar({ ideia: 'um sistema de agenda para o salão da minha tia' });
+  assert.ok(r1.id && !r1.pronto); assert.strictEqual(r1.nome, 'Agenda do Salão');
+  assert.deepStrictEqual(r1.plano.tecnologias.map(t => t.nome), ['Node', 'SQLite']);
+  assert.deepStrictEqual(r1.plano.etapas.map(e => e.titulo), ['Esqueleto', 'Cadastro de clientes']);
+  assert.match(pedidos[0], /Comece:/); assert.match(pedidos[0], /grátis/);
+  resposta = { ...resposta, resposta: 'Fechado.', pronto: true };
+  const r2 = await sn.TOOLS.sistema_planejar({ id: r1.id, mensagem: 'é só para ela, no computador' });
+  assert.ok(r2.pronto); assert.strictEqual(r2.conversa.length, 3);
+  assert.match(pedidos[1], /PLANO ATUAL/); assert.match(pedidos[1], /GUSTAVO: é só para ela/);
+  // resposta fora do formato não estraga o plano
+  sn._t.setPerguntarClaude(async () => ({ resposta: 'desculpe' }));
+  await assert.rejects(() => sn.TOOLS.sistema_planejar({ id: r1.id, mensagem: 'e o backup?' }), /fora do formato/);
+  assert.strictEqual((await sn.TOOLS.sistema_ver({ id: r1.id })).plano.etapas.length, 2);
+  // criar o projeto: usa o projeto_criar do dev e escreve o plano, sem sobrescrever o que já existir
+  const pasta = fs.mkdtempSync(path.join(TMP, 'sist-'));
+  fs.writeFileSync(path.join(pasta, 'CLAUDE.md'), 'meu');
+  const commits = [];
+  sn._t.setDev(() => ({ projeto_criar: async ({ nome }) => ({ criado: true, nome, pasta }), git_commit_local: async a => { commits.push(a.mensagem); return { commit: true }; } }));
+  const c = await sn.TOOLS.sistema_criar({ id: r1.id });
+  assert.ok(c.criado && c.etapas === 2);
+  const md = fs.readFileSync(path.join(pasta, 'PLANO.md'), 'utf8');
+  assert.match(md, /# Agenda do Salão — Plano/); assert.match(md, /### Etapa 1 — Esqueleto/); assert.match(md, /\*\*Pronto quando:\*\* abre no navegador/); assert.match(md, /\*\*SQLite\*\* — grátis e local/);
+  assert.strictEqual(fs.readFileSync(path.join(pasta, 'CLAUDE.md'), 'utf8'), 'meu');
+  assert.strictEqual(commits.length, 1);
+  assert.ok((await sn.TOOLS.sistema_criar({ id: r1.id })).ja_existia);
+  await assert.rejects(() => sn.TOOLS.sistema_planejar({ id: r1.id, mensagem: 'x' }), /já foi criado/);
+  const e = await sn.TOOLS.sistema_etapa({ id: r1.id, n: 2 });
+  assert.strictEqual(e.pasta, pasta); assert.match(e.tarefa, /SÓ a etapa 2 de 2: "Cadastro de clientes"/); assert.match(e.tarefa, /Não publique/);
+  assert.deepStrictEqual((await sn.TOOLS.sistema_etapa_feita({ id: r1.id, n: 1 })).etapas_feitas, [1]);
+  const l = await sn.TOOLS.sistema_listar(); assert.strictEqual(l.sistemas[0].etapas_feitas[0], 1);
+  await assert.rejects(() => sn.TOOLS.sistema_apagar({ id: r1.id }), /já virou projeto/);
+});
