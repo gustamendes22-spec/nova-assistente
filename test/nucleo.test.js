@@ -1451,3 +1451,22 @@ test('memória: privadas sem vetor, validade com "ainda vale?", retrato fixo e m
   await assert.rejects(() => X.TOOLS.memoria_claude_md({ projeto: 'nao-existe' }), /Não achei a pasta/);
   void D;
 });
+
+test('projetos Python com .venv: testes rodam com o Python do projeto e o Claude Code pode usá-lo', () => {
+  const dev = require('../src/dev'), cl = require('../src/claude');
+  const win = fs.mkdtempSync(path.join(TMP, 'pyvenv-'));
+  fs.mkdirSync(path.join(win, '.venv', 'Scripts'), { recursive: true }); fs.writeFileSync(path.join(win, '.venv', 'Scripts', 'python.exe'), '');
+  fs.mkdirSync(path.join(win, 'tests'));
+  assert.strictEqual(dev._t.testCommand(win, null, ['tests/test_app.py']), '.venv\\Scripts\\python -m unittest discover -s tests -v');   // sem pytest no .venv
+  fs.mkdirSync(path.join(win, '.venv', 'Lib', 'site-packages', 'pytest'), { recursive: true });
+  assert.strictEqual(dev._t.testCommand(win, null, ['tests/test_app.py']), '.venv\\Scripts\\python -m pytest -q');
+  const nix = fs.mkdtempSync(path.join(TMP, 'pyvenv-'));
+  fs.mkdirSync(path.join(nix, 'venv', 'bin'), { recursive: true }); fs.writeFileSync(path.join(nix, 'venv', 'bin', 'python'), '');
+  fs.mkdirSync(path.join(nix, 'venv', 'lib', 'python3.12', 'site-packages', 'pytest'), { recursive: true });
+  assert.strictEqual(dev._t.testCommand(nix, null, ['test_x.py']), 'venv/bin/python -m pytest -q');
+  assert.strictEqual(dev._t.testCommand(fs.mkdtempSync(path.join(TMP, 'pysem-')), null, ['test_x.py']), 'python -m pytest -q');   // sem venv: como antes
+  // o Claude Code (construtor e revisores) pode rodar o Python do .venv, e o pedido diz qual comando usar
+  for (const x of ['Bash(.venv\\Scripts\\python *)', 'Bash(.venv/Scripts/python.exe *)', 'Bash(venv/bin/python *)', 'Bash(python *)']) assert.ok(cl.TEST_TOOLS.split(',').includes(x), x);
+  assert.match(cl._t.dicaPython(win), /use exatamente "\.venv\\Scripts\\python".*pytest -q/);
+  assert.strictEqual(cl._t.dicaPython(fs.mkdtempSync(path.join(TMP, 'pysem-'))), '');
+});

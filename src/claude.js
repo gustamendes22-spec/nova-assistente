@@ -73,8 +73,15 @@ function erroAmigavel(t) {
   return t.slice(0, 300);
 }
 
-const TEST_TOOLS = ['Bash(npm *)', 'Bash(npx *)', 'Bash(node *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(python *)', 'Bash(py *)', 'Bash(pip *)',
-  'Bash(pytest *)', 'Bash(dotnet *)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)'].join(',');
+// o Python do projeto (.venv/venv) também: é com ele que os testes de um projeto Python rodam
+const VENV = ['.venv', 'venv'].flatMap(d => [`${d}\\Scripts\\python`, `${d}\\Scripts\\python.exe`, `${d}/Scripts/python`, `${d}/Scripts/python.exe`, `./${d}/Scripts/python`, `./${d}/Scripts/python.exe`, `${d}/bin/python`, `./${d}/bin/python`,
+  `${d}\\Scripts\\pytest`, `${d}/Scripts/pytest`, `${d}/bin/pytest`].map(x => `Bash(${x} *)`));
+// projeto Python com .venv: diz o comando exato (é o que está liberado; caminho completo seria bloqueado)
+function dicaPython(dir) {
+  try { const py = require('./dev')._t.pythonDoProjeto(dir); if (!py) return ''; return `Python deste projeto: use exatamente "${py.exe}" com caminho relativo (ex.: ${py.exe} -m ${py.pytest ? 'pytest -q' : 'unittest discover -s tests -v'}); não use o caminho completo nem "cd" antes, senão o comando é bloqueado.`; } catch (_) { return ''; }
+}
+const TEST_TOOLS = ['Bash(npm *)', 'Bash(npx *)', 'Bash(node *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(python *)', 'Bash(python3 *)', 'Bash(py *)', 'Bash(pip *)',
+  'Bash(pytest *)', 'Bash(dotnet *)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)', ...VENV].join(',');
 
 /* ---------- agentes do Claude Code (.claude/agents do projeto e da pasta do usuário) ----------
    O construtor é a sessão normal (edita). Os outros (revisor, segurança, testador, ideias…) vêm dos arquivos .md
@@ -170,6 +177,7 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
   const prompt = `${tarefa}\n\n` +
     (ctx ? `Memória do usuário (decisões técnicas, problemas anteriores, tecnologias) — use como contexto:\n${ctx}\n\n` : '') +
     (soLe ? `Instruções: você está na pasta do projeto "${projeto}" como o agente "${ag.nome}". NÃO altere arquivos do projeto. ` : `Instruções: você está na pasta do projeto "${projeto}". Se for um projeto novo, crie os arquivos necessários. `) +
+    (dicaPython(dir) ? dicaPython(dir) + ' ' : '') +
     `Teste o que for possível. No final, escreva uma linha começando com "RESUMO:" em português do Brasil, com no máximo 2 frases ` +
     `dizendo o que foi feito e como o usuário testa. Depois, se houver decisões técnicas importantes, escreva linhas começando com "DECISAO:" (no máximo 3).`;
 
@@ -388,4 +396,4 @@ async function claude_login() {
 }
 
 const TOOLS = { claude_agentes, claude_programar, claude_status, claude_conversa, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao, claude_login };
-module.exports = { TOOLS, findClaude, _t: { sessaoId, claudeEnv, erroAmigavel, andamento, jobs, agentesDe, setPastaUsuario: f => { pastaUsuario = f; }, setExe: p => { exePath = p; } } };
+module.exports = { TEST_TOOLS, TOOLS, findClaude, _t: { dicaPython, sessaoId, claudeEnv, erroAmigavel, andamento, jobs, agentesDe, setPastaUsuario: f => { pastaUsuario = f; }, setExe: p => { exePath = p; } } };

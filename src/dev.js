@@ -131,11 +131,27 @@ async function profile(dir) {
     tem_testes: testes, comando_teste: testCommand(dir, pkg, files), git: g, readme_inicio: readme ? readme.replace(/\s+/g, ' ').slice(0, 500) : undefined,
   };
 }
+// Python do próprio projeto (.venv/venv/env): as bibliotecas do projeto só existem lá
+function pythonDoProjeto(dir) {
+  for (const d of ['.venv', 'venv', 'env']) {
+    if (fs.existsSync(path.join(dir, d, 'Scripts', 'python.exe'))) return { exe: `${d}\\Scripts\\python`, pytest: fs.existsSync(path.join(dir, d, 'Lib', 'site-packages', 'pytest')) };
+    if (fs.existsSync(path.join(dir, d, 'bin', 'python'))) {
+      let pytest = false; try { pytest = fs.readdirSync(path.join(dir, d, 'lib')).some(v => fs.existsSync(path.join(dir, d, 'lib', v, 'site-packages', 'pytest'))); } catch (_) {}
+      return { exe: `${d}/bin/python`, pytest };
+    }
+  }
+  return null;
+}
 function testCommand(dir, pkg, files) {
   if (pkg && pkg.scripts && pkg.scripts.test && !/no test specified/.test(pkg.scripts.test)) return 'npm test';
   if (fs.existsSync(path.join(dir, 'vendor', 'bin', 'phpunit')) || fs.existsSync(path.join(dir, 'phpunit.xml')) || fs.existsSync(path.join(dir, 'phpunit.xml.dist'))) return IS_WIN ? 'vendor\\bin\\phpunit' : 'vendor/bin/phpunit';
   if (fs.existsSync(path.join(dir, 'artisan'))) return 'php artisan test';
-  if ((files || []).some(f => /(^|[\\/])(test_.*|.*_test)\.py$/.test(f)) || fs.existsSync(path.join(dir, 'pytest.ini'))) return 'python -m pytest -q';
+  if ((files || []).some(f => /(^|[\\/])(test_.*|.*_test)\.py$/.test(f)) || fs.existsSync(path.join(dir, 'pytest.ini'))) {
+    const py = pythonDoProjeto(dir);
+    if (!py) return 'python -m pytest -q';
+    if (py.pytest) return `${py.exe} -m pytest -q`;
+    return `${py.exe} -m unittest discover${fs.existsSync(path.join(dir, 'tests')) ? ' -s tests' : ''} -v`;   // sem pytest no .venv
+  }
   if ((files || []).some(f => /\.csproj$/.test(f))) return 'dotnet test';
   if (fs.existsSync(path.join(dir, 'go.mod'))) return 'go test ./...';
   if (fs.existsSync(path.join(dir, 'Cargo.toml'))) return 'cargo test';
@@ -952,4 +968,4 @@ async function projeto_painel({ pasta } = {}) {
 
 const TOOLS = { revisar_mudancas, projeto_painel, projeto_criar, projeto_github_criar, projeto_github_ligar, git_configurar_identidade, rascunho_ver, rascunho_atualizar, rascunho_limpar, rascunho_prompt, git_commit_local, git_voltar_ponto, git_soltos, repositorio_ler, git_clonar, git_publicar, projeto_analisar, projeto_listar, projeto_cadastrar, projeto_remover, projeto_abrir_trabalho, projeto_abrir_editor, projeto_descobrir, projeto_atualizar, codigo_buscar, codigo_ler, codigo_editar, codigo_criar_arquivo, git_status, git_log, git_diff, git_ponto_recuperacao, git_pontos_listar, git_area_isolada,
   terminal_executar, projeto_testar, dev_agentes };
-module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, git, PERIGO, _t: { analisarDiff, profile, testCommand, parseRepoUrl, escolherArquivos, arvoreResumo, melhorLogo, promptDoRascunho } };
+module.exports = { TOOLS, setRegFile, ensureCheckpoint, gitRoot, git, PERIGO, _t: { analisarDiff, profile, testCommand, pythonDoProjeto, parseRepoUrl, escolherArquivos, arvoreResumo, melhorLogo, promptDoRascunho } };

@@ -5,6 +5,8 @@
    3) Painel ao vivo do que o Claude está fazendo (lendo/editando arquivos).
    4) Revisão: o que mudou + testes → Aprovar (commit local) · Pedir ajuste (mesma sessão do Claude) · Desfazer (volta ao ponto). */
 (function () {
+  // título curto para os avisos (o pedido inteiro pode ter páginas, como o de corrigir o que os agentes apontaram)
+  const tituloJob = (j, s) => { const t = String((j && j.objetivo) || '').split('\n').find(l => l.trim()) || ''; const c = t.replace(/[*#`]/g, '').trim(); return c ? (c.length > 110 ? c.slice(0, 107).replace(/\s+\S*$/, '') + '…' : c) : (s && s.projeto) || 'Claude Code'; };
   if (typeof sysCall !== 'function' || typeof LOCAL_TOOLS === 'undefined') return;
   const push = p => sysCall('hud_popup', p).catch(() => null);
   const H = (window.__novaCmdHandlers ||= {});
@@ -148,13 +150,13 @@
   async function revisar(j, s) {
     if (s.status !== 'concluido') {
       ultimoTrabalho = { ...j, ponto: s.ponto || j.ponto, soltos: s.soltos_antes, pasta: s.pasta || j.pasta };
-      await push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE · ' + (s.status === 'cancelado' ? 'CANCELADO' : 'PROBLEMA'), titulo: j.objetivo || s.projeto, sub: s.erro || s.status,
+      await push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE · ' + (s.status === 'cancelado' ? 'CANCELADO' : 'PROBLEMA'), titulo: tituloJob(j, s), sub: s.erro || s.status,
         itens: [], vazio: s.erro || 'Interrompido.', botoes: [...(s.ponto ? [{ rotulo: '↶ Desfazer o que ele mexeu', cmd: 'oficina_desfazer' }] : []), { rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: j.id } }] });
       return;
     }
     let diff = null, testes = null;
     try { diff = await sysCall('git_diff', { pasta: s.pasta || j.pasta, resumo: true }); } catch (_) {}
-    await push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE · REVISÃO', titulo: j.objetivo || s.projeto, sub: 'rodando os testes do projeto…', carregando: 'rodando os testes do projeto…' });
+    await push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE · REVISÃO', titulo: tituloJob(j, s), sub: 'rodando os testes do projeto…', carregando: 'rodando os testes do projeto…' });
     try { testes = await sysCall('projeto_testar', { pasta: s.pasta || j.pasta }); } catch (e) { testes = { erro: e.message }; }
     let rev = null; try { rev = await sysCall('revisar_mudancas', { pasta: s.pasta || j.pasta }); } catch (_) {}   // riscos em linguagem simples
     try { if (cfg.projetoAtual) { cfg.projetoAtual.ultTestes = { ok: testes && testes.ok === true, txt: testes && (testes.resumo || testes.erro || ''), t: Date.now() }; saveCfg(); } } catch (_) {}
@@ -163,7 +165,7 @@
     const total = linhas.length ? linhas[linhas.length - 1] : 'sem alterações nos arquivos';
     const tOk = testes && testes.ok === true;
     const tTxt = !testes ? '' : testes.erro ? (/identifiquei como rodar/i.test(String(testes.erro)) ? 'sem testes automáticos no projeto' : 'testes: ' + String(testes.erro).slice(0, 80)) : tOk ? '✓ testes passaram' : (testes.faltam_bibliotecas || []).length ? '⚠ testes não rodaram: falta instalar ' + testes.faltam_bibliotecas.join(', ') : /identifiquei como rodar/i.test(String(testes.erro || '')) ? 'sem testes automáticos no projeto' : '✗ testes falharam';
-    await push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE · REVISÃO', titulo: j.objetivo || s.projeto,
+    await push({ tipo: 'lista', id: 'claude', icone: '🤖', rotulo: '◈ CLAUDE CODE · REVISÃO', titulo: tituloJob(j, s),
       sub: `${total}${tTxt ? ' · ' + tTxt : ''}${rev ? ' · revisão da NOVA: ' + rev.resumo : ''}`,
       itens: [...((rev && rev.riscos) || []).slice(0, 5).map(r => ({ n: r.nivel === 'alto' ? '⚠' : r.nivel === 'medio' ? '!' : 'i', titulo: r.texto, sub: r.nivel === 'alto' ? 'confira antes de aprovar' : r.nivel === 'medio' ? 'ponto de atenção' : 'observação' })),
         { n: '✎', titulo: s.resumo || 'Concluído.', sub: (s.arquivos_editados || []).join(' · ') },
