@@ -16,3 +16,14 @@ public/olho/hls.light.min.js
 Trânsito
   CCI da ARTESP (Governo do Estado de São Paulo), https://cci.artesp.sp.gov.br/ — lido sob demanda,
   guardado por 2 minutos.
+
+Camadas (lidas do PC do usuário, sob demanda, com cache)
+  Câmeras extras: Fintraffic / Digitraffic (CC BY 4.0); Powered by TfL Open Data (Transport for London);
+    Transport Department, Hong Kong (DATA.GOV.HK).
+  Aviões: The OpenSky Network (opensky-network.org), acesso anônimo, uso não comercial.
+  Satélites: CelesTrak (celestrak.org); cálculo de posição com satellite.js 5.0.0 (MIT, public/olho/satellite.LICENSE.txt).
+  Chuva: Weather data by RainViewer (rainviewer.com), uso pessoal.
+  Terremotos: USGS Earthquake Hazards Program (domínio público).
+  Queimadas: INPE — Programa Queimadas (dados abertos).
+  Trânsito e metrô/trens: Fonte: ARTESP — Centro de Controle Multimodal (ccm.artesp.sp.gov.br), CC BY-NC 4.0,
+    com as chaves pessoais do usuário.

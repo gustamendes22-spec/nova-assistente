@@ -14,7 +14,9 @@ function base() {
   const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'dados', 'olho-cameras.json'), 'utf8'));
   const hosts = new Set();
   for (const c of j.cams) { try { hosts.add(new URL(c[4]).hostname.toLowerCase()); } catch (_) {} }
-  BASE = { ...j, hosts, dominios: new Set([...hosts].map(dominio)) };
+  // domínios de hospedagem genérica (servem a qualquer cliente) só valem pelo endereço exato
+  const GENERICOS = /^(streamlock\.net|wowza\.com|amazonaws\.com|cloudfront\.net|akamaized\.net|azureedge\.net|googleapis\.com)$/;
+  BASE = { ...j, hosts, dominios: new Set([...hosts].map(dominio).filter(d => !GENERICOS.test(d))) };
   return BASE;
 }
 // domínio "registrável" aproximado: segmentos de CDN do mesmo órgão (ex.: cdn.x.gov e video.x.gov)
@@ -147,13 +149,14 @@ async function proxy(req, res, url, token) {
   if (url.searchParams.get('t') !== token) return fim(403, 'sem autorização');
   let alvo; try { alvo = new URL(url.searchParams.get('u') || ''); } catch (_) { return fim(400, 'endereço inválido'); }
   const b = base();
-  const ok = h => b.hosts.has(h.toLowerCase()) || b.dominios.has(dominio(h));
-  if (!/^https?:$/.test(alvo.protocol) || alvo.username || alvo.password || !ok(alvo.hostname)) return fim(403, 'fonte fora da base de câmeras públicas');
+  const extra = u => { try { return require('./olho-camadas').extraPermitida(u); } catch (_) { return false; } };
+  const ok = (h, u) => b.hosts.has(h.toLowerCase()) || b.dominios.has(dominio(h)) || (u && extra(u));
+  if (!/^https?:$/.test(alvo.protocol) || alvo.username || alvo.password || !ok(alvo.hostname, alvo)) return fim(403, 'fonte fora da base de câmeras públicas');
   const ac = new AbortController(); req.on('close', () => ac.abort());
   let r;
   try { r = await fetch(alvo, { signal: ac.signal, headers: { 'User-Agent': 'Mozilla/5.0 NOVA' }, redirect: 'follow' }); }
   catch (e) { return fim(502, 'a câmera não respondeu'); }
-  try { if (!ok(new URL(r.url).hostname)) { ac.abort(); return fim(403, 'redirecionou para fora da base'); } } catch (_) {}
+  try { const fu = new URL(r.url); if (!ok(fu.hostname, fu)) { ac.abort(); return fim(403, 'redirecionou para fora da base'); } } catch (_) {}
   const tipo = r.headers.get('content-type') || 'application/octet-stream';
   // lista HLS: endereços relativos viram absolutos (da câmera), senão o player os resolveria a partir do /olho/proxy
   if (/mpegurl/i.test(tipo) || /\.m3u8$/i.test(new URL(r.url).pathname)) {

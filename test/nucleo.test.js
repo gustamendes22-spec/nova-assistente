@@ -1317,3 +1317,71 @@ test('olho de deus: câmeras públicas (busca, crédito), trânsito pela API ofi
   } finally { ol._t.base().hosts.delete('127.0.0.1'); cam.close(); srv.close(); }
   assert.strictEqual(ol._t.dominio('wzmedia.dot.ca.gov'), 'ca.gov'); assert.strictEqual(ol._t.dominio('cctv.dishub.go.id'), 'dishub.go.id');
 });
+
+test('olho de deus: camadas (câmeras extras, aviões com cota, satélites, chuva, terremotos, focos, trilhos) e repasse restrito', async () => {
+  const cm = require('../src/olho-camadas'), ol = require('../src/olho');
+  cm._t.setPasta(fs.mkdtempSync(path.join(TMP, 'olhocache-'))); cm._t.limpar();
+  // leitores das fontes de câmeras (formatos reais)
+  const fi = cm._t.lerDigitraffic({ features: [{ geometry: { coordinates: [23.99616, 60.05374, 0] }, properties: { id: 'C01503', name: 'kt51_Inkoo', presets: [{ id: 'C0150301', inCollection: true }, { id: 'C0150302', inCollection: true }, { id: 'C0150309', inCollection: false }] } }] });
+  assert.deepStrictEqual(fi.map(c => c[4]), ['https://weathercam.digitraffic.fi/C0150301.jpg', 'https://weathercam.digitraffic.fi/C0150302.jpg']); assert.match(fi[0][2], /kt51 Inkoo \(vista 1\)/);
+  const tfl = cm._t.lerTfl([{ commonName: 'A406 Billet Upass E', lat: 51.60067, lon: -0.01594, additionalProperties: [{ key: 'available', value: 'true' }, { key: 'imageUrl', value: 'https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/00002.00865.jpg' }, { key: 'videoUrl', value: 'https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/00002.00865.mp4' }] }, { commonName: 'fora', lat: 51, lon: 0, additionalProperties: [{ key: 'available', value: 'false' }, { key: 'imageUrl', value: 'x' }] }]);
+  assert.strictEqual(tfl.length, 1); assert.strictEqual(tfl[0][3], 'mp4');
+  const hk = cm._t.lerHk('<?xml version="1.0"?><image-list>\r\n<image>\r\n\t<key>H429F</key><description>Aberdeen Praya Road near Fish Market [H429F]</description><latitude>22.24845</latitude>\r\n<longitude>114.1505</longitude><url>https://tdcctv.data.one.gov.hk/H429F.JPG</url></image></image-list>');
+  assert.deepStrictEqual(hk[0].slice(0, 5), [114.1505, 22.24845, 'Hong Kong - Aberdeen Praya Road near Fish Market [H429F]', 'jpg', 'https://tdcctv.data.one.gov.hk/H429F.JPG']);
+  // busca das câmeras extras: uma fonte fora do ar não derruba as outras; guarda 24 h
+  let chamadas = [];
+  cm._t.setBuscar(async (url, o = {}) => { chamadas.push(url);
+    if (/digitraffic/.test(url)) return { status: 200, h: () => null, corpo: { features: [{ geometry: { coordinates: [24, 60] }, properties: { name: 'a', presets: [{ id: 'C1' }] } }] } };
+    if (/tfl/.test(url)) throw Object.assign(new Error('x'), { name: 'TimeoutError' });
+    return { status: 200, h: () => null, corpo: '<image><latitude>22.3</latitude><longitude>114.2</longitude><url>https://tdcctv.data.one.gov.hk/A.JPG</url><description>B</description></image>' }; });
+  const ex = await cm.TOOLS.olho_cameras_extras();
+  assert.strictEqual(ex.cams.length, 2); assert.match(ex.avisos[0], /Londres/); assert.strictEqual(ex.fontes.length, 3);
+  chamadas = []; await cm.TOOLS.olho_cameras_extras(); assert.strictEqual(chamadas.length, 0);
+  // aviões: só voando, cota respeitada, guarda 5 min
+  let n = 0;
+  cm._t.setBuscar(async url => { n++; return { status: 200, h: k => k === 'x-rate-limit-remaining' ? '396' : null, corpo: { time: 1796179638, states: [['e4a803', 'AZU2010 ', 'Brazil', 1796179634, 1796179634, -46.9942, -22.9752, 1310.64, false, 122.33, 36.97, 4.88, null, 1348.74, null, false, 0], ['x', 'CHAO', 'Brazil', 1, 1, -46, -23, 0, true, 0, 0, 0, null, 0], ['y', '', 'Brazil', 1, 1, null, null, 0, false, 0, 0, 0, null, 0]] } }; });
+  const av = await cm.TOOLS.olho_avioes();
+  assert.deepStrictEqual(av.avioes, [['e4a803', 'AZU2010', 'Brazil', -46.994, -22.975, 1349, 122, 37, 1796179634]]); assert.strictEqual(av.cota_restante, 396);
+  await cm.TOOLS.olho_avioes(); assert.strictEqual(n, 1);
+  cm._t.limpar(); cm._t.opensky.dia = new Date().toISOString().slice(0, 10); cm._t.opensky.usadas = 90;
+  assert.match((await cm.TOOLS.olho_avioes()).aviso, /cota grátis/); assert.strictEqual(n, 1);
+  // satélites: TLE, guardado em disco
+  cm._t.setBuscar(async () => ({ status: 200, h: () => null, corpo: 'ISS (ZARYA)             \n1 25544U 98067A   26335.32920238  .00004003  00000+0  78970-4 0  9990\n2 25544  51.6311 192.9253 0007416  84.0539 276.1294 15.49669004597664\nlixo\n' }));
+  const st = await cm.TOOLS.olho_satelites({ grupo: 'estacoes' });
+  assert.strictEqual(st.sats.length, 1); assert.strictEqual(st.sats[0][0], 'ISS (ZARYA)');
+  cm._t.setBuscar(async () => { throw new Error('não devia buscar'); });
+  assert.strictEqual((await cm.TOOLS.olho_satelites({ grupo: 'estacoes' })).sats.length, 1);
+  await assert.rejects(() => cm.TOOLS.olho_satelites({ grupo: 'x' }), /desconhecido/);
+  // chuva: último quadro, 16 blocos
+  const pedidos = [];
+  cm._t.setBuscar(async (url, o = {}) => { pedidos.push(url); if (/weather-maps/.test(url)) return { status: 200, h: () => null, corpo: { host: 'https://tilecache.rainviewer.com', radar: { past: [{ time: 1, path: '/v2/radar/a' }, { time: 2, path: '/v2/radar/b' }] } } }; return { status: 200, h: () => null, corpo: Buffer.from('png') }; });
+  const ch = await cm.TOOLS.olho_chuva();
+  assert.strictEqual(ch.blocos.length, 16); assert.ok(pedidos.some(u => u === 'https://tilecache.rainviewer.com/v2/radar/b/256/2/1/2/2/1_1.png')); assert.match(ch.credito, /RainViewer/);
+  // terremotos
+  cm._t.setBuscar(async () => ({ status: 200, h: () => null, corpo: { features: [{ geometry: { coordinates: [176.7, 51.5, 35] }, properties: { mag: 4.5, place: '285 km ESE of Attu Station, Alaska', time: 1, tsunami: 0, url: 'u' } }, { geometry: { coordinates: [-70, -30, 10] }, properties: { mag: 6.1, place: 'Chile', time: 2, tsunami: 1 } }] } }));
+  const sm = await cm.TOOLS.olho_terremotos();
+  assert.deepStrictEqual(sm.sismos.map(s => s.mag), [6.1, 4.5]); assert.ok(sm.sismos[0].tsunami);
+  // focos: só arquivos novos das últimas 24 h, sem repetir
+  const agora = new Date(), nome = d => `focos_10min_${d.toISOString().slice(0, 10).replace(/-/g, '')}_${d.toISOString().slice(11, 16).replace(':', '')}.csv`;
+  const a1 = nome(new Date(agora - 20 * 60000)), a2 = nome(new Date(agora - 10 * 60000)), velho = nome(new Date(agora - 30 * 3600e3));
+  const baixados = [];
+  cm._t.setBuscar(async url => { if (url.endsWith('/10min/')) return { status: 200, corpo: `<a href="${velho}">${velho}</a><a href="${a1}">${a1}</a><a href="${a2}">${a2}</a>` }; baixados.push(url); return { status: 200, corpo: 'lat,lon,satelite,data\n  -3.340000, -42.310000,MSG-03,2026-12-02 02:15:00\n  -3.341000, -42.311000,MSG-03,2026-12-02 02:15:00\n -17.49, -55.14,MSG-03,2026-12-02 02:15:00\n' }; });
+  const fo = await cm.TOOLS.olho_focos();
+  assert.strictEqual(baixados.length, 2); assert.ok(!baixados.some(u => u.includes(velho)));
+  assert.strictEqual(fo.focos.length, 2);                                        // pontos repetidos contam uma vez
+  cm._t.limpar(); baixados.length = 0; await cm.TOOLS.olho_focos(); assert.strictEqual(baixados.length, 0);   // já estavam no disco
+  // trilhos: sem chave, chave recusada, resumo
+  cm._t.setChaveTrilhos(() => '');
+  assert.ok((await cm.TOOLS.trilhos_status({})).sem_chave);
+  await assert.rejects(() => require('../src/cofre').TOOLS.cofre_guardar({ artesp_trilhos: 'cci_rodovias_ocorrencias_live_xxxxxxxxxxxxxxxxx' }), /API Trilhos da ARTESP não parece válida/);
+  cm._t.setChaveTrilhos(() => 'cci_metro_status_live_abc_XYZXYZXYZXYZXYZ');
+  cm._t.setBuscar(async (url, o) => { assert.match(o.headers.Authorization, /^Api-Key cci_metro/); return { status: 200, h: () => null, corpo: { empresas: [{ nome: 'ViaQuatro', linhas: [{ nome: 'Linha 4-Amarela', codigo: '4', ativa: true, status: { situacao: 'Velocidade Reduzida', descricao: 'chuva', classificacao: 'operacional', operacao_normal: true } }] }, { nome: 'ViaMobilidade', linhas: [{ nome: 'Linha 9-Esmeralda', codigo: '9', status: { situacao: 'Operação Normal', classificacao: 'operacional', operacao_normal: true } }] }] } }; });
+  const tr = await cm.TOOLS.trilhos_status({ forcar: true });
+  assert.strictEqual(tr.resposta, 'Linha 4-Amarela: Velocidade Reduzida (chuva). A outra linha está normal.');
+  cm._t.setBuscar(async () => ({ status: 401, h: () => null, corpo: {} }));
+  await assert.rejects(() => cm.TOOLS.trilhos_status({ forcar: true }), /recusou a chave/);
+  // repasse: câmeras extras só nos endereços delas; hospedagem genérica não vale pelo domínio
+  assert.ok(cm.extraPermitida(new URL('https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/1.mp4')));
+  assert.ok(!cm.extraPermitida(new URL('https://s3-eu-west-1.amazonaws.com/outro-bucket/x')));
+  assert.ok(!ol._t.base().dominios.has('streamlock.net') && !ol._t.base().dominios.has('amazonaws.com'));
+});

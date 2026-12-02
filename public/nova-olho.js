@@ -22,7 +22,7 @@
   #olho .topo h1{margin:0;font-size:18px;letter-spacing:.42em;font-weight:500;color:#7fe3ff;text-shadow:0 0 14px rgba(80,210,255,.6)}
   #olho .topo .sub{font-size:11px;letter-spacing:.12em;opacity:.65} #olho .topo .x{margin-left:auto;pointer-events:auto}
   #olho .painel{position:absolute;top:64px;bottom:20px;width:300px;display:flex;flex-direction:column;gap:10px;background:rgba(3,18,26,.72);border:1px solid rgba(90,200,255,.22);border-radius:14px;padding:12px;backdrop-filter:blur(6px)}
-  #olho .esq{left:20px} #olho .dir{right:20px;bottom:auto;max-height:46vh}
+  #olho .esq{left:20px} #olho .dir{right:20px;bottom:auto;max-height:calc(100vh - 90px);overflow:auto}
   #olho h5{margin:0;font-size:10.5px;letter-spacing:.18em;opacity:.7;font-weight:500}
   #olho input{width:100%;background:rgba(0,0,0,.35);border:1px solid rgba(90,200,255,.3);border-radius:9px;color:inherit;padding:8px 10px;font:inherit;font-size:13px;box-sizing:border-box}
   #olho .chips{display:flex;flex-wrap:wrap;gap:5px} #olho .chips button{font-size:11px;padding:4px 9px;border-radius:999px}
@@ -30,7 +30,7 @@
   #olho .lista{overflow:auto;flex:1;display:grid;gap:4px;align-content:start}
   #olho .item{font-size:12px;padding:6px 8px;border-radius:8px;border:1px solid transparent;cursor:pointer;line-height:1.3}
   #olho .item:hover,#olho .item.sel{border-color:rgba(127,227,255,.5);background:rgba(127,227,255,.06)} #olho .item small{display:block;opacity:.55;font-size:10.5px}
-  #olho .rod{font-size:12px;display:grid;gap:5px;overflow:auto} #olho .rod div{padding:6px 8px;border-radius:8px;border:1px solid rgba(90,200,255,.15)}
+  #olho .rod{font-size:12px;display:grid;gap:5px} #olho .rod div{padding:6px 8px;border-radius:8px;border:1px solid rgba(90,200,255,.15)}
   #olho .rod .ruim{border-color:rgba(255,160,70,.7);color:#ffd2a0}
   #olho .nota{font-size:10.5px;opacity:.55;line-height:1.35}
   #olho .player{position:absolute;right:20px;bottom:20px;width:min(560px,44vw);background:rgba(2,12,18,.92);border:1px solid rgba(127,227,255,.45);border-radius:14px;padding:10px;display:none;box-shadow:0 0 40px rgba(60,190,255,.18)}
@@ -58,6 +58,19 @@
   const $ = id => document.getElementById(id);
   const cv = $('olhoCv'), ctx = cv.getContext('2d');
 
+  /* ---------- ganchos para as camadas (nova-olho-camadas.js) ---------- */
+  const G = { desenhar: [], clique: [], dica: [], abrir: [], fechar: [] };
+  const OPC = { noite: true, cameras: true };
+  // ponto subsolar (aprox.): onde o sol está a pino agora
+  function sol(d = new Date()) {
+    const dia = (Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5;
+    const decl = -23.44 * Math.cos(2 * Math.PI / 365 * (dia + 10));
+    const horas = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
+    return { lat: decl, lon: ((12 - horas) * 15 + 540) % 360 - 180 };
+  }
+  const RADs = Math.PI / 180;
+  const noLado = (lon, lat, s) => Math.sin(lat * RADs) * Math.sin(s.lat * RADs) + Math.cos(lat * RADs) * Math.cos(s.lat * RADs) * Math.cos((lon - s.lon) * RADs);
+
   /* ---------- dados ---------- */
   let base = null, terra = null, costa = [], filtradas = [], pais = '', sel = -1;
   async function carregar() {
@@ -66,9 +79,19 @@
     base = b; terra = t.xy10; costa = t.costa || [];
     $('olhoConta').textContent = `${b.cams.length.toLocaleString('pt-BR')} câmeras públicas · ${b.fontes.length} órgãos · ${Object.keys(b.paises).length} países`;
     $('olhoRodape').textContent = b.licenca;
+    montarChips(); filtrar();
+    // câmeras extras (Finlândia, Londres, Hong Kong): chegam depois, sem atrasar a abertura
+    sys('olho_cameras_extras').then(ex => {
+      if (!ex || !ex.cams || !ex.cams.length || base.extras) return;
+      const off = base.fontes.length; base.fontes.push(...ex.fontes); Object.assign(base.paises, ex.paises || {});
+      for (const c of ex.cams) { const d = c.slice(); d[5] += off; base.cams.push(d); }
+      base.extras = ex.cams.length; contar(); montarChips(); filtrar();
+    }).catch(() => {});
+  }
+  function contar() { $('olhoConta').textContent = `${base.cams.length.toLocaleString('pt-BR')} câmeras públicas · ${base.fontes.length} órgãos · ${Object.keys(base.paises).length} países` + (window.__olhoContaExtra ? ' · ' + window.__olhoContaExtra : ''); }
+  function montarChips() {
     const ch = $('olhoPaises'); ch.innerHTML = '';
-    for (const [cc, nome] of [['', 'Todos'], ...Object.entries(b.paises)]) { const x = el('button', cc === pais ? 'on' : '', nome); x.onclick = () => { pais = cc; filtrar(); }; ch.append(x); }
-    filtrar();
+    for (const [cc, nome] of [['', 'Todos'], ...Object.entries(base.paises)]) { const x = el('button', cc === pais ? 'on' : '', nome); x.onclick = () => { pais = cc; filtrar(); }; ch.append(x); }
   }
   function filtrar() {
     if (!base) return;
@@ -117,10 +140,13 @@
       ctx.strokeStyle = `rgba(127,227,255,${Math.min(0.75, 0.22 + zoom * 0.08)})`; ctx.lineWidth = 1;
       for (const r of costa) { ctx.beginPath(); let on = false; for (let i = 0; i < r.length; i += 2) { const q = proj(r[i] / 10, r[i + 1] / 10, R, cx, cy); if (q) { on ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); on = true; } else on = false; } ctx.stroke(); }
     }
-    if (terra) { const s = Math.min(2.6, 1.2 + zoom * 0.25); for (let i = 0; i < terra.length; i += 2) { const q = proj(terra[i] / 10, terra[i + 1] / 10, R, cx, cy); if (!q) continue; ctx.fillStyle = `rgba(90,200,235,${0.18 + q[2] * 0.42})`; ctx.fillRect(q[0] - s / 2, q[1] - s / 2, s, s); } }
+    const so = OPC.noite ? sol() : null;
+    if (terra) { const s = Math.min(2.6, 1.2 + zoom * 0.25); for (let i = 0; i < terra.length; i += 2) { const lo = terra[i] / 10, la = terra[i + 1] / 10, q = proj(lo, la, R, cx, cy); if (!q) continue; const luz = so ? Math.max(0.28, Math.min(1, 0.6 + noLado(lo, la, so) * 4)) : 1; ctx.fillStyle = `rgba(90,200,235,${(0.18 + q[2] * 0.42) * luz})`; ctx.fillRect(q[0] - s / 2, q[1] - s / 2, s, s); } }
+    const ctxG = { ctx, proj: (lo, la) => proj(lo, la, R, cx, cy), R, cx, cy, zoom, W, H: Hh, sol: so };
+    for (const g of G.desenhar) { try { g(ctxG); } catch (_) {} }
     // câmeras
     pontosTela = [];
-    if (base) {
+    if (base && OPC.cameras) {
       const lista = filtradas;
       ctx.fillStyle = 'rgba(255,190,90,.95)';
       for (const i of lista) { const c = base.cams[i], q = proj(c[0], c[1], R, cx, cy); if (!q) continue; pontosTela.push([q[0], q[1], i]); const s2 = Math.min(6, 2.2 + zoom * 0.35); ctx.fillRect(q[0] - s2 / 2, q[1] - s2 / 2, s2, s2); }
@@ -146,28 +172,46 @@
   cv.onpointermove = e => {
     if (arr) { const dx = e.clientX - arr.x, dy = e.clientY - arr.y; if (Math.abs(dx) + Math.abs(dy) > 3) arr.moveu = true; const k = 0.25 / zoom; lon0 = arr.l - dx * k; lat0 = Math.max(-80, Math.min(80, arr.a + dy * k)); ultimoToque = Date.now(); return; }
     const p = perto(e), d = $('olhoDica');
-    if (p >= 0) { d.style.display = 'block'; d.style.left = e.clientX + 12 + 'px'; d.style.top = e.clientY + 12 + 'px'; d.textContent = base.cams[p][2]; } else d.style.display = 'none';
+    let t = p >= 0 ? base.cams[p][2] : null;
+    if (!t) { const r = cv.getBoundingClientRect(); for (const g of G.dica) { try { t = g(e.clientX - r.left, e.clientY - r.top); } catch (_) {} if (t) break; } }
+    if (t) { d.style.display = 'block'; d.style.left = e.clientX + 12 + 'px'; d.style.top = e.clientY + 12 + 'px'; d.textContent = t; } else d.style.display = 'none';
   };
-  cv.onpointerup = e => { cv.classList.remove('arrasta'); const a = arr; arr = null; if (a && !a.moveu) { const p = perto(e); if (p >= 0) abrirCam(p); } };
+  cv.onpointerup = e => { cv.classList.remove('arrasta'); const a = arr; arr = null; if (a && !a.moveu) { const p = perto(e); if (p >= 0) return abrirCam(p); const r = cv.getBoundingClientRect(); for (const g of G.clique) { try { if (g(e.clientX - r.left, e.clientY - r.top)) return; } catch (_) {} } } };
   cv.onwheel = e => { e.preventDefault(); zoom = Math.max(0.7, Math.min(40, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); ultimoToque = Date.now(); };
-  function perto(e) { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let m = -1, md = 81; for (const [px, py, i] of pontosTela) { const d = (px - x) ** 2 + (py - y) ** 2; if (d < md) { md = d; m = i; } } return m; }
+  function perto(e) { if (!OPC.cameras) return -1; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let m = -1, md = 81; for (const [px, py, i] of pontosTela) { const d = (px - x) ** 2 + (py - y) ** 2; if (d < md) { md = d; m = i; } } return m; }
 
   /* ---------- player ---------- */
   let hls = null;
   const proxy = u => `/olho/proxy?t=${encodeURIComponent(window.NOVA_TOKEN || '')}&u=${encodeURIComponent(u)}`;
-  function pararPlayer() { try { hls && hls.destroy(); } catch (_) {} hls = null; $('olhoPMidia').innerHTML = ''; }
+  let fotoTimer = null;
+  function pararPlayer() { try { hls && hls.destroy(); } catch (_) {} hls = null; clearInterval(fotoTimer); fotoTimer = null; $('olhoPMidia').innerHTML = ''; }
+  // cartão de informação (avião, terremoto, satélite…) no lugar do player
+  function info(titulo, linhas, cor) {
+    pararPlayer(); sel = -1;
+    $('olhoPlayer').classList.add('on'); $('olhoPNome').textContent = titulo;
+    const box = $('olhoPMidia'); for (const l of linhas) { const d = el('div', '', l); d.style.cssText = 'font-size:13px;line-height:1.5;padding:2px 2px'; box.append(d); }
+    $('olhoPEstado').textContent = '';
+    raiz.querySelector('.player .vivo').style.display = cor === 'vivo' ? '' : 'none';
+  }
   async function carregarHls() { if (window.Hls) return window.Hls; await new Promise((ok, falha) => { const s = el('script'); s.src = 'olho/hls.light.min.js'; s.onload = ok; s.onerror = () => falha(new Error('não carregou o player')); document.head.append(s); }); return window.Hls; }
   async function abrirCam(i) {
     if (!base) await carregar();
     const c = base.cams[i]; if (!c) return;
     sel = i; giro = false; voarPara(c[1], c[0], Math.max(zoom, 6));
     [...$('olhoLista').children].forEach(d => d.classList && d.classList.remove('sel'));
-    $('olhoPlayer').classList.add('on'); $('olhoPNome').textContent = c[2];
+    $('olhoPlayer').classList.add('on'); $('olhoPNome').textContent = c[2]; raiz.querySelector('.player .vivo').style.display = '';
     const est = $('olhoPEstado'), credito = `Fonte: ${base.fontes[c[5]].credito} · ${base.paises[c[6]] || c[6]}${c[7] ? '' : ' · posição aproximada'}`;
     const estado = t => { est.textContent = t + ' — ' + credito; };
     estado('conectando…'); pararPlayer();
     const box = $('olhoPMidia');
     const falhou = () => estado('⚠ a câmera não respondeu (pode estar fora do ar agora)');
+    if (c[3] === 'jpg') {   // foto que o órgão atualiza a cada 1–10 min
+      const img = el('img'); let viaProxy = false; img.alt = c[2];
+      const carregarFoto = () => { img.src = viaProxy ? proxy(c[4]) : c[4] + (c[4].includes('?') ? '&' : '?') + '_=' + Date.now(); };
+      img.onload = () => estado('foto atualizada às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+      img.onerror = () => { if (!viaProxy) { viaProxy = true; carregarFoto(); } else falhou(); };
+      carregarFoto(); box.append(img); fotoTimer = setInterval(carregarFoto, 60000); return;
+    }
     if (c[3] === 'mjpeg') {
       const img = el('img'); let viaProxy = false; img.alt = c[2];
       img.onload = () => estado('ao vivo'); img.onerror = () => { if (!viaProxy) { viaProxy = true; img.src = proxy(c[4]); } else falhou(); };
@@ -229,8 +273,9 @@
     try { await carregar(); } catch (e) { $('olhoConta').textContent = '⚠ ' + e.message; }
     if (busca != null) { $('olhoBusca').value = busca; filtrar(); }
     rodovias(false);
+    for (const g of G.abrir) { try { g(); } catch (_) {} }
   }
-  function fechar() { pararPlayer(); $('olhoPlayer').classList.remove('on'); raiz.classList.remove('on'); cancelAnimationFrame(anim); }
+  function fechar() { pararPlayer(); $('olhoPlayer').classList.remove('on'); raiz.classList.remove('on'); cancelAnimationFrame(anim); for (const g of G.fechar) { try { g(); } catch (_) {} } }
   $('olhoFechar').onclick = fechar;
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && raiz.classList.contains('on')) fechar(); });
   window.addEventListener('resize', desenhar);
@@ -279,5 +324,5 @@
   const _b = buildSystemPrompt;
   buildSystemPrompt = function () { return _b.apply(this, arguments) + '\nTRÂNSITO nas rodovias de SP → transito_rodovias (ARTESP). "Olho de Deus"/câmeras → abrir_olho_de_deus. Só câmeras públicas de órgãos; recuse câmeras privadas, rosto ou seguir alguém.'; };
 
-  window.novaOlho = { abrir, fechar, abrirCam, transito, estado: () => ({ aberto: raiz.classList.contains('on'), filtradas: filtradas.length, sel, lon0, lat0, zoom }) };
+  window.novaOlho = { abrir, fechar, abrirCam, transito, info, voarPara: (la, lo, z) => { giro = false; voarPara(la, lo, z); }, ganchos: G, opcoes: OPC, sol, contar: () => base && contar(), raiz, el, sys, fala, estado: () => ({ aberto: raiz.classList.contains('on'), filtradas: filtradas.length, sel, lon0, lat0, zoom }) };
 })();
