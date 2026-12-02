@@ -63,9 +63,22 @@ function resumoTarefa(t) {
   return { id: t.id, objetivo: t.objetivo, status: t.status, etapa: t.etapa, etapas: t.etapas.map(e => ({ texto: e.texto, estado: e.estado })),
     ultima: t.passos.length ? t.passos[t.passos.length - 1].txt : '', motivo: t.motivo || '', pergunta: t.pergunta || '', acoes: t.acoes, inicio: t.inicio, fim: t.fim || null };
 }
-function registrar(t, txt, ok = true) { t.passos.push({ t: Date.now(), etapa: t.etapa, txt: String(txt).slice(0, 200), ok }); if (t.passos.length > 120) t.passos.splice(0, t.passos.length - 120); save(); mudou(); }
+function registrar(t, txt, ok = true) { t.passos.push({ t: Date.now(), etapa: t.etapa, txt: String(txt).slice(0, 200), ok }); if (t.passos.length > 120) t.passos.splice(0, t.passos.length - 120); save(); mudou();
+  try { central().evento('auto:' + t.id, 'task_progress', { descricao: (ok ? '' : '✗ ') + txt, etapa: t.etapas.length ? `etapa ${Math.min(t.etapa + 1, t.etapas.length)} de ${t.etapas.length}` : 'planejamento', progresso: t.etapas.length ? t.etapa / t.etapas.length * 100 : undefined }); } catch (_) {}
+}
+// Central de Controle (só registra; os controles chamam as funções de sempre: tarefa_pausar/continuar/cancelar)
+const central = () => require('./ai-activity');
+function centralExec(t) {
+  const A = central(), id = 'auto:' + t.id;
+  if (!A.ativa(id)) A.iniciar({ id, titulo: t.objetivo, objetivo: t.objetivo, origem: 'autopilot', etapa: t.etapas.length ? `etapa ${Math.min(t.etapa + 1, t.etapas.length)} de ${t.etapas.length}` : 'planejamento',
+    controles: ['cancelar', 'pausar', 'retomar'], ref: { tipo: 'autonomia', id: t.id }, descricao: 'Tarefa autônoma: ' + t.objetivo });
+  return id;
+}
 function parar(t, status, motivo) {
   t.status = status; t.motivo = motivo || ''; if (status !== 'pausada' && status !== 'aguardando') t.fim = Date.now(); save(); mudou();
+  try { const A = central(), id = 'auto:' + t.id;
+    if (status === 'concluida') A.concluir(id, { ok: true, resultado: 'todas as etapas feitas' }); else if (status === 'cancelada') A.concluir(id, { cancelado: true }); else if (status === 'falhou') A.concluir(id, { ok: false, erro: motivo });
+    else A.evento(id, status === 'aguardando' ? 'waiting_approval' : 'task_paused', { descricao: status === 'aguardando' ? 'Pergunta para você: ' + (t.pergunta || '') : 'Pausada: ' + (motivo || '') }); } catch (_) {}
   const txt = status === 'concluida' ? `✅ Tarefa concluída: ${t.objetivo}` : status === 'cancelada' ? `Tarefa cancelada: ${t.objetivo}` : status === 'aguardando' ? `❓ ${t.pergunta}` : `⏸ Tarefa parada: ${motivo}`;
   try { hooks.notify && hooks.notify('NOVA · tarefa', txt); } catch (_) {}
 }
@@ -84,7 +97,12 @@ async function executar(a) {
   throw new Error('Ação desconhecida: ' + a.tipo);
 }
 
-async function ciclo() {
+function ciclo() {
+  const t = T(); if (!t || rodando) return cicloReal();
+  let id = null; try { const A = central(), ja = A.ativa('auto:' + t.id); id = centralExec(t); if (ja && ja.estado !== 'executando') A.evento(id, 'task_resumed', { descricao: 'Tarefa retomada' }); } catch (_) {}
+  return id ? central().contexto({ exec: id, tool: 'tarefa_autonoma' }, cicloReal) : cicloReal();
+}
+async function cicloReal() {
   if (rodando) return; rodando = true; pedido = null;
   const t = T();
   try {
@@ -158,7 +176,9 @@ async function tarefa_autonoma({ objetivo } = {}) {
   try { if (require('./security').isLocked()) throw new Error('A NOVA está bloqueada.'); } catch (e) { if (/bloqueada/.test(e.message)) throw e; }
   const t = { id: 'T' + Date.now().toString(36), objetivo, status: 'planejando', etapas: [], etapa: 0, passos: [], acoes: 0, respostas: [], inicio: Date.now() };
   cfg().tarefaAuto = t; save();
-  let p; try { p = await iaJSON(PLANO, `Tarefa: ${objetivo}\nAgora: ${new Date().toLocaleString('pt-BR')}`); } catch (e) { parar(t, 'falhou', e.message); throw e; }
+  let cid = null; try { cid = centralExec(t); } catch (_) {}
+  const plano = () => iaJSON(PLANO, `Tarefa: ${objetivo}\nAgora: ${new Date().toLocaleString('pt-BR')}`);
+  let p; try { p = await (cid ? central().contexto({ exec: cid, tool: 'tarefa_autonoma' }, plano) : plano()); } catch (e) { parar(t, 'falhou', e.message); throw e; }
   if (p.impossivel) { parar(t, 'falhou', p.impossivel); return { iniciada: false, motivo: p.impossivel }; }
   t.etapas = (Array.isArray(p.etapas) ? p.etapas : []).slice(0, 8).filter(e => e && e.texto).map(e => ({ texto: String(e.texto).slice(0, 160), sucesso: String(e.sucesso || 'a etapa aparece feita na tela').slice(0, 200), estado: 'esperando', tentativas: 0 }));
   if (!t.etapas.length) { parar(t, 'falhou', 'Não consegui montar um plano.'); return { iniciada: false, motivo: 'sem plano' }; }

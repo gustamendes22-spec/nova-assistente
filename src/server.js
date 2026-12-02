@@ -11,7 +11,8 @@ const spotify = require('./spotify');
 Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./claude').TOOLS, require('./screen').TOOLS, require('./extras').TOOLS, require('./activity').TOOLS, require('./telegram').TOOLS, require('./health').TOOLS, require('./audit').TOOLS, require('./dev').TOOLS, require('./agenttasks').TOOLS, require('./media3d').TOOLS, require('./email').TOOLS, require('./whatsapp').TOOLS, require('./vigias').TOOLS, require('./zonaazul').TOOLS, require('./ideias').TOOLS, require('./navegador').TOOLS, require('./vida').TOOLS, require('./notebook').TOOLS, require('./cofre').TOOLS, require('./backup').TOOLS, require('./habilidades').TOOLS, require('./documentos').TOOLS, require('./robo').TOOLS, require('./melhorias').TOOLS, require('./visao').TOOLS, require('./confirmar').TOOLS, require('./autonomia').TOOLS, require('./estudo').TOOLS, require('./desfazer').TOOLS, require('./robo-extras').TOOLS, require('./doc-leitor').TOOLS, require('./memoria-mapa').TOOLS, require('./contexto').TOOLS, require('./claudejanela').TOOLS);
 // contador de uso da IA (só observa as respostas do Groq/Gemini), transcrição de áudio e limpeza segura
 const iaUso = require('./ia-uso'); iaUso.instalar();
-Object.assign(tools.TOOLS, iaUso.TOOLS, require('./transcricao').TOOLS, require('./limpeza').TOOLS, require('./planejador').TOOLS, require('./sistema-novo').TOOLS, require('./olho').TOOLS, require('./olho-camadas').TOOLS, require('./memoria-extra').TOOLS, require('./trabalho-fluxo').TOOLS, require('./cerebro').TOOLS, require('./pesquisa').TOOLS, require('./autopilot').TOOLS, require('./especialistas').TOOLS);
+Object.assign(tools.TOOLS, iaUso.TOOLS, require('./transcricao').TOOLS, require('./limpeza').TOOLS, require('./planejador').TOOLS, require('./sistema-novo').TOOLS, require('./olho').TOOLS, require('./olho-camadas').TOOLS, require('./memoria-extra').TOOLS, require('./trabalho-fluxo').TOOLS, require('./cerebro').TOOLS, require('./pesquisa').TOOLS, require('./autopilot').TOOLS, require('./especialistas').TOOLS, require('./ai-activity').TOOLS);
+const atividadeIA = require('./ai-activity');
 const audit = require('./audit');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -51,7 +52,10 @@ function startServer({ port, onLog = () => {}, version = '' }) {
           let result;
           if (security.isSecurityAction(j.name)) result = await security.actions[j.name](j.args || {});
           else if (security.isLocked() && !/^(ui_estado|ui_publicar|ui_comando|ui_comandos|ui_hud|ui_hud_mouse|diag_voz_salvar|entalhe_\w+|robo_estado)$/.test(j.name)) { res.writeHead(423, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'A NOVA está bloqueada. Desbloqueie com o rosto ou a senha mestre.' })); }
-          else { result = await tools.runTool(j.name, j.args); try { require('./activity').noteTool(j.name, j.args); } catch (_) {} audit.registrar(j.name, j.args, true); }
+          else {
+            // Central de Controle: a tela diz de qual conversa/especialista veio o pedido (__exec); só serve para atribuir as chamadas às IAs
+            const a = j.args && typeof j.args === 'object' ? j.args : {}; const ex = a.__exec; if ('__exec' in a) delete a.__exec;
+            result = await atividadeIA.contexto({ exec: atividadeIA.execValida(ex), tool: j.name }, () => tools.runTool(j.name, j.args)); try { require('./activity').noteTool(j.name, j.args); } catch (_) {} audit.registrar(j.name, j.args, true); }
           if (!/^(eventos|seg_status|ui_\w+|entalhe_\w+|musica_atual|robo_estado|robo_monitor|melhorias_ver)$/.test(name)) onLog(`ok ${name}`);
           res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ result }));
         } catch (e) {

@@ -64,13 +64,18 @@ async function especialista_iniciar({ arquivo, nome, origem = 'manual' } = {}) {
   d.execucoes.push(run); d.execucoes = d.execucoes.slice(-400);
   if (run.origem === 'agendado') d.agendados[e.arquivo] = Date.now();
   gravar(d);
+  // Central de Controle: o especialista é um perfil que roda nas IAs da NOVA (o provedor aparece quando a chamada acontece)
+  try { require('./ai-activity').iniciar({ id: run.id, titulo: e.nome + (e.funcao ? ' — ' + e.funcao : ''), objetivo: e.instrucoes, origem: 'especialista', especialista: { arquivo: e.arquivo, nome: e.nome },
+    dono: 'tela', etapa: run.origem === 'agendado' ? 'execução agendada' : 'execução manual', descricao: `Especialista ${e.nome} iniciado (${run.origem})` }); } catch (_) {}
   return { pode: true, run: run.id, nome: e.nome, funcao: e.funcao, instrucoes: e.instrucoes, ferramentas: e.ferramentas, execucoes_hoje: n + 1, limite_dia: e.limite_dia };
 }
 async function especialista_concluir({ run, ok = true, resultado = '' } = {}) {
   const d = ler(), r = d.execucoes.find(x => x.id === run); if (!r) throw new Error('Execução não encontrada.');
   r.ok = !!ok; r.fim = new Date().toISOString(); r.resultado = String(resultado || '').slice(0, 1500);
   r.nada = /^\s*nada a avisar/i.test(r.resultado) || undefined;
-  gravar(d); return r;
+  gravar(d);
+  try { require('./ai-activity').concluir(r.id, { ok: r.ok, resultado: r.ok ? r.resultado : undefined, erro: r.ok ? undefined : r.resultado }); } catch (_) {}
+  return r;
 }
 async function especialista_pausar({ arquivo, nome, pausado = true } = {}) {
   const l = await lista(); const e = l.find(x => x.arquivo === arquivo) || l.find(x => N(x.nome) === N(nome)); if (!e) throw new Error('Especialista não encontrado.');

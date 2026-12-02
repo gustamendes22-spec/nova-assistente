@@ -1883,3 +1883,164 @@ test('zona azul: aviso novo → e-Tíquete de R$ 2 preparado para cancelar; capt
   await assert.rejects(za.TOOLS.zona_azul_cancelamento({ valor: 50 }), /inválido/);
   za.setHooks({ prepararEmissao: null, emitir: null, telegramFoto: null }); delete cfg.zonaAzul;
 });
+
+test('central de controle: execuções, provedores reais, eventos da tela validados, apelidos, estatísticas e controles', async () => {
+  const A = require('../src/ai-activity'), T = A.TOOLS, uso = require('../src/ia-uso');
+  const dirC = path.join(TMP, 'central'); A._t.setDir(dirC); uso.setArquivo(path.join(TMP, 'ia-uso-central.json'));
+  const cfg = tools.getConfig(); const cofreAntes = cfg.cofre; cfg.cofre = { groq: 'x', gemini: 'y' }; delete cfg.central;
+  A._t.setClaude(null); A._t.setFluxo(path.join(TMP, 'fluxo-central.json'));
+
+  // sem nada registrado: nenhum provedor aparece "ativo" só por estar configurado
+  let e = await T.central_estado({});
+  const pv = id => e.provedores.find(p => p.id === id);
+  assert.strictEqual(pv('groq').estado, 'desconhecido'); assert.strictEqual(pv('openrouter').estado, 'nao_configurado'); assert.strictEqual(pv('claude').estado, 'nao_configurado');
+  assert.strictEqual(pv('chatgpt').estado, 'manual'); assert.strictEqual(e.geral.estado, 'repouso'); assert.strictEqual(e.execucoes.ativas.length, 0);
+
+  // a tela abre uma conversa; as chamadas HTTP reais (via ia-uso) são atribuídas a ela pelo contexto
+  await assert.rejects(T.central_evento({ tipo: 'rodar_comando', id: 'Cabcdef1' }), /não aceito/);
+  await assert.rejects(T.central_evento({ tipo: 'task_started', id: '../x' }), /inválida/);
+  await T.central_evento({ tipo: 'task_started', id: 'Cabc12345', titulo: 'qual o clima? minha chave é gsk_' + 'a'.repeat(30), origem: 'pesquisa', descricao: 'qual o clima' });
+  const ex = A._t.execs.get('Cabc12345'); assert.ok(ex); assert.strictEqual(ex.dono, 'tela'); assert.strictEqual(ex.origem, 'pesquisa');
+  assert.ok(!/gsk_a{10}/.test(ex.titulo), 'chave removida do título');
+  assert.strictEqual(A.execValida('Cabc12345'), 'Cabc12345'); assert.strictEqual(A.execValida('nada'), undefined);
+  const resp = (j, s = 200) => new Response(JSON.stringify(j), { status: s, headers: { 'content-type': 'application/json' } });
+  await A.contexto({ exec: 'Cabc12345', tool: 'groq_chat' }, async () => {
+    const url = 'https://api.groq.com/openai/v1/chat/completions', corpo = JSON.stringify({ model: 'llama-3.3-70b' });
+    const tk = uso._t.inicioAtividade(url, corpo);
+    assert.strictEqual((await T.central_eventos({ desde: 0 })).em_voo.groq.length, 1);
+    e = await T.central_estado({}); assert.strictEqual(pv('groq').estado, 'processando');   // em voo de verdade
+    await uso._t.lerResposta(url, corpo, resp({ model: 'llama-3.3-70b', usage: { prompt_tokens: 100, completion_tokens: 20 } }), tk);
+  });
+  assert.deepStrictEqual(ex.provedores, ['groq']); assert.strictEqual(ex.ia.ok, 1); assert.strictEqual(ex.ia.entrada, 100); assert.strictEqual(ex.modelo, 'llama-3.3-70b');
+  await T.central_evento({ tipo: 'tool_started', id: 'Cabc12345', ferramenta: 'obter_clima', descricao: 'Vendo o clima', uid: 'u1' });
+  await T.central_evento({ tipo: 'tool_started', id: 'Cabc12345', ferramenta: 'obter_clima', descricao: 'Vendo o clima', uid: 'u1' });   // repetido: ignorado
+  assert.strictEqual(ex.ferramentas.obter_clima, 1);
+  await T.central_evento({ tipo: 'tool_completed', id: 'Cabc12345', ferramenta: 'obter_clima', ms: 1200, uid: 'u2' });
+  await T.central_evento({ tipo: 'waiting_approval', id: 'Cabc12345', descricao: 'Aguardando sua aprovação', uid: 'u3' });
+  assert.strictEqual(ex.estado, 'aguardando');
+  await T.central_evento({ tipo: 'task_resumed', id: 'Cabc12345', uid: 'u4' }); assert.strictEqual(ex.estado, 'executando');
+  // sem progresso inventado: só aparece se alguém mediu
+  assert.strictEqual(A.TOOLS && (await T.central_estado({})).execucoes.ativas[0].progresso, null);
+  await T.central_evento({ tipo: 'task_completed', id: 'Cabc12345', resultado: 'Faz 24 graus.', uid: 'u5' });
+  let det = (await T.central_execucao({ id: 'Cabc12345' })).execucao;
+  assert.strictEqual(det.estado, 'concluida'); assert.ok(det.eventos.some(v => v.tipo === 'provider_selected'));
+  assert.deepStrictEqual(det.trilha.map(t => t.tipo), ['nova', 'prov', 'ferr', 'aprov', 'nova', 'fim']);
+  assert.match(det.controles_motivo, /terminou/);
+
+  // a tela não mexe em execução do processo principal
+  A.iniciar({ id: 'claude:job1', titulo: 'Implementar login', provedor: 'claude', projeto: 'GSM', pasta: ROOT, controles: ['cancelar', 'abrir_projeto', 'arquivos'], ref: { tipo: 'claude', id: 'job1' } });
+  assert.deepStrictEqual(await T.central_evento({ tipo: 'task_completed', id: 'claude:job1' }), { ok: false, ignorado: true });
+  assert.strictEqual(A.execValida('claude:job1'), undefined);
+  A.evento('claude:job1', 'tool_started', { ferramenta: 'edit', descricao: 'editando src/login.js', arquivos: ['src/login.js'] });
+  assert.deepStrictEqual((await T.central_acao({ id: 'claude:job1', acao: 'arquivos' })).arquivos, ['src/login.js']);
+  // cancelar usa o mecanismo de sempre do Claude (claude_cancelar)
+  const C = require('../src/claude'); C._t.jobs.unshift({ id: 'job1', projeto: 'GSM', pasta: ROOT, status: 'rodando', inicio: new Date().toISOString() });
+  e = await T.central_estado({}); assert.strictEqual(pv('claude').ativos, 1);
+  await assert.rejects(T.central_acao({ id: 'claude:job1', acao: 'pausar' }), /não oferece/);   // não existe pausa no Claude
+  assert.deepStrictEqual(await T.central_acao({ id: 'claude:job1', acao: 'cancelar' }), { cancelado: 'GSM' });
+  assert.strictEqual(C._t.jobs[0].status, 'cancelado'); assert.strictEqual((await T.central_execucao({ id: 'claude:job1' })).execucao.estado, 'cancelada');
+  await assert.rejects(T.central_acao({ id: 'claude:job1', acao: 'cancelar' }), /terminou/);
+  C._t.jobs.shift();
+
+  // conversa sem cancelamento real: o motivo aparece em vez de um botão falso
+  await T.central_evento({ tipo: 'task_started', id: 'Cfalha0001', titulo: 'oi' });
+  await assert.rejects(T.central_acao({ id: 'Cfalha0001', acao: 'cancelar' }), /não tem como ser cancelada/);
+  // todas as IAs falharam → a execução é ERRO, não sucesso; 429 vira "limite" no provedor
+  await A.contexto({ exec: 'Cfalha0001' }, async () => {
+    for (let i = 0; i < 3; i++) { const tk = uso._t.inicioAtividade('https://api.groq.com/openai/v1/chat/completions', '{"model":"m"}'); await uso._t.lerResposta('https://api.groq.com/openai/v1/chat/completions', '{}', resp({ error: { message: 'Rate limit reached' } }, 429), tk); }
+  });
+  await T.central_evento({ tipo: 'task_completed', id: 'Cfalha0001' });
+  det = (await T.central_execucao({ id: 'Cfalha0001' })).execucao; assert.strictEqual(det.estado, 'erro'); assert.match(det.erro, /limite/);
+  e = await T.central_estado({}); assert.strictEqual(pv('groq').estado, 'limite'); assert.ok(e.geral.alertas.length);
+  // conversa resolvida sem IA (atalho local) fica marcada assim
+  await T.central_evento({ tipo: 'task_started', id: 'Clocal0001', titulo: 'abre o spotify' }); await T.central_evento({ tipo: 'task_completed', id: 'Clocal0001' });
+  assert.strictEqual((await T.central_execucao({ id: 'Clocal0001' })).execucao.sem_ia, true);
+  // chamadas de fundo (sem conversa) contam no provedor, sem criar execução falsa
+  const antes = A._t.execs.size; const tkb = uso._t.inicioAtividade('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', '{}');
+  await uso._t.lerResposta('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', '{}', resp({ usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 5 } }), tkb);
+  assert.strictEqual(A._t.execs.size, antes); e = await T.central_estado({}); assert.strictEqual(pv('gemini').estado, 'disponivel'); assert.strictEqual(pv('gemini').modelo, 'gemini-2.5-flash');
+
+  // estatísticas e inteligência (só com o registrado) + sugestão sem mudar nada sozinha
+  const st = e.estatisticas; assert.strictEqual(st.provedores.groq.limite, 3); assert.strictEqual(st.provedores.groq.ok, 1); assert.ok(st.serie.length >= 1);
+  assert.ok(st.execucoes.concluidas >= 1 && st.execucoes.erros >= 1);
+  const intel = await T.central_inteligencia({}); assert.ok(intel.sugestoes.some(s => /Groq bateu no limite 3/.test(s.texto))); assert.match(intel.aviso, /nada é redistribuído/);
+  for (const p of ['7d', '30d', '24h']) assert.ok((await T.central_estado({ periodo: p })).estatisticas.serie.length >= 1);
+  const h = await T.central_historico({ periodo: '7d', provedor: 'groq' }); assert.ok(h.execucoes.every(x => x.provedores.includes('groq')) && h.total >= 2);
+
+  // apelidos
+  assert.deepStrictEqual(await T.central_apelido({ agente: 'Groq', apelido: 'Faísca' }), { agente: 'groq', nome_real: 'Groq', apelido: 'Faísca' });
+  assert.strictEqual(A.nomeDe('groq'), 'Faísca (Groq)');
+  await assert.rejects(T.central_apelido({ agente: 'gemini', apelido: 'faísca' }), /já é o apelido/);
+  await assert.rejects(T.central_apelido({ agente: 'gemini', apelido: '<script>' }), /até 24/);
+  await assert.rejects(T.central_apelido({ agente: 'Skynet', apelido: 'X' }), /Não achei/);
+  assert.strictEqual((await T.central_apelido({ agente: 'Faísca', apelido: 'Raio' })).apelido, 'Raio');   // pelo apelido atual
+  assert.strictEqual((await T.central_config({})).apelidos.groq, 'Raio');
+  assert.strictEqual((await T.central_apelido({ agente: 'Raio', apelido: '' })).apelido, null);
+  await assert.rejects(T.central_config({ animacoes: 'turbo' }), /normal/); assert.strictEqual((await T.central_config({ animacoes: 'reduzidas' })).animacoes, 'reduzidas');
+
+  // incremental: só os novos; reinício da NOVA é detectado
+  const s0 = (await T.central_eventos({})).seq; A.evento(null, 'task_progress', {}); A.registrar({ tipo: 'task_progress', descricao: 'teste' });
+  assert.strictEqual((await T.central_eventos({ desde: s0 })).eventos.length, 2); assert.ok((await T.central_eventos({ boot: 'outro' })).reiniciou);
+
+  // persistência: as execuções terminadas voltam depois de reiniciar
+  A._t.flush(); A._t.setDir(dirC); assert.ok((await T.central_historico({ periodo: 'hoje' })).total >= 3);
+  cfg.cofre = cofreAntes; delete cfg.central;
+});
+
+test('central de controle: integra especialistas, pesquisas, missões do modo trabalho e tarefa autônoma', async () => {
+  const A = require('../src/ai-activity'), T = A.TOOLS;
+  A._t.setDir(path.join(TMP, 'central2')); const cfg = tools.getConfig(); delete cfg.central;
+  // especialista: perfil que roda na tela; a execução nasce no servidor, com o provedor real só quando a IA é chamada
+  const Hb = require('../src/habilidades'), E = require('../src/especialistas');
+  const pasta = path.join(TMP, 'hab-central'); fs.mkdirSync(pasta, { recursive: true }); Hb.setDir(pasta); E._t.setArquivo(path.join(TMP, 'esp-central.json'));
+  await Hb.TOOLS.especialista_salvar({ nome: 'Vigia RTX', funcao: 'preço da RTX', frases: 'vigia rtx', instrucoes: 'Veja o preço da RTX 5070.', limite_dia: 3 });
+  const ini = await E.TOOLS.especialista_iniciar({ nome: 'Vigia RTX' });
+  const ex = A._t.execs.get(ini.run); assert.strictEqual(ex.origem, 'especialista'); assert.strictEqual(ex.provedor, null); assert.strictEqual(A.execValida(ini.run), ini.run);
+  let est = await T.central_estado({}); let esp = est.especialistas.find(x => x.nome === 'Vigia RTX'); assert.strictEqual(esp.estado, 'executando'); assert.deepStrictEqual(esp.provedores_usados, []);
+  await A.contexto({ exec: ini.run }, async () => { const tk = A.provedorInicio({ provedor: 'groq', modelo: 'm1' }); A.provedorFim(tk, { status: 200 }); });
+  await E.TOOLS.especialista_concluir({ run: ini.run, ok: true, resultado: 'R$ 3.299 na Kabum' });
+  est = await T.central_estado({}); esp = est.especialistas.find(x => x.nome === 'Vigia RTX');
+  assert.deepStrictEqual(esp.provedores_usados, ['groq']); assert.strictEqual(esp.historico[0].estado, 'concluida');
+  assert.strictEqual((await T.central_apelido({ agente: 'vigia rtx', apelido: 'Olheiro' })).agente, 'esp:' + esp.arquivo);
+  assert.strictEqual((await T.central_acao({ acao: 'pausar_especialista', arquivo: esp.arquivo })).pausado, true);
+  assert.strictEqual((await T.central_estado({})).especialistas[0].estado, 'pausado');
+  await T.central_acao({ acao: 'retomar_especialista', arquivo: esp.arquivo });
+
+  // pesquisa dentro de uma conversa vira etapa dela; sozinha vira execução própria
+  const P = require('../src/pesquisa'); P._t && P._t.setArquivo && P._t.setArquivo(path.join(TMP, 'pesq-central.json'));
+  await T.central_evento({ tipo: 'task_started', id: 'Cpesq0001', titulo: 'pesquisa bancos' });
+  const p1 = await A.contexto({ exec: 'Cpesq0001' }, () => P.TOOLS.pesquisa_criar({ pergunta: 'Qual banco usar?' }));
+  assert.ok(!A._t.execs.has('pesq:' + p1.id)); assert.strictEqual(A._t.execs.get('Cpesq0001').etapa, 'pesquisa na internet');
+  await P.TOOLS.pesquisa_resultado({ id: p1.id, texto: 'RESUMO: x', fontes: [{ url: 'https://exemplo.com.br/a' }] });
+  assert.ok(A._t.execs.get('Cpesq0001').eventos.some(v => /Resultados recebidos: 1 fonte/.test(v.descricao)));
+  const p2 = await P.TOOLS.pesquisa_criar({ pergunta: 'Outra pergunta' }); assert.ok(A._t.execs.has('pesq:' + p2.id));
+  await P.TOOLS.pesquisa_resultado({ id: p2.id, erro: 'sem internet' }); assert.strictEqual((await T.central_execucao({ id: 'pesq:' + p2.id })).execucao.estado, 'erro');
+
+  // missão do modo trabalho: etapas com responsável e estado reais; ChatGPT é manual (aguardando você)
+  const F = require('../src/trabalho-fluxo'); const arqF = path.join(TMP, 'fluxo-central2.json'); F._t.setArquivo(arqF); A._t.setFluxo(arqF);
+  const d = path.join(ROOT, 'proj-central'); fs.mkdirSync(d, { recursive: true });
+  const t = await F.TOOLS.tarefa_criar({ pasta: d, objetivo: 'Atualizar o GSM ERP' });
+  await F.TOOLS.tarefa_contexto_planejamento({ id: t.id }).catch(() => {});
+  est = await T.central_estado({}); const m = est.missoes.find(x => x.ref === t.id);
+  assert.ok(m && m.ativa); assert.deepStrictEqual(m.etapas.map(x => x.responsavel), ['chatgpt', 'claude', 'chatgpt', 'claude', 'nova']); assert.ok(m.etapas[0].manual);
+  assert.ok(['aguardando_voce', 'pendente'].includes(m.etapas[0].estado)); assert.strictEqual(m.etapas[1].estado, 'pendente');
+  if (m.etapas[0].estado === 'aguardando_voce') { assert.strictEqual(est.provedores.find(p => p.id === 'chatgpt').estado, 'aguardando'); assert.ok(est.eventos.some(v => v.provedor === 'chatgpt')); }
+  assert.ok(m.controles.includes('cancelar_missao'));
+  await assert.rejects(T.central_acao({ id: m.id, acao: 'pausar' }), /não aceita/);
+  await T.central_acao({ id: m.id, acao: 'cancelar_missao' });
+  const m2 = (await T.central_execucao({ id: m.id })).missao; assert.strictEqual(m2.estado, 'FAILED'); assert.strictEqual(m2.etapas[4].estado, 'erro'); assert.ok(!m2.controles.includes('cancelar_missao'));
+  const et = A._t.etapasMissao({ estado: 'CORRECTING', historico: [{ para: 'PROMPT_READY' }], execucoes: [{ tipo: 'implementacao', ok: true, fim: 'x' }, { tipo: 'correcao' }], auditorias: [{}], rodadas_correcao: 1 });
+  assert.deepStrictEqual(et.map(x => x.estado), ['concluida', 'concluida', 'concluida', 'executando', 'pendente']);
+
+  // tarefa autônoma: cancelar pela Central chama o tarefa_cancelar da autonomia
+  const Au = require('../src/autonomia');
+  cfg.tarefaAuto = { id: 'Tcent1', objetivo: 'organizar a pasta', status: 'pausada', etapas: [{ texto: 'a', estado: 'feita' }, { texto: 'b', estado: 'esperando' }], etapa: 1, passos: [], acoes: 0, respostas: [], inicio: Date.now() };
+  A.iniciar({ id: 'auto:Tcent1', titulo: 'organizar a pasta', origem: 'autopilot', controles: ['cancelar', 'pausar', 'retomar'], ref: { tipo: 'autonomia', id: 'Tcent1' } });
+  A.evento('auto:Tcent1', 'task_paused', { descricao: 'Pausada' });
+  await assert.rejects(T.central_acao({ id: 'auto:Tcent1', acao: 'pausar_tudo' }), /não oferece/);
+  await T.central_acao({ id: 'auto:Tcent1', acao: 'cancelar' });
+  assert.strictEqual(cfg.tarefaAuto.status, 'cancelada'); assert.strictEqual((await T.central_execucao({ id: 'auto:Tcent1' })).execucao.estado, 'cancelada');
+  delete cfg.tarefaAuto; delete cfg.central;
+  // o servidor registra as ferramentas da Central
+  assert.ok(Au.TOOLS.tarefa_cancelar);
+});

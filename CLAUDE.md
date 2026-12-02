@@ -47,6 +47,8 @@ um resumo honesto do que foi validado e do que não foi.
 - `public/nova-groq.js` — escolhe quais ferramentas vão para o Groq em cada pedido (`pickTools`).
 - Cores: `public/tema.css` (canais do tema) + `public/tema-modos.css` (gerado por `node scripts/gerar-tema-modos.js` a partir de
   `public/nova-identidade.js`). Use `var(--id-…)` para destaques do modo e `var(--sem-…)` para erro/aviso; não espalhe cores fixas.
+- Central de Controle: `src/ai-activity.js` (camada única de eventos; só observa; ações conferidas lá) + `public/nova-central.js` (tela, núcleo em canvas, apelidos).
+  Módulos novos que rodam IA ou processos longos devem avisar por `require('./ai-activity')` (iniciar/evento/concluir); chamadas HTTP às IAs já são vistas pelo `ia-uso`.
 - Modos: `public/nova-modos.js` (seletor e voz), `nova-pesquisa.js` + `src/pesquisa.js`, `nova-autopilot.js` + `src/autopilot.js`.
 
 ## Publicar (só com autorização)

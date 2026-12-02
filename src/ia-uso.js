@@ -47,7 +47,21 @@ function anotar({ provedor, modelo = '?', entrada = 0, saida = 0, audio_seg = 0,
 
 /* ---------- observar o fetch do processo principal ---------- */
 function modeloGemini(u) { const m = String(u).match(/models\/([^:/?]+)/); return m ? m[1] : '?'; }
-async function lerResposta(url, corpoPedido, r) {
+// Central de Controle: começo e fim de cada chamada real (só observa; erro aqui nunca atrapalha a chamada)
+const atv = () => { try { return require('./ai-activity'); } catch (_) { return null; } };
+function inicioAtividade(url, corpo) {
+  try {
+    const u = new URL(url), a = atv(); if (!a) return null;
+    let modelo = null; try { modelo = typeof corpo === 'string' ? JSON.parse(corpo).model : (corpo && typeof corpo.get === 'function' ? corpo.get('model') : null); } catch (_) {}
+    if (u.hostname === 'api.groq.com') { if (/\/models$/.test(u.pathname)) return null; return a.provedorInicio({ provedor: 'groq', modelo: modelo || (/\/audio\//.test(url) ? 'whisper' : null) }); }
+    if (u.hostname === 'openrouter.ai') { if (!/\/chat\/completions$/.test(u.pathname)) return null; return a.provedorInicio({ provedor: 'openrouter', modelo }); }
+    if (u.hostname === 'generativelanguage.googleapis.com') { if (!/:(generateContent|streamGenerateContent|embedContent|batchEmbedContents)/.test(url)) return null; return a.provedorInicio({ provedor: 'gemini', modelo: modeloGemini(url), leve: /embed/i.test(url) }); }
+  } catch (_) {}
+  return null;
+}
+function fimAtividade(tk, x) { if (!tk) return; try { atv().provedorFim(tk, x); } catch (_) {} }
+const msgErro = j => { try { const e = j && (j.error || (Array.isArray(j) && j[0] && j[0].error)); return e ? String(e.message || e).slice(0, 160) : undefined; } catch (_) { return undefined; } };
+async function lerResposta(url, corpoPedido, r, tk) {
   try {
     const host = new URL(url).hostname;
     if (host === 'api.groq.com') {
@@ -59,19 +73,23 @@ async function lerResposta(url, corpoPedido, r) {
       let modelo = j.model || pedido.model;
       if (!modelo && corpoPedido && typeof corpoPedido.get === 'function') { try { modelo = corpoPedido.get('model'); } catch (_) {} }
       anotar({ provedor: 'groq', modelo: modelo || (audio ? 'whisper' : '?'), entrada: u.prompt_tokens, saida: u.completion_tokens, audio_seg: audio ? (+j.duration || 0) : 0, status: r.status });
+      fimAtividade(tk, { status: r.status, entrada: u.prompt_tokens, saida: u.completion_tokens, modelo, erro: r.ok ? undefined : msgErro(j) });
     } else if (host === 'openrouter.ai') {
       if (!/\/chat\/completions$/.test(new URL(url).pathname)) return;
       let pedido = {}; try { pedido = typeof corpoPedido === 'string' ? JSON.parse(corpoPedido) : {}; } catch (_) {}
       let j = {}; try { j = await r.clone().json(); } catch (_) {}
       const u = j.usage || {};
       anotar({ provedor: 'openrouter', modelo: j.model || pedido.model || '?', entrada: u.prompt_tokens, saida: u.completion_tokens, status: r.status });
+      fimAtividade(tk, { status: r.status, entrada: u.prompt_tokens, saida: u.completion_tokens, modelo: j.model || pedido.model, erro: r.ok ? undefined : msgErro(j) });
     } else if (host === 'generativelanguage.googleapis.com') {
       if (!/:(generateContent|streamGenerateContent|embedContent|batchEmbedContents)/.test(url)) return;
       let j = {}; try { j = await r.clone().json(); } catch (_) {}
       const u = j.usageMetadata || {};
       anotar({ provedor: 'gemini', modelo: modeloGemini(url), entrada: u.promptTokenCount, saida: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), status: r.status });
+      fimAtividade(tk, { status: r.status, entrada: u.promptTokenCount, saida: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), erro: r.ok ? undefined : msgErro(j) });
     }
   } catch (_) {}
+  fimAtividade(tk, { status: r && r.status || 0 });   // se algo acima falhou: fecha a chamada mesmo assim (no-op se já fechou)
 }
 let instalado = false;
 function instalar() {
@@ -80,8 +98,12 @@ function instalar() {
   const orig = globalThis.fetch;
   globalThis.fetch = async function (input, init = {}) {
     const url = typeof input === 'string' ? input : (input && (input.href || input.url)) || '';
-    const r = await orig.call(this, input, init);
-    if (/^https:\/\/(api\.groq\.com|generativelanguage\.googleapis\.com|openrouter\.ai)\//.test(url)) lerResposta(url, init && init.body, r);
+    const ia = /^https:\/\/(api\.groq\.com|generativelanguage\.googleapis\.com|openrouter\.ai)\//.test(url);
+    const tk = ia ? inicioAtividade(url, init && init.body) : null;
+    let r;
+    try { r = await orig.call(this, input, init); }
+    catch (e) { fimAtividade(tk, { status: 0, erro: e && e.message }); throw e; }
+    if (ia) lerResposta(url, init && init.body, r, tk);
     return r;
   };
 }
@@ -132,4 +154,4 @@ async function ia_uso({ dias = 30 } = {}) {
   };
 }
 
-module.exports = { instalar, anotar, setArquivo, TOOLS: { ia_uso }, _t: { lerResposta, custo, PRECOS } };
+module.exports = { instalar, anotar, setArquivo, TOOLS: { ia_uso }, _t: { lerResposta, custo, PRECOS, inicioAtividade } };

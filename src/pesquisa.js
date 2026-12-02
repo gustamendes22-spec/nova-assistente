@@ -23,6 +23,11 @@ async function pesquisa_criar({ pergunta, assunto = '', projeto = '' } = {}) {
   const d = ler();
   const p = { id: 'Q' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), pergunta: q.slice(0, 600), assunto: String(assunto || '').trim().slice(0, 80), projeto: String(projeto || '').trim().slice(0, 80),
     estado: 'em_andamento', criado: agora(), atualizado: agora(), fontes: [], achados: [], resumo: '', salva: false, conclusoes: [] };
+  // Central de Controle: dentro de uma conversa vira uma etapa dela; sozinha, vira uma execução própria
+  try { const A = require('./ai-activity'), c = A.ctx(), ex = c && c.exec ? A.ativa(c.exec) : null;
+    if (ex) A.evento(ex.id, 'task_progress', { etapa: 'pesquisa na internet', descricao: 'Pesquisa iniciada: ' + q });
+    else A.iniciar({ id: 'pesq:' + p.id, titulo: 'Pesquisa: ' + q, origem: 'pesquisa', projeto: p.projeto || undefined, etapa: 'pesquisa na internet' });
+    p.exec_central = ex ? ex.id : 'pesq:' + p.id; } catch (_) {}
   d.pesquisas.unshift(p); d.pesquisas = d.pesquisas.slice(0, 300); gravar(d);
   return p;
 }
@@ -45,7 +50,8 @@ function lerResposta(texto, fontes) {
 }
 async function pesquisa_resultado({ id, texto, fontes = [], erro, via } = {}) {
   const d = ler(), p = achar(d, id);
-  if (erro) { p.estado = 'falhou'; p.erro = String(erro).slice(0, 300); p.atualizado = agora(); gravar(d); return p; }
+  const central = (ok, desc) => { try { const A = require('./ai-activity'); if (!p.exec_central) return; if (p.exec_central.startsWith('pesq:')) A.concluir(p.exec_central, { ok, resultado: ok ? desc : undefined, erro: ok ? undefined : desc }); else A.evento(p.exec_central, 'task_progress', { etapa: 'organizando a resposta', descricao: desc }); } catch (_) {} };
+  if (erro) { p.estado = 'falhou'; p.erro = String(erro).slice(0, 300); p.atualizado = agora(); gravar(d); central(false, 'Pesquisa falhou: ' + p.erro); return p; }
   const fs_ = []; const vistas = new Set();
   for (const f of (Array.isArray(fontes) ? fontes : []).slice(0, 20)) { const u = urlOk(f && f.url); if (!u || vistas.has(u)) continue; vistas.add(u); fs_.push({ n: fs_.length + 1, titulo: String(f.titulo || dominio(u)).slice(0, 160), url: u, dominio: dominio(u) }); }
   const r = lerResposta(texto, fs_);
@@ -53,7 +59,7 @@ async function pesquisa_resultado({ id, texto, fontes = [], erro, via } = {}) {
   p.via = via === 'google' ? 'Google (pelo Gemini)' : via === 'busca' ? 'busca da NOVA + IA' : (via || '');
   p.estado = 'concluida'; p.atualizado = agora(); p.sem_formato = !r.formatado || undefined;
   if (!fs_.length) p.aviso = 'A busca não devolveu fontes com endereço: trate o resultado como não verificado.';
-  gravar(d); return p;
+  gravar(d); central(true, `Resultados recebidos: ${fs_.length} fonte(s), ${p.achados.length} achado(s)`); return p;
 }
 async function pesquisa_listar({ assunto, projeto, salvas, texto, limite = 60 } = {}) {
   const d = ler(); const q = N(texto);

@@ -241,6 +241,7 @@
       <button id="btnStop">⏹ Parar voz</button>
       <button id="btnScreen" title="No modo Live, a NOVA acompanha sua tela ao vivo">👁 Tela: off</button>
       <button id="btnMem" title="Memória de longo prazo">🧠 Memória</button>
+      <button id="btnCentral" title="Central de Controle: IAs, especialistas e tarefas ao vivo">◈ Central</button>
       <button id="btnLog">☰ Registro</button>
       <button id="btnSettings">⚙ Configurar</button>
     </div>
@@ -532,7 +533,7 @@ function drawOuro(C, R, hue, ry, rx, lvl){
 }
 let ORB_BK = null, orbLast = 0;
 // anima só com a janela na tela (aberta em segundo plano o navegador não pausa sozinho) e no máximo ~30 quadros/s
-window.novaAnimar = () => !document.hidden && window.__novaVisivel !== false && !window.__cerebroAberto;   // com o cérebro da memória aberto (tela cheia), o núcleo para: não pesa
+window.novaAnimar = () => !document.hidden && window.__novaVisivel !== false && !window.__cerebroAberto && !window.__centralAberta;   // com o cérebro (ou a Central de Controle) da memória aberto (tela cheia), o núcleo para: não pesa
 // quadros por segundo conforme o momento: ela falando/ouvindo = fluido; parada = calmo; na bateria ou com
 // outro programa na frente = mais econômico (a ventoinha não dispara à toa). cfg.desempenho: auto | leve | maximo
 let orbBateria = false, orbMexeu = performance.now();
@@ -1656,6 +1657,7 @@ if (!DESK){
 <script src="nova-autopilot.js"></script>
 <script src="nova-modos.js"></script>
 <script src="nova-especialistas.js"></script>
+<script src="nova-central.js"></script>
 <script type="module">
 import { FilesetResolver, FaceLandmarker, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
 

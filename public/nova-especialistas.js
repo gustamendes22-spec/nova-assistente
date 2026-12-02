@@ -19,7 +19,7 @@
     const ini = await sys('especialista_iniciar', { ...alvo, origem });
     if (!ini.pode) { if (origem === 'manual') fala(ini.motivo); return { pode: false, motivo: ini.motivo }; }
     rodando = ini.nome;
-    window.__agenteAtivo = { nome: ini.nome, ferramentas: ini.ferramentas || [] };
+    window.__agenteAtivo = { nome: ini.nome, ferramentas: ini.ferramentas || [], run: ini.run };
     const prompt = `Você está agindo como o ESPECIALISTA "${ini.nome}" da NOVA${ini.funcao ? ` (função: ${ini.funcao})` : ''}. Instruções escritas pelo usuário:\n"""\n${ini.instrucoes}\n"""\n` +
       (ini.ferramentas && ini.ferramentas.length ? `Ferramentas permitidas: ${ini.ferramentas.join(', ')} (as outras estão bloqueadas).\n` : '') +
       (origem === 'agendado' ? 'Esta é uma execução AGENDADA: o usuário pode não estar olhando. Faça a verificação; se não houver nada que mereça aviso, comece a resposta com "NADA A AVISAR:" e diga em uma frase o que conferiu.\n' : '') +

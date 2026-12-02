@@ -148,6 +148,10 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
   const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, ponto, gitRaiz, soltosAntes, chaveSessao, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev };
   jobs.unshift(job); if (jobs.length > 20) jobs.pop();
   job.child = child;
+  // Central de Controle: o processo do Claude Code vira uma execução (cancelar usa o mecanismo de sempre)
+  try { const A = require('./ai-activity'), c = A.ctx(), pai = c && c.exec ? A.ativa(c.exec) : null;
+    A.iniciar({ id: 'claude:' + job.id, titulo: tarefa.split('\n')[0], objetivo: tarefa, origem: pai ? pai.origem : 'trabalho', provedor: 'claude', modelo: modelo() || 'padrão da assinatura', projeto, pasta: dir, etapa: 'implementação',
+      controles: ['cancelar', 'abrir_projeto', 'arquivos'], ref: { tipo: 'claude', id: job.id }, descricao: `Claude Code iniciado no projeto ${projeto}${ponto ? ' (ponto de recuperação criado)' : ''}` }); } catch (_) {}
   let out = '', err = '', resto = '';
   job.passos = []; job.arquivos = []; job.ultimaAcao = 'começando'; job.textoParcial = '';
   job.conversa = [{ de: 'nova', texto: prompt.slice(0, 20000), t: Date.now() }];   // a conversa NOVA ↔ Claude, para o usuário ver
@@ -182,6 +186,7 @@ function andamento(job, ev) {
       const passo = { acao: ROTULO[c.name] || c.name, alvo: curto, t: Date.now() };
       job.passos.push(passo); if (job.passos.length > 40) job.passos.shift();
       job.ultimaAcao = `${passo.acao} ${curto}`.trim();
+      try { require('./ai-activity').evento('claude:' + job.id, 'tool_started', { ferramenta: /^[A-Za-z]+$/.test(c.name) ? c.name.toLowerCase() : 'ferramenta', descricao: job.ultimaAcao, arquivos: /^(Edit|MultiEdit|Write)$/.test(c.name) && curto ? [curto] : undefined }); } catch (_) {}
       if (/^(Edit|MultiEdit|Write)$/.test(c.name) && curto && !job.arquivos.includes(curto)) job.arquivos.push(curto);
       conversa(job, 'acao', c.name === 'TodoWrite' && Array.isArray(inp.todos) ? 'plano: ' + inp.todos.map(t => (t.status === 'completed' ? '✓ ' : '· ') + (t.content || '')).join(' | ') : `${passo.acao} ${c.name === 'Bash' ? String(alvo).slice(0, 300) : curto}`.trim());
     }
@@ -221,7 +226,10 @@ async function finish(job, j, errMsg, code) {
   if (job.status !== 'rodando') return;
   delete job.child;
   job.fim = new Date().toISOString();
-  try { return await finish2(job, j, errMsg, code); } finally { salvarConversa(job); }
+  try { return await finish2(job, j, errMsg, code); } finally {
+    salvarConversa(job);
+    try { require('./ai-activity').concluir('claude:' + job.id, { ok: job.status === 'concluido', cancelado: job.status === 'cancelado', resultado: job.resumo, erro: job.erro }); } catch (_) {}
+  }
 }
 async function finish2(job, j, errMsg, code) {
   if (job.cancelado) { job.status = 'cancelado'; return; }
@@ -262,6 +270,7 @@ async function claude_cancelar({ id }) {
   j.cancelado = true; if (j.child) kill(j.child);
   j.status = 'cancelado'; j.fim = new Date().toISOString();
   salvarConversa(j);
+  try { require('./ai-activity').concluir('claude:' + j.id, { cancelado: true }); } catch (_) {}
   return { cancelado: j.projeto };
 }
 async function claude_config({ modo, modelo: m, uso, usar_api } = {}) {

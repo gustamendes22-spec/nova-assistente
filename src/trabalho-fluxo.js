@@ -42,7 +42,13 @@ function mudar(t, para, nota) {
   if (!(PODE[t.estado] || []).includes(para)) throw new Error(`Essa tarefa está em ${t.estado}; não dá para ir para ${para} agora.`);
   t.historico.push({ de: t.estado, para, quando: agora(), nota: nota ? String(nota).slice(0, 300) : undefined });
   t.estado = para; t.atualizado = agora();
+  // Central de Controle: cada mudança de etapa da missão aparece no feed (só registra)
+  try { require('./ai-activity').registrar({ tipo: para === 'COMPLETED' ? 'task_completed' : para === 'FAILED' ? 'task_failed' : ['WAITING_CHATGPT', 'WAITING_AUDIT'].includes(para) ? 'waiting_approval' : 'task_progress',
+    origem: 'trabalho', projeto: t.projeto, etapa: ETAPA[para], provedor: ['EXECUTING', 'CORRECTING'].includes(para) ? 'claude' : ['WAITING_CHATGPT', 'WAITING_AUDIT'].includes(para) ? 'chatgpt' : undefined,
+    descricao: `Missão "${t.titulo}": ${ROTULO_FLUXO[para] || para}`, meta: { missao: 'missao:' + t.id } }); } catch (_) {}
 }
+const ROTULO_FLUXO = { PLANNING: 'planejando', WAITING_CHATGPT: 'esperando você colar o plano do ChatGPT', PROMPT_READY: 'prompt pronto para o Claude Code', EXECUTING: 'Claude Code implementando', WAITING_AUDIT: 'esperando você colar a auditoria do ChatGPT',
+  AUDITING: 'NOVA lendo a auditoria', RE_AUDITING: 'nova auditoria', CORRECTION_REQUIRED: 'precisa de correção', CORRECTING: 'Claude Code corrigindo', SECURITY_BLOCKED: 'bloqueada por problema crítico', COMPLETED: 'concluída', FAILED: 'encerrada sem concluir' };
 function achar(d, id) { const t = d.tarefas.find(x => x.id === id); if (!t) throw new Error('Tarefa não encontrada.'); return t; }
 const pub = t => ({ ...t, etapa: ETAPA[t.estado], max_rodadas: MAX_RODADAS });
 
