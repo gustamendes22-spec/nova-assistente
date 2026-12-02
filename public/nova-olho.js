@@ -1,7 +1,7 @@
 /* NOVA — OLHO DE DEUS.
    Globo com as câmeras PÚBLICAS de órgãos de trânsito (base Live Environment Streams, CC BY 4.0, cada câmera com o
    crédito do órgão) + quadro das rodovias de SP pela ARTESP. Abre com "olho de deus"; "câmeras de seattle";
-   "como está o trânsito na Castello?" responde pela ARTESP (interdições e operações; não mede lentidão).
+   "como está o trânsito na Castello?" responde pela API oficial da ARTESP (ocorrências ativas, interdições e congestionamentos).
    Só transmissões publicadas por órgãos públicos: nada de câmera privada, reconhecimento de rosto ou seguir pessoas. */
 (function () {
   if (typeof sysCall !== 'function' || typeof LOCAL_TOOLS === 'undefined' || typeof DESK === 'undefined' || !DESK) return;
@@ -12,7 +12,7 @@
   const N = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
   const push = p => sysCall('hud_popup', p).catch(() => null);
   const CASA = { nome: 'São Roque', lat: -23.529, lon: -47.135 };
-  const ARTESP = 'https://cci.artesp.sp.gov.br/';
+  const ARTESP = 'https://ccm.artesp.sp.gov.br/rodovias/trafego', CADASTRO = 'https://ccm.artesp.sp.gov.br/contas/cadastro-solicitacao/';
 
   const css = el('style');
   css.textContent = `
@@ -49,7 +49,7 @@
       <div class="nota">Só transmissões que órgãos públicos de trânsito publicam. Base: Live Environment Streams (CC BY 4.0); cada câmera mostra o órgão de origem.</div></div>
     <div class="painel dir"><h5>RODOVIAS DE SP · ARTESP</h5><div class="rod" id="olhoRod"><div>carregando…</div></div>
       <div style="display:flex;gap:6px"><button id="olhoRodAtualizar">↻ Atualizar</button><button id="olhoRodSite">Site da ARTESP</button></div>
-      <div class="nota">A ARTESP informa interdições e operações, não lentidão. As concessionárias da região não publicam câmeras ao vivo.</div></div>
+      <div class="nota">Ocorrências ativas (acidentes, obras, interdições, congestionamentos). Fonte: ARTESP — Centro de Controle Multimodal, CC BY-NC 4.0. As concessionárias da região não publicam câmeras ao vivo.</div></div>
     <div class="player" id="olhoPlayer"><div class="cab"><span class="vivo">● AO VIVO</span><b id="olhoPNome"></b><button class="iconbtn" id="olhoPFechar">✕</button></div>
       <div id="olhoPMidia"></div><div class="estado" id="olhoPEstado"></div></div>
     <div class="dica" id="olhoDica"></div>
@@ -201,15 +201,23 @@
     try {
       const r = await sys('transito_rodovias', { forcar: !!forcar });
       box.innerHTML = '';
-      for (const t of r.trechos || []) {
-        const ruim = !/normal/.test(t.trafego), i = t.interdicao || {};
-        const d = el('div', ruim ? 'ruim' : '', `${ruim ? '⚠' : '✓'} ${t.trecho} → ${t.destino || t.sentido}: ${t.trafego}`);
-        if (ruim && (i.local || i.causa || i.km_inicial != null)) d.append(el('div', 'nota', [i.km_inicial != null ? 'km ' + String(i.km_inicial).replace('.', ',') : '', i.local, i.causa, i.quando].filter(Boolean).join(' · ')));
-        else d.append(el('div', 'nota', `km ${String(t.km_inicial).replace('.', ',')} → ${String(t.km_final).replace('.', ',')} · ${t.concessionaria}`));
-        box.append(d);
+      if (r.sem_chave) {
+        const d = el('div', 'ruim', '🔑 Falta a chave gratuita da API da ARTESP');
+        d.append(el('div', 'nota', '1) Crie sua conta no portal do CCM. 2) Em Minha conta › Minhas APIs, peça "Ocorrências Rodoviárias" (uso pessoal). 3) Cole a chave aqui (fica criptografada no cofre).'));
+        const lin = el('div'); lin.style.cssText = 'display:flex;gap:6px;margin-top:6px;border:0;padding:0';
+        const inp = el('input'); inp.type = 'password'; inp.placeholder = 'cci_rodovias_ocorrencias_live_…'; inp.id = 'olhoChave';
+        const ok = el('button', '', 'Guardar'); ok.onclick = async () => { try { await sys('cofre_guardar', { artesp: inp.value.trim() }); inp.value = ''; fala('Chave da ARTESP guardada.'); rodovias(true); } catch (e) { fala(e.message); } };
+        lin.append(inp, ok); d.append(lin);
+        const cad = el('button', '', 'Criar conta no portal'); cad.style.marginTop = '6px'; cad.onclick = () => sysCall('abrir_site', { url: CADASTRO }).catch(() => {}); d.append(cad);
+        box.append(d); return r;
+      }
+      for (const rod of r.rodovias || []) {
+        if (!rod.ocorrencias.length) { const d = el('div', '', `✓ ${rod.nome}: nenhuma ocorrência ativa`); box.append(d); continue; }
+        for (const o of rod.ocorrencias) { const d = el('div', 'ruim', `⚠ ${rod.nome}`); d.append(el('div', 'nota', o.texto)); box.append(d); }
       }
       if (r.aviso) box.append(el('div', 'nota', r.aviso));
-      if (r.lido_em) box.append(el('div', 'nota', 'lido às ' + new Date(r.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })));
+      if (r.lido_em) box.append(el('div', 'nota', 'lido às ' + new Date(r.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ' · atualiza a cada 5 min'));
+      return r;
     } catch (e) { box.innerHTML = ''; box.append(el('div', 'ruim', '⚠ ' + e.message)); }
   }
   $('olhoRodAtualizar').onclick = () => rodovias(true);
@@ -230,9 +238,10 @@
   /* ---------- trânsito por voz ---------- */
   async function transito(rodovia, mostrar = true) {
     const r = await sys('transito_rodovias', { rodovia: rodovia || '' });
-    if (mostrar && r.trechos && r.trechos.length) push({ tipo: 'lista', id: 'transito', icone: '🛣️', rotulo: '◈ TRÂNSITO · ARTESP', titulo: rodovia ? 'Rodovia ' + rodovia : 'Suas rodovias', sub: 'situação oficial dos trechos' + (r.lido_em ? ' · ' + new Date(r.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''),
-      itens: r.trechos.map(t => ({ n: /normal/.test(t.trafego) ? '✓' : '⚠', titulo: `${t.trecho} → ${t.destino || t.sentido}`, sub: /normal/.test(t.trafego) ? `${t.trafego} · km ${String(t.km_inicial).replace(".", ",")} → ${String(t.km_final).replace(".", ",")}` : [t.trafego, t.interdicao && t.interdicao.km_inicial != null ? 'km ' + t.interdicao.km_inicial : '', t.interdicao && t.interdicao.local, t.interdicao && t.interdicao.causa].filter(Boolean).join(' · ') })),
-      rodape: 'a ARTESP informa interdições, não lentidão', botoes: [{ rotulo: '👁 Olho de Deus', cmd: 'olho_abrir' }, { rotulo: 'Site da ARTESP', cmd: 'olho_artesp' }], duracao: 3 * 60000 });
+    if (r.sem_chave) { abrir(); return r; }
+    if (mostrar && r.rodovias && r.rodovias.length) push({ tipo: 'lista', id: 'transito', icone: '🛣️', rotulo: '◈ TRÂNSITO · ARTESP', titulo: rodovia ? 'Rodovia ' + rodovia : 'Suas rodovias', sub: 'ocorrências ativas' + (r.lido_em ? ' · ' + new Date(r.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''),
+      itens: r.rodovias.flatMap(rd => rd.ocorrencias.length ? rd.ocorrencias.map(o => ({ n: '⚠', titulo: rd.nome, sub: o.texto })) : [{ n: '✓', titulo: rd.nome, sub: 'nenhuma ocorrência ativa' }]),
+      rodape: 'Fonte: ARTESP — Centro de Controle Multimodal', botoes: [{ rotulo: '👁 Olho de Deus', cmd: 'olho_abrir' }, { rotulo: 'Tráfego no site', cmd: 'olho_artesp' }], duracao: 3 * 60000 });
     return r;
   }
   H.olho_abrir = () => abrir();
@@ -262,7 +271,7 @@
   TOOL_DECLS.push({ name: 'abrir_olho_de_deus', description: 'Abre o "Olho de Deus": globo com câmeras PÚBLICAS de órgãos de trânsito (EUA, Noruega, Taiwan, Tailândia, Indonésia, Alemanha) e a situação das rodovias de SP. Opcional: busca (cidade/rodovia) para já mostrar as câmeras. Nunca câmeras privadas nem seguir pessoas.', parameters: { type: 'OBJECT', properties: { busca: { type: 'STRING' } } } });
   ACTION_LABEL.abrir_olho_de_deus = 'Abrindo o Olho de Deus';
   LOCAL_TOOLS.transito_rodovias = a => transito(a && a.rodovia);
-  TOOL_DECLS.push({ name: 'transito_rodovias', description: 'Situação oficial do trânsito nas rodovias estaduais concedidas de SP (ARTESP): trechos normais/interditados, local, causa e operações. Sem rodovia = as dele (Castello Branco e Raposo Tavares). Não mede lentidão.', parameters: { type: 'OBJECT', properties: { rodovia: { type: 'STRING', description: 'ex.: Castello, Raposo, Bandeirantes, SP-280' } } } });
+  TOOL_DECLS.push({ name: 'transito_rodovias', description: 'Trânsito nas rodovias estaduais concedidas de SP pela API oficial da ARTESP: ocorrências ativas (acidentes, obras, interdições, congestionamentos). Sem rodovia = as dele (Castello Branco e Raposo Tavares).', parameters: { type: 'OBJECT', properties: { rodovia: { type: 'STRING', description: 'ex.: Castello, Raposo, Bandeirantes, SP-280' } } } });
   ACTION_LABEL.transito_rodovias = 'Vendo o trânsito';
   LOCAL_TOOLS.cameras_buscar = a => sys('cameras_buscar', a || {});
   TOOL_DECLS.push({ name: 'cameras_buscar', description: 'Procura câmeras públicas de trânsito (só órgãos públicos) por cidade/rodovia/país. Para mostrar na tela use abrir_olho_de_deus com busca.', parameters: { type: 'OBJECT', properties: { texto: { type: 'STRING' }, pais: { type: 'STRING' } } } });

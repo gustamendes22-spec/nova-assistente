@@ -1250,7 +1250,7 @@ test('novo sistema: estado no GitHub (não ligado, ligado sem envio, tudo enviad
   assert.strictEqual((await sn.TOOLS.sistema_github({ id })).link, 'https://github.com/gustavo/agenda');
 });
 
-test('olho de deus: câmeras públicas (busca, crédito), trânsito da ARTESP lido do site e repasse só para as fontes da base', async () => {
+test('olho de deus: câmeras públicas (busca, crédito), trânsito pela API oficial da ARTESP e repasse só para as fontes da base', async () => {
   const ol = require('../src/olho');
   // base: só fontes públicas, cada câmera com crédito
   const b = await ol.TOOLS.olho_base();
@@ -1264,36 +1264,41 @@ test('olho de deus: câmeras públicas (busca, crédito), trânsito da ARTESP li
   assert.ok(perto.cameras[0].distancia_km < 30);
   const nada = await ol.TOOLS.cameras_buscar({ texto: 'sao roque' });
   assert.strictEqual(nada.total, 0); assert.match(nada.aviso, /concessionárias não publicam/);
-  // trânsito: lê o texto do site (dois jeitos de montar o HTML) e resume
-  const html = `<html><head><meta charset="utf-8"></head><body><h1>MONITORAMENTO DO TRÁFEGO POR: CCI</h1>
-  <div class="b"><div>L34-RAPOSO CASTELLO  | Castello Branco (leste)</div><div>km inicial:  54,140 km final:  13,290</div><div>Destino(s):  Capital</div><div>RAPOSO CASTELLO</div><div>SP 280</div><div>LESTE</div>
-   <div>tr&aacute;fego: interditado</div><div>local:  pista expressa</div><div>km inicial:  21,000</div><div>km final:  21,000</div><div>causa:  acidente em atendimento</div><div>tempo:  tempo bom</div><div>   OC14781      26/04/2025 00:34  por  CCI (RG)</div></div>
-  <div class="b"><span>L34-RAPOSO CASTELLO  | Castello Branco (oeste)</span><br><span>km inicial:</span><span>13,290</span> <span>km final:</span><span>54,140</span><br>Destino(s):  Interior<br>RAPOSO CASTELLO<br>SP 280<br>OESTE<br><b>tráfego:</b> normal</div>
-  <div>L33-SOROCABANA  | Castello Branco (leste)</div><div>km inicial:  79,740 km final:  54,140</div><div>Destino(s): Capital</div><div>SOROCABANA</div><div>SP 280</div><div>LESTE</div><div>tráfego: normal</div>
-  <div>L33-SOROCABANA  | Raposo Tavares (leste)</div><div>km inicial:  115,760 km final:  34,065</div><div>Destino(s): Capital</div><div>SOROCABANA</div><div>SP 270</div><div>LESTE</div><div>tráfego: normal</div>
-  <div>L33-SOROCABANA  | José Ermirio De Moraes / Dep. Archimedes Lammoglia (norte)</div><div>km inicial:  0,000 km final:  15,695</div><div>Destino(s): Itu</div><div>SOROCABANA</div><div>SP 075</div><div>NORTE</div><div>Operação 5x5  do km 40,000 ao km 56,000</div><div>tráfego: normal</div>
-  </body></html>`;
-  const tr = ol._t.lerCci(html);
-  assert.strictEqual(tr.length, 5);
-  assert.deepStrictEqual([tr[0].km_inicial, tr[0].km_final, tr[0].destino, tr[0].rodovia, tr[0].sentido], [54.14, 13.29, 'Capital', 'SP 280', 'leste']);
-  assert.deepStrictEqual(tr[0].interdicao, { local: 'pista expressa', km_inicial: 21, km_final: 21, causa: 'acidente em atendimento', tempo: 'tempo bom', registro: 'OC14781', quando: '26/04/2025 00:34' });
-  assert.deepStrictEqual([tr[1].km_inicial, tr[1].km_final, tr[1].trafego, tr[1].interdicao], [13.29, 54.14, 'normal', null]);
-  assert.strictEqual(tr[4].trecho, 'José Ermirio De Moraes / Dep. Archimedes Lammoglia'); assert.strictEqual(tr[4].operacoes.length, 1);
-  let chamadas = 0; ol._t.setHtml(async () => { chamadas++; return html; });
+  // trânsito: API oficial do CCM (chave pessoal no cofre), uma consulta para todas as rodovias, guardada 5 min
+  ol._t.limpar(); ol._t.setChave(() => '');
+  ol._t.setApi(async () => { throw new Error('não devia chamar sem chave'); });
+  const sem = await ol.TOOLS.transito_rodovias({ rodovia: 'castelo' });
+  assert.ok(sem.sem_chave); assert.match(sem.cadastro, /ccm\.artesp\.sp\.gov\.br/);
+  const cofre = require('../src/cofre');
+  await assert.rejects(() => cofre.TOOLS.cofre_guardar({ artesp: 'abc' }), /ARTESP não parece válida/);
+  ol._t.setChave(() => 'cci_rodovias_ocorrencias_live_abc123_XYZXYZXYZXYZXYZ');
+  const ocs = [
+    { slug: 'oc1', classe: 'Acidente', subclasse_oc: 'Não se aplica', subclasse_ac: 'Colisão', rodovia: { slug: 'sp-280', nome: 'SP-280' }, municipios: [{ nome: 'São Roque' }], km_inicial: 57.2, km_final: 57.2, sentido: 'LESTE',
+      interdicoes: [{ km_inicial: 57, km_final: 57.5, faixas: '2 faixas' }], congestionamentos: [{ km_inicial: 62, km_final: 57, extensao: 5 }] },
+    { slug: 'ob9', classe: 'Obra', subclasse_oc: 'Recuperação de pavimento', rodovia: { slug: 'sp-75', nome: 'SP-075' }, km_inicial: 12, km_final: 13, sentido: 'NORTE', interdicoes: [], congestionamentos: [] },
+  ];
+  const pedidos = [];
+  ol._t.limpar(); ol._t.setApi(async (k, off) => { pedidos.push({ k, off }); return { status: 200, j: { meta: { next_offset: null }, results: ocs } }; });
   const c = await ol.TOOLS.transito_rodovias({ rodovia: 'castelo' });
-  assert.strictEqual(c.trechos.length, 3); assert.strictEqual(c.interdicoes, 1);
-  assert.match(c.resposta, /Castello Branco sentido Capital: interditado no km 21 \(pista expressa\), acidente em atendimento, registrado 00:34/);
-  const pad = await ol.TOOLS.transito_rodovias({});                          // sem rodovia: as dele (Castello e Raposo)
-  assert.ok(pad.trechos.some(t => /Raposo/.test(t.trecho)) && pad.trechos.some(t => /Castello/.test(t.trecho)));
-  assert.match((await ol.TOOLS.transito_rodovias({ rodovia: 'castelinho' })).resposta, /José Ermirio.*normal nos dois sentidos.*Operação 5x5/);
-  assert.match((await ol.TOOLS.transito_rodovias({ rodovia: 'SP-270' })).resposta, /Raposo Tavares: normal/);
-  assert.strictEqual(chamadas, 1);                                            // guarda por 2 minutos
+  assert.match(pedidos[0].k, /^cci_rodovias/);
+  assert.match(c.resposta, /^Castello Branco: Acidente · Colisão no km 57,2, sentido leste, São Roque — interdição do km 57 ao 57,5 2 faixas; congestionamento do km 62 ao 57 \(5 km\)\.$/);
+  const pad = await ol.TOOLS.transito_rodovias({});
+  assert.match(pad.resposta, /Raposo Tavares: nenhuma ocorrência ativa/);
+  assert.match((await ol.TOOLS.transito_rodovias({ rodovia: 'castelinho' })).resposta, /Obra · Recuperação de pavimento do km 12 ao 13, sentido norte/);   // sp-75 = sp-075
+  assert.strictEqual(pedidos.length, 1);                                       // tudo da mesma consulta (guardada 5 min)
   assert.ok((await ol.TOOLS.transito_rodovias({ rodovia: 'dutra' })).federal);
-  assert.match((await ol.TOOLS.transito_rodovias({ rodovia: 'estrada da lua' })).resposta, /não lista/);
-  ol._t.setHtml(async () => { throw new Error('ECONNRESET'); });
-  await assert.rejects(() => ol.TOOLS.transito_rodovias({ rodovia: 'raposo' }), /Não consegui ler o site da ARTESP/);
-  ol._t.setHtml(async () => '<html>manutenção</html>');
-  await assert.rejects(() => ol.TOOLS.transito_rodovias({ rodovia: 'raposo', forcar: true }), /mudou/);
+  assert.match((await ol.TOOLS.transito_rodovias({ rodovia: 'estrada da lua' })).resposta, /Não reconheci/);
+  // erros: chave recusada, IP, página anti-robô, limite (com leitura anterior)
+  for (const [status, re] of [[401, /recusou a chave/], [403, /IP deste PC/]]) { ol._t.setApi(async () => ({ status, j: { detail: 'x' } })); await assert.rejects(() => ol.TOOLS.transito_rodovias({ forcar: true }), re); }
+  ol._t.setApi(async () => ({ status: 200, j: { meta: {}, results: ocs } })); await ol.TOOLS.transito_rodovias({ forcar: true });
+  ol._t.setApi(async () => ({ status: 429, j: {} }));
+  const lim = await ol.TOOLS.transito_rodovias({ rodovia: 'castello', forcar: true });
+  assert.match(lim.resposta, /Colisão/); assert.match(lim.aviso, /esperar/);
+  ol._t.limpar(); ol._t.setApi(async () => ({ status: 200, j: null, html: true }));
+  await assert.rejects(() => ol.TOOLS.transito_rodovias({}), /página em vez dos dados/);
+  ol._t.limpar(); let n = 0; ol._t.setApi(async () => { n++; return { status: 200, j: { meta: {}, results: [] } }; });
+  for (let i = 0; i < 12; i++) { try { await ol.TOOLS.transito_rodovias({ forcar: true }); } catch (_) {} }
+  assert.strictEqual(n, 10);                                                   // nunca passa de 10 consultas por hora
   // repasse: token, só servidores da base
   const http = require('http');
   const cam = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' }); r.end('#EXTM3U\n'); });
