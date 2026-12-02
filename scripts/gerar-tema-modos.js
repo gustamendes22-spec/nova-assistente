@@ -14,6 +14,8 @@ for (const { id } of I.lista()) {
   const cor = I.MODOS[id].cor;
   linhas.push(`html.modo-${id}{${idv}${canais.map(([k, rgb]) => `${k}:${I.rematizar(rgb, cor).join(',')};`).join('')}}`);
   linhas.push(`html.modo-${id} .brand,html.modo-${id} .clock b,html.modo-${id} .wbig b{text-shadow:0 0 12px var(--id-halo) !important}`);
+  // o fundo do tema dourado (index.html: html.ouro body usa --fundo-1..3) também ganha o tom do modo — continua escuro
+  linhas.push(`html.modo-${id}{${['#2a1704', '#120a02', '#050301'].map((h, k) => `--fundo-${k + 1}:rgb(${I.rematizar(I.hex(h), cor).join(',')});`).join('')}}`);
 }
 // núcleo: continua dourado; o modo só acende um halo suave em volta (com transição)
 linhas.push('.orbbox{position:relative}',

@@ -17,7 +17,7 @@
 <script>try{if((localStorage.getItem("nova.tema")||"ouro")==="ouro")document.documentElement.classList.add("ouro")}catch(_){document.documentElement.classList.add("ouro")}</script>
 <style>
   /* tema dourado: fundo preto só nesta janela (a camada dos painéis e a barrinha do topo são transparentes) */
-  html.ouro body{background:radial-gradient(ellipse 70% 65% at 50% 46%, #2a1704 0%, #120a02 38%, #050301 70%, #000 100%) !important}
+  html.ouro body{background:radial-gradient(ellipse 70% 65% at 50% 46%, var(--fundo-1,#2a1704) 0%, var(--fundo-2,#120a02) 38%, var(--fundo-3,#050301) 70%, #000 100%) !important}
   :root{
     --bg:rgb(var(--c2-8-20)); --panel:rgba(var(--c10-24-48),.72); --line:rgba(var(--c80-180-255),.18);
     --cyan:rgb(var(--c56-214-255)); --cyan2:rgb(var(--c123-231-255)); --violet:rgb(var(--c139-123-255)); --warn:#ffb547; --ok:#4dffb0;
@@ -532,7 +532,7 @@ function drawOuro(C, R, hue, ry, rx, lvl){
 }
 let ORB_BK = null, orbLast = 0;
 // anima só com a janela na tela (aberta em segundo plano o navegador não pausa sozinho) e no máximo ~30 quadros/s
-window.novaAnimar = () => !document.hidden && window.__novaVisivel !== false;
+window.novaAnimar = () => !document.hidden && window.__novaVisivel !== false && !window.__cerebroAberto;   // com o cérebro da memória aberto (tela cheia), o núcleo para: não pesa
 // quadros por segundo conforme o momento: ela falando/ouvindo = fluido; parada = calmo; na bateria ou com
 // outro programa na frente = mais econômico (a ventoinha não dispara à toa). cfg.desempenho: auto | leve | maximo
 let orbBateria = false, orbMexeu = performance.now();
@@ -571,7 +571,10 @@ function drawOrb(now = 0){
   targetLevel = want; level += (targetLevel - level)*(1 - Math.pow(.92, dtk));
   cx.clearRect(0,0,W,H);
 
-  const hue0 = OURO() ? (state==='thinking' ? 22 : state==='listening' ? 36 : 30) : (state==='thinking' ? 215 : state==='listening' ? 175 : 192);
+  // cor do núcleo segue o modo (nova-modos.js põe o alvo em __orbHueAlvo); a troca é suave, pelo caminho mais curto no círculo das cores
+  if (window.__orbHueAlvo != null) { const a0 = window.__orbHueAtual ?? 30, d = ((window.__orbHueAlvo - a0 + 540) % 360) - 180; window.__orbHueAtual = Math.abs(d) < .3 ? window.__orbHueAlvo : a0 + d * (1 - Math.pow(.93, dtk)); }
+  const baseH = window.__orbHueAtual ?? 30;
+  const hue0 = OURO() ? (baseH + (state==='thinking' ? -8 : state==='listening' ? 6 : 0)) : (state==='thinking' ? 215 : state==='listening' ? 175 : 192);
   const hue = hue0 - (hue0 + 10) * fx.charge;
   const R = (150 + level*22) * (OURO() ? 1.22 : 1);
 

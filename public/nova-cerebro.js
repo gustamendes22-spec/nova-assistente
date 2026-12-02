@@ -22,7 +22,7 @@
   /* ---------- a tela ---------- */
   const css = document.createElement('style');
   css.textContent = `
-  #cerebro { position:fixed; inset:0; z-index:90; background:radial-gradient(ellipse at 50% 45%, rgba(var(--id-rgb),.14), #050a12 45%, #02050c 75%); transition:background .6s; display:none; color:#dff6ff; font-family:inherit; }
+  #cerebro { position:fixed; inset:0; z-index:90; background:radial-gradient(ellipse at 50% 45%, rgba(var(--id-rgb),.12), transparent 55%), radial-gradient(ellipse at 50% 45%, #0b1a2e, #02050c 72%); background-color:#02050c; display:none; color:#dff6ff; font-family:inherit; }
   #cerebro.on { display:block; animation:cbIn .35s ease; } @keyframes cbIn { from { opacity:0; transform:scale(1.03); } }
   #cerebro canvas { position:absolute; inset:0; width:100%; height:100%; display:block; cursor:grab; } #cerebro canvas:active { cursor:grabbing; }
   #cerebro .topo { position:absolute; left:18px; right:18px; top:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; pointer-events:none; }
@@ -66,12 +66,12 @@
   let selec = -1, hover = -1, vis = [], destaque = null;   // destaque: Set de índices (busca/sugestão)
 
   async function abrir() {
-    el.classList.add('on'); aberto = true;
+    el.classList.add('on'); aberto = true; window.__cerebroAberto = true;
     if (!T) { try { T = await import('/vendor/three-nova.js'); } catch (e) { $('cbInfo').textContent = 'Não consegui carregar o 3D: ' + e.message; return; } montarCena(); }
     await carregar(); loop(); clearInterval(pollT); pollT = setInterval(atividade, 1500);
     setTimeout(() => $('cbBusca').focus(), 200);
   }
-  function fechar() { el.classList.remove('on'); aberto = false; clearInterval(pollT); fecharLado(); }
+  function fechar() { el.classList.remove('on'); aberto = false; window.__cerebroAberto = false; clearInterval(pollT); fecharLado(); }
   $('cbFechar').onclick = fechar;
   addEventListener('keydown', e => { if (aberto && e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); if ($('cbLado').classList.contains('on')) fecharLado(); else fechar(); } }, true);
   $('cbLista').onclick = () => { fechar(); try { $('memModal').classList.add('open'); window.refreshMemory && window.refreshMemory(); } catch (_) {} };
@@ -81,13 +81,13 @@
   /* ---------- cena 3D ---------- */
   function montarCena() {
     const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(1.5, devicePixelRatio || 1)); el.insertBefore(renderer.domElement, el.firstChild);
+    renderer.setPixelRatio(Math.min(1.25, devicePixelRatio || 1)); el.insertBefore(renderer.domElement, el.firstChild);
     const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, .01, 50); camera.position.set(1.9, .9, 2.1);
     const controls = new T.OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = .08; controls.minDistance = .5; controls.maxDistance = 7; controls.autoRotate = true; controls.autoRotateSpeed = .45;
     renderer.domElement.addEventListener('pointerdown', () => { controls.autoRotate = false; clearTimeout(G && G.giroT); if (G) G.giroT = setTimeout(() => controls.autoRotate = true, 20000); });
     const raiz = new T.Group(); scene.add(raiz);
     // casca do cérebro: pontinhos na superfície dos dois hemisférios, com dobras (giros)
-    const n = 11000, p = new Float32Array(n * 3);
+    const n = 6500, p = new Float32Array(n * 3);   // casca mais leve (era 11 mil pontos)
     for (let i = 0; i < n; i++) {
       const lado = i % 2 ? 1 : -1, u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u);
       let x = r * Math.cos(th), y = u, z = r * Math.sin(th);
@@ -99,11 +99,11 @@
     const cvP = document.createElement('canvas'); cvP.width = cvP.height = 64; { const c = cvP.getContext('2d'), g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.25, 'rgba(255,255,255,.8)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }
     const bolinha = new T.CanvasTexture(cvP);
     const gC = new T.BufferGeometry(); gC.setAttribute('position', new T.BufferAttribute(p, 3));
-    const casca = new T.Points(gC, new T.PointsMaterial({ map: bolinha, color: 0x4fb8ff, size: .014, transparent: true, opacity: .3, depthWrite: false, blending: T.AdditiveBlending }));
+    const casca = new T.Points(gC, new T.PointsMaterial({ map: bolinha, color: 0x4fb8ff, size: .016, transparent: true, opacity: .34, depthWrite: false, blending: T.AdditiveBlending }));
     raiz.add(casca);
     // núcleo (de onde saem os pulsos de lembrança)
     const nucleo = new T.Mesh(new T.SphereGeometry(.022, 16, 16), new T.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: .8 }));
-    raiz.add(nucleo);
+    nucleo.visible = false; raiz.add(nucleo);   // sem a esfera no meio (os pulsos de lembrança continuam saindo do centro)
     // neurônios
     const matN = new T.ShaderMaterial({
       uniforms: { uT: { value: 0 }, uPx: { value: renderer.getPixelRatio() } },
@@ -126,7 +126,7 @@
     new ResizeObserver(tam).observe(el); tam();
     // mouse: dica e clique
     const cv = renderer.domElement; let baixo = null;
-    cv.addEventListener('pointermove', e => { G.mouse = e; });
+    cv.addEventListener('pointermove', e => { G.mouse = e; G.mouseNovo = true; });
     cv.addEventListener('pointerdown', e => { baixo = [e.clientX, e.clientY]; });
     cv.addEventListener('pointerup', e => { if (baixo && Math.hypot(e.clientX - baixo[0], e.clientY - baixo[1]) < 5) { const i = pegar(e); if (i >= 0) selecionar(i); else if (selec >= 0) { selec = -1; fecharLado(); pintar(); } } baixo = null; });
     cv.addEventListener('pointerleave', () => { G.mouse = null; $('cbDica').style.display = 'none'; });
@@ -248,6 +248,8 @@
     cancelAnimationFrame(raf);
     const passo = () => {
       if (!aberto) return; raf = requestAnimationFrame(passo); if (document.hidden) return;
+      // nas visões 2D (regiões, conexões, linha do tempo) o 3D fica quase invisível atrás: desenha só 2 vezes por segundo
+      if (window.__cerebroNeural && window.__cerebroNeural.modo !== '3d') { const ag = performance.now(); if (ag - (G.ult2d || 0) < 500) return; G.ult2d = ag; }
       const agora = performance.now(), t = G.relogio.getElapsedTime();
       G.neur.material.uniforms.uT.value = t; G.nucleo.scale.setScalar(1 + .25 * Math.sin(t * 3));
       // voo da câmera
@@ -263,7 +265,7 @@
       for (const p of G.pulsos) { const k = (agora - p.t0) / p.dur; const v = p.de.clone().lerp(p.para, k); pa.set([v.x, v.y, v.z], n * 3); const f = Math.sin(Math.PI * k); pc.set([p.cor.r * f, p.cor.g * f, p.cor.b * f], n * 3); n++; }
       G.pulsosObj.geometry.setDrawRange(0, n); G.pulsosObj.geometry.attributes.position.needsUpdate = G.pulsosObj.geometry.attributes.color.needsUpdate = true;
       // dica do mouse
-      if (G.mouse && mapa) { const i = pegar(G.mouse); if (i !== hover) { hover = i; const d = $('cbDica'); if (i >= 0) { const m = mapa.nos[i]; d.innerHTML = `<small>${esc(NOMES[m.c] || m.c)}${m.p ? ' · ' + esc(m.p) : ''} · ${esc(m.d)}</small>${esc(m.t.length > 160 ? m.t.slice(0, 159) + '…' : m.t)}`; d.style.display = 'block'; } else d.style.display = 'none'; } if (hover >= 0) { const d = $('cbDica'); d.style.left = Math.min(innerWidth - 340, G.mouse.clientX + 14) + 'px'; d.style.top = (G.mouse.clientY + 14) + 'px'; } }
+      if (G.mouse && mapa && G.mouseNovo) { G.mouseNovo = false; const i = pegar(G.mouse); if (i !== hover) { hover = i; const d = $('cbDica'); if (i >= 0) { const m = mapa.nos[i]; d.innerHTML = `<small>${esc(NOMES[m.c] || m.c)}${m.p ? ' · ' + esc(m.p) : ''} · ${esc(m.d)}</small>${esc(m.t.length > 160 ? m.t.slice(0, 159) + '…' : m.t)}`; d.style.display = 'block'; } else d.style.display = 'none'; } if (hover >= 0) { const d = $('cbDica'); d.style.left = Math.min(innerWidth - 340, G.mouse.clientX + 14) + 'px'; d.style.top = (G.mouse.clientY + 14) + 'px'; } }
       // rótulos das regiões
       if (mapa) { const w = el.clientWidth, h = el.clientHeight; for (const r of $('cbRots').children) { const g = mapa.grupos[+r.dataset.g], v = new T.Vector3(g.x, g.y + .12, g.z).project(G.camera); r.style.display = v.z > 1 ? 'none' : ''; r.style.left = ((v.x + 1) / 2 * w) + 'px'; r.style.top = ((1 - v.y) / 2 * h) + 'px'; r.style.opacity = destaque || selec >= 0 ? .25 : .6; } }
       G.renderer.render(G.scene, G.camera);

@@ -19,6 +19,9 @@
     for (const c of [...html.classList]) if (c.startsWith('modo-')) html.classList.remove(c);
     html.classList.add('modo-' + id);
     const antes = modo; modo = id; window.__novaModo = id;
+    // o núcleo da Central também muda: dourado na Central, a cor do modo nos outros (a troca é suave, no desenho do núcleo)
+    window.__orbHueAlvo = id === 'central' ? 30 : Math.round(I.rgbHsl(I.hex(I.MODOS[id].cor))[0]);
+    if (!anim) window.__orbHueAtual = window.__orbHueAlvo;
     try { localStorage.setItem('nova.modo', id); } catch (_) {}
     if (typeof cfg !== 'undefined' && cfg.modoAtual !== id) { cfg.modoAtual = id; try { saveCfg(); } catch (_) {} }
     pintarChip(); if (seletor.classList.contains('on')) montarSeletor();
