@@ -1,4 +1,4 @@
-/* NOVA — CENTRAL DE DESENVOLVIMENTO (modo trabalho reformado).
+/* NOVA — PAINEL DE DESENVOLVIMENTO (modo trabalho reformado).
    NOVA coordena · ChatGPT (site, pela conta do usuário — a NOVA só prepara o texto, copia e abre o site; quem cola é ele)
    planeja e audita · Claude Code (uma sessão só) executa. Servidor: src/trabalho-fluxo.js (estados, sanitização, relatórios).
    Painéis: tarefas · planejamento · execução · auditoria · conclusão. Retoma a tarefa aberta quando a tela recarrega.
@@ -15,7 +15,7 @@
   const ROT = { PLANNING: 'planejando', WAITING_CHATGPT: 'esperando o ChatGPT', PROMPT_READY: 'prompt pronto', EXECUTING: 'Claude executando', WAITING_AUDIT: 'esperando auditoria',
     AUDITING: 'em auditoria', RE_AUDITING: 'nova auditoria', CORRECTION_REQUIRED: 'precisa de correção', CORRECTING: 'Claude corrigindo', SECURITY_BLOCKED: 'BLOQUEADO (crítico)', COMPLETED: 'concluída', FAILED: 'falhou / cancelada' };
   const PASSOS = ['planejamento', 'execução', 'auditoria', 'conclusão'];
-  const COR = { 'CRÍTICO': '#ff5a6e', 'ALTO': '#ff9f43', 'MÉDIO': '#ffd166', 'BAIXO': '#8ecae6', 'APROVADO': '#5ee0a0' };
+  const COR = { 'CRÍTICO': '#ff2e4d', 'ALTO': '#ff9f43', 'MÉDIO': '#ffd166', 'BAIXO': '#8ecae6', 'APROVADO': '#5ee0a0' };
 
   const css = el('style');
   css.textContent = `
@@ -29,11 +29,11 @@
   .fluxo .passos{display:flex;gap:6px;font-size:10.5px;letter-spacing:.08em;flex-wrap:wrap} .fluxo .passos span{padding:4px 9px;border-radius:999px;border:1px solid var(--line);opacity:.45}
   .fluxo .passos span.on{opacity:1;border-color:var(--cyan2)} .fluxo .passos span.feito{opacity:.8}
   .fluxo .chip{font-size:10.5px;letter-spacing:.06em;padding:3px 9px;border-radius:999px;border:1px solid var(--line)}
-  .fluxo .chip.bloq{border-color:#ff5a6e;color:#ff8b98}
+  .fluxo .chip.bloq{border-color:var(--sem-perigo);color:var(--sem-perigo)}
   .fluxo .caixa{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px}
   .fluxo .caixa h4{margin:0;font-size:12px;letter-spacing:.12em;opacity:.8}
   .fluxo .aviso{font-size:12px;padding:8px 10px;border-radius:8px;border:1px solid #ffd16666;background:rgba(255,209,102,.07)}
-  .fluxo .aviso.ruim{border-color:#ff5a6e88;background:rgba(255,90,110,.08)}
+  .fluxo .aviso.ruim{border-color:var(--sem-erro);background:rgba(255,77,109,.08)}
   .fluxo .hist div{font-size:12px;padding:7px 9px;border-radius:8px;border:1px solid var(--line);cursor:pointer;opacity:.85;margin-top:6px}
   .fluxo .hist div:hover{opacity:1;border-color:var(--cyan2)}
   .fluxo table{width:100%;border-collapse:collapse;font-size:11.5px} .fluxo td,.fluxo th{border-bottom:1px solid var(--line);padding:5px 4px;text-align:left;vertical-align:top}
@@ -43,7 +43,7 @@
   document.head.append(css);
 
   const aba = el('aside', 'side plan fluxo'); aba.id = 'fluxoDrawer';
-  aba.innerHTML = `<header><h2>CENTRAL DE DESENVOLVIMENTO</h2><span><button class="iconbtn" id="fxFechar">✕</button></span></header>
+  aba.innerHTML = `<header><h2>PAINEL DE DESENVOLVIMENTO</h2><span><button class="iconbtn" id="fxFechar">✕</button></span></header>
     <div class="corpo">
       <div class="linha"><b id="fxProjeto"></b><span class="chip" id="fxEstado" hidden></span><span style="flex:1"></span><button id="fxVoltar" hidden>← Tarefas</button></div>
       <div class="passos" id="fxPassos" hidden>${PASSOS.map((p, i) => `<span data-p="${p}">${i + 1} ${p.toUpperCase()}</span>`).join('')}</div>
@@ -190,7 +190,7 @@
     const r = await of.enviarPrompt({ prompt, objetivo: t.titulo, pasta: t.pasta, continuar: !!correcao, fluxoId: t.id });
     let soltos; try { soltos = (await sys('claude_status', { id: r.id })).soltos_antes; } catch (_) {}
     tarefa = await sys('tarefa_execucao_inicio', { id: t.id, job_id: r.id, ponto: r.ponto_recuperacao, soltos });
-    fala(correcao ? 'Mandei as correções para o Claude.' : 'Mandei para o Claude. O andamento está aqui na Central.');
+    fala(correcao ? 'Mandei as correções para o Claude.' : 'Mandei para o Claude. O andamento está aqui no Painel de desenvolvimento.');
     render();
   }
   function telaExecucao(c, t) {
@@ -289,7 +289,7 @@
   }
   async function finalizar(t, extra) {
     tarefa = await sys('tarefa_finalizar', { id: t.id, ...(extra || {}) });
-    render(); fala(`Tarefa finalizada: ${tarefa.relatorio.status.toLowerCase()}. O relatório está na Central.`);
+    render(); fala(`Tarefa finalizada: ${tarefa.relatorio.status.toLowerCase()}. O relatório está no Painel de desenvolvimento.`);
   }
   async function desfazerTudo(t) {
     if (!t.ponto_inicial) throw new Error('Não tenho o ponto de recuperação do começo desta tarefa.');
@@ -331,20 +331,20 @@
   /* ---------- atalhos ---------- */
   H.fluxo_abrir = d => abrir(d && d.id).catch(erro);
   H.central_dev = () => abrir().catch(erro);
-  LOCAL_TOOLS.abrir_central_dev = async () => { await abrir(); return { aberto: true, instrucao: 'Diga em uma frase que a Central de desenvolvimento está aberta.' }; };
-  TOOL_DECLS.push({ name: 'abrir_central_dev', description: 'MODO TRABALHO: abre a Central de desenvolvimento do projeto aberto (tarefa planejada com o ChatGPT, executada pelo Claude Code, auditada pelo ChatGPT, com correções e relatório final).', parameters: { type: 'OBJECT', properties: {} } });
-  ACTION_LABEL.abrir_central_dev = 'Abrindo a Central';
+  LOCAL_TOOLS.abrir_central_dev = async () => { await abrir(); return { aberto: true, instrucao: 'Diga em uma frase que o Painel de desenvolvimento está aberta.' }; };
+  TOOL_DECLS.push({ name: 'abrir_central_dev', description: 'MODO TRABALHO: abre o Painel de desenvolvimento do projeto aberto (tarefa planejada com o ChatGPT, executada pelo Claude Code, auditada pelo ChatGPT, com correções e relatório final).', parameters: { type: 'OBJECT', properties: {} } });
+  ACTION_LABEL.abrir_central_dev = 'Abrindo o Painel de desenvolvimento';
   const _pi = processInput;
   processInput = async function (raw, ...rest) {
     const n = N(raw).replace(/[?!.]+$/, '');
-    if (!window.NovaLocked && !(window.Live && Live.on) && /^(nova,? )?(abre|abrir|abra|mostra|ver)?( a)? ?central( de (desenvolvimento|dev|tarefas))?$/.test(n)) { addMsg(String(raw).trim(), 'user'); return abrir().catch(erro); }
+    if (!window.NovaLocked && !(window.Live && Live.on) && /^(nova,? )?(abre|abrir|abra|mostra|ver)?( a| o)? ?(central|painel) (de desenvolvimento|dev|de tarefas)$/.test(n)) { addMsg(String(raw).trim(), 'user'); return abrir().catch(erro); }
     return _pi.call(this, raw, ...rest);
   };
   // ao abrir um projeto que tem tarefa em andamento, a Central abre sozinha para retomar
   const _tnp = LOCAL_TOOLS.trabalhar_no_projeto;
   if (_tnp) LOCAL_TOOLS.trabalhar_no_projeto = async a => {
     const r = await _tnp(a);
-    setTimeout(async () => { const p = proj(); if (!p) return; try { const ab = await sys('tarefa_aberta', { pasta: p.pasta }); if (ab.tarefa) { abrir(ab.tarefa.id); fala(`Tem uma tarefa em andamento: ${ab.tarefa.titulo} (${ROT[ab.tarefa.estado]}). Abri a Central.`); } } catch (_) {} }, 2500);
+    setTimeout(async () => { const p = proj(); if (!p) return; try { const ab = await sys('tarefa_aberta', { pasta: p.pasta }); if (ab.tarefa) { abrir(ab.tarefa.id); fala(`Tem uma tarefa em andamento: ${ab.tarefa.titulo} (${ROT[ab.tarefa.estado]}). Abri o Painel de desenvolvimento.`); } } catch (_) {} }, 2500);
     return r;
   };
   // tela recarregada no meio de uma execução: retoma o acompanhamento

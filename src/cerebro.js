@@ -180,7 +180,7 @@ function confiancaDe(m) {
   return { valor: +Math.max(0, v).toFixed(2), motivos };
 }
 const ORIGEM_TXT = { conversa: 'conversa com a NOVA', manual: 'cadastrada por você', trabalho: 'tarefa do modo trabalho', claude_code: 'trabalho do Claude Code', estudo: 'modo estudo', analise_projeto: 'análise de projeto',
-  consolidacao: 'consolidação neural', sonho: 'Neural Dreaming', diario: 'resumo do dia', importado: 'importada', antiga: 'anterior ao cérebro neural' };
+  consolidacao: 'consolidação neural', sonho: 'Neural Dreaming', pesquisa: 'modo Pesquisa', diario: 'resumo do dia', importado: 'importada', antiga: 'anterior ao cérebro neural' };
 async function cerebro_neuronio({ id } = {}) {
   const mm = mapaMem(), m = mm.get(id); if (!m) throw new Error('Memória não encontrada.');
   const con = conexoesDe(id);

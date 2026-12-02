@@ -1,7 +1,7 @@
 /* NOVA — NOVO SISTEMA (modo trabalho).
    Aba "🆕 Novo sistema": 1) você conta a ideia; 2) a NOVA prepara o texto para o ChatGPT (você conversa lá, na sua conta,
    e cola aqui o plano que ele gerar — sem API, sem automação); 3) "Criar o projeto" faz a pasta com Git, PLANO.md e
-   CLAUDE.md (commit só no PC); 4) cada etapa vira uma tarefa da Central de desenvolvimento (nova-fluxo.js): o Claude
+   CLAUDE.md (commit só no PC); 4) cada etapa vira uma tarefa do Painel de desenvolvimento (nova-fluxo.js): o Claude
    Code executa numa sessão só e o ChatGPT audita. 5) Quadro do GitHub:
    cria o repositório PRIVADO e envia o código só quando você clica, com a prévia dos arquivos e a sua confirmação.
    Abre pelo botão na lista do modo trabalho, "novo sistema" (voz/texto) ou window.novaSistema.abrir(). */
@@ -61,12 +61,12 @@
           <div class="linha" style="margin-top:6px"><button class="primary" id="sistEnviar">⬇ Importar plano</button><button id="sistCriar">✓ Plano está bom → criar o projeto</button></div></div>
         <div id="sistConstruir" hidden>
           <div class="sub" id="sistPasta"></div>
-          <div class="sub" style="margin-top:6px">Cada etapa vira uma tarefa na Central de desenvolvimento: o Claude Code constrói (uma sessão só) e o ChatGPT audita antes de você salvar.</div>
+          <div class="sub" style="margin-top:6px">Cada etapa vira uma tarefa no Painel de desenvolvimento: o Claude Code constrói (uma sessão só) e o ChatGPT audita antes de você salvar.</div>
           <div id="sistEtapas" style="display:grid;gap:8px;margin-top:8px"></div>
           <div class="etapa" id="sistGit" style="margin-top:8px"><b>☁️ GitHub</b><div class="sub" id="sistGitEstado">verificando…</div>
             <div class="linha" id="sistGitBotoes"></div>
             <div class="linha" id="sistGitLigar" hidden><input type="text" id="sistGitUrl" placeholder="github.com/seu-usuario/projeto" style="flex:1"><button id="sistGitLigarOk">Ligar</button></div></div>
-          <div class="linha" style="margin-top:8px"><button id="sistCentral">🧭 Central do projeto</button><button id="sistAbrirProj">📂 Abrir no modo trabalho</button></div>
+          <div class="linha" style="margin-top:8px"><button id="sistCentral">🧭 Painel de desenvolvimento</button><button id="sistAbrirProj">📂 Abrir no modo trabalho</button></div>
         </div>
         <div class="plano" id="sistPlano"></div>
       </div>
@@ -207,13 +207,13 @@
   // a etapa vira uma tarefa da Central (prompt já pronto a partir do plano; dá para refinar com o ChatGPT lá)
   async function construir(n) {
     try {
-      if (!window.novaFluxo) throw new Error('A Central de desenvolvimento não carregou.');
+      if (!window.novaFluxo) throw new Error('A Painel de desenvolvimento não carregou.');
       await garantirProjeto();
       const e = await sys('sistema_etapa', { id: atual.id, n });
       const t = await sys('tarefa_criar', { pasta: e.pasta, projeto: atual.nome, objetivo: `Etapa ${e.n}: ${e.titulo}\n${(atual.plano.etapas[e.n - 1] || {}).descricao || ''}`.trim() });
       await sys('tarefa_definir_prompt', { id: t.id, prompt: e.tarefa });
       await window.novaFluxo.abrir(t.id);
-      fala(`A etapa ${n} está na Central, com o prompt pronto. Confira e mande para o Claude.`);
+      fala(`A etapa ${n} está no Painel de desenvolvimento, com o prompt pronto. Confira e mande para o Claude.`);
     } catch (err) { addMsg('⚠ ' + err.message, 'sys'); fala('Não consegui: ' + err.message); }
   }
   /* ---------- GitHub: criar o repositório (privado) e enviar, sempre com confirmação ---------- */

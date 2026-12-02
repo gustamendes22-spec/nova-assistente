@@ -12,6 +12,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="tema.css">
+<link rel="stylesheet" href="tema-modos.css">
+<script>try{var m=localStorage.getItem("nova.modo");if(m&&/^[a-z]+$/.test(m))document.documentElement.classList.add("modo-"+m)}catch(_){}</script>
 <script>try{if((localStorage.getItem("nova.tema")||"ouro")==="ouro")document.documentElement.classList.add("ouro")}catch(_){document.documentElement.classList.add("ouro")}</script>
 <style>
   /* tema dourado: fundo preto só nesta janela (a camada dos painéis e a barrinha do topo são transparentes) */
@@ -1646,6 +1648,10 @@ if (!DESK){
 <script src="nova-olho.js"></script>
 <script src="nova-olho-camadas.js"></script>
 <script src="nova-memoria.js"></script>
+<script src="nova-identidade.js"></script>
+<script src="nova-pesquisa.js"></script>
+<script src="nova-autopilot.js"></script>
+<script src="nova-modos.js"></script>
 <script type="module">
 import { FilesetResolver, FaceLandmarker, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
 

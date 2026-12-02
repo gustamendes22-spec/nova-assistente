@@ -22,30 +22,30 @@
   /* ---------- a tela ---------- */
   const css = document.createElement('style');
   css.textContent = `
-  #cerebro { position:fixed; inset:0; z-index:90; background:radial-gradient(ellipse at 50% 45%, #0b1a2e, #02050c 72%); display:none; color:#dff6ff; font-family:inherit; }
+  #cerebro { position:fixed; inset:0; z-index:90; background:radial-gradient(ellipse at 50% 45%, rgba(var(--id-rgb),.14), #050a12 45%, #02050c 75%); transition:background .6s; display:none; color:#dff6ff; font-family:inherit; }
   #cerebro.on { display:block; animation:cbIn .35s ease; } @keyframes cbIn { from { opacity:0; transform:scale(1.03); } }
   #cerebro canvas { position:absolute; inset:0; width:100%; height:100%; display:block; cursor:grab; } #cerebro canvas:active { cursor:grabbing; }
   #cerebro .topo { position:absolute; left:18px; right:18px; top:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; pointer-events:none; }
   #cerebro .topo > * { pointer-events:auto; }
-  #cerebro .tit { display:flex; flex-direction:column; margin-right:auto; pointer-events:none; } #cerebro .tit b { font-size:11px; letter-spacing:3px; color:#7fd8ff; font-weight:600; } #cerebro .tit span { font-size:12.5px; opacity:.75; }
-  #cerebro input, #cerebro select, #cerebro textarea { background:rgba(5,15,30,.75); border:1px solid rgba(110,200,255,.35); border-radius:10px; color:inherit; font:inherit; font-size:12.5px; padding:7px 10px; outline:none; }
-  #cerebro input:focus, #cerebro textarea:focus { border-color:#7fd8ff; } #cbBusca { width:240px; }
-  #cerebro button { background:rgba(5,15,30,.75); border:1px solid rgba(110,200,255,.4); color:inherit; border-radius:10px; padding:7px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
-  #cerebro button:hover { border-color:#7fd8ff; background:rgba(30,70,110,.6); } #cerebro button.pri { background:#2b8fd6; border-color:#2b8fd6; color:#fff; } #cerebro button.perigo:hover { background:#9b2f2f; border-color:#d05050; }
+  #cerebro .tit { display:flex; flex-direction:column; margin-right:auto; pointer-events:none; } #cerebro .tit b { font-size:11px; letter-spacing:3px; color:var(--id-destaque); font-weight:600; } #cerebro .tit span { font-size:12.5px; opacity:.75; }
+  #cerebro input, #cerebro select, #cerebro textarea { background:rgba(5,15,30,.75); border:1px solid rgba(var(--id-clara-rgb),.35); border-radius:10px; color:inherit; font:inherit; font-size:12.5px; padding:7px 10px; outline:none; }
+  #cerebro input:focus, #cerebro textarea:focus { border-color:var(--id-destaque); } #cbBusca { width:240px; }
+  #cerebro button { background:rgba(5,15,30,.75); border:1px solid rgba(var(--id-clara-rgb),.4); color:inherit; border-radius:10px; padding:7px 12px; font:inherit; font-size:12.5px; cursor:pointer; }
+  #cerebro button:hover { border-color:var(--id-destaque); background:rgba(30,70,110,.6); } #cerebro button.pri { background:var(--id-secundaria); border-color:var(--id-principal); color:#fff; } #cerebro button.perigo:hover { background:#9b2f2f; border-color:#d05050; }
   #cerebro .leg { position:absolute; left:18px; bottom:16px; display:flex; flex-direction:column; gap:4px; font-size:12px; }
   #cerebro .leg span { display:flex; gap:7px; align-items:center; cursor:pointer; opacity:.9; user-select:none; } #cerebro .leg span.off { opacity:.3; text-decoration:line-through; } #cerebro .leg i { width:10px; height:10px; border-radius:50%; box-shadow:0 0 8px currentColor; }
   #cerebro .rot { position:absolute; transform:translate(-50%,-50%); font-size:11px; letter-spacing:1.5px; text-transform:uppercase; color:#bfeaff; opacity:.55; pointer-events:none; white-space:nowrap; text-shadow:0 0 8px #000; transition:opacity .2s; }
-  #cbDica { position:absolute; pointer-events:none; max-width:320px; background:rgba(4,12,26,.92); border:1px solid rgba(110,200,255,.4); border-radius:10px; padding:7px 10px; font-size:12px; display:none; z-index:2; }
+  #cbDica { position:absolute; pointer-events:none; max-width:320px; background:rgba(4,12,26,.92); border:1px solid rgba(var(--id-clara-rgb),.4); border-radius:10px; padding:7px 10px; font-size:12px; display:none; z-index:2; }
   #cbDica small { display:block; opacity:.65; margin-bottom:2px; }
-  #cbLado { position:absolute; right:16px; top:70px; bottom:16px; width:min(380px,34vw); background:rgba(4,12,26,.88); border:1px solid rgba(110,200,255,.3); border-radius:16px; padding:14px; display:none; flex-direction:column; gap:8px; overflow:hidden; backdrop-filter:blur(6px); }
-  #cbLado.on { display:flex; } #cbLado .cab { display:flex; align-items:center; gap:8px; } #cbLado .cab b { flex:1; font-size:11px; letter-spacing:2px; color:#7fd8ff; }
+  #cbLado { position:absolute; right:16px; top:70px; bottom:16px; width:min(380px,34vw); background:rgba(4,12,26,.88); border:1px solid rgba(var(--id-clara-rgb),.3); border-radius:16px; padding:14px; display:none; flex-direction:column; gap:8px; overflow:hidden; backdrop-filter:blur(6px); }
+  #cbLado.on { display:flex; } #cbLado .cab { display:flex; align-items:center; gap:8px; } #cbLado .cab b { flex:1; font-size:11px; letter-spacing:2px; color:var(--id-destaque); }
   #cbLado .corpo { overflow:auto; flex:1; scrollbar-width:thin; font-size:13px; line-height:1.45; display:flex; flex-direction:column; gap:8px; }
   #cbLado .meta { font-size:11.5px; opacity:.7; } #cbLado .tx { font-size:14px; } #cbLado .bts { display:flex; gap:6px; flex-wrap:wrap; } #cbLado .bts button { padding:5px 10px; font-size:12px; }
-  #cbLado .lig { font-size:12px; padding:5px 8px; border-radius:8px; border:1px solid rgba(110,200,255,.18); cursor:pointer; } #cbLado .lig:hover { border-color:#7fd8ff; }
-  #cbLado .sug { border:1px solid rgba(110,200,255,.25); border-radius:12px; padding:9px 10px; font-size:12.5px; } #cbLado .sug h6 { margin:0 0 4px; font-size:11px; letter-spacing:1.5px; color:#ffd27a; }
+  #cbLado .lig { font-size:12px; padding:5px 8px; border-radius:8px; border:1px solid rgba(var(--id-clara-rgb),.18); cursor:pointer; } #cbLado .lig:hover { border-color:var(--id-destaque); }
+  #cbLado .sug { border:1px solid rgba(var(--id-clara-rgb),.25); border-radius:12px; padding:9px 10px; font-size:12.5px; } #cbLado .sug h6 { margin:0 0 4px; font-size:11px; letter-spacing:1.5px; color:var(--id-brilho); }
   #cbLado .sug ul { margin:4px 0; padding-left:16px; opacity:.85; } #cbLado .sug .novo { color:#9dffbf; margin:4px 0; } #cbLado .sug .mot { opacity:.65; font-size:11.5px; }
   #cbLado .cbst { font-size:11px; padding:1px 7px; border-radius:8px; background:rgba(255,255,255,.08); }
-  #cbMsg { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); background:rgba(4,12,26,.9); border:1px solid rgba(110,200,255,.4); border-radius:12px; padding:8px 14px; font-size:13px; display:none; }
+  #cbMsg { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); background:rgba(4,12,26,.9); border:1px solid rgba(var(--id-clara-rgb),.4); border-radius:12px; padding:8px 14px; font-size:13px; display:none; }
   #cbVazio { position:absolute; inset:0; display:none; place-items:center; text-align:center; font-size:15px; opacity:.8; pointer-events:none; }`;
   document.head.appendChild(css);
   const el = document.createElement('div'); el.id = 'cerebro';

@@ -22,18 +22,18 @@
   #cbVista{position:absolute;left:0;right:0;top:64px;bottom:0;display:none;overflow:auto;padding:10px 18px 18px;z-index:1}
   #cbVista.on{display:block} #cerebro.vista2d > canvas{opacity:.07} #cerebro.vista2d #cbRots,#cerebro.vista2d .leg{display:none}
   #cbVista .grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
-  .cbCard{border:1px solid rgba(110,200,255,.25);border-radius:14px;padding:12px;background:rgba(4,12,26,.7);cursor:pointer;display:grid;gap:5px;transition:border-color .2s,transform .2s}
-  .cbCard:hover{border-color:#7fd8ff;transform:translateY(-2px)} .cbCard b{font-size:14px} .cbCard small{opacity:.65;font-size:11.5px}
-  .cbBarras{display:flex;gap:3px;align-items:flex-end;height:26px} .cbBarras i{flex:1;max-width:18px;background:#2b8fd6;border-radius:2px 2px 0 0;min-height:2px;opacity:.85}
+  .cbCard{border:1px solid rgba(var(--id-clara-rgb),.25);border-radius:14px;padding:12px;background:rgba(4,12,26,.7);cursor:pointer;display:grid;gap:5px;transition:border-color .2s,transform .2s}
+  .cbCard:hover{border-color:var(--id-destaque);transform:translateY(-2px)} .cbCard b{font-size:14px} .cbCard small{opacity:.65;font-size:11.5px}
+  .cbBarras{display:flex;gap:3px;align-items:flex-end;height:26px} .cbBarras i{flex:1;max-width:18px;background:var(--id-principal);border-radius:2px 2px 0 0;min-height:2px;opacity:.85}
   .cbChip{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:8px;border:1px solid currentColor;margin-right:4px;white-space:nowrap}
-  .cbRow{display:flex;gap:8px;align-items:flex-start;padding:7px 9px;border-radius:9px;border:1px solid rgba(110,200,255,.15);margin-top:6px;cursor:pointer;font-size:12.5px} .cbRow:hover{border-color:#7fd8ff}
-  #cbLado .sec{font-size:10.5px;letter-spacing:1.6px;color:#7fd8ff;margin-top:8px} #cbLado .grid2{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12px} #cbLado .grid2 span:nth-child(odd){opacity:.6}
-  #cbLado .con{border:1px solid rgba(110,200,255,.18);border-radius:10px;padding:7px 9px;font-size:12px;display:grid;gap:3px} #cbLado .con .mot{opacity:.7;font-size:11.5px}
+  .cbRow{display:flex;gap:8px;align-items:flex-start;padding:7px 9px;border-radius:9px;border:1px solid rgba(var(--id-clara-rgb),.15);margin-top:6px;cursor:pointer;font-size:12.5px} .cbRow:hover{border-color:var(--id-destaque)}
+  #cbLado .sec{font-size:10.5px;letter-spacing:1.6px;color:var(--id-destaque);margin-top:8px} #cbLado .grid2{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12px} #cbLado .grid2 span:nth-child(odd){opacity:.6}
+  #cbLado .con{border:1px solid rgba(var(--id-clara-rgb),.18);border-radius:10px;padding:7px 9px;font-size:12px;display:grid;gap:3px} #cbLado .con .mot{opacity:.7;font-size:11.5px}
   #cbLado .con .bts button{padding:3px 8px;font-size:11px} #cbLado details summary{cursor:pointer;font-size:12px;opacity:.8}
   #cbLado label.ck{display:flex;gap:6px;align-items:flex-start;font-size:12px} .cbBadge{font-size:12px;padding:3px 10px;border-radius:10px;display:inline-block;border:1px solid}
   #cerebro #cbMapaCv{position:relative;inset:auto;width:100%;height:calc(100% - 46px);display:block;cursor:grab;border-radius:12px;background:rgba(2,6,14,.55)}
   #cbVista .barra{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;font-size:12px}
-  #cbVista svg text{fill:#bfeaff;font-size:10px} .cbDia{font-size:12px;padding:4px 0;border-bottom:1px solid rgba(110,200,255,.1)}`;
+  #cbVista svg text{fill:#bfeaff;font-size:10px} .cbDia{font-size:12px;padding:4px 0;border-bottom:1px solid rgba(var(--id-clara-rgb),.1)}`;
   document.head.append(css);
 
   /* ---------- barra de cima ---------- */

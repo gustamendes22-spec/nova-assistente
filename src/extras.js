@@ -358,7 +358,7 @@ async function hud_popup(p) {
   if (destino === 'tela') hooks.hudShow && hooks.hudShow();
   return { id: it.id, destino };
 }
-async function ui_hud({ destino } = {}) { return { itens: (destino === 'nova' ? novaQ : hudQ).splice(0), tema: ui.tema || 'ouro' }; }
+async function ui_hud({ destino } = {}) { return { itens: (destino === 'nova' ? novaQ : hudQ).splice(0), tema: ui.tema || 'ouro', modo: ui.modo || 'central' }; }
 async function hud_diagnostico() { if (!hooks.hudDiagnostico) throw new Error('Só no app.'); return hooks.hudDiagnostico(); }
 async function hud_fechar_avisos() { if (!hooks.hudFecharAvisos) throw new Error('Só no app.'); return hooks.hudFecharAvisos(); }
 async function ui_hud_mouse({ capturar, forcar }) { hooks.hudMouse && hooks.hudMouse(!!capturar, !!forcar); return { ok: true }; }

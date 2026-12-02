@@ -45,6 +45,9 @@ um resumo honesto do que foi validado e do que não foi.
 - `public/index.html` — o cérebro: atalhos locais (`processInput`), `TOOL_DECLS`, `LOCAL_TOOLS`, `buildSystemPrompt`.
 - `public/nova-*.js` — extensões do cérebro (cada uma embrulha `processInput`/`buildSystemPrompt`).
 - `public/nova-groq.js` — escolhe quais ferramentas vão para o Groq em cada pedido (`pickTools`).
+- Cores: `public/tema.css` (canais do tema) + `public/tema-modos.css` (gerado por `node scripts/gerar-tema-modos.js` a partir de
+  `public/nova-identidade.js`). Use `var(--id-…)` para destaques do modo e `var(--sem-…)` para erro/aviso; não espalhe cores fixas.
+- Modos: `public/nova-modos.js` (seletor e voz), `nova-pesquisa.js` + `src/pesquisa.js`, `nova-autopilot.js` + `src/autopilot.js`.
 
 ## Publicar (só com autorização)
 

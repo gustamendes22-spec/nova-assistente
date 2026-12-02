@@ -19,7 +19,7 @@ const evento = (tipo, m, extra) => { for (const f of ouvintes) { try { f(tipo, m
 // credenciais NUNCA entram na memória (dado pessoal comum entra como "privada"; segredo de acesso, não)
 const SEGREDO = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|sk-or-(?:v1-)?[A-Za-z0-9]{20,})\b|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b|\b(senha|password|passwd|api[_-]?key|token|secret|segredo)(\s+[^\s:=]+){0,4}?\s*(é|eh|:|=)\s*["']?(?=[^\s"']*[\d!@#$%&*_])[^\s"']{6,}/i;
 const temSegredo = t => SEGREDO.test(String(t || ''));
-const ORIGENS = ['conversa', 'manual', 'trabalho', 'claude_code', 'estudo', 'analise_projeto', 'consolidacao', 'sonho', 'diario', 'importado', 'antiga'];
+const ORIGENS = ['conversa', 'manual', 'trabalho', 'claude_code', 'estudo', 'analise_projeto', 'consolidacao', 'sonho', 'diario', 'importado', 'antiga', 'pesquisa'];
 function origemDe(o) {
   if (!o) return { tipo: 'conversa' };
   if (typeof o === 'string') return { tipo: ORIGENS.includes(o) ? o : 'conversa' };

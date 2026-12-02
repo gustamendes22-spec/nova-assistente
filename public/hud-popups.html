@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <title>NOVA HUD</title>
 <link rel="stylesheet" href="tema.css">
+<link rel="stylesheet" href="tema-modos.css">
+<script>try{var m=localStorage.getItem("nova.modo");if(m&&/^[a-z]+$/.test(m))document.documentElement.classList.add("modo-"+m)}catch(_){}</script>
 <script>try{if((localStorage.getItem("nova.tema")||"ouro")==="ouro")document.documentElement.classList.add("ouro")}catch(_){document.documentElement.classList.add("ouro")}</script>
 <style>
   :root { --c:rgb(var(--c56-214-255)); --c2:rgb(var(--c123-108-255)); --ok:#3dffa8; --bad:#ff5470; --bg:rgba(var(--c16-78-210),.26); }
@@ -818,9 +820,11 @@ function handle(it) {
   if (it.tipo === 'plano') return renderPlano(it);
   return renderAcao(it);
 }
+function __aplicaModo(m){ if(!m||!/^[a-z]+$/.test(m))return; const h=document.documentElement; if(h.classList.contains('modo-'+m))return; for(const c of [...h.classList]) if(c.indexOf('modo-')===0) h.classList.remove(c); h.classList.add('modo-'+m); try{localStorage.setItem('nova.modo',m)}catch(_){} }
 async function poll() {
   let r = null; try { r = await call('ui_hud', DENTRO ? { destino: 'nova' } : {}); } catch (_) {}
   { const tm = r && ((r.result && r.result.tema) || r.tema); if (tm && (tm === 'ouro') !== document.documentElement.classList.contains('ouro')) { document.documentElement.classList.toggle('ouro', tm === 'ouro'); try { localStorage.setItem('nova.tema', tm); } catch (_) {} } }
+  { const md = r && ((r.result && r.result.modo) || r.modo); if (md) __aplicaModo(md); }
   for (const it of (r && (r.result && r.result.itens || r.itens)) || []) { try { handle(it); } catch (e) { console.warn('hud:', it && it.tipo, e && e.message); } }
   setTimeout(poll, 350);
 }

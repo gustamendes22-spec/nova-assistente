@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <title>NOVA · entalhe</title>
 <link rel="stylesheet" href="tema.css">
+<link rel="stylesheet" href="tema-modos.css">
+<script>try{var m=localStorage.getItem("nova.modo");if(m&&/^[a-z]+$/.test(m))document.documentElement.classList.add("modo-"+m)}catch(_){}</script>
 <script>try{if((localStorage.getItem("nova.tema")||"ouro")==="ouro")document.documentElement.classList.add("ouro")}catch(_){document.documentElement.classList.add("ouro")}</script>
 <style>
   :root { --c:rgb(var(--c56-214-255)); --bg:rgb(var(--c5-8-12)); --line:rgba(var(--c56-214-255),.22); --muted:#8aa3b5; }
@@ -281,11 +283,13 @@ $('bWater').onclick = () => sys('ui_comando', { cmd: 'agua' }).then(r => { S.agu
 document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => sys('controlar_midia', { acao: b.dataset.m }).then(() => setTimeout(pollMusic, 900)).catch(() => {}));
 
 /* ---- estado publicado pela NOVA ---- */
+function __aplicaModo(m){ if(!m||!/^[a-z]+$/.test(m))return; const h=document.documentElement; if(h.classList.contains('modo-'+m))return; for(const c of [...h.classList]) if(c.indexOf('modo-')===0) h.classList.remove(c); h.classList.add('modo-'+m); try{localStorage.setItem('nova.modo',m)}catch(_){} }
 async function pollState() {
   try { S = await sys('ui_estado'); } catch (_) { S = { cerebro_ativo: false }; }
   const RB = window.ROBO, LV = window.RoboLive || {};
   if (!S.cerebro_ativo && RB) { S.nome = RB.nome; S.cidade = RB.cidade; S.cor = RB.cor; S.tema = RB.tema; S.agua = RB.agua; S.aguaMeta = RB.aguaMeta; }
   if (S.tema) { document.documentElement.classList.toggle('ouro', S.tema === 'ouro'); try { localStorage.setItem('nova.tema', S.tema); } catch (_) {} }
+  if (S.modo) __aplicaModo(S.modo);
   const on = S.cerebro_ativo, robo = !on && (!RB || RB.modoRobo !== false);
   const exLive = { ouvindo: 'ouvindo', falando: 'falando', pensando: 'pensando' }[LV.estado];
   const ex = on ? (S.expr || 'repouso') : LV.on ? (exLive || 'repouso') : RB && RB.alarme ? 'surpreso' : robo ? (window.__roboPensando ? 'pensando' : 'repouso') : (Date.now() - waking < 30000 ? 'pensando' : 'dormindo');

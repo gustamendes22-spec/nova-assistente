@@ -87,6 +87,7 @@ function inverso(nome, a = {}, r = {}, ctx) {
     case 'cerebro_aplicar_lote': return ctx && r.aplicadas && { d: `consolidação da memória (${r.aplicadas} sugestões)`, interno: 'cerebro_repor', args: { foto: ctx } };
     case 'cerebro_conectar': return ctx && r.conectada && { d: 'conexão entre memórias', interno: 'cerebro_repor', args: { foto: ctx } };
     case 'cerebro_sinapse': return ctx && r.ok && { d: 'mudança numa conexão da memória', interno: 'cerebro_repor', args: { foto: ctx } };
+    case 'pesquisa_apagar': return r._copia && { d: `pesquisa apagada ("${curto(r.apagada)}")`, tool: 'pesquisa_repor', args: { item: r._copia } };
     case 'memoria_aplicar_sugestao': return ctx && ctx.length && r.resumo && { d: `organização da memória (${r.resumo})`, interno: 'repor_memorias', args: { itens: ctx } };
     case 'objetivo_marco': return r._antes && { d: `marco "${curto(r.marco)}" do objetivo ${r.objetivo}`, tool: 'objetivo_marco_repor', args: { objetivo: r._objetivo, texto: r.marco, estado: r._antes } };
     case 'objetivo_criar': return r.criado && { d: `objetivo "${r.criado.nome}" criado`, tool: 'objetivo_arquivar', args: { nome: r.criado.nome } };

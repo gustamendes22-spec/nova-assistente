@@ -301,7 +301,8 @@
           const text = (c.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
           if (!text) throw Object.assign(new Error('A pesquisa voltou vazia.'), { status: 503 });
           const fontes = (c.groundingMetadata?.groundingChunks || []).map(g => g.web && g.web.title).filter(Boolean);
-          return { text, fontes: [...new Set(fontes)].slice(0, 8) };
+          const links = (c.groundingMetadata?.groundingChunks || []).filter(g => g.web && g.web.uri).map(g => ({ titulo: g.web.title || '', url: g.web.uri })).slice(0, 12);
+          return { text, fontes: [...new Set(fontes)].slice(0, 8), links, via: 'google' };
         } catch (e) {
           if (isQuota(e) || e.status === 400 || e.status === 403) { groundingOffUntil = Date.now() + 3 * 3600e3; store.set('groundOff', groundingOffUntil); break; }
           if (!(e.name === 'AbortError' || isBusy(e)) || i === 1) break;
@@ -338,8 +339,9 @@
     const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
     if (!text) throw new Error('A IA não conseguiu organizar o resultado.');
     const fontes = [...new Set(docs.slice(0, 14).map(d => { try { return new URL(d.url).hostname.replace(/^www\./, ''); } catch (_) { return ''; } }).filter(Boolean))].slice(0, 8);
-    return { text, fontes };
+    return { text, fontes, links: docs.slice(0, useG ? 9 : 14).map(d => ({ titulo: d.titulo || '', url: d.url })), via: 'busca' };
   }
+  window.novaGrounded = grounded;   // o modo Pesquisa usa a mesma pesquisa (Google pelo Gemini; sem cota, a busca da própria NOVA)
   const hojeBR = () => new Date().toLocaleDateString('pt-BR');
   const fileName = s => String(s || 'pesquisa').normalize('NFC').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'pesquisa';
   function destino(a) {
@@ -433,7 +435,7 @@
       legenda: ($('caption') && !$('caption').classList.contains('fade') ? $('caption').textContent : '').slice(-160),
       ouvido: heardEl ? heardEl.textContent.slice(-140) : '',
       timers: timers.filter(t => t.el.isConnected).map(t => ({ rotulo: t.label, fim: t.end })),
-      tema: cfg.tema || 'ouro', bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, visivel: window.__novaVisivel !== false && !document.hidden, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, usuario: cfg.user, vozLive: cfg.liveVoice, cor: cfg.corRobo, personalidade: cfg.personalidade,
+      tema: cfg.tema || 'ouro', modo: window.__novaModo || 'central', bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, visivel: window.__novaVisivel !== false && !document.hidden, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, usuario: cfg.user, vozLive: cfg.liveVoice, cor: cfg.corRobo, personalidade: cfg.personalidade,
     };
     const j = JSON.stringify(est);
     if (j === lastPub && Date.now() - lastPubT < 2500) return;

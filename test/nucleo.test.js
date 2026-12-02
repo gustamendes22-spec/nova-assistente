@@ -1719,3 +1719,76 @@ test('cérebro neural: neurônio, sinapses com tipo, memória associativa, saúd
     assert.ok(tL < 3000 && tS < 15000 && tM < 15000, `lento demais: lembrar ${tL}ms, saúde ${tS}ms, mapa ${tM}ms`);
   } finally { if (cofreAntes) cfgC.cofre = cofreAntes; else delete cfgC.cofre; MM.setFile(path.join(TMP, 'memoria.json')); C._t.setDir(path.join(TMP, 'cerebro-fim')); }
 });
+
+test('identidade dinâmica: registro dos modos, cores geradas a partir do dourado e semânticas separadas', () => {
+  const I = require('../public/nova-identidade.js');
+  assert.deepStrictEqual(I.lista().map(m => m.id), ['central', 'estudo', 'trabalho', 'autopilot', 'pesquisa', 'criativo']);
+  assert.deepStrictEqual(I.disponiveis().map(m => m.id), ['central', 'estudo', 'trabalho', 'autopilot', 'pesquisa']);   // Criativo só preparado
+  assert.strictEqual(I.MODOS.central.cor, '#D6A83B'); assert.strictEqual(I.MODOS.trabalho.cor, '#C94455'); assert.strictEqual(I.MODOS.criativo.cor, '#D47732');
+  // rematizar: fundo continua escuro, texto continua claro, destaque ganha o matiz do modo
+  const [h] = I.rgbHsl(I.rematizar([255, 184, 62], '#249D61')); assert.ok(Math.abs(h - I.rgbHsl(I.hex('#249D61'))[0]) < 6);
+  assert.ok(I.rgbHsl(I.rematizar([6, 4, 2], '#C94455'))[2] < .05);
+  assert.ok(I.rgbHsl(I.rematizar([255, 239, 202], '#8055C7'))[2] > .8);
+  // o CSS gerado está em dia com o registro e não mexe nas cores de erro/aviso
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'tema-modos.css'), 'utf8');
+  for (const m of I.lista().filter(m => m.id !== 'central')) assert.match(css, new RegExp(`html\\.modo-${m.id}\\{`));
+  assert.ok(!/--warn|--ok:/.test(css));
+  assert.match(css, /--sem-erro:#ff4d6d/);
+  const reger = require('child_process').execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'gerar-tema-modos.js')], { encoding: 'utf8' });
+  assert.match(reger, /6 modos/); assert.strictEqual(fs.readFileSync(path.join(__dirname, '..', 'public', 'tema-modos.css'), 'utf8'), css);
+});
+
+test('modo Pesquisa: achados confirmados só com fonte real, hipóteses, conclusões, comparação, relatório e memória', async () => {
+  const P = require('../src/pesquisa'), T = P.TOOLS; P._t.setArquivo(path.join(TMP, 'pesquisas.json'));
+  const MM = require('../src/memory'); MM.setFile(path.join(TMP, 'mem-pesq.json'));
+  await assert.rejects(T.pesquisa_criar({ pergunta: '' }), /pesquisar/);
+  const p = await T.pesquisa_criar({ pergunta: 'Qual banco de dados usar no GSM ERP?', assunto: 'bancos', projeto: 'GSM ERP' });
+  assert.strictEqual(p.estado, 'em_andamento');
+  const texto = 'RESUMO: PostgreSQL é a opção mais citada.\nCONFIRMADO:\n- PostgreSQL é gratuito e de código aberto [1]\n- O MySQL pertence à Oracle\nHIPÓTESES:\n- Para poucos usuários, SQLite pode bastar [2]\nLACUNAS:\n- Não achei custos de hospedagem\nCONCLUSÃO: PostgreSQL atende bem [1][2].';
+  const r = await T.pesquisa_resultado({ id: p.id, texto, via: 'google', fontes: [{ titulo: 'PostgreSQL', url: 'https://www.postgresql.org/about/' }, { titulo: 'SQLite', url: 'https://sqlite.org/whentouse.html' }, { titulo: 'lixo', url: 'javascript:alert(1)' }] });
+  assert.strictEqual(r.fontes.length, 2);                                     // link inválido não entra
+  const tipos = r.achados.map(a => a.tipo);
+  assert.deepStrictEqual(tipos, ['confirmado', 'hipotese', 'hipotese', 'lacuna', 'conclusao']);   // "confirmado" sem fonte vira hipótese
+  assert.match(r.achados[1].nota, /sem fonte/);
+  assert.deepStrictEqual(r.achados[0].fontes, [1]); assert.strictEqual(r.resumo, 'PostgreSQL é a opção mais citada.');
+  const semFonte = await T.pesquisa_resultado({ id: (await T.pesquisa_criar({ pergunta: 'outra coisa qualquer' })).id, texto: 'CONFIRMADO:\n- algo [1]', fontes: [] });
+  assert.strictEqual(semFonte.achados[0].tipo, 'hipotese'); assert.match(semFonte.aviso, /não verificado/);
+  const g = await T.pesquisa_resultado({ id: (await T.pesquisa_criar({ pergunta: 'pelo google' })).id, via: 'google', texto: 'CONFIRMADO:\n- O SQLite é embutido (fonte: sqlite.org)', fontes: [{ titulo: 'sqlite.org', url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc' }] });
+  assert.strictEqual(g.achados[0].tipo, 'confirmado'); assert.deepStrictEqual(g.achados[0].fontes, [1]);   // citada pelo site
+  await T.pesquisa_concluir({ id: p.id, texto: 'Vou de PostgreSQL.' });
+  await T.pesquisa_editar({ id: p.id, salva: true });
+  const l = await T.pesquisa_listar({ salvas: true }); assert.strictEqual(l.pesquisas.length, 1); assert.ok(l.grupos['📁 GSM ERP']);
+  const c = await T.pesquisa_comparar({ ids: [p.id, semFonte.id] }); assert.strictEqual(c.pesquisas.length, 2);
+  const rel = await T.pesquisa_relatorio({ ids: [p.id], pasta: ROOT }); const md = fs.readFileSync(rel.salvo, 'utf8');
+  assert.match(md, /## Confirmado \(com fonte\)[\s\S]*\[1\]/); assert.match(md, /https:\/\/www\.postgresql\.org/); assert.match(md, /Suas conclusões[\s\S]*PostgreSQL/);
+  const rel2 = await T.pesquisa_relatorio({ ids: [p.id], pasta: ROOT }); assert.notStrictEqual(rel2.salvo, rel.salvo);   // nunca sobrescreve
+  const mem = await T.pesquisa_para_memoria({ id: p.id, texto: 'No GSM ERP, PostgreSQL atende bem' });
+  const m = MM.todas().find(x => x.id === mem.id); assert.strictEqual(m.origem.tipo, 'pesquisa'); assert.strictEqual(m.categoria, 'conhecimento'); assert.match(m.texto, /postgresql\.org/);
+  const ap = await T.pesquisa_apagar({ id: semFonte.id }); await T.pesquisa_repor({ item: ap._copia });
+  assert.ok((await T.pesquisa_listar({})).pesquisas.some(x => x.id === semFonte.id));
+  MM.setFile(path.join(TMP, 'memoria.json'));
+});
+
+test('Autopilot: painel só com dados reais, estado operacional pelo que está rodando e as autorizações de sempre', async () => {
+  const A = require('../src/autopilot');
+  const salvo = {}; const mock = (n, f) => { salvo[n] = tools.TOOLS[n]; tools.TOOLS[n] = f; };
+  try {
+    mock('tarefa_status', async () => ({ tarefa: { id: 'a', objetivo: 'organizar Downloads', status: 'aguardando', pergunta: 'Posso apagar 3 instaladores?', etapas: [{ estado: 'feita' }] }, rodando: false }));
+    mock('tarefa_listar', async () => ({ tarefas: [{ id: 'T1', titulo: 'Tela de login', projeto: 'Loja', estado: 'EXECUTING' }, { id: 'T2', titulo: 'Relatório', projeto: 'Loja', estado: 'SECURITY_BLOCKED', atualizado: new Date().toISOString() }] }));
+    mock('vigias_listar', async () => ({ vigias: [{ nome: 'preço da GPU', ativa: true }, { nome: 'site X', ativa: true, erro: 'página fora do ar' }] }));
+    mock('rotinas_listar', async () => ({ rotinas: [] }));
+    mock('auditoria_listar', async () => ({ acoes: [{ t: new Date().toISOString(), acao: 'abrir_programa', ok: false, erro: 'não achei' }, { t: new Date().toISOString(), acao: 'criar_lembrete', ok: true }] }));
+    mock('projeto_listar', async () => ({ projetos: [{ nome: 'Loja', pasta: ROOT }] }));
+    mock('github_estado', async () => ({ ligado: false, alterados: 2, a_enviar: 0 }));
+    const r = await A.TOOLS.autopilot_painel();
+    assert.strictEqual(r.estado.atual, 'aguardando'); assert.match(r.estado.motivo, /instaladores/);
+    assert.ok(r.estado.todos.find(e => e.id === 'executando').ativo && r.estado.todos.find(e => e.id === 'monitorando').ativo);
+    assert.ok(r.incidentes.some(i => i.gravidade === 'alta' && /CRÍTICO/.test(i.texto)) && r.incidentes.some(i => /fora do ar/.test(i.texto)) && r.incidentes.some(i => /abrir_programa/.test(i.texto)));
+    assert.strictEqual(r.projetos[0].tarefa.id, 'T1'); assert.strictEqual(r.projetos[0].git.alterados, 2);
+    assert.ok(r.permissoes.sempre_pedem.some(p => /Deploy/.test(p.acao)) && r.permissoes.nada_novo_autorizado);
+    assert.ok(r.nao_configurado.some(x => /Rotinas/.test(x.recurso)));
+    // nada rodando: ocioso (sem inventar atividade)
+    mock('tarefa_status', async () => ({ tarefa: null })); mock('tarefa_listar', async () => ({ tarefas: [] })); mock('vigias_listar', async () => ({ vigias: [] }));
+    const r2 = await A.TOOLS.autopilot_painel(); assert.strictEqual(r2.estado.atual, 'ocioso'); assert.ok(r2.estado.todos.every(e => !e.ativo));
+  } finally { for (const [n, f] of Object.entries(salvo)) { if (f) tools.TOOLS[n] = f; else delete tools.TOOLS[n]; } }
+});

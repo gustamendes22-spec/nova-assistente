@@ -64,7 +64,7 @@
     acompanhar();
     return r;
   }
-  // Central de desenvolvimento (nova-fluxo.js): manda um prompt pronto (do ChatGPT ou de correção), sem mexer no rascunho
+  // Painel de desenvolvimento (nova-fluxo.js): manda um prompt pronto (do ChatGPT ou de correção), sem mexer no rascunho
   async function enviarPrompt({ prompt, objetivo, pasta, continuar, fluxoId } = {}) {
     if (job) throw new Error('O Claude já está trabalhando. Espere terminar ou cancele.');
     const dir = pasta || (atual() && atual().pasta); if (!dir) throw new Error('Abra um projeto primeiro.');
@@ -161,7 +161,7 @@
       ...debate.slice(0, 3).map(i => ({ n: '💬', titulo: `Em debate: ${i.titulo}`, sub: i.falhas_em_aberto ? `${i.falhas_em_aberto} falha(s) em aberto` : '', cmd: 'ideia_retomar', dados: { id: i.id } })),
     ];
     await push({ tipo: 'lista', id: 'painel-projeto', icone: '📊', rotulo: '◈ PAINEL DO PROJETO', titulo: p.nome, sub: p.pasta, itens, duracao: 5 * 60000,
-      botoes: [{ rotulo: '🧭 Central', cmd: 'central_dev' }, { rotulo: '↻ Atualizar', cmd: 'projeto_painel' }, { rotulo: '💡 Ideias', cmd: 'ideias_mesa' }, { rotulo: '🧠 Memória → CLAUDE.md', cmd: 'mem_claude_md' }, { rotulo: '☁️ GitHub', cmd: 'projeto_github' }] });
+      botoes: [{ rotulo: '🧭 Painel dev', cmd: 'central_dev' }, { rotulo: '↻ Atualizar', cmd: 'projeto_painel' }, { rotulo: '💡 Ideias', cmd: 'ideias_mesa' }, { rotulo: '🧠 Memória → CLAUDE.md', cmd: 'mem_claude_md' }, { rotulo: '☁️ GitHub', cmd: 'projeto_github' }] });
     return { projeto: p.nome, ...g, testes: t || null, ideias_aprovadas: aprov.map(i => i.titulo), em_debate: debate.map(i => i.titulo), claude_rodando: !!rodando };
   }
   LOCAL_TOOLS.projeto_painel = async () => ({ ...(await painelProjeto()), instrucao: 'O painel está na tela. Diga em 1-2 frases o principal.' });
@@ -203,7 +203,7 @@
         ? [{ rotulo: '🔍 Auditar (ChatGPT)', cmd: 'fluxo_abrir', dados: { id: j.fluxoId } }, { rotulo: '↶ Desfazer', cmd: 'oficina_desfazer' }, { rotulo: 'Ver mudanças', cmd: 'oficina_diff' }, { rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: j.id } }]
         : [{ rotulo: '✓ Aprovar', cmd: 'oficina_aprovar' }, { rotulo: '✎ Pedir ajuste', cmd: 'oficina_ajuste' }, { rotulo: '↶ Desfazer', cmd: 'oficina_desfazer' }, { rotulo: 'Ver mudanças', cmd: 'oficina_diff' }, { rotulo: '💬 Conversa', cmd: 'claude_ver_conversa', dados: { id: j.id } }] });
     avisarFim(j, s, { diff, testes, rev });
-    if (j.fluxoId) return fala(`O Claude terminou. ${tTxt}. Próximo passo: a auditoria com o ChatGPT, na Central de desenvolvimento.`);
+    if (j.fluxoId) return fala(`O Claude terminou. ${tTxt}. Próximo passo: a auditoria com o ChatGPT, no Painel de desenvolvimento.`);
     if (window.Live && Live.on && window.liveAnnounce) window.liveAnnounce(`O Claude terminou "${j.objetivo}". Resumo: ${s.resumo}. ${tTxt}. Revisão da NOVA: ${rev ? rev.riscos.slice(0, 4).map(r => r.nivel + ': ' + r.texto).join('; ') || 'nada preocupante' : 'não rodou'}. Conte em 1-2 frases e pergunte se ele aprova, quer ajuste ou quer desfazer.`);
     else fala(`O Claude terminou. ${s.resumo || ''} ${tTxt}.${rev && rev.riscos.some(r => r.nivel === 'alto') ? ' Atenção: ' + rev.riscos.filter(r => r.nivel === 'alto').map(r => r.texto).slice(0, 2).join('; ') + '.' : ''} Quer aprovar, pedir ajuste ou desfazer?`);
   }
