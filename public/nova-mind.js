@@ -224,10 +224,40 @@
         const cpuAlta = pcHist.length === 3 && pcHist.every(x => x.cpu >= 90), ramAlta = pcHist.length >= 2 && pcHist.slice(-2).every(x => x.ram >= 92);
         if ((cpuAlta || ramAlta) && once('pcpesado', dkey() + '-' + Math.floor(now.getHours() / 2))) {
           window.announce(cpuAlta ? `Seu processador está acima de 90% há alguns minutos. Quer que eu veja o que está pesando?` : `A memória do PC está quase cheia (${s.ram_pct}%). Quer que eu veja quais programas estão consumindo mais?`);
+          window.novaOferta(cpuAlta ? verPesoCpu : verPesoRam);
         }
       } catch (_) {}
     }
   }
+
+  /* ---------------- ofertas: "Quer que eu…?" que a NOVA faz sozinha entendem "sim"/"não" ---------------- */
+  let oferta = null;   // { acao, ate }
+  window.novaOferta = (acao, minutos = 10) => { oferta = { acao, ate: Date.now() + minutos * 60000 }; };
+  async function verPesoCpu() {
+    try { const r = await sysCall('processos_pesados', {}); window.announce(r.resumo); }
+    catch (e) { window.announce('Não consegui ver os programas agora: ' + e.message); }
+  }
+  async function verPesoRam() {
+    try {
+      const s = await sysCall('status_pc', {});
+      const top = (s.mais_pesados || []).slice(0, 4).map(p => `${p.programa} (${(p.memoria_mb / 1024).toFixed(1).replace('.', ',')} GB)`);
+      window.announce(top.length ? `Memória em ${s.ram_pct}%. Os que mais ocupam: ${top.join(', ')}.` : `Memória em ${s.ram_pct}%.`);
+    } catch (e) { window.announce('Não consegui ver os programas agora: ' + e.message); }
+  }
+  const _piOf = processInput;
+  processInput = async function (raw, ...rest) {
+    const n = String(raw || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[?!.,]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const confirmando = typeof pendingConfirm !== 'undefined' && pendingConfirm;
+    if (oferta && !confirmando && !window.NovaLocked && !(window.Live && Live.on) && n.length <= 30) {
+      if (Date.now() > oferta.ate) oferta = null;
+      else if (/^(sim|quero|pode|claro|ok|isso|vai|ve|veja|por favor|beleza|bora|manda ver|uhum|aham)\b/.test(n)) { const a = oferta.acao; oferta = null; addMsg(raw, 'user'); return a(); }
+      else if (/^(nao|agora nao|deixa|depois|esquece|nem precisa)\b/.test(n)) { oferta = null; addMsg(raw, 'user'); return window.announce('Tudo bem.'); }
+    }
+    if (!window.NovaLocked && !(window.Live && Live.on) && /\b(o que|qual programa|quais programas|quem)\b.*\b(esta|ta|tah)\b.*\b(pesando|travando|deixando (o pc|o computador)? ?lento|usando (o |a )?(processador|cpu))\b/.test(n)) { oferta = null; addMsg(raw, 'user'); return verPesoCpu(); }
+    return _piOf.call(this, raw, ...rest);
+  };
+  TOOL_DECLS.push({ name: 'processos_pesados', description: 'Mede quais programas estão usando o processador AGORA (duas leituras com 1,5 s) e explica o que é cada um. Use para "o que está pesando/travando o PC".', parameters: { type: 'OBJECT', properties: {} } });
+  ACTION_LABEL.processos_pesados = 'Vendo o que pesa no PC';
 
   // agenda: começa depois de desbloquear
   setTimeout(syncVectors, 20000); setInterval(syncVectors, 10 * 60e3);

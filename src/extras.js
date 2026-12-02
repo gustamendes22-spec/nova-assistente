@@ -257,6 +257,29 @@ async function buscar_na_web({ consulta, paginas = 4 } = {}) {
 
 /* ---------------- estado do PC ---------------- */
 function cpuSample() { return os.cpus().map(c => c.times); }
+// quem está usando o processador AGORA: duas leituras do tempo de CPU de cada processo, com 1,5 s entre elas
+const NOMES_PROC = [[/^(claude|claude-code)$/i, 'Claude Code'], [/^node$/i, 'Node.js (pode ser o Claude Code ou outro programa)'], [/^(python|pythonw|python3)$/i, 'Python (pode ser um sistema seu rodando, como o Painel ML)'],
+  [/^msmpeng$/i, 'Antivírus do Windows (Defender) fazendo verificação'], [/^(msedge|msedgewebview2)$/i, 'Microsoft Edge / páginas abertas'], [/^chrome$/i, 'Google Chrome'], [/^code$/i, 'VS Code'],
+  [/^(nova|electron)$/i, 'a própria NOVA'], [/^(searchindexer|searchprotocolhost)$/i, 'Indexação de arquivos do Windows'], [/^(tiworker|trustedinstaller|wuauserv|usocoreworker)$/i, 'Windows Update'], [/^(git|git-remote-https)$/i, 'Git']];
+const nomeAmigavel = n => (NOMES_PROC.find(([re]) => re.test(n)) || [])[1] || n;
+let lerProcessos = async () => {
+  if (IS_WIN) {
+    const out = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "$a=@{}; Get-Process | ForEach-Object { $a[$_.Id]=$_.CPU }; Start-Sleep -Milliseconds 1500; $n=[Environment]::ProcessorCount; " +
+      "Get-Process | ForEach-Object { $d = if ($a.ContainsKey($_.Id) -and $_.CPU -ne $null -and $a[$_.Id] -ne $null) { $_.CPU - $a[$_.Id] } else { 0 }; [pscustomobject]@{n=$_.ProcessName; p=[math]::Round(100*$d/1.5/$n,1); m=[math]::Round($_.WorkingSet64/1MB)} } | " +
+      "Group-Object n | ForEach-Object { [pscustomobject]@{n=$_.Name; p=($_.Group | Measure-Object p -Sum).Sum; m=($_.Group | Measure-Object m -Sum).Sum; q=$_.Count} } | Sort-Object p -Descending | Select-Object -First 8 | ConvertTo-Json -Compress"], 25000);
+    const j = JSON.parse(out || '[]'); return (Array.isArray(j) ? j : [j]).map(x => ({ nome: x.n, cpu_pct: Math.round(x.p * 10) / 10, memoria_mb: x.m, processos: x.q }));
+  }
+  const out = await run('/bin/sh', ['-c', 'ps -eo comm=,pcpu=,rss= --sort=-pcpu | head -8'], 10000);
+  return String(out || '').trim().split('\n').filter(Boolean).map(l => { const p = l.trim().split(/\s+/); return { nome: p[0], cpu_pct: +p[1], memoria_mb: Math.round(+p[2] / 1024), processos: 1 }; });
+};
+async function processos_pesados() {
+  const lista = (await lerProcessos()).filter(p => p.nome && !/^(idle|system idle process)$/i.test(p.nome));
+  const top = lista.filter(p => p.cpu_pct >= 3).slice(0, 5).map(p => ({ ...p, o_que_e: nomeAmigavel(p.nome) }));
+  const resumo = !top.length ? 'Agora nenhum programa está pesando no processador; o pico já passou.'
+    : 'O que mais usa o processador agora: ' + top.map(p => `${p.o_que_e === p.nome ? p.nome : p.o_que_e} (${String(p.cpu_pct).replace('.', ',')}%)`).join(', ') + '.';
+  return { programas: top, resumo };
+}
 async function status_pc({ rapido } = {}) {
   const a = cpuSample(); await new Promise(r => setTimeout(r, 600)); const b = cpuSample();
   let idle = 0, total = 0;
@@ -440,4 +463,5 @@ try { const { shell } = require('electron'); if (shell && shell.showItemInFolder
 const TOOLS = { hud_diagnostico, hud_fechar_avisos, em_andamento, diag_voz_salvar, noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mover, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
-module.exports = { enfileirar, TOOLS, setHooks, brainAlive, _t: { parseBingImages, parseDDG, parseBing, pageText } };
+TOOLS.processos_pesados = processos_pesados;
+module.exports = { enfileirar, TOOLS, setHooks, brainAlive, _t: { setLerProcessos: f => { lerProcessos = f; }, nomeAmigavel, parseBingImages, parseDDG, parseBing, pageText } };

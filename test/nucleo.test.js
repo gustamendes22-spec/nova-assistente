@@ -1470,3 +1470,14 @@ test('projetos Python com .venv: testes rodam com o Python do projeto e o Claude
   assert.match(cl._t.dicaPython(win), /use exatamente "\.venv\\Scripts\\python".*pytest -q/);
   assert.strictEqual(cl._t.dicaPython(fs.mkdtempSync(path.join(TMP, 'pysem-'))), '');
 });
+
+test('PC pesado: mede quem usa o processador agora e explica o que é cada programa', async () => {
+  const ex = require('../src/extras');
+  ex._t.setLerProcessos(async () => [{ nome: 'node', cpu_pct: 41.2, memoria_mb: 300, processos: 3 }, { nome: 'MsMpEng', cpu_pct: 22, memoria_mb: 200, processos: 1 }, { nome: 'Idle', cpu_pct: 30, memoria_mb: 0, processos: 1 }, { nome: 'explorer', cpu_pct: 1, memoria_mb: 90, processos: 1 }]);
+  const r = await ex.TOOLS.processos_pesados();
+  assert.deepStrictEqual(r.programas.map(p => p.nome), ['node', 'MsMpEng']);   // ignora o ocioso e o que mal usa
+  assert.strictEqual(r.resumo, 'O que mais usa o processador agora: Node.js (pode ser o Claude Code ou outro programa) (41,2%), Antivírus do Windows (Defender) fazendo verificação (22%).');
+  ex._t.setLerProcessos(async () => [{ nome: 'explorer', cpu_pct: 1 }]);
+  assert.match((await ex.TOOLS.processos_pesados()).resumo, /nenhum programa está pesando/);
+  assert.strictEqual(ex._t.nomeAmigavel('claude'), 'Claude Code');
+});
