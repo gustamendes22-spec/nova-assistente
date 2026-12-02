@@ -1793,3 +1793,40 @@ test('Autopilot: painel só com dados reais, estado operacional pelo que está r
     const r2 = await A.TOOLS.autopilot_painel(); assert.strictEqual(r2.estado.atual, 'ocioso'); assert.ok(r2.estado.todos.every(e => !e.ativo));
   } finally { for (const [n, f] of Object.entries(salvo)) { if (f) tools.TOOLS[n] = f; else delete tools.TOOLS[n]; } }
 });
+
+test('especialistas: criados na conversa, agenda, limite por dia, pausa, histórico e devidos', async () => {
+  const Hb = require('../src/habilidades'), E = require('../src/especialistas');
+  const pasta = path.join(TMP, 'hab-esp'); fs.mkdirSync(pasta, { recursive: true }); Hb.setDir(pasta); E._t.setArquivo(path.join(TMP, 'especialistas.json'));
+  // agenda
+  const base = new Date(2026, 11, 2, 7, 0).getTime();   // quarta 07:00
+  assert.strictEqual(new Date(E._t.proxima('todo dia 08:00', base).em).getHours(), 8);
+  assert.strictEqual(new Date(E._t.proxima('toda segunda 09:00', base).em).getDay(), 1);
+  assert.strictEqual(new Date(E._t.proxima('dias úteis 7h30', new Date(2026, 11, 5, 9).getTime()).em).getDay(), 1);   // sábado → segunda
+  assert.strictEqual(E._t.proxima('a cada 3 horas', base).intervalo, 3 * 36e5);
+  assert.strictEqual(E._t.proxima('a cada 5 minutos', base), null);                // menos de 30 min: recusado
+  assert.strictEqual(E._t.proxima('quando der', base), null);
+  await assert.rejects(Hb.TOOLS.especialista_salvar({ nome: 'X', instrucoes: 'fazer algo', agenda: 'quando der' }), /Não entendi a agenda/);
+  // uma habilidade comum continua igual
+  await Hb.TOOLS.habilidade_salvar({ nome: 'Modo estudo', frases: 'modo estudo', instrucoes: 'Abre o Notion: e toca lofi' });
+  const s = await Hb.TOOLS.especialista_salvar({ nome: 'Preço da RTX', funcao: 'vigiar o preço da RTX 5070', frases: 'preço da rtx', instrucoes: 'Pesquise o menor preço da RTX 5070 e avise se baixar de R$ 3.500.', agenda: 'todo dia 08:00', ferramentas: 'pesquisar_web, criar_lembrete, rm -rf', limite_dia: 2 });
+  assert.deepStrictEqual(s.ferramentas, ['pesquisar_web', 'criar_lembrete']);   // nome inválido não entra
+  const l = (await Hb.TOOLS.habilidades_listar()).habilidades;
+  const comum = l.find(h => h.nome === 'Modo estudo'); assert.ok(!comum.tipo); assert.match(comum.instrucoes, /Notion: e toca/);
+  const esp = l.find(h => h.tipo === 'especialista'); assert.strictEqual(esp.limite_dia, 2); assert.strictEqual(esp.agenda, 'todo dia 08:00'); assert.match(esp.instrucoes, /R\$ 3\.500/);
+  await assert.rejects(Hb.TOOLS.especialista_salvar({ nome: 'Outro', frases: 'preço da rtx', instrucoes: 'xxxxxx' }), /já é usada/);
+  // execuções: limite por dia, pausa e histórico
+  const r1 = await E.TOOLS.especialista_iniciar({ nome: 'preço da rtx' }); assert.ok(r1.pode); assert.deepStrictEqual(r1.ferramentas, ['pesquisar_web', 'criar_lembrete']);
+  await E.TOOLS.especialista_concluir({ run: r1.run, ok: true, resultado: 'NADA A AVISAR: o menor preço é R$ 3.899.' });
+  const r2 = await E.TOOLS.especialista_iniciar({ arquivo: esp.arquivo }); await E.TOOLS.especialista_concluir({ run: r2.run, ok: true, resultado: 'Baixou para R$ 3.399 na loja X.' });
+  const r3 = await E.TOOLS.especialista_iniciar({ arquivo: esp.arquivo }); assert.strictEqual(r3.pode, false); assert.match(r3.motivo, /limite 2/);
+  const h = await E.TOOLS.especialista_historico({ arquivo: esp.arquivo }); assert.strictEqual(h.execucoes.length, 2); assert.ok(h.execucoes[1].nada);
+  await E.TOOLS.especialista_pausar({ arquivo: esp.arquivo, pausado: true });
+  const lst = await E.TOOLS.especialistas_listar(); assert.strictEqual(lst.especialistas.length, 1); assert.ok(lst.especialistas[0].pausado); assert.strictEqual(lst.especialistas[0].hoje, 2);
+  assert.match((await E.TOOLS.especialista_iniciar({ arquivo: esp.arquivo })).motivo, /pausado/);
+  await E.TOOLS.especialista_pausar({ arquivo: esp.arquivo, pausado: false });
+  // devidos: recém-criado começa a contar agora; depois da hora (e dentro de 3 h) fica devido
+  const t0 = new Date(2026, 11, 2, 7, 0).getTime();
+  assert.deepStrictEqual((await E.TOOLS.especialistas_devidos({ agora: t0 })).devidos, []);
+  assert.strictEqual((await E.TOOLS.especialistas_devidos({ agora: t0 + 65 * 6e4 })).devidos.length, 1);
+  assert.strictEqual((await E.TOOLS.especialistas_devidos({ agora: t0 + 20 * 36e5 })).devidos.length, 0);    // perdeu a hora: não roda atrasado
+});

@@ -1,0 +1,99 @@
+// NOVA — ESPECIALISTAS: habilidades com identidade, criadas na conversa ("cria um especialista que todo dia às 8h vê o
+// preço da RTX e me avisa se baixar"). Cada um é um arquivo .md na pasta de habilidades (tipo: especialista) com função,
+// frases, agenda opcional, ferramentas permitidas e limite de execuções por dia.
+// Quem executa é a NOVA de sempre (Groq/Gemini grátis — nunca o Claude); este módulo cuida do que precisa de regra:
+// limite por dia, pausa, agenda (o que está para rodar), e o histórico de cada execução.
+// Um especialista NUNCA ganha permissão a mais: as confirmações da NOVA continuam valendo e, se tiver lista de
+// ferramentas, só pode usar essas (a tela bloqueia as outras).
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+let electron = null; try { electron = require('electron'); if (typeof electron === 'string') electron = null; } catch (_) {}
+let ARQ = null;
+const arquivo = () => ARQ ||= path.join(electron && electron.app ? electron.app.getPath('userData') : path.join(os.tmpdir(), 'nova-test'), 'especialistas.json');
+const ler = () => { try { const j = JSON.parse(fs.readFileSync(arquivo(), 'utf8')); return { execucoes: Array.isArray(j.execucoes) ? j.execucoes : [], pausados: j.pausados || {}, agendados: j.agendados || {} }; } catch (_) { return { execucoes: [], pausados: {}, agendados: {} }; } };
+const gravar = d => { fs.mkdirSync(path.dirname(arquivo()), { recursive: true }); const t = arquivo() + '.tmp'; fs.writeFileSync(t, JSON.stringify(d)); fs.renameSync(t, arquivo()); };
+const H = () => require('./habilidades');
+const N = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+const diaLocal = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/* ---------- agenda: "todo dia 08:00", "dias úteis 07:30", "toda segunda 09:00", "fim de semana 10h", "a cada 3 horas" ---------- */
+const DIAS = { domingo: 0, segunda: 1, terca: 2, quarta: 3, quinta: 4, sexta: 5, sabado: 6 };
+function proxima(agenda, depoisDe) {
+  const a = N(agenda); if (!a) return null;
+  const cada = a.match(/^a cada (\d{1,2}) ?(h|hora|horas|min|minutos)$/);
+  if (cada) { const ms = /^h/.test(cada[2]) ? +cada[1] * 36e5 : +cada[1] * 6e4; if (ms < 30 * 6e4 || ms > 24 * 36e5) return null; return { intervalo: ms }; }
+  const hm = a.match(/(\d{1,2})(?:[:h](\d{2}))?\s*h?$/); if (!hm) return null;
+  const h = +hm[1], m = +(hm[2] || 0); if (h > 23 || m > 59) return null;
+  let dias;
+  if (/^(todo dia|todos os dias|diariamente)\b/.test(a)) dias = [0, 1, 2, 3, 4, 5, 6];
+  else if (/^dias uteis\b/.test(a)) dias = [1, 2, 3, 4, 5];
+  else if (/^(fim de semana|fins de semana)\b/.test(a)) dias = [0, 6];
+  else { const d = a.match(/^tod[oa]s? (?:as? |os? )?(domingo|segunda|terca|quarta|quinta|sexta|sabado)s?\b/); if (!d) return null; dias = [DIAS[d[1]]]; }
+  for (let k = 0; k < 8; k++) {
+    const c = new Date(depoisDe); c.setDate(c.getDate() + k); c.setHours(h, m, 0, 0);
+    if (c.getTime() > depoisDe && dias.includes(c.getDay())) return { em: c.getTime() };
+  }
+  return null;
+}
+
+async function lista() { return (await H().TOOLS.habilidades_listar()).habilidades.filter(h => h.tipo === 'especialista'); }
+async function especialistas_listar() {
+  const d = ler(), hoje = diaLocal(Date.now());
+  return { especialistas: (await lista()).map(e => {
+    const ex = d.execucoes.filter(x => x.arquivo === e.arquivo);
+    const ult = ex[ex.length - 1];
+    const base = d.agendados[e.arquivo] || Date.now();
+    const p = e.agenda ? proxima(e.agenda, Math.max(base, Date.now() - 60e3)) : null;
+    return { arquivo: e.arquivo, nome: e.nome, funcao: e.funcao, frases: e.frases, agenda: e.agenda || null, ferramentas: e.ferramentas, limite_dia: e.limite_dia, pausado: !!d.pausados[e.arquivo],
+      hoje: ex.filter(x => diaLocal(x.quando) === hoje).length, ultima: ult ? { quando: ult.quando, ok: ult.ok, origem: ult.origem, resultado: ult.resultado } : null,
+      proxima: p ? (p.em ? new Date(p.em).toISOString() : new Date((d.agendados[e.arquivo] || Date.now()) + p.intervalo).toISOString()) : null, instrucoes: e.instrucoes };
+  }) };
+}
+// antes de rodar: confere pausa e limite do dia; registra o começo
+async function especialista_iniciar({ arquivo, nome, origem = 'manual' } = {}) {
+  const l = await lista();
+  const e = l.find(x => x.arquivo === arquivo) || l.find(x => N(x.nome) === N(nome)) || l.find(x => nome && N(x.nome).includes(N(nome)));
+  if (!e) throw new Error('Especialista não encontrado.');
+  const d = ler();
+  if (d.pausados[e.arquivo]) return { pode: false, motivo: `O especialista "${e.nome}" está pausado.` };
+  const hoje = diaLocal(Date.now()), n = d.execucoes.filter(x => x.arquivo === e.arquivo && diaLocal(x.quando) === hoje).length;
+  if (n >= e.limite_dia) return { pode: false, motivo: `O especialista "${e.nome}" já rodou ${n} vez(es) hoje (limite ${e.limite_dia}). Para não gastar a cota das IAs, volta amanhã.` };
+  const run = { id: 'E' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), arquivo: e.arquivo, nome: e.nome, quando: new Date().toISOString(), origem: origem === 'agendado' ? 'agendado' : 'manual', ok: null };
+  d.execucoes.push(run); d.execucoes = d.execucoes.slice(-400);
+  if (run.origem === 'agendado') d.agendados[e.arquivo] = Date.now();
+  gravar(d);
+  return { pode: true, run: run.id, nome: e.nome, funcao: e.funcao, instrucoes: e.instrucoes, ferramentas: e.ferramentas, execucoes_hoje: n + 1, limite_dia: e.limite_dia };
+}
+async function especialista_concluir({ run, ok = true, resultado = '' } = {}) {
+  const d = ler(), r = d.execucoes.find(x => x.id === run); if (!r) throw new Error('Execução não encontrada.');
+  r.ok = !!ok; r.fim = new Date().toISOString(); r.resultado = String(resultado || '').slice(0, 1500);
+  r.nada = /^\s*nada a avisar/i.test(r.resultado) || undefined;
+  gravar(d); return r;
+}
+async function especialista_pausar({ arquivo, nome, pausado = true } = {}) {
+  const l = await lista(); const e = l.find(x => x.arquivo === arquivo) || l.find(x => N(x.nome) === N(nome)); if (!e) throw new Error('Especialista não encontrado.');
+  const d = ler(); if (pausado) d.pausados[e.arquivo] = true; else delete d.pausados[e.arquivo]; gravar(d);
+  return { nome: e.nome, pausado: !!pausado };
+}
+async function especialista_historico({ arquivo, limite = 20 } = {}) {
+  const d = ler(); return { execucoes: d.execucoes.filter(x => !arquivo || x.arquivo === arquivo).slice(-Math.max(1, Math.min(100, +limite || 20))).reverse() };
+}
+// quais agendados já passaram da hora (a tela roda um por vez, quando a NOVA estiver livre)
+async function especialistas_devidos({ agora } = {}) {
+  const t = +agora || Date.now(), d = ler(), out = [];
+  for (const e of await lista()) {
+    if (!e.agenda || d.pausados[e.arquivo]) continue;
+    const ult = d.agendados[e.arquivo];
+    if (!ult) { d.agendados[e.arquivo] = t; gravar(d); continue; }   // recém-criado: começa a contar a partir de agora
+    const p = proxima(e.agenda, ult); if (!p) continue;
+    const quando = p.em || ult + p.intervalo;
+    if (quando <= t && t - quando < 3 * 36e5) out.push({ arquivo: e.arquivo, nome: e.nome, devido_desde: new Date(quando).toISOString() });
+    else if (quando <= t) { d.agendados[e.arquivo] = t; gravar(d); }   // perdeu a hora (PC desligado): não roda atrasado demais, espera a próxima
+  }
+  return { devidos: out };
+}
+
+module.exports = { TOOLS: { especialistas_listar, especialista_iniciar, especialista_concluir, especialista_pausar, especialista_historico, especialistas_devidos },
+  _t: { proxima, setArquivo: f => { ARQ = f; } } };

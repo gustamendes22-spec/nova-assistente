@@ -45,6 +45,7 @@ async function autopilot_painel() {
     const t = flx.find(x => String(x.projeto || '').toLowerCase() === String(p.nome || '').toLowerCase() && !['COMPLETED', 'FAILED'].includes(x.estado));
     return { nome: p.nome, pasta: p.pasta, git: g ? { ligado: g.ligado, alterados: g.alterados, a_enviar: g.a_enviar, link: g.link || undefined } : null, tarefa: t ? { id: t.id, titulo: t.titulo, estado: t.estado } : null };
   }));
+  const esp = await seguro(() => TOOL('especialistas_listar')({}), { especialistas: [] });
   // incidentes: só falhas reais
   const semana = new Date(Date.now() - 7 * 864e5).toISOString();
   const incidentes = [
@@ -52,6 +53,7 @@ async function autopilot_painel() {
     ...flx.filter(t => t.estado === 'FAILED' && t.atualizado >= semana).map(t => ({ gravidade: 'media', origem: 'Painel de desenvolvimento', texto: `Tarefa falhou ou foi cancelada: ${t.titulo}`, quando: t.atualizado, ref: t.id })),
     ...(vig.vigias || []).filter(v => v.erro).map(v => ({ gravidade: 'media', origem: 'Vigia', texto: `${v.nome}: ${v.erro}`, quando: null })),
     ...(ta && ['falhou', 'pausada'].includes(ta.status) && ta.motivo ? [{ gravidade: 'media', origem: 'Tarefa autônoma', texto: `${ta.objetivo}: ${ta.motivo}`, quando: ta.fim ? new Date(ta.fim).toISOString() : null }] : []),
+    ...(esp.especialistas || []).filter(e => e.ultima && e.ultima.ok === false && e.ultima.quando >= semana).map(e => ({ gravidade: 'media', origem: 'Especialista', texto: `${e.nome}: a última execução falhou${e.ultima.resultado ? ' — ' + e.ultima.resultado.slice(0, 120) : ''}`, quando: e.ultima.quando })),
     ...(aud.acoes || []).filter(a => !a.ok && a.t >= semana).slice(0, 10).map(a => ({ gravidade: 'baixa', origem: 'Ação da NOVA', texto: `${a.acao} falhou${a.erro ? ': ' + a.erro : ''}`, quando: a.t })),
   ];
   const cb = await seguro(() => TOOL('cerebro_config')({}), null);
@@ -62,6 +64,7 @@ async function autopilot_painel() {
     tarefas: { autonoma: ta, central: flx.filter(t => !['COMPLETED', 'FAILED'].includes(t.estado)).slice(0, 10), agente: ag && (ag.tarefas || ag.lista || null) },
     rotinas: { rotinas: (rot.rotinas || []).map(r => ({ nome: r.nome, quando: r.quando, ativa: r.ativa !== false })), vigias: vig.vigias || [], lembretes: Array.isArray(lembretes) ? lembretes.length : null,
       memoria: cb ? { consolidacao: cb.consolidar_auto, sonho: cb.sonhar_auto ? (cb.sonhar_ocioso ? 'semanal, com o PC ocioso' : 'semanal') : 'desligado' } : null },
+    especialistas: (esp.especialistas || []).map(e => ({ nome: e.nome, funcao: e.funcao, agenda: e.agenda, pausado: e.pausado, hoje: e.hoje, limite_dia: e.limite_dia, proxima: e.proxima, ultima: e.ultima })),
     projetos, incidentes, objetivos: obj.objetivos || [],
     historico: (aud.acoes || []).slice(0, 25).map(a => ({ quando: a.t, acao: a.acao, ok: a.ok, erro: a.erro || undefined, via: a.via || undefined })),
     permissoes: { sempre_pedem: SEMPRE_PEDEM, limites_tarefa_autonoma: { acoes: 40, minutos: 15, pausar: 'mexer no mouse, Ctrl+Alt+P ou o botão Pausar' }, nada_novo_autorizado: true },

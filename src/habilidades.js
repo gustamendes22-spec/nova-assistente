@@ -45,8 +45,13 @@ function ler(arquivo) {
   const nome = ((cab.match(/^#\s*(.+)$/m) || [])[1] || arquivo.replace(/\.md$/i, '')).trim();
   const fr = (cab.match(/^\s*(?:quando eu (?:disser|falar)|frases?|gatilhos?)\s*:\s*(.+)$/im) || [])[1] || nome;
   const frases = fr.split(/[;|]/).map(x => x.trim()).filter(Boolean).slice(0, 8);
+  const campo = re => ((cab.match(new RegExp('^\\s*(?:' + re + ')\\s*:\\s*(.+)$', 'im')) || [])[1] || '').trim();
   const instrucoes = (resto.join('\n---\n') || cab.replace(/^#.*$/m, '').replace(/^\s*(?:quando eu (?:disser|falar)|frases?|gatilhos?)\s*:.*$/im, '')).trim();
-  return { arquivo, nome, frases, instrucoes: instrucoes.slice(0, 4000) };
+  const h = { arquivo, nome, frases, instrucoes: instrucoes.slice(0, 4000) };
+  // ESPECIALISTA: uma habilidade com identidade (função, agenda, ferramentas permitidas, limite por dia)
+  if (/^(especialista|agente)$/i.test(campo('tipo'))) Object.assign(h, { tipo: 'especialista', funcao: campo('fun[cç][aã]o').slice(0, 200), agenda: campo('agenda').slice(0, 80),
+    ferramentas: campo('ferramentas').split(/[,;]/).map(x => x.trim()).filter(x => /^[a-z0-9_]+$/.test(x)).slice(0, 30), limite_dia: Math.max(1, Math.min(48, +campo('limite(?: por| ao)? dia') || 6)) });
+  return h;
 }
 async function habilidades_listar() {
   let fsx = []; try { fsx = fs.readdirSync(dir()).filter(f => /\.md$/i.test(f)); } catch (_) {}
@@ -83,4 +88,24 @@ async function habilidades_pasta() {
   return { pasta: d };
 }
 const TOOLS = { habilidades_listar, habilidade_salvar, habilidade_apagar, habilidades_pasta };
+// especialista: grava o arquivo com os campos extras (nunca sobrescreve; o usuário pode editar à mão depois)
+async function especialista_salvar({ nome, funcao = '', frases, instrucoes, agenda = '', ferramentas = [], limite_dia = 6 } = {}) {
+  nome = String(nome || '').replace(/[\r\n#]/g, ' ').trim().slice(0, 60);
+  instrucoes = String(instrucoes || '').trim().slice(0, 4000);
+  if (!nome) throw new Error('Diga o nome do especialista.');
+  if (instrucoes.length < 5) throw new Error('Diga o que o especialista deve fazer.');
+  const ag = String(agenda || '').replace(/[\r\n]/g, ' ').trim().slice(0, 80);
+  if (ag && !require('./especialistas')._t.proxima(ag, Date.now())) throw new Error(`Não entendi a agenda "${ag}". Exemplos: "todo dia 08:00", "dias úteis 07:30", "toda segunda 09:00", "a cada 3 horas".`);
+  const fe = (Array.isArray(ferramentas) ? ferramentas : String(ferramentas || '').split(/[,;]/)).map(x => String(x).trim()).filter(x => /^[a-z0-9_]+$/.test(x)).slice(0, 30);
+  const fr = (Array.isArray(frases) ? frases : String(frases || nome).split(/[;|]/)).map(x => String(x).replace(/[\r\n]/g, ' ').trim()).filter(Boolean).slice(0, 8);
+  const existentes = (await habilidades_listar()).habilidades;
+  for (const h of existentes) for (const f of h.frases) if (fr.some(x => norm(x) === norm(f))) throw new Error(`A frase "${f}" já é usada por "${h.nome}".`);
+  let base = 'especialista-' + slug(nome), arq = base + '.md', i = 2;
+  while (fs.existsSync(path.join(dir(), arq))) arq = `${base}-${i++}.md`;
+  const lim = Math.max(1, Math.min(48, +limite_dia || 6));
+  fs.writeFileSync(path.join(dir(), arq), [`# ${nome}`, 'tipo: especialista', `função: ${String(funcao || '').replace(/[\r\n]/g, ' ').slice(0, 200)}`, `quando eu disser: ${fr.join('; ')}`,
+    ...(ag ? [`agenda: ${ag}`] : []), ...(fe.length ? [`ferramentas: ${fe.join(', ')}`] : []), `limite por dia: ${lim}`, '---', instrucoes.replace(/\r?\n/g, '\r\n'), ''].join('\r\n'), { flag: 'wx' });
+  return { salvo: nome, arquivo: arq, frases: fr, agenda: ag || null, ferramentas: fe, limite_dia: lim };
+}
+TOOLS.especialista_salvar = especialista_salvar;
 module.exports = { TOOLS, setDir, _t: { ler, norm } };
