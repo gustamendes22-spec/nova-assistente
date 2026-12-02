@@ -1283,7 +1283,7 @@ if (DESK) TOOL_DECLS.push(
 if (DESK) TOOL_DECLS.push(
   { name:'memoria_salvar', description:'Guarda na memória de longo prazo algo importante para lembrar em conversas futuras: decisões técnicas, problemas e como foram resolvidos, tecnologias usadas em cada projeto, preferências do usuário, fatos sobre projetos e sobre ele. Salve sem perguntar quando o usuário disser algo assim.',
     parameters:{ type:'OBJECT', properties:{ texto:{ type:'STRING', description:'Fato completo e autoexplicativo, ex.: "No projeto loja-online usamos Next.js 15 + Supabase; escolhido por causa do login pronto."' },
-      categoria:{ type:'STRING', enum:['decisao_tecnica','problema_resolvido','tecnologia','preferencia','projeto','pessoal','outro'] },
+      categoria:{ type:'STRING', enum:['decisao_tecnica','problema_resolvido','tecnologia','preferencia','projeto','pessoal','outro','conhecimento','rotina','relacionamento','ideia','objetivo','aprendizado'] },
       projeto:{ type:'STRING', description:'Nome do projeto (nome da pasta), se for sobre um projeto' },
       status:{ type:'STRING', enum:['confirmado','hipotese'], description:'hipotese = suspeita ainda não confirmada (ex.: "talvez o erro seja o cache")' } }, required:['texto','categoria'] } },
   { name:'memoria_buscar', description:'Procura na memória de longo prazo (decisões, problemas anteriores, tecnologias, preferências). Use antes de responder sobre projetos, histórico ou "o que a gente decidiu".',
@@ -1512,7 +1512,7 @@ function buildSystemPrompt(live){
     `Não termine as respostas oferecendo coisas que ele não pediu (nada de "Que tal criar um lembrete…?", "Quer que eu…?" de enfeite): responda e pare. Só sugira um próximo passo quando ele for parte óbvia do que ele acabou de pedir (ex.: depois de gerar um arquivo, dizer onde ficou). Use obter_clima, criar_timer e criar_lembrete quando fizer sentido. ` +
     (DESK ? `Você consegue VER a tela do usuário com ver_tela: use quando ele disser "olha minha tela", "o que é isso", "que erro é esse" etc. ` +
       `Você trabalha junto com o Claude Code (uma IA de programação instalada no PC): para corrigir bugs, criar programas, sistemas ou sites, use claude_programar com a pasta do projeto e uma tarefa detalhada (se o usuário falar de um erro na tela, olhe a tela antes e inclua a mensagem de erro). Diga que o Claude está trabalhando e que você avisa quando terminar; não espere. Para ajustes na mesma tarefa use continuar=true. Para saber o andamento use claude_status. ` +
-      `Memória de longo prazo: você lembra de conversas anteriores pelas memórias abaixo. Sempre que o usuário disser uma decisão técnica, tecnologia de um projeto, problema resolvido, preferência ou fato importante, salve com memoria_salvar sem perguntar. Para detalhes antigos use memoria_buscar. ` +
+      `Memória de longo prazo: você lembra de conversas anteriores pelas memórias abaixo. Sempre que o usuário disser uma decisão técnica, tecnologia de um projeto, problema resolvido, preferência ou fato importante, salve com memoria_salvar sem perguntar. Para detalhes antigos use memoria_lembrar (segue as conexões; se não achar, diga que não lembra). ` +
       (window.NOVA_MEM ? `\nMEMÓRIAS (mais recentes):\n${window.NOVA_MEM}\n` : '') : '') +
     (DESK ? `Música: o Spotify do usuário é o aplicativo instalado e logado no computador; para abri-lo use spotify_abrir (nunca abrir_site). Para tocar no Spotify use spotify_tocar ("minhas curtidas"/"músicas curtidas" = o_que curtidas; "minha playlist X" = o_que playlist). Para pausar, pular, voltar ou volume use spotify_controle. Só diga que a música está tocando se o resultado tiver o campo \"tocando\"; se vier \"abriu_no_app\"/\"aviso\", diga exatamente que abriu mas não deu play. Nunca invente que algo funcionou. Nunca diga que não consegue controlar o Spotify. ` + (cfg.musicApp === 'spotify' ? 'O player de música padrão do usuário é o Spotify. ' : '') : '') +
     `A tela tem uma faixa de cartões de atalho (sites, pastas, programas): use fixar_cartao, mostrar_cartao, passar_cartoes, remover_cartao e listar_cartoes quando o usuário falar de cartões, projetos ou atalhos na tela. ` +
@@ -1633,6 +1633,7 @@ if (!DESK){
 <script src="nova-estudo.js"></script>
 <script src="nova-docs.js"></script>
 <script src="nova-cerebro.js"></script>
+<script src="nova-cerebro-neural.js"></script>
 <script src="nova-plano.js"></script>
 <script src="nova-navegador.js"></script>
 <script src="nova-vida.js"></script>

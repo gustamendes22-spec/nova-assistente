@@ -285,6 +285,8 @@ async function estudo_concluir_aula({ id, anotacoes = '', slug } = {}) {
   try { if (anotacoes) fs.appendFileSync(arq, `\n(${diaBR(dia())}) ${String(anotacoes).slice(0, 4000)}\n`); } catch (_) {}
   gravar(p); mostrar(p.slug);
   gerarCartoes(p.slug, r.a.id).catch(() => {});   // 5 flashcards da aula para revisar nos próximos dias
+  // o que foi estudado entra no cérebro (região Aprendizado), com origem no modo estudo
+  require('./memory').TOOLS.memoria_salvar({ texto: `Estudei "${r.a.titulo}" (${p.tema})${anotacoes ? ': ' + String(anotacoes).slice(0, 600) : '.'}`, categoria: 'aprendizado', origem: { tipo: 'estudo', ref: p.slug } }).catch(() => {});
   const h = deHoje(p), pr = progresso(p);
   return { ok: true, aula: r.a.titulo, flashcards: 'criando 5 cartões desta aula para revisar', progresso: pr.pct + '%', proximo_hoje: h.hoje.map(i => rotulo(p, i)), instrucao: `Parabenize em 1 frase. Progresso ${pr.pct}%.${h.hoje.length ? ' Ainda tem hoje: ' + h.hoje.map(i => rotulo(p, i)).join(', ') : ' Hoje está feito.'}` };
 }
@@ -335,6 +337,7 @@ async function estudo_corrigir({ prova_id, respostas = [] } = {}) {
     const topicos = [...new Set(erros.map(q => q.topico).filter(Boolean))].slice(0, 5);
     topicos.forEach(t => { [2, 7].forEach(d => p.revisoes.push({ id: 'R' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), topico: t, quando: somaDias(dia(), d), feita: false })); });
     p.historicoProvas.push({ id, tipo: prova.tipo, ref: prova.ref, nota, data: dia(), erros: topicos });
+    if (topicos.length) require('./memory').TOOLS.memoria_salvar({ texto: `Dificuldade no estudo de ${p.tema} (prova ${diaBR(dia())}, nota ${nota}%): ${topicos.join(', ')}.`, categoria: 'aprendizado', origem: { tipo: 'estudo', ref: p.slug } }).catch(() => {});
     montarCronograma(p); gravar(p);
   }
   mostrar(prova.slug || null, { resultado: { titulo: prova.titulo, nota, certas, total: prova.questoes.length, correcao, nivelSugerido } });

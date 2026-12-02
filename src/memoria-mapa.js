@@ -8,7 +8,8 @@ const tools = require('./tools');
 const M = require('./memory');
 
 const chave = p => { try { return require('./cofre').chave(p) || ''; } catch (_) { return ''; } };
-const CAT_TXT = { decisao_tecnica: 'Decisões técnicas', problema_resolvido: 'Problemas resolvidos', tecnologia: 'Tecnologias', preferencia: 'Preferências', projeto: 'Projetos', pessoal: 'Pessoal', diario: 'Diário', outro: 'Outros' };
+const CAT_TXT = { decisao_tecnica: 'Decisões técnicas', problema_resolvido: 'Problemas resolvidos', tecnologia: 'Tecnologias', preferencia: 'Preferências', projeto: 'Projetos', pessoal: 'Pessoal', diario: 'Diário', outro: 'Outros',
+  conhecimento: 'Conhecimento', rotina: 'Rotinas', relacionamento: 'Relacionamentos', ideia: 'Ideias', objetivo: 'Objetivos', aprendizado: 'Aprendizado' };
 
 /* ---------- números aleatórios que não mudam (a mesma memória fica sempre no mesmo lugar) ---------- */
 function semente(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -35,14 +36,15 @@ function dentroDoCerebro(x, y, z, folga = .9) {
 
 /* ---------- o mapa ---------- */
 let cache = { k: '', v: null };
-function chaveCache(l) { let k = l.length + ':'; for (const m of l) k += m.id[0] + (m.atualizado || m.criado).slice(-6) + (m.vec ? 'v' : '') + (m.status || '')[0] + (m.usos || 0) + m.categoria[0] + (m.projeto || '').length; return semente(k) + ':' + l.length; }
+function chaveCache(l) { let k = l.length + ':'; for (const m of l) k += m.id[0] + (m.atualizado || m.criado).slice(-6) + (m.vec ? 'v' : '') + (m.status || '')[0] + (m.usos || 0) + m.categoria[0] + (m.projeto || '').length + (m.regiao || '').length + (m.fixada ? 'f' : ''); return semente(k) + ':' + l.length; }
 function montarMapa() {
   const todas = M.todas();
   const k = chaveCache(todas); if (cache.k === k) return cache.v;
   // grupos (regiões): o projeto; sem projeto, o tipo
-  const gk = m => m.projeto ? 'p:' + M.norm(m.projeto) : 'c:' + m.categoria;
+  // região própria (criada na consolidação) vem antes; o projeto continua guardado na memória (separação preservada)
+  const gk = m => m.regiao ? 'r:' + M.norm(m.regiao) : m.projeto ? 'p:' + M.norm(m.projeto) : 'c:' + m.categoria;
   const porGrupo = new Map();
-  for (const m of todas) { const g = gk(m); if (!porGrupo.has(g)) porGrupo.set(g, { k: g, nome: m.projeto || CAT_TXT[m.categoria] || m.categoria, tipo: m.projeto ? 'projeto' : 'categoria', ms: [] }); porGrupo.get(g).ms.push(m); }
+  for (const m of todas) { const g = gk(m); if (!porGrupo.has(g)) porGrupo.set(g, { k: g, nome: m.regiao || m.projeto || CAT_TXT[m.categoria] || m.categoria, tipo: m.regiao ? 'regiao' : m.projeto ? 'projeto' : 'categoria', ms: [] }); porGrupo.get(g).ms.push(m); }
   const grupos = [...porGrupo.values()].sort((a, b) => b.ms.length - a.ms.length);
   // centros das regiões espalhados pelo cérebro (espiral de Fibonacci), alternando os hemisférios
   const N = grupos.length, ouro = Math.PI * (3 - Math.sqrt(5));
@@ -71,7 +73,7 @@ function montarMapa() {
       const r2 = rnd(semente(m.id + 'j')), j = () => (r2() - .5) * .04;
       const [x, y, z] = dentroDoCerebro(g.x + o[0] * g.raio * .8 + j(), g.y + o[1] * g.raio + j(), g.z + o[2] * g.raio * 1.3 + j());
       idx.set(m.id, nos.length);
-      nos.push({ id: m.id, t: m.texto, c: m.categoria, p: m.projeto || '', d: (m.criado || '').slice(0, 10), a: (m.atualizado || m.criado || '').slice(0, 10), u: m.usos || 0, s: m.status || 'confirmado', v: M.validVec(m.vec) ? 1 : 0, g: gi, x: +x.toFixed(4), y: +y.toFixed(4), z: +z.toFixed(4) });
+      nos.push({ id: m.id, t: m.texto, c: m.categoria, p: m.projeto || '', d: (m.criado || '').slice(0, 10), a: (m.atualizado || m.criado || '').slice(0, 10), u: m.usos || 0, s: m.status || 'confirmado', v: M.validVec(m.vec) ? 1 : 0, f: m.fixada ? 1 : 0, r: m.regiao || '', dv: m.derivada ? 1 : 0, g: gi, x: +x.toFixed(4), y: +y.toFixed(4), z: +z.toFixed(4) });
     });
   });
   // sinapses: as 3 memórias de significado mais parecido (vetor); sem vetor, palavras em comum no mesmo grupo
@@ -98,7 +100,13 @@ function montarMapa() {
   };
   cache = { k, v }; return v;
 }
-async function memoria_mapa() { const v = montarMapa(); return { ...v, atividade: M.atividadeDesde(1e12).ultimo }; }
+async function memoria_mapa() {
+  const v = montarMapa();
+  // sinapses com tipo (guardadas: manuais, aprovadas, sugeridas) — o 3D e o mapa de conexões desenham com a cor do tipo
+  let tipadas = [], tipos = {};
+  try { const C = require('./cerebro'); tipos = C.TIPOS; const ix = new Map(v.nos.map((n, i) => [n.id, i])); tipadas = C.sinapsesVisiveis().filter(s => ix.has(s.a) && ix.has(s.b)).map(s => [ix.get(s.a), ix.get(s.b), s.tipo, s.forca, s.status === 'sugerida' ? 1 : 0, s.id]); } catch (_) {}
+  return { ...v, tipadas, tipos, atividade: M.atividadeDesde(1e12).ultimo };
+}
 async function memoria_atividade({ desde = 0 } = {}) { return M.atividadeDesde(+desde || 0); }
 async function memoria_cerebro() { return { ok: true, instrucao: 'O cérebro da memória abre na tela da NOVA.' }; }   // quem abre é a interface
 
@@ -194,4 +202,4 @@ const resumoSugestao = s => s.tipo === 'juntar' ? `junção de ${s.ids.length} m
 async function memoria_ignorar_sugestao({ sid } = {}) { sugestoes = sugestoes.filter(x => x.sid !== sid); return { ok: true }; }
 
 const TOOLS = { memoria_mapa, memoria_atividade, memoria_cerebro, memoria_organizar, memoria_aplicar_sugestao, memoria_ignorar_sugestao };
-module.exports = { TOOLS, idsDaSugestao, _t: { montarMapa, dentroDoCerebro, parecidas, get sugestoes() { return sugestoes; } } };
+module.exports = { TOOLS, idsDaSugestao, _t: { ia, montarMapa, dentroDoCerebro, parecidas, get sugestoes() { return sugestoes; } } };

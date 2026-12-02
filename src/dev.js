@@ -169,7 +169,7 @@ async function projeto_analisar({ pasta, nome }) {
   // memória do projeto (uma entrada por projeto, atualizada)
   try {
     const txt = `Projeto ${p.nome} (pasta ${dir}): ${p.linguagens.slice(0, 4).join(', ')}${p.frameworks.length ? '; frameworks: ' + p.frameworks.join(', ') : ''}${p.banco.length ? '; banco: ' + p.banco.join(', ') : ''}${p.comando_teste ? '; testes: ' + p.comando_teste : ''}.`;
-    await memory.TOOLS.memoria_salvar({ texto: txt, categoria: 'projeto', projeto: p.nome });
+    await memory.TOOLS.memoria_salvar({ texto: txt, categoria: 'projeto', projeto: p.nome, origem: { tipo: 'analise_projeto' } });
   } catch (_) {}
   return p;
 }

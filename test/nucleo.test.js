@@ -1579,3 +1579,143 @@ test('commit local nunca leva arquivo de segredo novo (.env, .pem) mesmo sem .gi
   const r2 = await dev.TOOLS.git_commit_local({ pasta: d, mensagem: 'm2' });
   assert.strictEqual(r2.commit, false); assert.match(r2.aviso, /segredo/);
 });
+
+test('cérebro neural: neurônio, sinapses com tipo, memória associativa, saúde, consolidação, sonho, evolução e cópias de segurança', async () => {
+  const MM = require('../src/memory'), C = require('../src/cerebro'), T = C.TOOLS;
+  const pasta = path.join(TMP, 'cerebro'); fs.mkdirSync(pasta, { recursive: true });
+  MM.setFile(path.join(pasta, 'memoria.json'));
+  // memória ANTIGA (formato de antes): tem que continuar acessível
+  fs.writeFileSync(path.join(pasta, 'memoria.json'), JSON.stringify([{ id: 'old1', texto: 'No GSM ERP o banco de dados é PostgreSQL 15', categoria: 'decisao_tecnica', projeto: 'GSM ERP', criado: '2025-01-10T10:00:00.000Z', usos: 4 }]));
+  MM.setFile(path.join(pasta, 'memoria.json'));
+  C._t.setDir(pasta); await C.TOOLS.cerebro_status();   // ao ligar, o cérebro faz a cópia de segurança antes de qualquer mudança
+  const cfgC = tools.getConfig(); delete cfgC.cerebro; delete cfgC.memoriaAutoBloqueadas;
+  const cofreAntes = cfgC.cofre; cfgC.cofre = {};   // sem chaves: tudo tem que funcionar sem IA externa
+  try {
+    // vetores sintéticos: assuntos (64 dimensões) + ruído pequeno
+    const rnd = (() => { let a = 7; return () => { a = (a * 1103515245 + 12345) % 2147483648; return a / 2147483648; }; })();
+    const base = {}; const vet = (topico, ruido = .08) => { base[topico] ||= Array.from({ length: 64 }, () => rnd() - .5); return base[topico].map(x => x + (rnd() - .5) * ruido); };
+    const salvar = async (texto, categoria, projeto, topico, extra = {}) => { const r = await MM.TOOLS.memoria_salvar({ texto, categoria, projeto, ...extra }); if (topico && r.id) await MM.TOOLS.memoria_definir_vetores({ itens: [{ id: r.id, vec: vet(topico) }] }); return r.id; };
+    await MM.TOOLS.memoria_definir_vetores({ itens: [{ id: 'old1', vec: vet('banco') }] });
+
+    // credenciais nunca entram; dedução vira hipótese; origem registrada
+    await assert.rejects(MM.TOOLS.memoria_salvar({ texto: 'a senha do servidor é Hunter2024!' }), /credenciais/);
+    await assert.rejects(MM.TOOLS.memoria_salvar({ texto: 'chave gsk_abcdefghijklmnopqrstuvwxyz123' }), /credenciais/);
+    const dId = await salvar('Parece que o GSM ERP vai precisar de réplica de leitura', 'decisao_tecnica', 'GSM ERP', 'banco', { derivada: true, origem: 'sonho' });
+    const dm = MM.todas().find(m => m.id === dId);
+    assert.strictEqual(dm.status, 'hipotese'); assert.strictEqual(dm.origem.tipo, 'sonho'); assert.strictEqual(dm.historico[0].acao, 'criada');
+    // o usuário controla o que entra sozinho
+    tools.getConfig().memoriaAutoBloqueadas = ['ideia'];
+    assert.strictEqual((await MM.TOOLS.memoria_salvar({ texto: 'ideia: app de receitas', categoria: 'ideia' })).bloqueada, true);
+    assert.ok((await MM.TOOLS.memoria_salvar({ texto: 'ideia: app de receitas', categoria: 'ideia', origem: 'manual' })).salvo);
+    tools.getConfig().memoriaAutoBloqueadas = [];
+
+    const dec = await salvar('No GSM ERP decidimos usar PostgreSQL por causa das transações e do custo zero', 'decisao_tecnica', 'GSM ERP', 'banco');
+    const exp = await salvar('No GSM ERP resolvemos lentidão no banco criando índice na tabela de pedidos', 'problema_resolvido', 'GSM ERP', 'banco');
+    const outro = await salvar('No AutoLoja resolvemos erro de timeout na API de pagamentos com retry', 'problema_resolvido', 'AutoLoja', 'api');
+    const regraAuto = await salvar('No AutoLoja o desconto máximo é 15% para clientes novos', 'projeto', 'AutoLoja', 'banco');
+    const pref = await salvar('Prefiro respostas curtas e em português', 'preferencia', '', 'estilo');
+
+    // painel do neurônio (memória antiga inclusive)
+    const n0 = await T.cerebro_neuronio({ id: 'old1' });
+    assert.strictEqual(n0.origem.tipo, 'antiga'); assert.strictEqual(n0.acessos, 4); assert.ok(n0.importancia.valor > 0 && n0.confianca.valor === .9);
+    assert.ok(n0.conexoes.some(c => c.outra === dec && c.tipo === 'relacionada' && c.status === 'calculada' && /Significado parecido/.test(c.motivo)));
+    // edição registra histórico; fixar
+    await MM.TOOLS.memoria_editar({ id: dec, fixada: true, texto: 'No GSM ERP decidimos usar PostgreSQL 15 por causa das transações e do custo zero' });
+    const n1 = await T.cerebro_neuronio({ id: dec });
+    assert.ok(n1.fixada && n1.historico[0].campos.texto && n1.historico[0].campos.fixada);
+    await MM.TOOLS.memoria_definir_vetores({ itens: [{ id: dec, vec: vet('banco') }] });
+
+    // conexões: manual com tipo e motivo; confirmar fortalece; calculada rejeitada some
+    await assert.rejects(T.cerebro_conectar({ a: dec, b: 'naoexiste', tipo: 'experiencia' }), /precisam existir/);
+    await assert.rejects(T.cerebro_conectar({ a: dec, b: exp, tipo: 'amizade' }), /inválido/);
+    const lig = (await T.cerebro_conectar({ a: exp, b: dec, tipo: 'experiencia', motivo: 'o índice veio depois da escolha do banco' })).sinapse;
+    assert.strictEqual(lig.confianca, 1); assert.strictEqual(lig.origem, 'manual');
+    const f0 = lig.forca; await T.cerebro_sinapse({ id: lig.id, acao: 'confirmar' });
+    assert.ok((await T.cerebro_neuronio({ id: exp })).conexoes.find(c => c.id === lig.id).forca > f0);
+    const calc = (await T.cerebro_neuronio({ id: 'old1' })).conexoes.find(c => c.status === 'calculada' && c.outra === regraAuto);
+    if (calc) { await T.cerebro_sinapse({ id: calc.id, acao: 'rejeitar' }); assert.ok(!(await T.cerebro_neuronio({ id: 'old1' })).conexoes.some(c => c.outra === regraAuto)); }
+
+    // memória associativa: entende a intenção, segue a sinapse, respeita o projeto e não inventa
+    const q = await T.memoria_lembrar({ pergunta: 'qual foi aquela decisão sobre o banco de dados do GSM?', projeto: 'GSM ERP', vetor: vet('banco') });
+    assert.ok(q.intencao.includes('decisão'));
+    assert.strictEqual(q.memorias[0].categoria, 'decisao_tecnica'); assert.ok(q.memorias.some(m => m.id === exp));
+    assert.ok(!q.memorias.some(m => m.id === regraAuto), 'regra de negócio de outro projeto não pode aparecer');
+    const fontes = await T.memoria_fontes(); assert.strictEqual(fontes.fontes.length, q.memorias.length);
+    const q2 = await T.memoria_lembrar({ pergunta: 'já resolvemos algum problema parecido de timeout de API?', projeto: 'GSM ERP', vetor: vet('api') });
+    const ex = q2.memorias.find(m => m.id === outro); assert.ok(ex && ex.outro_projeto && /AutoLoja/.test(ex.aviso));
+    const nada = await T.memoria_lembrar({ pergunta: 'qual é a cor favorita do meu cachorro', vetor: vet('xyz') });
+    assert.strictEqual(nada.encontradas, 0); assert.match(nada.instrucao, /NÃO invente/);
+
+    // curto prazo: expira e pode virar longo prazo
+    const tmp = await T.memoria_temporaria({ texto: 'hoje estou testando o deploy do GSM ERP', projeto: 'GSM ERP', horas: 5 });
+    assert.ok((await T.memoria_lembrar({ pergunta: 'deploy', projeto: 'GSM ERP' })).curto_prazo.length === 1);
+    const cam = await T.cerebro_camadas(); assert.strictEqual(cam.curto_prazo.anotacoes.length, 1); assert.ok(cam.longo_prazo.memorias >= 8);
+    await T.memoria_promover({ id: tmp.id, categoria: 'outro' });
+    assert.strictEqual((await T.cerebro_camadas()).curto_prazo.anotacoes.length, 0);
+
+    // consolidação (sem IA): classifica, acha repetida, propõe conexões, unifica nomes de projeto — sem mudar nada
+    await salvar('No GSM ERP decidimos usar PostgreSQL 15 por causa das transações e do custo zero.', 'decisao_tecnica', 'GSM ERP', 'banco');
+    await salvar('Toda segunda faço backup do banco', 'outro', '', 'rotina');
+    await salvar('Gsm-Erp usa Node 20 no servidor', 'tecnologia', 'Gsm-Erp', 'banco');
+    const totalAntes = MM.todas().length;
+    const cons = await T.cerebro_consolidar({ com_ia: true });
+    assert.strictEqual(MM.todas().length, totalAntes); assert.match(cons.resumo, /Nada foi alterado/);
+    const sg = cons.sugestoes;
+    const sCat = sg.find(s => s.tipo === 'categoria' && s.categoria === 'rotina'); assert.ok(sCat);
+    const sJ = sg.find(s => s.tipo === 'juntar'); assert.ok(sJ);
+    assert.ok(sg.some(s => s.tipo === 'projeto_nome' && s.projeto === 'GSM ERP'));
+    assert.ok(['nao_usada', 'sem_resposta', 'nada_para_analisar', 'limite_do_dia'].includes(cons.ia));   // sem chave: segue sem IA
+    // aplicar uma (com desfazer) e um lote (com cópia de segurança). Junção NÃO apaga: arquiva
+    Object.assign(tools.TOOLS, T); const r1 = await tools.runTool('cerebro_sugestao', { sid: sCat.sid });
+    assert.strictEqual(r1.aplicada, 'categoria');
+    assert.strictEqual(MM.todas().find(m => m.id === sCat.ids[0]).categoria, 'rotina');
+    const des = require('../src/desfazer'); const u = await des.TOOLS.desfazer_ultima({});
+    assert.ok(u.desfeito, JSON.stringify(u)); assert.strictEqual(MM.todas().find(m => m.id === sCat.ids[0]).categoria, 'outro');   // ↶ voltou
+    const lote = await T.cerebro_aplicar_lote({ sids: [sJ.sid] });
+    assert.ok(lote.copia_de_seguranca && fs.existsSync(path.join(pasta, 'memoria-backups', lote.copia_de_seguranca)));
+    assert.strictEqual(MM.todas().length, totalAntes + 0);
+    assert.strictEqual(sJ.ids.map(id => MM.todas().find(m => m.id === id).status).filter(s => s === 'arquivado').length, 1);
+    // rejeitada não volta
+    const sN = (await T.cerebro_sugestoes({})).sugestoes.find(s => s.tipo === 'projeto_nome');
+    await T.cerebro_sugestao({ sid: sN.sid, acao: 'rejeitar' });
+    assert.ok(!(await T.cerebro_consolidar({ com_ia: false })).sugestoes.some(s => s.tipo === 'projeto_nome'));
+
+    // saúde com dados reais
+    const h = await T.cerebro_saude();
+    assert.ok(['Excelente', 'Bom', 'Necessita organização', 'Necessita atualização', 'Problemas identificados'].includes(h.classificacao));
+    assert.ok(h.problemas.every(p => p.quantidade > 0)); assert.ok(h.problemas.some(p => p.id === 'falhas'));   // a busca que não achou nada foi registrada
+
+    // sonho sem IA: só regras, com base em memórias reais, tudo como hipótese
+    const so = await T.cerebro_sonhar({});
+    assert.ok(so.descobertas.every(d => d.status === 'hipotese' && d.base.length && d.base.every(id => MM.todas().some(m => m.id === id))));
+    for (let i = 0; i < C._t.LIM.sonhar_manual_dia - 1; i++) await T.cerebro_sonhar({});
+    await assert.rejects(T.cerebro_sonhar({}), /Limite/);
+
+    // regiões e evolução
+    const rg = await T.cerebro_regioes(); assert.ok(rg.regioes.find(r => r.nome === 'GSM ERP').memorias >= 4);
+    const ev = await T.cerebro_evolucao({ de: '2025-01-01' });
+    assert.ok(ev.serie.length > 300); assert.strictEqual(ev.serie[0].total_reconstruido, true); assert.ok(ev.comparacao.memorias >= 8);
+    assert.ok(ev.indicadores.novas >= 8 && ev.indicadores.consolidacoes >= 1);
+
+    // mapa do 3D traz as sinapses com tipo
+    const mapa = await require('../src/memoria-mapa').TOOLS.memoria_mapa();
+    assert.ok(mapa.tipadas.some(t => t[2] === 'experiencia'));
+
+    // cópias de segurança: a primeira foi feita antes de tudo; restaurar guarda o estado atual antes
+    const bk = await T.cerebro_backups();
+    assert.ok(bk.copias.some(c => c.motivo === 'antes-do-cerebro-neural' && c.memorias === 1));
+    const ini = bk.copias.find(c => c.motivo === 'antes-do-cerebro-neural').nome;
+    const rs = await T.cerebro_restaurar({ nome: ini });
+    assert.strictEqual(MM.todas().length, 1); assert.ok(rs.copia_do_estado_anterior);
+    await T.cerebro_restaurar({ nome: rs.copia_do_estado_anterior });
+    assert.ok(MM.todas().length > 8);
+
+    // desempenho: 1500 memórias com vetor
+    const muitas = Array.from({ length: 1500 }, (_, i) => ({ id: 'p' + i, texto: `memória de teste número ${i} sobre ${['banco', 'api', 'tela', 'login'][i % 4]}`, categoria: ['outro', 'tecnologia', 'decisao_tecnica', 'problema_resolvido'][i % 4], projeto: ['GSM ERP', 'AutoLoja', ''][i % 3], criado: new Date(Date.now() - i * 36e5).toISOString(), usos: i % 5, vec: vet(['banco', 'api', 'tela', 'login'][i % 4], .6) }));
+    MM.repor(muitas);
+    let t0 = Date.now(); await T.memoria_lembrar({ pergunta: 'banco de dados', vetor: vet('banco') }); const tL = Date.now() - t0;
+    t0 = Date.now(); await T.cerebro_saude(); const tS = Date.now() - t0;
+    t0 = Date.now(); await require('../src/memoria-mapa').TOOLS.memoria_mapa(); const tM = Date.now() - t0;
+    assert.ok(tL < 3000 && tS < 15000 && tM < 15000, `lento demais: lembrar ${tL}ms, saúde ${tS}ms, mapa ${tM}ms`);
+  } finally { if (cofreAntes) cfgC.cofre = cofreAntes; else delete cfgC.cofre; MM.setFile(path.join(TMP, 'memoria.json')); C._t.setDir(path.join(TMP, 'cerebro-fim')); }
+});

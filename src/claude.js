@@ -244,8 +244,8 @@ async function finish2(job, j, errMsg, code) {
   tools.pushEvent('claude', `O Claude terminou no projeto ${job.projeto}. ${job.resumo || 'Tarefa concluída.'}`, { id: job.id, ok: true });
   // memória automática
   try {
-    await memory.save({ texto: `Tarefa: ${job.tarefa} → Resultado: ${job.resumo}`.slice(0, 1000), categoria: 'problema_resolvido', projeto: job.projeto });
-    for (const d of (text.match(/^DECISAO:\s*(.+)$/gim) || []).slice(0, 3)) await memory.save({ texto: d.replace(/^DECISAO:\s*/i, ''), categoria: 'decisao_tecnica', projeto: job.projeto });
+    await memory.save({ texto: `Tarefa: ${job.tarefa} → Resultado: ${job.resumo}`.slice(0, 1000), categoria: 'problema_resolvido', projeto: job.projeto, origem: { tipo: 'claude_code', ref: job.id } });
+    for (const d of (text.match(/^DECISAO:\s*(.+)$/gim) || []).slice(0, 3)) await memory.save({ texto: d.replace(/^DECISAO:\s*/i, ''), categoria: 'decisao_tecnica', projeto: job.projeto, origem: { tipo: 'claude_code', ref: job.id } });
   } catch (_) {}
 }
 

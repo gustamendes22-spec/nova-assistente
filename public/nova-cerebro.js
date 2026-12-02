@@ -10,8 +10,10 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const res = r => (r && r.result !== undefined ? r.result : r) || {};
   const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const CORES = { decisao_tecnica: '#5fb8ff', problema_resolvido: '#5fe38a', tecnologia: '#b48cff', preferencia: '#ffb22e', projeto: '#ff7a59', pessoal: '#ff6fae', diario: '#8fd8e8', outro: '#c9c9c9' };
-  const NOMES = { decisao_tecnica: 'Decisão técnica', problema_resolvido: 'Problema resolvido', tecnologia: 'Tecnologia', preferencia: 'Preferência', projeto: 'Projeto', pessoal: 'Pessoal', diario: 'Diário', outro: 'Outro' };
+  const CORES = { decisao_tecnica: '#5fb8ff', problema_resolvido: '#5fe38a', tecnologia: '#b48cff', preferencia: '#ffb22e', projeto: '#ff7a59', pessoal: '#ff6fae', diario: '#8fd8e8', outro: '#c9c9c9',
+    conhecimento: '#7ef0e0', rotina: '#e6e36a', relacionamento: '#f59ad8', ideia: '#ffe08a', objetivo: '#ff9b6a', aprendizado: '#a3ff8a' };
+  const NOMES = { decisao_tecnica: 'Decisão técnica', problema_resolvido: 'Experiência (problema resolvido)', tecnologia: 'Tecnologia', preferencia: 'Preferência', projeto: 'Projeto', pessoal: 'Pessoal', diario: 'Diário', outro: 'Outro',
+    conhecimento: 'Conhecimento', rotina: 'Rotina', relacionamento: 'Relacionamento', ideia: 'Ideia', objetivo: 'Objetivo', aprendizado: 'Aprendizado' };
 
   TOOL_DECLS.push({ name: 'memoria_cerebro', description: 'Abre o CÉREBRO DA MEMÓRIA: a memória de longo prazo em 3D (neurônios por projeto e tipo, ligados por significado), com busca e o organizador. Use quando ele quiser ver/organizar a memória.', parameters: { type: 'OBJECT', properties: { buscar: { type: 'STRING', description: 'acender as memórias sobre isto (opcional)' }, organizar: { type: 'BOOLEAN', description: 'já abrir o organizador' } } } });
   Object.assign(ACTION_LABEL, { memoria_cerebro: 'Abrindo o cérebro da memória', memoria_organizar: 'Organizando a memória' });
@@ -112,13 +114,14 @@
       transparent: true, depthWrite: false, blending: T.AdditiveBlending });
     const neur = new T.Points(new T.BufferGeometry(), matN); raiz.add(neur);
     const sin = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: .32, depthWrite: false, blending: T.AdditiveBlending })); raiz.add(sin);
+    const sinT = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: .75, depthWrite: false, blending: T.AdditiveBlending })); raiz.add(sinT);
     const sinSel = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .85, depthWrite: false, blending: T.AdditiveBlending })); raiz.add(sinSel);
     // pulsos (sinais andando nas sinapses)
     const MAXP = 240, pp = new Float32Array(MAXP * 3), pc = new Float32Array(MAXP * 3);
     const gP = new T.BufferGeometry(); gP.setAttribute('position', new T.BufferAttribute(pp, 3)); gP.setAttribute('color', new T.BufferAttribute(pc, 3));
     const pulsosObj = new T.Points(gP, new T.PointsMaterial({ map: bolinha, size: .05, vertexColors: true, transparent: true, opacity: .95, depthWrite: false, blending: T.AdditiveBlending })); raiz.add(pulsosObj);
     const ray = new T.Raycaster(); ray.params.Points.threshold = .03;
-    G = { renderer, scene, camera, controls, raiz, casca, nucleo, neur, sin, sinSel, pulsosObj, pulsos: [], ray, relogio: new T.Clock(), voo: null, ultimoDisparo: 0, nasc: new Map() };
+    G = { renderer, scene, camera, controls, raiz, casca, nucleo, neur, sin, sinT, sinSel, pulsosObj, pulsos: [], ray, relogio: new T.Clock(), voo: null, ultimoDisparo: 0, nasc: new Map() };
     const tam = () => { const w = el.clientWidth, h = el.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
     new ResizeObserver(tam).observe(el); tam();
     // mouse: dica e clique
@@ -155,6 +158,11 @@
     const lp = new Float32Array(mapa.ligacoes.length * 6); mapa.ligacoes.forEach(([a, b], k) => { lp.set([mapa.nos[a].x, mapa.nos[a].y, mapa.nos[a].z, mapa.nos[b].x, mapa.nos[b].y, mapa.nos[b].z], k * 6); });
     const gl = new T.BufferGeometry(); gl.setAttribute('position', new T.BufferAttribute(lp, 3)); gl.setAttribute('color', new T.BufferAttribute(new Float32Array(mapa.ligacoes.length * 6), 3));
     G.sin.geometry.dispose(); G.sin.geometry = gl;
+    // sinapses com tipo (experiência, evolução, contradição…): cor do tipo; sugeridas mais apagadas
+    mapa.tipadas = mapa.tipadas || []; const tp = new Float32Array(mapa.tipadas.length * 6); mapa.tipadas.forEach(([a, b], k) => { tp.set([mapa.nos[a].x, mapa.nos[a].y, mapa.nos[a].z, mapa.nos[b].x, mapa.nos[b].y, mapa.nos[b].z], k * 6); });
+    const gt = new T.BufferGeometry(); gt.setAttribute('position', new T.BufferAttribute(tp, 3)); gt.setAttribute('color', new T.BufferAttribute(new Float32Array(mapa.tipadas.length * 6), 3));
+    G.sinT.geometry.dispose(); G.sinT.geometry = gt;
+    for (const [a, b, tipo, f, sug] of mapa.tipadas) if (!sug) { mapa.viz[a].push([b, Math.max(.75, f), tipo]); mapa.viz[b].push([a, Math.max(.75, f), tipo]); }
     // filtros, legenda e rótulos das regiões
     const ps = [...new Set(mapa.nos.map(n => n.p).filter(Boolean))].sort(), sp = $('cbProj'), atual = sp.value;
     sp.innerHTML = '<option value="">Todos os projetos</option>' + ps.map(p => `<option ${p === atual ? 'selected' : ''}>${esc(p)}</option>`).join('');
@@ -197,6 +205,7 @@
     });
     g.attributes.cor.needsUpdate = g.attributes.tam.needsUpdate = g.attributes.luz.needsUpdate = true;
     const lc = G.sin.geometry.attributes.color; if (lc) { const a = lc.array; mapa.ligacoes.forEach(([x, y, w], k) => { const on = vis[x] && vis[y] && (!destaque || (destaque.has(x) && destaque.has(y))); const f = on ? (w - .6) * 1.6 : 0; const ca = new T.Color(CORES[mapa.nos[x].c]).multiplyScalar(f), cb = new T.Color(CORES[mapa.nos[y].c]).multiplyScalar(f); a.set([ca.r, ca.g, ca.b, cb.r, cb.g, cb.b], k * 6); }); lc.needsUpdate = true; }
+    const tc = G.sinT.geometry.attributes.color; if (tc) { const a = tc.array, TP = mapa.tipos || {}; mapa.tipadas.forEach(([x, y, tipo, f, sug], k) => { const on = vis[x] && vis[y] && (!destaque || (destaque.has(x) || destaque.has(y))) && (selec < 0 || x === selec || y === selec); const c = new T.Color((TP[tipo] || {}).cor || '#ffffff').multiplyScalar(on ? (sug ? .35 : .55 + .45 * f) : 0); a.set([c.r, c.g, c.b, c.r, c.g, c.b], k * 6); }); tc.needsUpdate = true; }
     // sinapses da memória selecionada, em destaque
     const sp = []; if (selec >= 0) for (const [j] of mapa.viz[selec]) { const a = mapa.nos[selec], b = mapa.nos[j]; sp.push(a.x, a.y, a.z, b.x, b.y, b.z); }
     G.sinSel.geometry.dispose(); G.sinSel.geometry = new T.BufferGeometry(); G.sinSel.geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(sp), 3));
@@ -267,6 +276,7 @@
   $('cbLadoX').onclick = () => { fecharLado(); if (selec >= 0) { selec = -1; pintar(); } visaoGeral(); };
   function selecionar(i) { selec = i; pintar(); mostrarMemoria(i); voarPara([i, ...mapa.viz[i].map(x => x[0])]); for (const [j] of mapa.viz[i].slice(0, 6)) pulso(P(i), P(j), CORES[mapa.nos[i].c], 700); }
   function mostrarMemoria(i, editar) {
+    if (!editar && window.__cerebroNeural && window.__cerebroNeural.painel) return window.__cerebroNeural.painel(i);
     const m = mapa.nos[i]; $('cbLado').classList.add('on'); $('cbLadoT').textContent = '◈ MEMÓRIA';
     const ST = { confirmado: 'confirmada', hipotese: 'hipótese', desatualizado: 'desatualizada' };
     const ligadas = mapa.viz[i].slice().sort((a, b) => b[1] - a[1]);
@@ -330,5 +340,7 @@
     }
     return _pi.call(this, raw, ...rest);
   };
-  window.__cerebro = { abrir, fechar, organizar, get mapa() { return mapa; }, get G() { return G; }, selecionar };
+  window.__cerebro = { abrir, fechar, organizar, get mapa() { return mapa; }, get G() { return G; }, selecionar, carregar, pintar, aplicarFiltros, msg, voarPara, visaoGeral, mostrarMemoria, fecharLado, CORES, NOMES,
+    get aberto() { return aberto; }, get vis() { return vis; }, get selec() { return selec; }, set selec(v) { selec = v; }, get destaque() { return destaque; }, set destaque(v) { destaque = v; },
+    pulsoEntre: (i, j, cor) => { if (G && mapa && mapa.nos[i] && mapa.nos[j]) pulso(P(i), P(j), cor || CORES[mapa.nos[i].c], 800); } };
 })();

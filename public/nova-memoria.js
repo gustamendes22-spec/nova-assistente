@@ -102,11 +102,11 @@
   H.mem_editar_retrato = () => { const m = document.getElementById('memModal'); if (m) { m.classList.add('open'); window.refreshMemory && window.refreshMemory(); } setTimeout(() => ta && ta.focus(), 400); };
 
   /* ---------- 5) o que você sabe sobre mim ---------- */
-  const ORDEM = ['preferencia', 'pessoal', 'projeto', 'tecnologia', 'decisao_tecnica', 'problema_resolvido', 'outro'];
-  const ICONE = { preferencia: '⭐', pessoal: '👤', projeto: '📁', tecnologia: '🧰', decisao_tecnica: '🧭', problema_resolvido: '🔧', outro: '•' };
+  const ORDEM = ['preferencia', 'pessoal', 'objetivo', 'rotina', 'relacionamento', 'projeto', 'tecnologia', 'decisao_tecnica', 'problema_resolvido', 'conhecimento', 'aprendizado', 'ideia', 'outro'];
+  const ICONE = { preferencia: '⭐', pessoal: '👤', projeto: '📁', tecnologia: '🧰', decisao_tecnica: '🧭', problema_resolvido: '🔧', outro: '•', objetivo: '🎯', rotina: '🔁', relacionamento: '🤝', conhecimento: '📚', aprendizado: '🎓', ideia: '💡' };
   async function oQueSei() {
     const [r, l] = await Promise.all([carregarRetrato(), sys('memoria_listar', { limite: 500 })]);
-    const ms = (l.memorias || []).filter(m => m.categoria !== 'diario' && m.status !== 'desatualizado');
+    const ms = (l.memorias || []).filter(m => m.categoria !== 'diario' && m.status !== 'desatualizado' && m.status !== 'arquivado');
     const sel = ms.slice().sort((a, b) => ORDEM.indexOf(a.categoria) - ORDEM.indexOf(b.categoria)).slice(0, 24);
     const itens = [...((r && r.linhas) || []).map(x => ({ n: '👤', titulo: x, sub: 'retrato' })),
       ...sel.map(m => ({ n: (m.privada ? '🔒' : '') + (ICONE[m.categoria] || '•'), titulo: m.texto, sub: [m.projeto, m.data, m.revisar_em ? 'revisar em ' + m.revisar_em.split('-').reverse().join('/') : ''].filter(Boolean).join(' · '),

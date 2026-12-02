@@ -58,6 +58,10 @@
   // memoria_buscar passa a procurar por significado; memoria_salvar ganha vetor logo depois
   const _exec = executeTool;
   executeTool = async function (name, args) {
+    if (name === 'memoria_lembrar' && args && args.pergunta && !args.vetor) {
+      const v = await timeout(embed([args.pergunta], 'RETRIEVAL_QUERY'), 3500);
+      if (v && v[0]) args = { ...args, vetor: v[0] };
+    }
     if (name === 'memoria_buscar' && args && args.termo && !args.vetor) {
       const v = await timeout(embed([args.termo], 'RETRIEVAL_QUERY'), 3500);
       if (v && v[0]) args = { ...args, vetor: v[0] };
@@ -92,10 +96,13 @@
     try {
       const v = await timeout(embed([t], 'RETRIEVAL_QUERY'), 2500);
       const proj = projetoCitado(t, await timeout(projetos(), 1500).catch(() => []) || []);
-      const r = await timeout(sysCall('memoria_buscar', { termo: t, max: 6, ...(proj ? { projeto: proj, somente_projeto: true } : {}), ...(v && v[0] ? { vetor: v[0] } : {}) }), 2500);
+      // memória associativa (src/cerebro.js): significado + conexões + projeto; se falhar, a busca de antes
+      let r = await timeout(sysCall('memoria_lembrar', { pergunta: t, max: 6, automatico: true, ...(proj ? { projeto: proj } : {}), ...(v && v[0] ? { vetor: v[0] } : {}) }), 2500).catch(() => null);
+      if (r && r.result) r = r.result;
+      if (!r || r.error || !Array.isArray(r.memorias)) r = await timeout(sysCall('memoria_buscar', { termo: t, max: 6, sem_registro: true, ...(proj ? { projeto: proj, somente_projeto: true } : {}), ...(v && v[0] ? { vetor: v[0] } : {}) }), 2500);
       const recent = String(window.NOVA_MEM || '');
       const items = ((r && r.memorias) || []).filter(m => !recent.includes(m.texto));
-      if (items.length) window.NOVA_MEM_REL = items.map(m => `- [${m.categoria}${m.projeto ? ' · ' + m.projeto : ''}, ${m.data}] ${m.texto}`).join('\n');
+      if (items.length) window.NOVA_MEM_REL = items.map(m => `- [${m.categoria}${m.projeto ? ' · ' + m.projeto : ''}, ${m.data}${m.status === 'hipotese' || m.derivada ? ', HIPÓTESE' : ''}] ${m.texto}${m.outro_projeto ? ' (de outro projeto: conferir se vale aqui)' : ''}`).join('\n');
     } catch (_) {}
   }
   const _ask = askAI;

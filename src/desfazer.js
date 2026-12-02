@@ -34,6 +34,8 @@ function antes(nome, a = {}) {
     if (nome === 'apagar_nota') { const x = (c.notas || []).find(y => y.id === a.id); return x && copia(x); }
     if (nome === 'criar_pasta' || nome === 'escrever_arquivo_texto') { try { return { existia: fs.existsSync(T().resolvePath(a.caminho)) }; } catch (_) { return null; } }
     if (nome === 'memoria_apagar' || nome === 'memoria_editar') return semVetor(require('./memory').copiaDe([a.id]));
+    if (nome === 'cerebro_sugestao' || nome === 'cerebro_aplicar_lote') { const C = require('./cerebro'); return C.foto(C.idsDaSugestao(a.sid || a.sids)); }
+    if (nome === 'cerebro_conectar' || nome === 'cerebro_sinapse') return require('./cerebro').foto([]);
     if (nome === 'memoria_aplicar_sugestao') return semVetor(require('./memory').copiaDe(require('./memoria-mapa').idsDaSugestao(a.sid)));
     if (nome === 'robo_atalho_salvar') { const at = ((c.robo || {}).atalhos || []).find(x => x.nome.toLowerCase() === String(a.nome || '').toLowerCase()); return { antes: at ? copia(at) : null }; }
   } catch (_) {}
@@ -81,6 +83,10 @@ function inverso(nome, a = {}, r = {}, ctx) {
     case 'zona_azul_sai': return r.estava_ligado && (r.desligados || []).length <= 1 && { d: 'vigia da zona azul desligada', tool: 'zona_azul_estacionei', args: { placa: r.placa } };
     case 'memoria_apagar': return ctx && ctx.length && { d: `memória apagada ("${curto(ctx[0].texto)}")`, interno: 'repor_memorias', args: { itens: ctx } };
     case 'memoria_editar': return ctx && ctx.length && { d: `edição da memória "${curto(ctx[0].texto)}"`, interno: 'repor_memorias', args: { itens: ctx } };
+    case 'cerebro_sugestao': return ctx && r.aplicada && { d: `consolidação da memória (${r.resumo})`, interno: 'cerebro_repor', args: { foto: ctx } };
+    case 'cerebro_aplicar_lote': return ctx && r.aplicadas && { d: `consolidação da memória (${r.aplicadas} sugestões)`, interno: 'cerebro_repor', args: { foto: ctx } };
+    case 'cerebro_conectar': return ctx && r.conectada && { d: 'conexão entre memórias', interno: 'cerebro_repor', args: { foto: ctx } };
+    case 'cerebro_sinapse': return ctx && r.ok && { d: 'mudança numa conexão da memória', interno: 'cerebro_repor', args: { foto: ctx } };
     case 'memoria_aplicar_sugestao': return ctx && ctx.length && r.resumo && { d: `organização da memória (${r.resumo})`, interno: 'repor_memorias', args: { itens: ctx } };
     case 'objetivo_marco': return r._antes && { d: `marco "${curto(r.marco)}" do objetivo ${r.objetivo}`, tool: 'objetivo_marco_repor', args: { objetivo: r._objetivo, texto: r.marco, estado: r._antes } };
     case 'objetivo_criar': return r.criado && { d: `objetivo "${r.criado.nome}" criado`, tool: 'objetivo_arquivar', args: { nome: r.criado.nome } };
@@ -106,6 +112,7 @@ async function executarInterno(x) {
   if (x.interno === 'repor_nota') { (c.notas ||= []).push(x.args); return { reposta: x.args.texto }; }
   if (x.interno === 'repor_atalho') { const r = (c.robo ||= {}); r.atalhos = (r.atalhos || []).filter(y => y.nome.toLowerCase() !== String(x.args.nome).toLowerCase()); if (x.args.antes) r.atalhos.push(x.args.antes); return { ok: true }; }
   if (x.interno === 'apagar_pasta_vazia') { const p = x.args.caminho; if (fs.existsSync(p) && fs.readdirSync(p).length) throw new Error('A pasta já tem arquivos: não apago.'); if (fs.existsSync(p)) fs.rmdirSync(p); return { apagada: p }; }
+  if (x.interno === 'cerebro_repor') return require('./cerebro').reporFoto(x.args.foto);
   if (x.interno === 'repor_memorias') return require('./memory').repor(x.args.itens);
   if (x.interno === 'memoria_tirar') return { tiradas: require('./memory').remover(x.args.ids) };
   if (x.interno === 'claude_md_voltar') return require('./memoria-extra').desfazerClaudeMd(x.args.id);

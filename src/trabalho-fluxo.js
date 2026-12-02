@@ -336,8 +336,8 @@ async function tarefa_finalizar({ id, sem_auditoria = false, decisao } = {}) {
   try {
     const mem = M().TOOLS.memoria_salvar;
     const ex = t.execucoes.filter(e => e.ok);
-    await mem({ texto: sanitizar(`Tarefa "${t.titulo}" (${new Date().toLocaleDateString('pt-BR')}): ${status}. ${(ex[ex.length - 1] || {}).resumo || ''}`).texto.slice(0, 900), categoria: 'projeto', projeto: t.projeto });
-    for (const i of (t.relatorio.pendencias || []).slice(0, 5)) await mem({ texto: sanitizar(`Problema conhecido (${i.gravidade}) em ${i.arquivo}: ${i.problema}`).texto.slice(0, 600), categoria: 'outro', projeto: t.projeto });
+    await mem({ texto: sanitizar(`Tarefa "${t.titulo}" (${new Date().toLocaleDateString('pt-BR')}): ${status}. ${(ex[ex.length - 1] || {}).resumo || ''}`).texto.slice(0, 900), categoria: 'projeto', projeto: t.projeto, origem: { tipo: 'trabalho', ref: t.id } });
+    for (const i of (t.relatorio.pendencias || []).slice(0, 5)) await mem({ texto: sanitizar(`Problema conhecido (${i.gravidade}) em ${i.arquivo}: ${i.problema}`).texto.slice(0, 600), categoria: 'problema_resolvido', projeto: t.projeto, status: 'hipotese', origem: { tipo: 'trabalho', ref: t.id, nota: 'pendência apontada na auditoria' } });
   } catch (_) {}
   return pub(t);
 }
