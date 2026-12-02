@@ -1140,21 +1140,14 @@ test('planejamento com o Nemotron: plano limpo, falhas viram motivo em portuguê
     pl._t.setChamarGemini(async () => ({ status: 429, j: {} }));
     const dupla = await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' });
     assert.ok(!dupla.ok); assert.match(dupla.motivo, /fora do ar/); assert.match(dupla.motivo_reserva, /Gemini também está no limite/);
-    // tarefa grande: o Claude planeja primeiro (pela assinatura); pequena não chama o Claude
+    // o Claude está DESLIGADO no planejador (gastava o limite): nem tarefa grande, nem "quem: claude" chamam
     let perguntas = 0;
-    pl._t.setPerguntarClaude(async a => { perguntas++; assert.match(a.pergunta, /FERRAMENTAS DA NOVA/); return { resposta: 'Plano:\n{"objetivo":"Site da oficina","etapas":["Definir páginas","Criar projeto","Testar"],"riscos":["prazo"]}', segundos: 12 }; });
-    const g1 = await pl.TOOLS.planejar_nemotron({ pedido: 'cria um site para a oficina' });
-    assert.ok(g1.ok && g1.via === 'Claude (assinatura)' && g1.etapas.length === 3 && perguntas === 1);
-    pl._t.setChamar(async () => ({ status: 200, j: { choices: [{ message: { content: '{"objetivo":"Fotos","etapas":["A"]}' } }] } }));
-    const p1 = await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' });
-    assert.ok(p1.ok && p1.via === 'Nemotron 3 Ultra' && perguntas === 1);
-    // "só os gratuitos" não chama o Claude nem em tarefa grande; "sempre o Claude" chama em qualquer uma
-    assert.strictEqual((await pl.TOOLS.planejar_nemotron({ pedido: 'cria um site para a oficina', quem: 'gratis' })).via, 'Nemotron 3 Ultra');
-    assert.strictEqual((await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos', quem: 'claude' })).via, 'Claude (assinatura)');
-    // Claude falhou (limite da assinatura): avisa e o Nemotron planeja
-    pl._t.setPerguntarClaude(async () => { throw new Error('Seu limite de uso do Claude acabou por enquanto'); });
-    const g2 = await pl.TOOLS.planejar_nemotron({ pedido: 'corrige o bug do login do sistema' });
-    assert.ok(g2.ok && g2.via === 'Nemotron 3 Ultra'); assert.match(g2.aviso_claude, /limite de uso do Claude/);
+    pl._t.setPerguntarClaude(async () => { perguntas++; return { resposta: '{"objetivo":"x","etapas":["a"]}' }; });
+    pl._t.setChamar(async () => ({ status: 200, j: { choices: [{ message: { content: '{"objetivo":"Site","etapas":["A"]}' } }] } }));
+    assert.strictEqual((await pl.TOOLS.planejar_nemotron({ pedido: 'cria um site para a oficina' })).via, 'Nemotron 3 Ultra');
+    assert.strictEqual((await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos', quem: 'claude' })).via, 'Nemotron 3 Ultra');
+    assert.strictEqual(perguntas, 0);
+    assert.strictEqual((await pl.TOOLS.planejamento_config({ claude_grandes: true })).claude_grandes, false);
     // dado pessoal não vai nem para o Claude
     perguntas = 0; pl._t.setPerguntarClaude(async () => { perguntas++; return { resposta: '{}' }; });
     assert.ok((await pl.TOOLS.planejar_nemotron({ pedido: 'cria um sistema para guardar a senha do banco' })).sensivel && perguntas === 0);

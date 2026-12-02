@@ -36,7 +36,7 @@
       const usar = (await sys('planejamento_status').catch(() => ({}))).usar_no_agente !== false;
       if (!usar || window.__agentPlan || /^Retome a tarefa/.test(ped) || window.__novaRemotoTarefa) return _plan(a);
       const resp = perguntaPendente && Date.now() - perguntaPendente.t < 15 * 60000 ? perguntaPendente : null;
-      const status = addMsg('🧭 Montando o plano (Claude nas tarefas grandes, Nemotron nas outras)…', 'sys');
+      const status = addMsg('🧭 Montando o plano (Nemotron, com o Gemini de reserva)…', 'sys');
       let r;
       try { r = await sys('planejar_nemotron', { pedido: resp ? resp.pedido : ped, respostas: resp ? ped : '', ferramentas: nomesFerramentas(), rascunho: (a.etapas || []).map(String), quem: quemPlaneja() }); }
       catch (e) { r = { ok: false, motivo: e.message }; }
@@ -81,11 +81,10 @@
       <div id="planChave" hidden><div class="sub" style="margin-bottom:6px">Cole a chave do OpenRouter (fica criptografada no PC; a NOVA só usa o modelo gratuito).</div>
         <div class="linha"><input type="password" id="planChaveIn" placeholder="sk-or-v1-…" style="flex:1"><button id="planChaveOk">Guardar</button></div></div>
       <textarea id="planTexto" placeholder="O que você quer planejar? (ex.: organizar a pasta Downloads por tipo e apagar os instaladores antigos; montar um site para a oficina…)"></textarea>
-      <div class="linha"><span class="sub">Quem planeja:</span><select id="planQuem" style="background:rgba(0,0,0,.28);color:inherit;border:1px solid var(--line);border-radius:8px;padding:5px">
-        <option value="auto">Automático: Claude nas tarefas grandes, Nemotron nas outras</option><option value="claude">Sempre o Claude (assinatura)</option><option value="gratis">Só os gratuitos (Nemotron → Gemini)</option></select></div>
+      <div class="linha"><span class="sub">Quem planeja: os gratuitos (Nemotron → Gemini → Groq). O Claude não é usado aqui, para não gastar o limite dele.</span><select id="planQuem" hidden><option value="gratis">gratis</option></select></div>
       <div class="linha"><button class="primary" id="planIr">🧭 Planejar</button>
         <label class="sub" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="planAgente"> usar o Nemotron nos planos de tarefas da NOVA</label></div>
-      <div class="sub">O Claude usa a sua assinatura (o mesmo limite do Claude Code), nunca a API paga. Se o Nemotron cair, quem planeja é o Gemini 3.8 Flash pensando (raciocínio); se os dois falharem, o Groq. Não vai para eles nada da tela, de e-mails, documentos ou memórias. Pedido com dado pessoal (senha, banco, cartão, CPF, saúde) é planejado pelo Groq.</div>
+      <div class="sub">Se o Nemotron cair, quem planeja é o Gemini 3.8 Flash pensando (raciocínio); se os dois falharem, o Groq. Não vai para eles nada da tela, de e-mails, documentos ou memórias. Pedido com dado pessoal (senha, banco, cartão, CPF, saúde) é planejado pelo Groq.</div>
       <div id="planRes"></div>
       <h5 style="font-size:11px;letter-spacing:.14em;opacity:.7;margin:6px 0 0">PLANOS ANTERIORES</h5>
       <div class="hist" id="planHist"></div>
@@ -122,7 +121,7 @@
     try { await sys('cofre_guardar', { openrouter: v }); $('planChaveIn').value = ''; addMsg('🔐 Chave do OpenRouter guardada no cofre.', 'sys'); atualizarStatus(); }
     catch (e) { addMsg('⚠ ' + e.message, 'sys'); }
   };
-  const quemPlaneja = () => { try { return localStorage.getItem('novaPlanQuem') || 'auto'; } catch (_) { return 'auto'; } };
+  const quemPlaneja = () => 'gratis';
   $('planQuem').value = quemPlaneja();
   $('planQuem').onchange = e => { try { localStorage.setItem('novaPlanQuem', e.target.value); } catch (_) {} sys('planejamento_config', { claude_grandes: e.target.value !== 'gratis' }).then(atualizarStatus); };
   $('planAgente').onchange = e => sys('planejamento_config', { usar_no_agente: e.target.checked }).then(atualizarStatus);

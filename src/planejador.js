@@ -104,7 +104,7 @@ async function planoGemini(msg, lista) {
   return { ok: false, motivo: `o Gemini deu erro ${ult ? ult.status : '?'}` };
 }
 
-/* ---------- tarefas grandes: o Claude (Claude Code do PC, pela ASSINATURA dele — não pela API paga) ----------
+/* ---------- tarefas grandes com o Claude: DESLIGADO (gastava o limite da assinatura); fica só o código ----------
    Programação, muitos arquivos, planos de vários dias ou pedidos longos. Recebe o mesmo que os outros (pedido + ferramentas).
    Se falhar (não instalado, sem login, limite da assinatura, demora), a NOVA avisa e segue com Nemotron → Gemini → Groq. */
 const GRANDE = /\b(c[oó]digo|programa\w*|sistema|site|app|aplicativo|software|bug|refator\w*|reposit[oó]rio|projeto|fun[cç][aã]o|banco de dados|api|deploy|migra\w*|instala\w*|cronograma|semanas?|meses|v[aá]rios dias|plano de (estudo|estudos|neg[oó]cio)|curso|todos os arquivos|todas as (pastas|fotos)|pasta inteira|organiza\w* (o pc|o computador|tudo))\b/i;
@@ -144,7 +144,8 @@ async function planejar_nemotron({ pedido, ferramentas = [], rascunho = [], resp
     `\nFERRAMENTAS DA NOVA: ${lista.join(', ') || '(não informadas)'}\nData: ${new Date().toLocaleDateString('pt-BR')}.`;
   const t0 = Date.now();
   // tarefa grande (ou "sempre o Claude"): 1º o Claude, pela assinatura
-  const usarClaude = quem === 'claude' || (quem !== 'gratis' && tools.getConfig().planejarGrandesComClaude !== false && grande(pedido, rascunho));
+  // desligado (v2.45.2): planejar com o Claude gastava o limite da assinatura. Ignora "quem" e a configuração antiga.
+  const usarClaude = false;
   let avisoClaude = null;
   if (usarClaude) {
     const c = await planoClaude(msg, lista);
@@ -208,14 +209,14 @@ async function planejamento_guardar({ pedido, objetivo, etapas = [], via = 'Groq
 async function planejamento_status() {
   const d = ler(), hoje = new Date().toISOString().slice(0, 10);
   return { chave: !!chave(), modelo: MODELO, usos_hoje: d.estado.dia === hoje ? d.estado.usos_dia || 0 : 0, limite_dia: 50, ultimo_ok: d.estado.ultimo_ok || null, ultimo_erro: d.estado.ultimo_erro || null, erro_em: d.estado.erro_em || null, detalhe: d.estado.detalhe || null,
-    claude: { grandes: tools.getConfig().planejarGrandesComClaude !== false, ultimo_ok: d.estado.claude_ok || null, ultimo_erro: d.estado.claude_erro || null, erro_em: d.estado.claude_erro_em || null },
+    claude: { grandes: false, ultimo_ok: d.estado.claude_ok || null, ultimo_erro: d.estado.claude_erro || null, erro_em: d.estado.claude_erro_em || null },
     reserva: { modelo: MODELO_RESERVA, chave: !!chaveGemini(), ultimo_ok: d.estado.reserva_ok || null },
     usar_no_agente: tools.getConfig().planejarComNemotron !== false, planos: d.planos.slice(0, 15) };
 }
 async function planejamento_config({ usar_no_agente, claude_grandes } = {}) {
   if (usar_no_agente != null) { tools.getConfig().planejarComNemotron = !!usar_no_agente; tools.saveConfig(); }
   if (claude_grandes != null) { tools.getConfig().planejarGrandesComClaude = !!claude_grandes; tools.saveConfig(); }
-  return { usar_no_agente: tools.getConfig().planejarComNemotron !== false, claude_grandes: tools.getConfig().planejarGrandesComClaude !== false };
+  return { usar_no_agente: tools.getConfig().planejarComNemotron !== false, claude_grandes: false };
 }
 async function planejamento_apagar({ id } = {}) { const d = ler(); const n = d.planos.length; d.planos = d.planos.filter(p => p.id !== id); gravar(d); return { apagado: n !== d.planos.length }; }
 
