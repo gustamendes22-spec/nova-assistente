@@ -38,7 +38,16 @@
     }
     const _bsp = buildSystemPrompt;
     buildSystemPrompt = function (...a) {
-      return _bsp.apply(this, a) + '\nAMBIGUIDADE: em tarefa GRANDE ou difícil de desfazer (mover/apagar muitos arquivos, enviar algo, mexer em projeto), se faltar algo que muda o resultado, chame planejar_tarefa com "duvidas" (1 ou 2 perguntas) e espere a resposta. Se um padrão razoável e fácil de desfazer resolve, não pergunte: faça e diga qual padrão usou.';
+      return _bsp.apply(this, a) + '\nFIM DAS RESPOSTAS: responda e pare. Nada de "Que tal…?" nem oferecer o que ele não pediu.' + '\nAMBIGUIDADE: em tarefa GRANDE ou difícil de desfazer (mover/apagar muitos arquivos, enviar algo, mexer em projeto), se faltar algo que muda o resultado, chame planejar_tarefa com "duvidas" (1 ou 2 perguntas) e espere a resposta. Se um padrão razoável e fácil de desfazer resolve, não pergunte: faça e diga qual padrão usou.';
+    };
+  }
+
+  // tira um "Que tal …?" pendurado no fim da resposta da IA (a regra acima nem sempre é seguida)
+  if (typeof reply === 'function') {
+    const _reply = reply;
+    reply = function (text, ...rest) {
+      if (typeof text === 'string') { const t = text.replace(/\s*(?:Que tal|E que tal)\b[^.!?]*\?\s*$/i, '').trim(); if (t && t !== text.trim()) text = t; }
+      return _reply.call(this, text, ...rest);
     };
   }
 

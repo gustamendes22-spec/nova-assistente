@@ -14,13 +14,13 @@
 
   // aviso de que o Nemotron não funcionou: na conversa, no HUD e em voz (uma vez por motivo a cada 10 min)
   let ultAviso = { m: '', t: 0 };
-  function avisarFalha(motivo, onde, comQuem = 'o Groq') {
-    const txt = `⚠ O Nemotron não funcionou${onde ? ' (' + onde + ')' : ''}: ${motivo}.`;
+  function avisarFalha(motivo, onde, comQuem = 'o Groq', quemFalhou = 'O Nemotron') {
+    const txt = `⚠ ${quemFalhou} não funcionou${onde ? ' (' + onde + ')' : ''}: ${motivo}.`;
     addMsg(txt + ` Planejei com ${comQuem}.`, 'sys');
     if (ultAviso.m === motivo && Date.now() - ultAviso.t < 10 * 60000) return;
     ultAviso = { m: motivo, t: Date.now() };
-    sysCall('hud_popup', { id: 'nemotron-falhou', tipo: 'acao_fim', estado: 'erro', icone: '🧭', titulo: 'O Nemotron não funcionou', detalhe: motivo + `. Planejei com ${comQuem}.` }).catch(() => {});
-    try { speak(`O Nemotron não funcionou, então planejei com ${comQuem}.`); } catch (_) {}
+    sysCall('hud_popup', { id: 'nemotron-falhou', tipo: 'acao_fim', estado: 'erro', icone: '🧭', titulo: quemFalhou + ' não funcionou', detalhe: motivo + `. Planejei com ${comQuem}.` }).catch(() => {});
+    try { speak(`${quemFalhou} não funcionou, então planejei com ${comQuem}.`); } catch (_) {}
     atualizarStatus();
   }
 
@@ -36,11 +36,12 @@
       const usar = (await sys('planejamento_status').catch(() => ({}))).usar_no_agente !== false;
       if (!usar || window.__agentPlan || /^Retome a tarefa/.test(ped) || window.__novaRemotoTarefa) return _plan(a);
       const resp = perguntaPendente && Date.now() - perguntaPendente.t < 15 * 60000 ? perguntaPendente : null;
-      const status = addMsg('🧭 O Nemotron está montando o plano…', 'sys');
+      const status = addMsg('🧭 Montando o plano (Claude nas tarefas grandes, Nemotron nas outras)…', 'sys');
       let r;
-      try { r = await sys('planejar_nemotron', { pedido: resp ? resp.pedido : ped, respostas: resp ? ped : '', ferramentas: nomesFerramentas(), rascunho: (a.etapas || []).map(String) }); }
+      try { r = await sys('planejar_nemotron', { pedido: resp ? resp.pedido : ped, respostas: resp ? ped : '', ferramentas: nomesFerramentas(), rascunho: (a.etapas || []).map(String), quem: quemPlaneja() }); }
       catch (e) { r = { ok: false, motivo: e.message }; }
       status.remove();
+      if (r.aviso_claude) avisarFalha(r.aviso_claude, 'plano da tarefa', r.ok ? (r.via === 'Nemotron 3 Ultra' ? 'o Nemotron' : 'o Gemini (raciocínio)') : 'o Groq', 'O Claude');
       if (!r.ok) {
         // sem chave: avisa uma vez por sessão (é configuração, não falha); o resto sempre avisa
         if (!r.sem_chave || !window.__avisouSemChave) { window.__avisouSemChave = window.__avisouSemChave || !!r.sem_chave; avisarFalha(r.motivo + (r.motivo_reserva ? '; e ' + r.motivo_reserva : ''), 'plano da tarefa'); }
@@ -80,9 +81,11 @@
       <div id="planChave" hidden><div class="sub" style="margin-bottom:6px">Cole a chave do OpenRouter (fica criptografada no PC; a NOVA só usa o modelo gratuito).</div>
         <div class="linha"><input type="password" id="planChaveIn" placeholder="sk-or-v1-…" style="flex:1"><button id="planChaveOk">Guardar</button></div></div>
       <textarea id="planTexto" placeholder="O que você quer planejar? (ex.: organizar a pasta Downloads por tipo e apagar os instaladores antigos; montar um site para a oficina…)"></textarea>
-      <div class="linha"><button class="primary" id="planIr">🧭 Planejar com o Nemotron</button>
+      <div class="linha"><span class="sub">Quem planeja:</span><select id="planQuem" style="background:rgba(0,0,0,.28);color:inherit;border:1px solid var(--line);border-radius:8px;padding:5px">
+        <option value="auto">Automático: Claude nas tarefas grandes, Nemotron nas outras</option><option value="claude">Sempre o Claude (assinatura)</option><option value="gratis">Só os gratuitos (Nemotron → Gemini)</option></select></div>
+      <div class="linha"><button class="primary" id="planIr">🧭 Planejar</button>
         <label class="sub" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="planAgente"> usar o Nemotron nos planos de tarefas da NOVA</label></div>
-      <div class="sub">Se o Nemotron cair, quem planeja é o Gemini 3.8 Flash pensando (raciocínio); se os dois falharem, o Groq. Não vai para eles nada da tela, de e-mails, documentos ou memórias. Pedido com dado pessoal (senha, banco, cartão, CPF, saúde) é planejado pelo Groq.</div>
+      <div class="sub">O Claude usa a sua assinatura (o mesmo limite do Claude Code), nunca a API paga. Se o Nemotron cair, quem planeja é o Gemini 3.8 Flash pensando (raciocínio); se os dois falharem, o Groq. Não vai para eles nada da tela, de e-mails, documentos ou memórias. Pedido com dado pessoal (senha, banco, cartão, CPF, saúde) é planejado pelo Groq.</div>
       <div id="planRes"></div>
       <h5 style="font-size:11px;letter-spacing:.14em;opacity:.7;margin:6px 0 0">PLANOS ANTERIORES</h5>
       <div class="hist" id="planHist"></div>
@@ -106,6 +109,7 @@
     chip.textContent = !s.chave ? 'Nemotron 3 Ultra · falta a chave do OpenRouter'
       : erroRecente ? `Nemotron 3 Ultra · ⚠ não funcionou às ${quando(s.erro_em)}: ${s.ultimo_erro}`
       : `Nemotron 3 Ultra · ✓ ${s.ultimo_ok ? 'funcionando' : 'pronto'} · ${s.usos_hoje}/${s.limite_dia} usos hoje`;
+    if (s.claude && s.claude.grandes) chip.textContent = (s.claude.ultimo_erro && (!s.claude.ultimo_ok || s.claude.erro_em > s.claude.ultimo_ok) ? 'Claude · ⚠ ' + s.claude.ultimo_erro + ' · ' : 'Claude nas grandes ✓ · ') + chip.textContent;
     chip.textContent += s.reserva && s.reserva.chave ? ' · reserva: Gemini 3.8 Flash (raciocínio)' : ' · sem reserva (falta a chave do Gemini)';
     chip.title = erroRecente && s.detalhe ? 'Detalhe: ' + s.detalhe : '';
     planos = s.planos || [];
@@ -118,6 +122,9 @@
     try { await sys('cofre_guardar', { openrouter: v }); $('planChaveIn').value = ''; addMsg('🔐 Chave do OpenRouter guardada no cofre.', 'sys'); atualizarStatus(); }
     catch (e) { addMsg('⚠ ' + e.message, 'sys'); }
   };
+  const quemPlaneja = () => { try { return localStorage.getItem('novaPlanQuem') || 'auto'; } catch (_) { return 'auto'; } };
+  $('planQuem').value = quemPlaneja();
+  $('planQuem').onchange = e => { try { localStorage.setItem('novaPlanQuem', e.target.value); } catch (_) {} sys('planejamento_config', { claude_grandes: e.target.value !== 'gratis' }).then(atualizarStatus); };
   $('planAgente').onchange = e => sys('planejamento_config', { usar_no_agente: e.target.checked }).then(atualizarStatus);
 
   function textoDoPlano(p) {
@@ -152,10 +159,11 @@
   }
   async function planejar(pedido, respostas) {
     pedido = String(pedido || '').trim(); if (!pedido) return;
-    const ir = $('planIr'); ir.disabled = true; ir.textContent = '🧭 O Nemotron está pensando… (pode levar até 2 min)';
+    const ir = $('planIr'); ir.disabled = true; ir.textContent = '🧭 Pensando… (pode levar até 2 min)';
     $('planRes').innerHTML = '';
     try {
-      const r = await sys('planejar_nemotron', { pedido, respostas: respostas || '', ferramentas: nomesFerramentas() });
+      const r = await sys('planejar_nemotron', { pedido, respostas: respostas || '', ferramentas: nomesFerramentas(), quem: quemPlaneja() });
+      if (r.aviso_claude) avisarFalha(r.aviso_claude, 'aba Planejamento', r.ok ? (r.via === 'Nemotron 3 Ultra' ? 'o Nemotron' : 'o Gemini (raciocínio)') : 'o Groq', 'O Claude');
       if (r.ok) {
         mostrar({ ...r, pedido, quando: new Date().toISOString(), motivo_nemotron: r.aviso_nemotron });
         if (r.aviso_nemotron) avisarFalha(r.aviso_nemotron, 'aba Planejamento', 'o Gemini (raciocínio)');
@@ -172,7 +180,7 @@
         else aviso.append(el('div', 'margin-top:6px', 'O Groq também não respondeu: ' + ((g && g.erro) || 'sem resposta') + '.'));
       }
     } catch (e) { $('planRes').append(el('div', 'color:#ffd2a0', '⚠ ' + e.message)); }
-    finally { ir.disabled = false; ir.textContent = '🧭 Planejar com o Nemotron'; atualizarStatus(); }
+    finally { ir.disabled = false; ir.textContent = '🧭 Planejar'; atualizarStatus(); }
   }
   // reserva: o mesmo pedido de plano ao Groq (pelo cofre da NOVA)
   async function planoGroq(pedido, respostas) {

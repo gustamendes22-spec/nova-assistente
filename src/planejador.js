@@ -104,6 +104,19 @@ async function planoGemini(msg, lista) {
   return { ok: false, motivo: `o Gemini deu erro ${ult ? ult.status : '?'}` };
 }
 
+/* ---------- tarefas grandes: o Claude (Claude Code do PC, pela ASSINATURA dele — não pela API paga) ----------
+   Programação, muitos arquivos, planos de vários dias ou pedidos longos. Recebe o mesmo que os outros (pedido + ferramentas).
+   Se falhar (não instalado, sem login, limite da assinatura, demora), a NOVA avisa e segue com Nemotron → Gemini → Groq. */
+const GRANDE = /\b(c[oó]digo|programa\w*|sistema|site|app|aplicativo|software|bug|refator\w*|reposit[oó]rio|projeto|fun[cç][aã]o|banco de dados|api|deploy|migra\w*|instala\w*|cronograma|semanas?|meses|v[aá]rios dias|plano de (estudo|estudos|neg[oó]cio)|curso|todos os arquivos|todas as (pastas|fotos)|pasta inteira|organiza\w* (o pc|o computador|tudo))\b/i;
+function grande(pedido, rascunho) { return GRANDE.test(pedido) || String(pedido).length > 260 || (Array.isArray(rascunho) && rascunho.length >= 7); }
+let perguntarClaude = a => require('./claude').TOOLS.claude_perguntar(a);
+async function planoClaude(msg, lista) {
+  let r;
+  try { r = await perguntarClaude({ pergunta: INSTR + '\n\n' + msg }); }
+  catch (e) { return { ok: false, motivo: 'o Claude não planejou: ' + String(e.message || e).replace(/\s+/g, ' ').slice(0, 160) }; }
+  try { return { ok: true, plano: limpaPlano(jsonDe(r.resposta), lista), segundos: r.segundos }; } catch (_) { return { ok: false, motivo: 'o Claude respondeu sem um plano usável' }; }
+}
+
 function jsonDe(t) { const m = String(t || '').match(/\{[\s\S]*\}/); if (!m) throw new Error('sem JSON'); return JSON.parse(m[0]); }
 function limpaPlano(p, ferramentas) {
   const nomes = new Set((ferramentas || []).map(String));
@@ -119,7 +132,7 @@ function limpaPlano(p, ferramentas) {
 }
 function registrar(estado) { const d = ler(); d.estado = { ...d.estado, ...estado }; gravar(d); }
 
-async function planejar_nemotron({ pedido, ferramentas = [], rascunho = [], respostas = '', ignorar_sensivel = false } = {}) {
+async function planejar_nemotron({ pedido, ferramentas = [], rascunho = [], respostas = '', ignorar_sensivel = false, quem = 'auto' } = {}) {
   pedido = String(pedido || '').trim();
   if (!pedido) throw new Error('Diga o que planejar.');
   const k = chave();
@@ -130,14 +143,28 @@ async function planejar_nemotron({ pedido, ferramentas = [], rascunho = [], resp
     (rascunho && rascunho.length ? `\nRASCUNHO DE OUTRA IA (melhore se precisar): ${rascunho.map(String).slice(0, 12).join(' | ').slice(0, 1500)}` : '') +
     `\nFERRAMENTAS DA NOVA: ${lista.join(', ') || '(não informadas)'}\nData: ${new Date().toLocaleDateString('pt-BR')}.`;
   const t0 = Date.now();
-  // 1º Nemotron; se ele falhar, 2º Gemini pensando; se os dois falharem, quem chamou planeja com o Groq
+  // tarefa grande (ou "sempre o Claude"): 1º o Claude, pela assinatura
+  const usarClaude = quem === 'claude' || (quem !== 'gratis' && tools.getConfig().planejarGrandesComClaude !== false && grande(pedido, rascunho));
+  let avisoClaude = null;
+  if (usarClaude) {
+    const c = await planoClaude(msg, lista);
+    if (c.ok) {
+      const seg = Math.round((Date.now() - t0) / 1000), d = ler();
+      d.estado = { ...d.estado, claude_ok: new Date().toISOString(), claude_erro: null };
+      const item = { id: 'P' + Date.now().toString(36), quando: new Date().toISOString(), pedido: pedido.slice(0, 500), via: 'Claude (assinatura)', segundos: seg, ...c.plano };
+      d.planos.unshift(item); d.planos = d.planos.slice(0, 30); gravar(d);
+      return { ok: true, via: 'Claude (assinatura)', grande: true, segundos: seg, id: item.id, ...c.plano };
+    }
+    avisoClaude = c.motivo; registrar({ claude_erro: c.motivo, claude_erro_em: new Date().toISOString() });
+  }
+  // depois: Nemotron; se ele falhar, Gemini pensando; se os dois falharem, quem chamou planeja com o Groq
   const n = k ? await tentarNemotron(msg, lista) : { ok: false, motivo: 'a chave do OpenRouter não está na NOVA (cole na aba Planejamento)', sem_chave: true };
   let plano = n.plano, via = 'Nemotron 3 Ultra', avisoNemotron = null;
   if (!n.ok) {
     registrar({ ultimo_erro: n.motivo, erro_em: new Date().toISOString(), detalhe: n.detalhe || null });
     avisoNemotron = n.motivo;
     const g = await planoGemini(msg, lista);
-    if (!g.ok) return { ok: false, motivo: n.motivo, motivo_reserva: g.motivo, detalhe: n.detalhe, sem_chave: n.sem_chave };
+    if (!g.ok) return { ok: false, motivo: n.motivo, motivo_reserva: g.motivo, detalhe: n.detalhe, sem_chave: n.sem_chave, ...(avisoClaude ? { aviso_claude: avisoClaude } : {}) };
     plano = g.plano; via = 'Gemini 3.8 Flash (raciocínio)';
   }
   const seg = Math.round((Date.now() - t0) / 1000);
@@ -147,7 +174,7 @@ async function planejar_nemotron({ pedido, ferramentas = [], rascunho = [], resp
   else d.estado = { ...d.estado, reserva_ok: new Date().toISOString() };
   const item = { id: 'P' + Date.now().toString(36), quando: new Date().toISOString(), pedido: pedido.slice(0, 500), via, segundos: seg, ...plano, ...(avisoNemotron ? { motivo_nemotron: avisoNemotron } : {}) };
   d.planos.unshift(item); d.planos = d.planos.slice(0, 30); gravar(d);
-  return { ok: true, via, segundos: seg, id: item.id, ...(avisoNemotron ? { aviso_nemotron: avisoNemotron } : {}), ...plano };
+  return { ok: true, via, segundos: seg, id: item.id, ...(avisoNemotron ? { aviso_nemotron: avisoNemotron } : {}), ...(avisoClaude ? { aviso_claude: avisoClaude } : {}), ...plano };
 }
 async function tentarNemotron(msg, lista) {
   const k = chave();
@@ -181,13 +208,15 @@ async function planejamento_guardar({ pedido, objetivo, etapas = [], via = 'Groq
 async function planejamento_status() {
   const d = ler(), hoje = new Date().toISOString().slice(0, 10);
   return { chave: !!chave(), modelo: MODELO, usos_hoje: d.estado.dia === hoje ? d.estado.usos_dia || 0 : 0, limite_dia: 50, ultimo_ok: d.estado.ultimo_ok || null, ultimo_erro: d.estado.ultimo_erro || null, erro_em: d.estado.erro_em || null, detalhe: d.estado.detalhe || null,
+    claude: { grandes: tools.getConfig().planejarGrandesComClaude !== false, ultimo_ok: d.estado.claude_ok || null, ultimo_erro: d.estado.claude_erro || null, erro_em: d.estado.claude_erro_em || null },
     reserva: { modelo: MODELO_RESERVA, chave: !!chaveGemini(), ultimo_ok: d.estado.reserva_ok || null },
     usar_no_agente: tools.getConfig().planejarComNemotron !== false, planos: d.planos.slice(0, 15) };
 }
-async function planejamento_config({ usar_no_agente } = {}) {
+async function planejamento_config({ usar_no_agente, claude_grandes } = {}) {
   if (usar_no_agente != null) { tools.getConfig().planejarComNemotron = !!usar_no_agente; tools.saveConfig(); }
-  return { usar_no_agente: tools.getConfig().planejarComNemotron !== false };
+  if (claude_grandes != null) { tools.getConfig().planejarGrandesComClaude = !!claude_grandes; tools.saveConfig(); }
+  return { usar_no_agente: tools.getConfig().planejarComNemotron !== false, claude_grandes: tools.getConfig().planejarGrandesComClaude !== false };
 }
 async function planejamento_apagar({ id } = {}) { const d = ler(); const n = d.planos.length; d.planos = d.planos.filter(p => p.id !== id); gravar(d); return { apagado: n !== d.planos.length }; }
 
-module.exports = { TOOLS: { planejar_nemotron, planejamento_guardar, planejamento_status, planejamento_config, planejamento_apagar }, _t: { setChamar: f => { chamar = f; }, setChamarGemini: f => { chamarGemini = f; }, setArquivo: f => { ARQ = f; }, sensivel, motivo } };
+module.exports = { TOOLS: { planejar_nemotron, planejamento_guardar, planejamento_status, planejamento_config, planejamento_apagar }, _t: { grande, setPerguntarClaude: f => { perguntarClaude = f; }, setChamar: f => { chamar = f; }, setChamarGemini: f => { chamarGemini = f; }, setArquivo: f => { ARQ = f; }, sensivel, motivo } };
