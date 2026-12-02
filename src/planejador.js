@@ -27,23 +27,42 @@ let chamar = async (corpo, k, ms) => {
     method: 'POST', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json', 'X-Title': 'NOVA' },
     body: JSON.stringify(corpo), signal: AbortSignal.timeout(ms),
   });
-  const j = await r.json().catch(() => ({}));
-  return { status: r.status, j, retry: r.headers.get('retry-after') };
+  // lê como texto: o OpenRouter pode mandar espaços/linhas ": OPENROUTER PROCESSING" antes do JSON enquanto o modelo pensa,
+  // e às vezes devolve um erro do provedor com HTTP 200 ({"error": …} em vez de "choices")
+  const bruto = await r.text().catch(() => '');
+  let j = {};
+  try { j = JSON.parse(bruto); } catch (_) {
+    const limpo = bruto.split(/\r?\n/).filter(l => !/^\s*:/.test(l)).join('\n').trim();
+    try { j = JSON.parse(limpo); } catch (_) { const m = limpo.match(/\{[\s\S]*\}/); try { j = m ? JSON.parse(m[0]) : {}; } catch (_) { j = {}; } }
+  }
+  return { status: r.status, j, bruto: bruto.slice(0, 600), retry: r.headers.get('retry-after') };
 };
 // motivo da falha em português (e o que fazer)
 function motivo(status, j, e) {
+  status = +status || 0;
   const msg = String((j && j.error && (j.error.message || (j.error.metadata && j.error.metadata.raw))) || (e && e.message) || '').replace(/sk-or-[\w-]+/g, 'sk-or-…');
   if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return 'o Nemotron demorou demais para responder (passou de 2 minutos)';
   if (e) return 'sem conexão com o OpenRouter (' + msg.slice(0, 80) + ')';
+  const cod = j && j.error && +j.error.code;
+  if (status === 200 && cod) status = cod;   // erro do provedor que veio com HTTP 200
   if (status === 401) return 'a chave do OpenRouter não foi aceita (confira ou crie outra em openrouter.ai/keys)';
   if (status === 402) return 'o OpenRouter pediu créditos — a NOVA só usa o modelo gratuito, então nada foi cobrado';
   if (status === 429) return /per-day|per day|daily|free-models-per-day/i.test(msg) ? 'acabou a cota grátis do dia no OpenRouter (50 pedidos; volta às 21h de Brasília)' : 'o Nemotron está no limite agora (muita gente usando ou mais de 20 pedidos por minuto)';
   if (/data policy|privacy|No endpoints found matching/i.test(msg)) return 'a configuração de privacidade do OpenRouter está bloqueando o modelo gratuito da NVIDIA (Settings → Privacy: permitir provedores gratuitos que podem usar os dados)';
   if (status === 404) return 'o modelo Nemotron 3 Ultra gratuito não está disponível agora no OpenRouter';
   if (status >= 500) return 'o OpenRouter/NVIDIA está fora do ar agora (erro ' + status + ')';
+  if (status === 200 && !msg) return 'o OpenRouter devolveu uma resposta vazia, sem o plano (tentei 2 vezes)';
   return 'o Nemotron não respondeu direito (' + (msg.slice(0, 100) || 'erro ' + status) + ')';
 }
 
+// o texto da resposta: o conteúdo; se veio vazio (o raciocínio gastou os tokens), procura o JSON no raciocínio
+function textoDaResposta(j) {
+  const m = j && j.choices && j.choices[0] && j.choices[0].message;
+  if (!m) return '';
+  const c = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.map(x => x.text || '').join('') : '';
+  if (c.trim()) return c;
+  return String(m.reasoning || (Array.isArray(m.reasoning_details) ? m.reasoning_details.map(x => x.text || '').join('') : '') || '');
+}
 const INSTR = `Você é o PLANEJADOR da NOVA, uma assistente pessoal que controla um PC Windows do usuário (Gustavo, São Roque-SP).
 Sua tarefa é só planejar: transforme o pedido num plano de etapas que a NOVA vai executar com as ferramentas dela.
 Regras:
@@ -82,17 +101,27 @@ async function planejar_nemotron({ pedido, ferramentas = [], rascunho = [], resp
     (rascunho && rascunho.length ? `\nRASCUNHO DE OUTRA IA (melhore se precisar): ${rascunho.map(String).slice(0, 12).join(' | ').slice(0, 1500)}` : '') +
     `\nFERRAMENTAS DA NOVA: ${lista.join(', ') || '(não informadas)'}\nData: ${new Date().toLocaleDateString('pt-BR')}.`;
   const t0 = Date.now();
-  let r;
-  try { r = await chamar({ model: MODELO, messages: [{ role: 'system', content: INSTR }, { role: 'user', content: msg }], temperature: 0.3, max_tokens: 4000, reasoning: { effort: 'medium' } }, k, 120000); }
-  catch (e) { const m = motivo(0, null, e); registrar({ ultimo_erro: m, erro_em: new Date().toISOString() }); return { ok: false, motivo: m }; }
-  if (r.status !== 200 || !(r.j.choices && r.j.choices[0])) { const m = motivo(r.status, r.j); registrar({ ultimo_erro: m, erro_em: new Date().toISOString() }); return { ok: false, motivo: m, status: r.status }; }
-  let plano;
-  try { plano = limpaPlano(jsonDe(r.j.choices[0].message && r.j.choices[0].message.content), lista); }
-  catch (e) { const m = 'o Nemotron respondeu, mas sem um plano que a NOVA consiga usar'; registrar({ ultimo_erro: m, erro_em: new Date().toISOString() }); return { ok: false, motivo: m }; }
+  const detalhe = r => r ? `HTTP ${r.status}; ${String(r.bruto || JSON.stringify(r.j || {})).replace(/sk-or-[\w-]+/g, 'sk-or-…').replace(/\s+/g, ' ').slice(0, 300)}` : '';
+  const falha = (m, r) => { registrar({ ultimo_erro: m, erro_em: new Date().toISOString(), detalhe: detalhe(r) }); return { ok: false, motivo: m, status: r && r.status, detalhe: detalhe(r) }; };
+  let r, plano = null;
+  // até 2 tentativas: a segunda com mais espaço para a resposta e menos raciocínio (resposta vazia/cortada ou erro passageiro)
+  for (let tent = 0; tent < 2 && !plano; tent++) {
+    if (tent) await new Promise(res => setTimeout(res, 3000));
+    try { r = await chamar({ model: MODELO, messages: [{ role: 'system', content: INSTR }, { role: 'user', content: msg }], temperature: 0.3, max_tokens: tent ? 8000 : 5000, reasoning: { effort: tent ? 'low' : 'medium' } }, k, 120000); }
+    catch (e) { return falha(motivo(0, null, e)); }
+    const temResposta = r.status === 200 && r.j.choices && r.j.choices[0];
+    if (!temResposta) {
+      const cod = +(r.j.error && r.j.error.code) || r.status;
+      if (tent === 0 && (cod >= 500 || (r.status === 200 && !r.j.error))) continue;   // erro passageiro / resposta vazia: tenta de novo
+      return falha(motivo(r.status, r.j), r);
+    }
+    try { plano = limpaPlano(jsonDe(textoDaResposta(r.j)), lista); } catch (_) { plano = null; }
+  }
+  if (!plano) return falha('o Nemotron respondeu, mas sem um plano que a NOVA consiga usar (resposta vazia ou cortada)', r);
   const seg = Math.round((Date.now() - t0) / 1000);
   const d = ler();
   const hoje = new Date().toISOString().slice(0, 10);
-  d.estado = { ...d.estado, ultimo_ok: new Date().toISOString(), ultimo_erro: null, usos_dia: d.estado.dia === hoje ? (d.estado.usos_dia || 0) + 1 : 1, dia: hoje };
+  d.estado = { ...d.estado, ultimo_ok: new Date().toISOString(), ultimo_erro: null, detalhe: null, usos_dia: d.estado.dia === hoje ? (d.estado.usos_dia || 0) + 1 : 1, dia: hoje };
   const item = { id: 'P' + Date.now().toString(36), quando: new Date().toISOString(), pedido: pedido.slice(0, 500), via: 'Nemotron 3 Ultra', segundos: seg, ...plano };
   d.planos.unshift(item); d.planos = d.planos.slice(0, 30); gravar(d);
   return { ok: true, via: 'Nemotron 3 Ultra', segundos: seg, id: item.id, ...plano };
@@ -107,7 +136,7 @@ async function planejamento_guardar({ pedido, objetivo, etapas = [], via = 'Groq
 }
 async function planejamento_status() {
   const d = ler(), hoje = new Date().toISOString().slice(0, 10);
-  return { chave: !!chave(), modelo: MODELO, usos_hoje: d.estado.dia === hoje ? d.estado.usos_dia || 0 : 0, limite_dia: 50, ultimo_ok: d.estado.ultimo_ok || null, ultimo_erro: d.estado.ultimo_erro || null, erro_em: d.estado.erro_em || null,
+  return { chave: !!chave(), modelo: MODELO, usos_hoje: d.estado.dia === hoje ? d.estado.usos_dia || 0 : 0, limite_dia: 50, ultimo_ok: d.estado.ultimo_ok || null, ultimo_erro: d.estado.ultimo_erro || null, erro_em: d.estado.erro_em || null, detalhe: d.estado.detalhe || null,
     usar_no_agente: tools.getConfig().planejarComNemotron !== false, planos: d.planos.slice(0, 15) };
 }
 async function planejamento_config({ usar_no_agente } = {}) {

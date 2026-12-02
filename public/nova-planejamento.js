@@ -105,6 +105,7 @@
     chip.textContent = !s.chave ? 'Nemotron 3 Ultra · falta a chave do OpenRouter'
       : erroRecente ? `Nemotron 3 Ultra · ⚠ não funcionou às ${quando(s.erro_em)}: ${s.ultimo_erro}`
       : `Nemotron 3 Ultra · ✓ ${s.ultimo_ok ? 'funcionando' : 'pronto'} · ${s.usos_hoje}/${s.limite_dia} usos hoje`;
+    chip.title = erroRecente && s.detalhe ? 'Detalhe: ' + s.detalhe : '';
     planos = s.planos || [];
     const h = $('planHist'); h.innerHTML = '';
     if (!planos.length) h.append(el('div', 'cursor:default', 'Nenhum plano ainda.'));
@@ -157,10 +158,11 @@
       else {
         // avisa e planeja com o Groq, para não ficar sem plano
         const aviso = el('div', 'color:#ffd2a0;font-size:12.5px;border:1px solid rgba(255,170,80,.6);border-radius:10px;padding:10px', `⚠ O Nemotron não funcionou: ${r.motivo}.`);
+        if (r.detalhe) { const d = el('details', 'margin-top:6px;font-size:11px;opacity:.8'); d.append(el('summary', 'cursor:pointer', 'detalhe técnico (mande um print para o Claude)'), el('div', 'word-break:break-all;margin-top:4px', r.detalhe)); aviso.append(d); }
         $('planRes').append(aviso);
         avisarFalha(r.motivo, 'aba Planejamento');
         const g = await planoGroq(pedido, respostas).catch(e => ({ erro: e.message }));
-        if (g && g.etapas) { const sv = await sys('planejamento_guardar', { pedido, objetivo: g.objetivo, etapas: g.etapas, via: 'Groq', motivo_nemotron: r.motivo }).catch(() => ({})); mostrar({ ...g, id: sv.id, via: 'Groq (reserva)', pedido, motivo_nemotron: r.motivo, quando: new Date().toISOString() }); }
+        if (g && g.etapas) { const sv = await sys('planejamento_guardar', { pedido, objetivo: g.objetivo, etapas: g.etapas, via: 'Groq', motivo_nemotron: r.motivo }).catch(() => ({})); mostrar({ ...g, id: sv.id, via: 'Groq (reserva)', pedido, motivo_nemotron: r.motivo, quando: new Date().toISOString() }); if (r.detalhe) $('planRes').prepend(aviso); }
         else aviso.append(el('div', 'margin-top:6px', 'O Groq também não respondeu: ' + ((g && g.erro) || 'sem resposta') + '.'));
       }
     } catch (e) { $('planRes').append(el('div', 'color:#ffd2a0', '⚠ ' + e.message)); }

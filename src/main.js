@@ -96,19 +96,16 @@ function createHud() {
     }).catch(() => { ocupado = 0; });
   }, 35);
 }
-// segura (ou solta) o clique no HUD. No Windows, uma janela "não focável" podia mostrar o botão aceso com o mouse em
-// cima e mesmo assim deixar o clique atravessar: enquanto o mouse está sobre um aviso ela fica focável; ao sair,
-// volta a não ser e, se tinha ganhado o foco com o clique, o programa que estava na frente volta a ter o foco.
+// segura (ou solta) o clique no HUD, num lugar só (com diagnóstico do que aconteceu)
 const hudDiag = { trocas: 0, ultimaTroca: null, ultimaResposta: null, erros: [] };
 function hudAplicar(on, origem) {
   if (!hudWin || hudWin.isDestroyed()) return;
   hudCapt = on; hudAplicado = Date.now();
+  // v2.40.1: NÃO mexe mais no foco (tornar focável e devolver o foco com Alt fazia o clique em outros programas
+  // voltar para a janela anterior). Só segura ou solta o clique, como antes.
   try {
-    if (on) { if (IS_WIN_HUD) hudWin.setFocusable(true); hudWin.setIgnoreMouseEvents(false); }
-    else {
-      hudWin.setIgnoreMouseEvents(true, { forward: true });
-      if (IS_WIN_HUD) { const tinhaFoco = hudWin.isFocused(); hudWin.setFocusable(false); if (tinhaFoco && /^\d+$/.test(String(fgHwnd || ''))) winctlOut('focushwnd', { NOVA_HW: String(fgHwnd) }); }
-    }
+    if (on) hudWin.setIgnoreMouseEvents(false);
+    else hudWin.setIgnoreMouseEvents(true, { forward: true });
   } catch (e) { hudDiag.erros.push(String(e.message).slice(0, 120)); hudDiag.erros = hudDiag.erros.slice(-5); }
   hudDiag.trocas++; hudDiag.ultimaTroca = { on, origem, t: new Date().toISOString() };
 }

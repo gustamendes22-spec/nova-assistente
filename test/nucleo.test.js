@@ -1126,5 +1126,25 @@ test('planejamento com o Nemotron: plano limpo, falhas viram motivo em portuguê
     assert.ok((await pl.TOOLS.planejamento_status()).ultimo_erro);
     pl._t.setChamar(async () => ({ status: 200, j: { choices: [{ message: { content: 'não sei' } }] } }));
     assert.match((await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' })).motivo, /sem um plano/);
+    // erro do provedor dentro de HTTP 200; resposta vazia com o plano no raciocínio; e a primeira vazia, a segunda boa
+    pl._t.setChamar(async () => ({ status: 200, j: { error: { code: 429, message: 'Provider returned error' } } }));
+    assert.match((await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' })).motivo, /no limite agora/);
+    pl._t.setChamar(async () => ({ status: 200, j: { choices: [{ finish_reason: 'stop', message: { content: '', reasoning: 'vou montar: {"objetivo":"Fotos","etapas":["Listar"]}' } }] } }));
+    assert.ok((await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' })).ok);
+    let n = 0;
+    pl._t.setChamar(async (corpo) => (++n === 1 ? { status: 200, j: {} } : { status: 200, j: { choices: [{ message: { content: '{"objetivo":"Fotos","etapas":["A","B"]}' } }] }, corpo }));
+    const dois = await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' });
+    assert.ok(dois.ok && n === 2);
+    // a leitura de verdade (fetch): linhas ": OPENROUTER PROCESSING" antes do JSON
+    const fetch0 = globalThis.fetch;
+    globalThis.fetch = async () => new Response(': OPENROUTER PROCESSING\n\n: OPENROUTER PROCESSING\n\n{"choices":[{"message":{"content":"{\\"objetivo\\":\\"X\\",\\"etapas\\":[\\"um\\"]}"}}]}', { status: 200 });
+    try {
+      const real = require('../src/planejador');
+      delete require.cache[require.resolve('../src/planejador')];
+      const novo = require('../src/planejador'); novo._t.setArquivo(path.join(TMP, 'planos2.json'));
+      const rr = await novo.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' });
+      assert.ok(rr.ok, JSON.stringify(rr)); assert.strictEqual(rr.etapas[0].texto, 'um');
+      void real;
+    } finally { globalThis.fetch = fetch0; }
   } finally { if (cofreAntes) c.cofre = cofreAntes; else if (c.cofre) delete c.cofre.openrouter; }
 });
