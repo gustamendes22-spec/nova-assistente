@@ -1097,6 +1097,7 @@ test('planejamento com o Nemotron: plano limpo, falhas viram motivo em portuguê
   const c = tools.getConfig(); const cofreAntes = c.cofre ? { ...c.cofre } : undefined;
   try {
     delete (c.cofre || {}).openrouter;
+    pl._t.setChamarGemini(async () => ({ status: 503, j: {} }));   // reserva fora do ar nestes casos
     const sem = await pl.TOOLS.planejar_nemotron({ pedido: 'organizar downloads' });
     assert.ok(!sem.ok && sem.sem_chave);
     await assert.rejects(() => cofre.TOOLS.cofre_guardar({ openrouter: 'chave-errada' }), /OpenRouter não parece válida/);
@@ -1146,5 +1147,20 @@ test('planejamento com o Nemotron: plano limpo, falhas viram motivo em portuguê
       assert.ok(rr.ok, JSON.stringify(rr)); assert.strictEqual(rr.etapas[0].texto, 'um');
       void real;
     } finally { globalThis.fetch = fetch0; }
-  } finally { if (cofreAntes) c.cofre = cofreAntes; else if (c.cofre) delete c.cofre.openrouter; }
+    // reserva de raciocínio: Nemotron fora do ar → Gemini pensando planeja e o aviso vai junto
+    await cofre.TOOLS.cofre_guardar({ gemini: 'AIza' + 'x'.repeat(35) });
+    pl._t.setChamar(async () => ({ status: 503, j: { error: { message: 'no healthy upstream' } } }));
+    const pedidosG = [];
+    pl._t.setChamarGemini(async corpo => { pedidosG.push(corpo); if (corpo.generationConfig.thinkingConfig) return { status: 400, j: {} }; return { status: 200, j: { candidates: [{ content: { parts: [{ thought: true, text: 'pensando {"x":1}' }, { text: '{"objetivo":"Fotos","etapas":["Listar","Separar"]}' }] } }] } }; });
+    const res = await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' });
+    assert.ok(res.ok, JSON.stringify(res)); assert.strictEqual(res.via, 'Gemini 3.8 Flash (raciocínio)'); assert.match(res.aviso_nemotron, /fora do ar/);
+    assert.strictEqual(pedidosG.length, 2);                                     // pediu com raciocínio alto e, recusado, sem
+    assert.strictEqual(pedidosG[0].generationConfig.thinkingConfig.thinkingLevel, 'high');
+    assert.ok(!JSON.stringify(pedidosG[1]).includes('tela'));                   // só o pedido e as ferramentas
+    assert.deepStrictEqual(res.etapas.map(e => e.texto), ['Listar', 'Separar']); // ignora o texto do "pensamento"
+    // os dois fora: falha com os dois motivos (quem chamou usa o Groq)
+    pl._t.setChamarGemini(async () => ({ status: 429, j: {} }));
+    const dupla = await pl.TOOLS.planejar_nemotron({ pedido: 'organizar fotos' });
+    assert.ok(!dupla.ok); assert.match(dupla.motivo, /fora do ar/); assert.match(dupla.motivo_reserva, /Gemini também está no limite/);
+  } finally { if (cofreAntes) c.cofre = cofreAntes; else if (c.cofre) { delete c.cofre.openrouter; delete c.cofre.gemini; } }
 });

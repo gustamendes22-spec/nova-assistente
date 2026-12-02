@@ -139,7 +139,7 @@
     const r = await rodar(nomes, a.tarefa || '', a.pasta);
     return { ...r, instrucao: 'Diga em UMA frase quais agentes começaram; o andamento e o relatório aparecem na tela.' };
   };
-  TOOL_DECLS.push({ name: 'claude_agente', description: 'Chama agentes do Claude Code num projeto: revisor (bugs), seguranca, testador, ideias (ou outro da pasta .claude/agents). Vários juntos se só leem (ex.: os três revisores). "construtor" é quem edita (com tarefa). Sem agente: mostra a lista para ele escolher.',
+  TOOL_DECLS.push({ name: 'claude_agente', description: 'A EQUIPE DE AGENTES dele no Claude Code ("meus agentes", "agentes do Claude"): sem agente, mostra a lista para escolher. Chama agentes num projeto: revisor (bugs), seguranca, testador, ideias (ou outro da pasta .claude/agents). Vários juntos se só leem (ex.: os três revisores). "construtor" é quem edita (com tarefa). Sem agente: mostra a lista para ele escolher.',
     parameters: { type: 'OBJECT', properties: { agente: { type: 'STRING' }, agentes: { type: 'ARRAY', items: { type: 'STRING' } }, tarefa: { type: 'STRING', description: 'o que pedir (opcional para quem só lê)' }, pasta: { type: 'STRING', description: 'pasta ou nome do projeto (padrão: o aberto)' } } } });
   ACTION_LABEL.claude_agente = 'Chamando agentes do Claude';
   CONFIRM.claude_agente = a => { const l = a.agentes && a.agentes.length ? a.agentes : a.agente ? [a.agente] : []; if (!l.length || l.some(n => /construtor/i.test(n))) return null;
@@ -150,7 +150,11 @@
   processInput = async function (raw, ...rest) {
     const t = String(raw || '').trim(), n = N(t).replace(/[?!.]+$/, '');
     if (!window.NovaLocked && !(window.Live && Live.on)) {
-      if (/^(nova,? )?((quais|ver|mostra|mostrar|escolher|escolhe)( os)? agentes( do claude)?|agentes( do claude)?|escolher (o )?agente)$/.test(n)) { addMsg(t, 'user'); return menu().catch(e => fala(e.message)); }
+      // "quais são os meus agentes?", "quais agentes eu tenho no claude?", "mostra os agentes", "agentes"…
+      if (/\bagentes?\b/.test(n) && /^(nova,? )?(quais|qual|que|ver|veja|mostra|mostrar|lista|listar|escolher|escolhe|meus|minha|os|agentes?\b)/.test(n) && !/\b(chama|chamar|roda|rodar|manda|pede)\b/.test(n) && !/\b(instalad|programas? de programacao|cli)\w*/.test(n)) {
+        addMsg(t, 'user');
+        return menu().then(r => { const l = (r.agentes || []).map(a => rotulo(a.nome)); fala(l.length ? `Sua equipe${r.projeto ? ' no projeto ' + r.projeto : ''}: ${l.join(', ')}, e o Construtor, que é quem edita. A lista está na tela: é só clicar em quem vai trabalhar.` : 'Não achei agentes. Eles ficam na pasta .claude, agents.'); }).catch(e => fala(e.message));
+      }
       if (/^(nova,? )?(chama|chamar|roda|rodar|manda)( os)? (revisores|tres revisores|agentes revisores)$/.test(n)) { addMsg(t, 'user'); return H.agente_rodar({ nomes: REVISORES }); }
       const m = n.match(/^(nova,? )?(chama|chamar|roda|rodar|manda|pede pro|pede para o)( o| a)? (revisor|seguranca|testador|ideias|agente de ideias)$/);
       if (m) { addMsg(t, 'user'); return H.agente_rodar({ nomes: [m[4].replace('agente de ', '')] }); }

@@ -14,13 +14,13 @@
 
   // aviso de que o Nemotron não funcionou: na conversa, no HUD e em voz (uma vez por motivo a cada 10 min)
   let ultAviso = { m: '', t: 0 };
-  function avisarFalha(motivo, onde) {
+  function avisarFalha(motivo, onde, comQuem = 'o Groq') {
     const txt = `⚠ O Nemotron não funcionou${onde ? ' (' + onde + ')' : ''}: ${motivo}.`;
-    addMsg(txt + ' Planejei com o Groq.', 'sys');
+    addMsg(txt + ` Planejei com ${comQuem}.`, 'sys');
     if (ultAviso.m === motivo && Date.now() - ultAviso.t < 10 * 60000) return;
     ultAviso = { m: motivo, t: Date.now() };
-    sysCall('hud_popup', { id: 'nemotron-falhou', tipo: 'acao_fim', estado: 'erro', icone: '🧭', titulo: 'O Nemotron não funcionou', detalhe: motivo + '. Planejei com o Groq.' }).catch(() => {});
-    try { speak('O Nemotron não funcionou, então planejei com o Groq.'); } catch (_) {}
+    sysCall('hud_popup', { id: 'nemotron-falhou', tipo: 'acao_fim', estado: 'erro', icone: '🧭', titulo: 'O Nemotron não funcionou', detalhe: motivo + `. Planejei com ${comQuem}.` }).catch(() => {});
+    try { speak(`O Nemotron não funcionou, então planejei com ${comQuem}.`); } catch (_) {}
     atualizarStatus();
   }
 
@@ -43,16 +43,17 @@
       status.remove();
       if (!r.ok) {
         // sem chave: avisa uma vez por sessão (é configuração, não falha); o resto sempre avisa
-        if (!r.sem_chave || !window.__avisouSemChave) { window.__avisouSemChave = window.__avisouSemChave || !!r.sem_chave; avisarFalha(r.motivo, 'plano da tarefa'); }
+        if (!r.sem_chave || !window.__avisouSemChave) { window.__avisouSemChave = window.__avisouSemChave || !!r.sem_chave; avisarFalha(r.motivo + (r.motivo_reserva ? '; e ' + r.motivo_reserva : ''), 'plano da tarefa'); }
         sys('planejamento_guardar', { pedido: ped, objetivo: a.objetivo, etapas: a.etapas, via: 'Groq', motivo_nemotron: r.motivo }).catch(() => {});
         perguntaPendente = null;
         return _plan(a);
       }
-      addMsg(`🧭 Plano feito pelo Nemotron 3 Ultra (${r.segundos}s, ${r.etapas.length} etapas).`, 'sys');
+      if (r.aviso_nemotron) avisarFalha(r.aviso_nemotron, 'plano da tarefa', 'o Gemini (raciocínio)');
+      addMsg(`🧭 Plano feito pelo ${r.via} (${r.segundos}s, ${r.etapas.length} etapas).`, 'sys');
       if (r.duvidas.length && !resp) perguntaPendente = { pedido: ped, t: Date.now() }; else perguntaPendente = null;
       const etapas = r.etapas.map(e => e.texto + (e.ferramenta ? ` [${e.ferramenta}]` : ''));
       const res = await _plan({ ...a, objetivo: r.objetivo || a.objetivo, etapas, duvidas: resp ? [] : r.duvidas, pronto_quando: r.pronto_quando || a.pronto_quando });
-      return res && typeof res === 'object' ? { ...res, planejado_por: 'Nemotron 3 Ultra', riscos: r.riscos } : res;
+      return res && typeof res === 'object' ? { ...res, planejado_por: r.via, riscos: r.riscos } : res;
     };
   }
 
@@ -81,7 +82,7 @@
       <textarea id="planTexto" placeholder="O que você quer planejar? (ex.: organizar a pasta Downloads por tipo e apagar os instaladores antigos; montar um site para a oficina…)"></textarea>
       <div class="linha"><button class="primary" id="planIr">🧭 Planejar com o Nemotron</button>
         <label class="sub" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="planAgente"> usar o Nemotron nos planos de tarefas da NOVA</label></div>
-      <div class="sub">Não vai para ele nada da tela, de e-mails, documentos ou memórias. Pedido com dado pessoal (senha, banco, cartão, CPF, saúde) é planejado pelo Groq.</div>
+      <div class="sub">Se o Nemotron cair, quem planeja é o Gemini 3.8 Flash pensando (raciocínio); se os dois falharem, o Groq. Não vai para eles nada da tela, de e-mails, documentos ou memórias. Pedido com dado pessoal (senha, banco, cartão, CPF, saúde) é planejado pelo Groq.</div>
       <div id="planRes"></div>
       <h5 style="font-size:11px;letter-spacing:.14em;opacity:.7;margin:6px 0 0">PLANOS ANTERIORES</h5>
       <div class="hist" id="planHist"></div>
@@ -105,6 +106,7 @@
     chip.textContent = !s.chave ? 'Nemotron 3 Ultra · falta a chave do OpenRouter'
       : erroRecente ? `Nemotron 3 Ultra · ⚠ não funcionou às ${quando(s.erro_em)}: ${s.ultimo_erro}`
       : `Nemotron 3 Ultra · ✓ ${s.ultimo_ok ? 'funcionando' : 'pronto'} · ${s.usos_hoje}/${s.limite_dia} usos hoje`;
+    chip.textContent += s.reserva && s.reserva.chave ? ' · reserva: Gemini 3.8 Flash (raciocínio)' : ' · sem reserva (falta a chave do Gemini)';
     chip.title = erroRecente && s.detalhe ? 'Detalhe: ' + s.detalhe : '';
     planos = s.planos || [];
     const h = $('planHist'); h.innerHTML = '';
@@ -154,13 +156,17 @@
     $('planRes').innerHTML = '';
     try {
       const r = await sys('planejar_nemotron', { pedido, respostas: respostas || '', ferramentas: nomesFerramentas() });
-      if (r.ok) { mostrar({ ...r, pedido, quando: new Date().toISOString() }); fala(`Plano pronto: ${r.etapas.length} etapas.${r.duvidas.length ? ' Ele tem ' + r.duvidas.length + ' dúvida' + (r.duvidas.length > 1 ? 's' : '') + '.' : ''}`); }
+      if (r.ok) {
+        mostrar({ ...r, pedido, quando: new Date().toISOString(), motivo_nemotron: r.aviso_nemotron });
+        if (r.aviso_nemotron) avisarFalha(r.aviso_nemotron, 'aba Planejamento', 'o Gemini (raciocínio)');
+        fala(`Plano pronto: ${r.etapas.length} etapas.${r.duvidas.length ? ' Ele tem ' + r.duvidas.length + ' dúvida' + (r.duvidas.length > 1 ? 's' : '') + '.' : ''}`);
+      }
       else {
         // avisa e planeja com o Groq, para não ficar sem plano
-        const aviso = el('div', 'color:#ffd2a0;font-size:12.5px;border:1px solid rgba(255,170,80,.6);border-radius:10px;padding:10px', `⚠ O Nemotron não funcionou: ${r.motivo}.`);
+        const aviso = el('div', 'color:#ffd2a0;font-size:12.5px;border:1px solid rgba(255,170,80,.6);border-radius:10px;padding:10px', `⚠ O Nemotron não funcionou: ${r.motivo}.${r.motivo_reserva ? ' A reserva também falhou: ' + r.motivo_reserva + '.' : ''}`);
         if (r.detalhe) { const d = el('details', 'margin-top:6px;font-size:11px;opacity:.8'); d.append(el('summary', 'cursor:pointer', 'detalhe técnico (mande um print para o Claude)'), el('div', 'word-break:break-all;margin-top:4px', r.detalhe)); aviso.append(d); }
         $('planRes').append(aviso);
-        avisarFalha(r.motivo, 'aba Planejamento');
+        avisarFalha(r.motivo + (r.motivo_reserva ? '; e ' + r.motivo_reserva : ''), 'aba Planejamento');
         const g = await planoGroq(pedido, respostas).catch(e => ({ erro: e.message }));
         if (g && g.etapas) { const sv = await sys('planejamento_guardar', { pedido, objetivo: g.objetivo, etapas: g.etapas, via: 'Groq', motivo_nemotron: r.motivo }).catch(() => ({})); mostrar({ ...g, id: sv.id, via: 'Groq (reserva)', pedido, motivo_nemotron: r.motivo, quando: new Date().toISOString() }); if (r.detalhe) $('planRes').prepend(aviso); }
         else aviso.append(el('div', 'margin-top:6px', 'O Groq também não respondeu: ' + ((g && g.erro) || 'sem resposta') + '.'));

@@ -28,7 +28,7 @@
   decl('git_area_isolada', 'Cria uma cópia de trabalho isolada do projeto (git worktree numa pasta ao lado, em uma branch nova) para desenvolver sem mexer na pasta original.', O({ pasta: PASTA, nome: S('Nome curto da tarefa') }, ['pasta', 'nome']));
   decl('projeto_testar', 'Roda os testes do projeto (detecta npm test, phpunit, pytest, dotnet test…) e resume o resultado.', O({ pasta: PASTA, comando: S('Comando de teste, se o usuário disser') }, ['pasta']));
   decl('terminal_executar', 'Executa um comando de terminal numa pasta (build, instalar dependências, rodar script, ver versão). Mostra saída e erros. Nunca use para publicar (git push, npm publish) nem para apagar/formatar.', O({ pasta: PASTA, comando: S(), tempo_max: N('Segundos (padrão 120)') }, ['comando']));
-  decl('dev_agentes', 'Lista os agentes e ferramentas de programação disponíveis no PC (Claude Code, Gemini CLI, Codex, Aider, git, node, php, python).');
+  decl('dev_agentes', 'Lista os PROGRAMAS de programação instalados no PC (Claude Code, Gemini CLI, Codex, Aider, git, node, php, python). Não é a equipe de agentes dele (revisor, segurança…): para "meus agentes" use claude_agente.');
   decl('memoria_editar', 'Corrige uma memória: texto, projeto, categoria ou status (confirmado, hipotese, desatualizado). Use quando o usuário disser que algo mudou ou estava errado.', O({ id: S(), texto: S(), projeto: S(), categoria: S(), status: { type: 'STRING', enum: ['confirmado', 'hipotese', 'desatualizado'] } }, ['id']));
   decl('memoria_exportar', 'Exporta todas as memórias para um arquivo .md (padrão: Documentos).', O({ pasta: S() }));
   decl('auditoria_listar', 'Mostra o registro do que a NOVA executou no computador (ações, data, se deu certo).', O({ limite: N(), filtro: S() }));
