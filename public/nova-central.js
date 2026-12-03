@@ -85,7 +85,7 @@
   const ICONE_EV = { task_started: '▶', task_progress: '•', provider_selected: '⇢', tool_started: '🔧', tool_completed: '✓', waiting_approval: '⏳', task_completed: '✔', task_failed: '✕', task_cancelled: '■', task_paused: '⏸', task_resumed: '▶' };
   const ETAPA_EST = { concluida: ['✔', 'var(--sem-sucesso)', 'concluída'], executando: ['◉', 'var(--id-destaque)', 'executando'], aguardando_voce: ['⏳', 'var(--sem-aviso)', 'aguardando você'], em_analise: ['◉', 'var(--id-destaque)', 'em análise'],
     necessaria: ['!', 'var(--sem-aviso)', 'necessária'], pendente: ['○', 'var(--sem-neutro)', 'pendente'], nao_feita: ['–', 'var(--sem-neutro)', 'não feita'], nao_necessaria: ['–', 'var(--sem-neutro)', 'não foi necessária'], erro: ['✕', 'var(--sem-erro)', 'erro'], cancelada: ['■', 'var(--sem-neutro)', 'cancelada'] };
-  const RESP = { chatgpt: 'ChatGPT (manual, por você)', claude: 'Claude Code', nova: 'NOVA' };
+  const RESP = { chatgpt: 'ChatGPT (manual, por você)', claude: 'Claude Code', codex: 'Codex (automático, sua conta)', nova: 'NOVA' };
 
   const css = document.createElement('style');
   css.textContent = `
@@ -219,9 +219,9 @@
 
   /* ---------------- estado da tela ---------------- */
   const S = { aberto: false, est: null, seq: 0, boot: null, feed: [], emVoo: {}, claude: [], abaL: 'exec', abaB: 'feed', periodo: 'hoje', sel: null, det: null, anim: 'normal', apelidos: {}, abertoEm: 0, novos: new Set() };
-  const nomeP = id => { const p = (S.est && S.est.provedores || []).find(x => x.id === id); const real = p ? p.nome : ({ groq: 'Groq', gemini: 'Gemini', openrouter: 'OpenRouter', claude: 'Claude Code', chatgpt: 'ChatGPT' }[id] || id); const a = S.apelidos[id]; return a ? a : real; };
-  const realP = id => ({ groq: 'Groq', gemini: 'Gemini', openrouter: 'OpenRouter', claude: 'Claude Code', chatgpt: 'ChatGPT' }[id] || id);
-  const corP = id => ({ groq: '#F55036', gemini: '#4C8DF6', openrouter: '#9B8CFF', claude: '#D97757', chatgpt: '#10A37F' }[id] || '#9aa7b8');
+  const nomeP = id => { const p = (S.est && S.est.provedores || []).find(x => x.id === id); const real = p ? p.nome : ({ groq: 'Groq', gemini: 'Gemini', openrouter: 'OpenRouter', claude: 'Claude Code', chatgpt: 'ChatGPT', codex: 'Codex' }[id] || id); const a = S.apelidos[id]; return a ? a : real; };
+  const realP = id => ({ groq: 'Groq', gemini: 'Gemini', openrouter: 'OpenRouter', claude: 'Claude Code', chatgpt: 'ChatGPT', codex: 'Codex' }[id] || id);
+  const corP = id => ({ groq: '#F55036', gemini: '#4C8DF6', openrouter: '#9B8CFF', claude: '#D97757', chatgpt: '#10A37F', codex: '#C9D1E0' }[id] || '#9aa7b8');
   const pchip = id => id ? `<span class="ctl-pchip" style="--c:${corP(id)}" title="${esc(realP(id))}">${esc(nomeP(id))}${S.apelidos[id] ? ` <small style="opacity:.6">${esc(realP(id))}</small>` : ''}</span>` : '<span class="ctl-pchip" style="--c:#9aa7b8">sem IA</span>';
   const nomeEsp = e => (e && S.apelidos['esp:' + e.arquivo]) || (e && e.nome) || '';
 
@@ -289,12 +289,12 @@
 
   /* ---------------- nós (HTML por cima do canvas) ---------------- */
   const L = { w: 0, h: 0, cx: 0, cy: 0, R: 50, nos: {} };
-  const ORDEM = ['groq', 'gemini', 'openrouter', 'claude', 'chatgpt'];
+  const ORDEM = ['groq', 'gemini', 'openrouter', 'claude', 'codex', 'chatgpt'];
   function layout() {
     const p = $('ctlPalco'), w = p.clientWidth, h = p.clientHeight; if (!w || !h) return;
     L.w = w; L.h = h; L.cx = w / 2; L.cy = h * .47; L.R = Math.max(30, Math.min(w, h) * .1);
     const rx = Math.min(w * .38, Math.max(170, w / 2 - 95)), ry = Math.min(h * .36, Math.max(120, h / 2 - 85));
-    ORDEM.forEach((id, i) => { const a = -Math.PI / 2 + i * (2 * Math.PI / ORDEM.length); L.nos[id] = { x: L.cx + Math.cos(a) * rx, y: L.cy + Math.sin(a) * ry, a }; });
+    ORDEM.forEach((id, i) => { const a = -Math.PI / 2 + Math.PI / ORDEM.length + i * (2 * Math.PI / ORDEM.length); L.nos[id] = { x: L.cx + Math.cos(a) * rx, y: L.cy + Math.sin(a) * ry, a }; });
     dimensionar();
   }
   function renderNos() {
@@ -423,7 +423,7 @@
   });
   // gráficos simples em SVG, só com o que foi registrado
   function grafProv(st) {
-    const l = Object.entries(st.provedores).filter(([id]) => id !== 'chatgpt'), W = 360, H = 150, max = Math.max(1, ...l.map(([, q]) => q.pedidos)), bw = 44, gap = (W - 30 - l.length * bw) / (l.length + 1);
+    const l = Object.entries(st.provedores).filter(([id]) => id !== 'chatgpt' && id !== 'codex'), W = 360, H = 150, max = Math.max(1, ...l.map(([, q]) => q.pedidos)), bw = 44, gap = (W - 30 - l.length * bw) / (l.length + 1);
     return `<svg viewBox="0 0 ${W} ${H + 34}" style="width:100%;height:190px" role="img" aria-label="Pedidos por provedor">${l.map(([id, q], i) => {
       const x = 30 + gap + i * (bw + gap), hOk = q.ok / max * H, hEr = q.erros / max * H, hLi = q.limite / max * H, y0 = H + 4;
       return `<g class="col" data-pv="${id}" style="cursor:pointer"><title>${nomeP(id)} (${realP(id)}): ${q.pedidos} pedidos — ${q.ok} ok, ${q.erros} erros, ${q.limite} no limite (429)${q.ms_medio ? ', ' + (q.ms_medio / 1000).toFixed(1) + ' s em média' : ''}</title>
@@ -505,21 +505,24 @@
         const p = S.est.provedores.find(x => x.id === id); if (!p) return;
         const q = S.est.estatisticas.provedores[id] || {};
         const atv = S.est.execucoes.ativas.filter(e => (e.provedores || []).includes(id));
-        c.innerHTML = `<h4>AGENTE · ${esc(p.tipo === 'api' ? 'IA por API (cota grátis)' : p.tipo === 'processo' ? 'programa no seu PC' : 'uso manual no site')}</h4>
+        c.innerHTML = `<h4>AGENTE · ${esc(p.tipo === 'api' ? 'IA por API (cota grátis)' : p.id === 'codex' ? 'auditor no seu PC (conta do ChatGPT)' : p.tipo === 'processo' ? 'programa no seu PC' : 'uso manual no site')}</h4>
           <h3 style="color:${p.cor}">${esc(S.apelidos[id] || p.nome)}${S.apelidos[id] ? ` <small style="opacity:.6;color:#cfd8e6">${esc(p.nome)}</small>` : ''}</h3>
           <div class="ctl-linha"><span class="ctl-badge" style="color:${COR_PROV_EST[p.estado]}">${esc(p.rotulo)}</span></div>
           ${p.nota ? `<div class="ctl-nota">${esc(p.nota)}</div>` : ''}
-          <div class="ctl-grade"><span>Nome real</span><span>${esc(p.nome)}</span><span>Modelo</span><span>${esc(p.modelo || '—')}</span><span>Configuração</span><span>${p.manual ? 'manual (pelo site, pela sua conta)' : p.configurado ? (p.tipo === 'api' ? 'chave no cofre' : 'instalado') : 'não configurado'}</span>
+          <div class="ctl-grade"><span>Nome real</span><span>${esc(p.nome)}</span><span>Modelo</span><span>${esc(p.modelo || '—')}</span><span>Configuração</span><span>${p.manual ? 'manual (pelo site, pela sua conta)' : p.id === 'codex' ? (!p.instalado ? 'não instalado' : p.login === 'chatgpt' ? 'instalado · logado com o ChatGPT' : p.login === 'api' ? 'instalado · logado por chave de API (a NOVA não usa)' : p.login === 'nenhum' ? 'instalado · sem login' : 'instalado') : p.configurado ? (p.tipo === 'api' ? 'chave no cofre' : 'instalado') : 'não configurado'}</span>
             <span>Conexão</span><span>${esc({ ok: 'respondendo', limite: 'limite de requisições atingido', falha: 'falha recente', nenhuma: 'sem configuração', desconhecida: 'estado desconhecido', local: 'programa local', manual: 'manual' }[p.conexao] || p.conexao)}</span>
             <span>Agora</span><span>${p.ativos ? p.ativos + ' em andamento' : 'nada em andamento'}</span><span>Tarefas hoje</span><span>${p.tarefas_hoje}${p.tipo === 'api' ? ' · ' + p.pedidos_hoje + ' chamadas' : ''}</span>
-            <span>Última atividade</span><span>${dataHora(p.ultima_atividade)}</span>${p.tipo === 'api' ? `<span>Último sucesso</span><span>${dataHora(p.ultimo_ok)}</span><span>Último erro</span><span>${p.ultimo_erro ? `<span style="color:var(--sem-erro)">${dataHora(p.ultimo_erro.quando)} · ${esc(p.ultimo_erro.msg)}</span>` : '—'}</span>
+            <span>Última atividade</span><span>${dataHora(p.ultima_atividade)}</span>${p.id === 'codex' && p.ultimo_erro ? `<span>Último erro</span><span style="color:var(--sem-erro)">${dataHora(p.ultimo_erro.quando)} · ${esc(p.ultimo_erro.msg)}</span>` : ''}${p.tipo === 'api' ? `<span>Último sucesso</span><span>${dataHora(p.ultimo_ok)}</span><span>Último erro</span><span>${p.ultimo_erro ? `<span style="color:var(--sem-erro)">${dataHora(p.ultimo_erro.quando)} · ${esc(p.ultimo_erro.msg)}</span>` : '—'}</span>
             <span>No período</span><span>${q.pedidos} pedidos · ${q.ok} ok · ${q.erros} erros · ${q.limite} × 429${q.ms_medio ? ' · ' + (q.ms_medio / 1000).toFixed(1) + ' s em média' : ''}</span><span>Tokens</span><span>${(q.entrada || 0).toLocaleString('pt-BR')} entrada / ${(q.saida || 0).toLocaleString('pt-BR')} saída</span>` : ''}</div>
+          ${p.id === 'chatgpt' ? (() => { const cx = S.est.provedores.find(x => x.id === 'codex'); return cx ? `<h4>Codex (auditorias automáticas)</h4><div class="ctl-card" data-pv="codex" style="--k:${COR_PROV_EST[cx.estado]}"><div class="l1"><span class="tt">🤖 ${esc(S.apelidos.codex || 'Codex')}</span><span class="ctl-badge" style="color:${COR_PROV_EST[cx.estado]}">${esc(cx.rotulo)}</span></div><div class="sub">${esc(cx.modelo || '')}${cx.tarefas_hoje ? ' · ' + cx.tarefas_hoje + ' hoje' : ''} · última ${dataHora(cx.ultima_atividade)}</div></div>` : ''; })() : ''}
+          ${p.id === 'codex' ? (() => { const l = [...S.est.execucoes.ativas, ...S.est.execucoes.recentes].filter(e => e.provedor === 'codex').slice(0, 6); return l.length ? '<h4>Últimas auditorias</h4>' + l.map(cardExec).join('') : ''; })() : ''}
           <h4>O que está fazendo</h4>${atv.map(cardExec).join('') || `<div class="ctl-vazio">${p.agora ? esc((p.agora.projeto || p.agora.missao || '') + ' · ' + (p.agora.acao || '')) : 'Nenhuma execução usando este agente agora.'}</div>`}
           <h4>Apelido</h4><div class="ctl-apelido"><input id="ctlApIn" maxlength="24" placeholder="ex.: Faísca" value="${esc(S.apelidos[id] || '')}"><button class="cb" id="ctlApOk">Salvar</button></div>
           <div class="ctl-nota">O apelido aparece na Central e a NOVA entende quando você usa ele na conversa. O nome real continua visível.</div>
           <div class="ctl-linha">${p.id === 'groq' || p.id === 'gemini' || p.id === 'openrouter' ? '<button class="cb" id="ctlCfg">⚙ Configurações do provedor</button>' : ''}${p.id === 'claude' ? '<button class="cb" id="ctlCfg">⚙ Configurar o Claude Code</button>' : ''}</div>`;
         $('ctlApOk').onclick = () => salvarApelido(id, $('ctlApIn').value);
         const cf = $('ctlCfg'); if (cf) cf.onclick = () => { fechar(); const b = $('btnSettings'); b && b.click(); };
+        c.querySelectorAll('[data-pv]').forEach(el => el.onclick = () => abrirDet('prov', el.dataset.pv));
         c.querySelectorAll('[data-x]').forEach(el => el.onclick = () => abrirDet('exec', el.dataset.x));
       } else if (tipo === 'esp') {
         const e = S.est.especialistas.find(x => x.arquivo === id); if (!e) return;
@@ -742,7 +745,7 @@
   }
   if (typeof TOOL_DECLS !== 'undefined') TOOL_DECLS.push(
     { name: 'abrir_central_controle', description: 'Abre a CENTRAL DE CONTROLE: sala de comando com o núcleo da NOVA, as IAs/provedores (Groq, Gemini, OpenRouter, Claude Code, ChatGPT), execuções ao vivo, especialistas, missões, feed e estatísticas.', parameters: { type: 'OBJECT', properties: {} } },
-    { name: 'central_apelido', description: 'Dá um APELIDO a um agente: provedor (Groq, Gemini, OpenRouter, Claude Code, ChatGPT) ou especialista. "chama o Groq de Faísca". Apelido vazio volta ao nome original.', parameters: { type: 'OBJECT', properties: { agente: { type: 'STRING', description: 'nome real ou apelido atual' }, apelido: { type: 'STRING' } }, required: ['agente'] } });
+    { name: 'central_apelido', description: 'Dá um APELIDO a um agente: provedor (Groq, Gemini, OpenRouter, Claude Code, Codex, ChatGPT) ou especialista. "chama o Groq de Faísca". Apelido vazio volta ao nome original.', parameters: { type: 'OBJECT', properties: { agente: { type: 'STRING', description: 'nome real ou apelido atual' }, apelido: { type: 'STRING' } }, required: ['agente'] } });
   if (typeof ACTION_LABEL !== 'undefined') Object.assign(ACTION_LABEL, { abrir_central_controle: 'Abrindo a Central de Controle', central_apelido: 'Mudando o apelido' });
   if (typeof buildSystemPrompt === 'function') {
     const _b = buildSystemPrompt;

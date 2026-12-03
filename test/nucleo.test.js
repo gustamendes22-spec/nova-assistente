@@ -2172,3 +2172,26 @@ test('modo trabalho: o diff da auditoria não é mais cortado em 24 mil caracter
   await T.tarefa_atualizar_testes({ id: t.id, testes: { ok: true, comando: 'pytest -q', resumo: 'Testes passaram', passaram: 54 } });
   assert.match((await T.tarefa_pacote_auditoria({ id: t.id, para: 'codex' })).texto, /Resultado: PASSARAM[\s\S]*54 passaram/);
 });
+
+test('central: o Codex aparece como agente próprio (estado real do programa, auditorias dele)', async () => {
+  const A = require('../src/ai-activity'), C = require('../src/codex');
+  A._t.setDir(path.join(TMP, 'central-codex'));
+  const bin = path.join(TMP, 'codex-bin2'); fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'fake.js'), "const a=process.argv.slice(2);if(a[0]==='--version')console.log('codex-cli 0.173.0');else if(a[0]==='login')console.log('Logged in using ChatGPT');");
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), '@node "%~dp0fake.js" %*\r\n');
+  else { fs.writeFileSync(path.join(bin, 'codex'), '#!/usr/bin/env node\nrequire("./fake.js")\n'); fs.chmodSync(path.join(bin, 'codex'), 0o755); }
+  const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0;
+  try {
+    await C.TOOLS.codex_status();
+    let e = await A.TOOLS.central_estado({}); let cx = e.provedores.find(p => p.id === 'codex');
+    assert.ok(cx); assert.ok(['disponivel', 'concluido'].includes(cx.estado), cx.estado); assert.strictEqual(cx.login, 'chatgpt'); assert.match(cx.modelo, /Codex CLI 0\.173\.0/);
+    assert.ok(!/Codex/.test(e.provedores.find(p => p.id === 'chatgpt').modelo));
+    A.iniciar({ id: 'codex:j1', titulo: 'Auditoria do Codex: X', provedor: 'codex', origem: 'trabalho' });
+    C._t.jobs.unshift({ id: 'j1', status: 'rodando', projeto: 'ClinicPro', inicio: new Date().toISOString(), agora: 'lendo multiempresa.py' });
+    e = await A.TOOLS.central_estado({}); cx = e.provedores.find(p => p.id === 'codex');
+    assert.strictEqual(cx.estado, 'processando'); assert.strictEqual(cx.agora.projeto, 'ClinicPro'); assert.strictEqual(cx.tarefas_hoje, 1);
+    assert.strictEqual((await A.TOOLS.central_apelido({ agente: 'codex', apelido: 'Vigia' })).agente, 'codex');
+    C._t.jobs.shift(); A.concluir('codex:j1', { ok: true }); await A.TOOLS.central_apelido({ agente: 'Vigia', apelido: '' });
+    assert.deepStrictEqual(A._t.etapasMissao({ estado: 'AUDITING', pacote: { via: 'codex' }, historico: [], execucoes: [], auditorias: [] })[2].responsavel, 'codex');
+  } finally { process.env.PATH = PATH0; }
+});

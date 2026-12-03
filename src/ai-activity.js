@@ -32,6 +32,7 @@ const PROVEDORES = [
   { id: 'openrouter', nome: 'OpenRouter', cor: '#9B8CFF', tipo: 'api' },
   { id: 'claude', nome: 'Claude Code', cor: '#D97757', tipo: 'processo' },
   { id: 'chatgpt', nome: 'ChatGPT', cor: '#10A37F', tipo: 'manual' },
+  { id: 'codex', nome: 'Codex', cor: '#C9D1E0', tipo: 'processo' },   // Codex CLI (OpenAI), pela conta do ChatGPT: auditor só leitura
 ];
 const PROV = Object.fromEntries(PROVEDORES.map(p => [p.id, p]));
 const ROTULO_ESTADO = { disponivel: 'DISPONÍVEL', processando: 'PROCESSANDO', aguardando: 'AGUARDANDO VOCÊ', concluido: 'CONCLUÍDO', erro: 'ERRO', limite: 'LIMITE ATINGIDO (429)',
@@ -242,18 +243,31 @@ async function provedoresEstado() {
       x.conexao = exe ? 'local' : 'nenhuma';
       x.nota = exe ? 'Programa instalado no PC (usa a sua assinatura). A cota da assinatura não é visível daqui.' : 'Claude Code não encontrado neste PC.';
       if (rod[0]) x.agora = { projeto: rod[0].projeto, acao: rod[0].ultimaAcao };
-    } else {
+    } else if (d.id === 'chatgpt') {
       const fl = fluxoTarefas(), esperando = fl.filter(t => ['WAITING_CHATGPT', 'PLANNING', 'WAITING_AUDIT'].includes(t.estado));
       const marcos = []; for (const t of fl) for (const h of t.historico || []) if ((h.de === 'WAITING_CHATGPT' && h.para === 'PROMPT_READY') || ['AUDITING', 'RE_AUDITING'].includes(h.para)) marcos.push(h.quando);
       marcos.sort();
       x.configurado = true; x.manual = true; x.ativos = 0; x.modelo = 'no site, pela sua conta';
       x.tarefas_hoje = marcos.filter(q => diaDe(new Date(q)) === hoje).length; x.ultima_atividade = marcos[marcos.length - 1] || null;
-      let cx = 0, temCodex = false; try { const C = require('./codex'); cx = C.rodando(); temCodex = !!(await C.findCodex()); } catch (_) {}
-      x.ativos = cx; x.codex = temCodex;
-      x.estado = cx ? 'processando' : esperando.length ? 'aguardando' : 'manual'; x.conexao = cx ? 'ok' : 'manual';
-      if (cx) x.modelo = 'Codex CLI (sua conta do ChatGPT)';
-      x.nota = 'A NOVA não automatiza o site do ChatGPT: ela prepara o texto e você cola.' + (temCodex ? ' As auditorias também podem ir pelo Codex CLI (instalado), com a sua conta, em modo só leitura.' : '');
+      x.estado = esperando.length ? 'aguardando' : 'manual'; x.conexao = 'manual';
+      x.nota = 'A NOVA não automatiza o site do ChatGPT: ela prepara o texto e você cola. As auditorias automáticas aparecem no nó do Codex.';
       if (esperando[0]) x.agora = { missao: esperando[0].titulo, acao: esperando[0].estado === 'WAITING_AUDIT' ? 'esperando você colar a auditoria' : 'esperando você colar o plano' };
+    }
+    if (d.id === 'codex') {
+      let st = null; try { st = await require('./codex').statusCache(); } catch (_) {}
+      const C = (() => { try { return require('./codex'); } catch (_) { return null; } })(), js = C ? C._t.jobs : [], rod = js.filter(j => j.status === 'rodando'), ult = js[0];
+      x.configurado = !!(st && st.instalado && st.login !== 'nenhum' && st.login !== 'api'); x.ativos = rod.length; x.modelo = 'Codex CLI' + (st && st.versao ? ' ' + st.versao : '') + ' · conta do ChatGPT';
+      x.login = st && st.login; x.instalado = !!(st && st.instalado);
+      const minhas = execsHoje.filter(e => e.provedor === 'codex'); x.tarefas_hoje = minhas.length;
+      const todas = [...execs.values(), ...H()].filter(e => e.provedor === 'codex').sort((a, b) => a.inicio < b.inicio ? 1 : -1);
+      x.ultima_atividade = (ult && (ult.fim || ult.inicio)) || (todas[0] && (todas[0].fim || todas[0].inicio)) || null;
+      x.estado = !x.instalado ? 'nao_configurado' : st.login === 'api' ? 'desativado' : st.login === 'nenhum' ? 'nao_configurado' : rod.length ? 'processando'
+        : ult && ult.status === 'erro' && recente(ult.fim, 60) ? (/limite/i.test(ult.erro || '') ? 'limite' : 'erro') : ult && ult.status === 'concluido' && recente(ult.fim, 3) ? 'concluido' : 'disponivel';
+      x.conexao = x.configurado ? 'local' : 'nenhuma';
+      x.nota = !x.instalado ? 'Codex CLI não instalado. Ele audita os projetos (só leitura) com a sua conta do ChatGPT.' : st.login === 'api' ? 'Logado por CHAVE DE API (paga): a NOVA não usa. Rode "codex logout" e entre com o ChatGPT.' : st.login === 'nenhum' ? 'Instalado, mas sem login: rode "codex" no PowerShell e entre com o ChatGPT.'
+        : 'Programa no seu PC, com a sua conta do ChatGPT, em modo só leitura. Faz as auditorias do modo trabalho (automático só no projeto completo). O limite semanal da conta não é visível daqui.';
+      if (rod[0]) x.agora = { projeto: rod[0].projeto, acao: rod[0].agora || 'auditando' };
+      if (ult && ult.status === 'erro' && x.estado !== 'disponivel') x.ultimo_erro = { quando: ult.fim, status: 0, msg: ult.erro };
     }
     x.rotulo = ROTULO_ESTADO[x.estado];
     out.push(x);
@@ -270,7 +284,7 @@ function etapasMissao(t) {
   return [
     { id: 'plan', nome: 'Planejamento', responsavel: 'chatgpt', manual: true, estado: ['PLANNING', 'WAITING_CHATGPT'].includes(E) ? 'aguardando_voce' : passou('PROMPT_READY') ? 'concluida' : fim ? 'nao_feita' : 'pendente', depende: [] },
     { id: 'impl', nome: 'Implementação', responsavel: 'claude', estado: E === 'EXECUTING' ? 'executando' : st(imp) || (fim ? 'nao_feita' : 'pendente'), depende: ['plan'], job: imp.length ? imp[imp.length - 1].job_id : undefined, arquivos: imp.length ? (imp[imp.length - 1].arquivos || []).slice(0, 30) : [] },
-    { id: 'aud', nome: 'Auditoria', responsavel: 'chatgpt', manual: true, estado: E === 'WAITING_AUDIT' ? 'aguardando_voce' : ['AUDITING', 'RE_AUDITING'].includes(E) ? 'em_analise' : (t.auditorias || []).length ? 'concluida' : fim ? 'nao_feita' : 'pendente', depende: ['impl'], rodadas: (t.auditorias || []).length },
+    { id: 'aud', nome: 'Auditoria', responsavel: (t.pacote && t.pacote.via === 'codex') || ((t.auditorias || []).slice(-1)[0] || {}).via === 'codex' ? 'codex' : 'chatgpt', manual: !((t.pacote && t.pacote.via === 'codex') || ((t.auditorias || []).slice(-1)[0] || {}).via === 'codex'), estado: E === 'WAITING_AUDIT' ? 'aguardando_voce' : ['AUDITING', 'RE_AUDITING'].includes(E) ? 'em_analise' : (t.auditorias || []).length ? 'concluida' : fim ? 'nao_feita' : 'pendente', depende: ['impl'], rodadas: (t.auditorias || []).length },
     { id: 'corr', nome: 'Correção', responsavel: 'claude', estado: E === 'CORRECTING' ? 'executando' : ['CORRECTION_REQUIRED', 'SECURITY_BLOCKED'].includes(E) ? 'necessaria' : st(cor) || (fim ? 'nao_necessaria' : 'pendente'), depende: ['aud'], rodadas: t.rodadas_correcao || 0 },
     { id: 'conc', nome: 'Validação e conclusão', responsavel: 'nova', estado: E === 'COMPLETED' ? 'concluida' : E === 'FAILED' ? 'erro' : 'pendente', depende: ['aud', 'corr'] },
   ];
@@ -292,6 +306,7 @@ function inicioPeriodo(periodo) {
   if (periodo === '30d') { const d = new Date(agora - 29 * 864e5); d.setHours(0, 0, 0, 0); return +d; }
   const d = new Date(); d.setHours(0, 0, 0, 0); return +d;
 }
+const codexOk = () => { try { const st = require('./codex')._t.ultimoStatus(); return !!(st && st.instalado && st.login !== 'api' && st.login !== 'nenhum'); } catch (_) { return false; } };
 function estatisticas(periodo = 'hoje') {
   const ini = inicioPeriodo(periodo), p = P();
   const lista = [...execs.values(), ...H().filter(e => Date.parse(e.inicio) >= ini)];
@@ -313,7 +328,7 @@ function estatisticas(periodo = 'hoje') {
   const cofre = cfg().cofre || {};
   return { periodo, desde_registro: p.desde, inicio: iso(ini),
     execucoes: { total: lista.length, ativas: conta(e => e.estado === 'executando'), aguardando: conta(e => e.estado === 'aguardando' || e.estado === 'pausada'), concluidas: conta(e => e.estado === 'concluida'), erros: conta(e => e.estado === 'erro'), canceladas: conta(e => e.estado === 'cancelada' || e.estado === 'interrompida'), por_origem: porOrigem },
-    provedores: porProv, configurados: ['groq', 'gemini', 'openrouter'].filter(k => cofre[k]).length + (claudeCache.exe ? 1 : 0) + 1, total_provedores: PROVEDORES.length, serie };
+    provedores: porProv, configurados: ['groq', 'gemini', 'openrouter'].filter(k => cofre[k]).length + (claudeCache.exe ? 1 : 0) + 1 + (codexOk() ? 1 : 0), total_provedores: PROVEDORES.length, serie };
 }
 function inteligencia(periodo = 'hoje') {
   const s = estatisticas(periodo), ini = inicioPeriodo(periodo), cofre = cfg().cofre || {};
@@ -481,7 +496,7 @@ async function central_apelido({ agente, apelido: novo = '' } = {}) {
   const c = C(), n = N(agente);
   if (!n) throw new Error('De qual agente?');
   let id = null, real = null;
-  const ALIAS = { groq: 'groq', gemini: 'gemini', google: 'gemini', openrouter: 'openrouter', 'open router': 'openrouter', claude: 'claude', 'claude code': 'claude', chatgpt: 'chatgpt', 'chat gpt': 'chatgpt', gpt: 'chatgpt' };
+  const ALIAS = { codex: 'codex', 'codex cli': 'codex', groq: 'groq', gemini: 'gemini', google: 'gemini', openrouter: 'openrouter', 'open router': 'openrouter', claude: 'claude', 'claude code': 'claude', chatgpt: 'chatgpt', 'chat gpt': 'chatgpt', gpt: 'chatgpt' };
   if (ALIAS[n]) id = ALIAS[n];
   if (!id) { const k = Object.keys(c.apelidos).find(k => N(c.apelidos[k]) === n); if (k) id = k; }
   if (!id) { try { const l = (await require('./especialistas').TOOLS.especialistas_listar()).especialistas; const e = l.find(x => N(x.nome) === n || x.arquivo === agente) || l.find(x => N(x.nome).includes(n)); if (e) id = 'esp:' + e.arquivo; } catch (_) {} }

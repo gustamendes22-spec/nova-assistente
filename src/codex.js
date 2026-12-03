@@ -44,14 +44,18 @@ function spawnCodex(exe, args, opts) {
   return spawn(shell ? `"${exe}"` : exe, a, { windowsHide: true, shell, env: ambiente(), ...opts });
 }
 
+// a Central consulta o estado do Codex sem rodar o programa a toda hora
+let ultimo = null, ultimoT = 0;
+async function statusCache() { if (ultimo && Date.now() - ultimoT < 120e3) return ultimo; try { await codex_status(); } catch (_) {} return ultimo; }
 const NAO_INSTALADO = 'O Codex CLI não está instalado. No PowerShell: powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex" — depois rode "codex" uma vez e entre com a sua conta do ChatGPT.';
 async function codex_status() {
   const exe = await findCodex(true);
-  if (!exe) return { instalado: false, como_instalar: NAO_INSTALADO };
+  if (!exe) { ultimo = { instalado: false }; ultimoT = Date.now(); return { instalado: false, como_instalar: NAO_INSTALADO }; }
   const v = await rodar(exe, ['--version']);
   const l = await rodar(exe, ['login', 'status']);
   const txt = (l.out + ' ' + l.err).trim();
   const login = /chatgpt/i.test(txt) && !/not logged|não/i.test(txt) ? 'chatgpt' : /api key|api_key|apikey/i.test(txt) && !/not logged/i.test(txt) ? 'api' : /not logged|no credentials|não está/i.test(txt) ? 'nenhum' : 'desconhecido';
+  ultimo = { instalado: true, login, versao: (v.out.match(/[\d.]+/) || [''])[0] || undefined }; ultimoT = Date.now();
   return { instalado: true, caminho: exe, versao: (v.out.match(/[\d.]+/) || [''])[0] || undefined, login, login_texto: txt.slice(0, 200),
     rodando: jobs.filter(j => j.status === 'rodando').map(pubJob),
     aviso: login === 'api' ? 'O Codex está logado com CHAVE DE API (cobrança por uso). A NOVA só usa a conta do ChatGPT: rode "codex logout" e depois "codex" para entrar com o ChatGPT.' : login === 'nenhum' ? 'O Codex não está logado. Abra o PowerShell, rode "codex" e escolha "Sign in with ChatGPT".' : undefined };
@@ -77,7 +81,7 @@ async function codex_auditar({ id } = {}) {
   const args = ['exec', '--sandbox', 'read-only', ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', '-C', dir, '-o', saida, '-'];
   const job = { id: 'X' + Date.now().toString(36), tarefa: id, projeto: t.projeto, pasta: dir, status: 'rodando', inicio: new Date().toISOString(), agora: 'lendo o projeto' };
   jobs.unshift(job); if (jobs.length > 10) jobs.pop();
-  let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: 'Auditoria do Codex: ' + t.titulo, origem: 'trabalho', provedor: 'chatgpt', modelo: 'Codex CLI (conta do ChatGPT)', projeto: t.projeto, pasta: dir, etapa: 'auditoria', controles: [], ref: { tipo: 'codex', id: job.id }, descricao: 'Codex auditando (só leitura)' }); } catch (_) {}
+  let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: 'Auditoria do Codex: ' + t.titulo, origem: 'trabalho', provedor: 'codex', modelo: 'Codex CLI (conta do ChatGPT)', projeto: t.projeto, pasta: dir, etapa: 'auditoria', controles: [], ref: { tipo: 'codex', id: job.id }, descricao: 'Codex auditando (só leitura)' }); } catch (_) {}
   const filho = spawnCodex(st.caminho, args, { cwd: dir });
   job.filho = filho;
   let err = '';
@@ -133,4 +137,4 @@ async function codex_cancelar({ id, tarefa } = {}) {
 }
 const rodando = () => jobs.filter(j => j.status === 'rodando').length;
 
-module.exports = { TOOLS: { codex_status, codex_auditar, codex_auditoria_status, codex_cancelar }, findCodex, rodando, _t: { jobs, fim, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };
+module.exports = { TOOLS: { codex_status, codex_auditar, codex_auditoria_status, codex_cancelar }, findCodex, rodando, statusCache, _t: { jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };
