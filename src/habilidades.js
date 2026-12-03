@@ -94,7 +94,9 @@ async function especialista_salvar({ nome, funcao = '', frases, instrucoes, agen
   instrucoes = String(instrucoes || '').trim().slice(0, 4000);
   if (!nome) throw new Error('Diga o nome do especialista.');
   if (instrucoes.length < 5) throw new Error('Diga o que o especialista deve fazer.');
-  const ag = String(agenda || '').replace(/[\r\n]/g, ' ').trim().slice(0, 80);
+  let ag = String(agenda || '').replace(/[\r\n]/g, ' ').trim().slice(0, 80);
+  // só o horário ("08:00", "8h", "às 8 horas") = todo dia, escrito do jeito claro
+  { const so = ag.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/^(?:(?:a|as) )?(\d{1,2})(?:[:h](\d{2}))?\s*(?:h|hs|hrs?|horas?)?$/); if (so && +so[1] < 24 && +(so[2] || 0) < 60) ag = `todo dia ${String(so[1]).padStart(2, '0')}:${so[2] || '00'}`; }
   if (ag && !require('./especialistas')._t.proxima(ag, Date.now())) throw new Error(`Não entendi a agenda "${ag}". Exemplos: "todo dia 08:00", "dias úteis 07:30", "toda segunda 09:00", "a cada 3 horas".`);
   const fe = (Array.isArray(ferramentas) ? ferramentas : String(ferramentas || '').split(/[,;]/)).map(x => String(x).trim()).filter(x => /^[a-z0-9_]+$/.test(x)).slice(0, 30);
   const fr = (Array.isArray(frases) ? frases : String(frases || nome).split(/[;|]/)).map(x => String(x).replace(/[\r\n]/g, ' ').trim()).filter(Boolean).slice(0, 8);

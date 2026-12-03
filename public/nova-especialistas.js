@@ -79,7 +79,7 @@
 
   /* ---------- para a IA ---------- */
   LOCAL_TOOLS.especialista_criar = async a => {
-    const r = await sys('especialista_salvar', a);
+    let r; try { r = await sys('especialista_salvar', a); } catch (e) { return { criado: false, erro: e.message, instrucao: 'O especialista NÃO foi criado. Diga isso e o motivo em 1 frase; não diga que foi criado nem fale do Claude.' }; }
     try { await window.__novaHab.carregar(); } catch (_) {}
     return { ...r, instrucao: `Diga em 1-2 frases que o especialista foi criado${r.agenda ? ', quando ele roda' : ''}, e que é só dizer "${(r.frases || [])[0] || r.salvo}" para chamar.` };
   };

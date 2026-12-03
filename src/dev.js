@@ -887,7 +887,8 @@ async function projeto_github_ligar({ pasta, url } = {}) {
   if (atual.code === 0) { if (atual.out.trim().replace(/\.git$/, '') === u.replace(/\.git$/, '')) return { ligado: true, url: u, ja_estava: true }; throw new Error('Esse projeto já está ligado a outro repositório (' + atual.out.trim() + ').'); }
   const a = await git(r, ['remote', 'add', 'origin', u]); if (a.code !== 0) throw new Error('Não consegui ligar: ' + cut(a.err, 200));
   await projeto_cadastrar({ pasta: r }).catch(() => {});
-  return { ligado: true, url: u, aviso: 'Ligado. Para enviar o código, peça para publicar (mostro a prévia antes).' };
+  return { ligado: true, url: u, codigo_enviado: false, aviso: 'Ligado. Para enviar o código, peça para publicar (mostro a prévia antes).',
+    instrucao: 'Diga com estas palavras: "Liguei a pasta ao repositório, mas o código ainda NÃO foi enviado: no GitHub ele continua vazio até você publicar. Quer que eu mostre a prévia e publique agora?" Não diga só "ligado".' };
 }
 // aprovar: commit LOCAL de tudo que mudou (não envia ao GitHub)
 async function git_commit_local({ pasta, mensagem }) {

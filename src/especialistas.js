@@ -24,12 +24,14 @@ function proxima(agenda, depoisDe) {
   const a = N(agenda); if (!a) return null;
   const cada = a.match(/^a cada (\d{1,2}) ?(h|hora|horas|min|minutos)$/);
   if (cada) { const ms = /^h/.test(cada[2]) ? +cada[1] * 36e5 : +cada[1] * 6e4; if (ms < 30 * 6e4 || ms > 24 * 36e5) return null; return { intervalo: ms }; }
-  const hm = a.match(/(\d{1,2})(?:[:h](\d{2}))?\s*h?$/); if (!hm) return null;
+  const hm = a.match(/(\d{1,2})(?:[:h](\d{2}))?\s*(?:h|hs|hrs?|horas?)?$/); if (!hm) return null;
   const h = +hm[1], m = +(hm[2] || 0); if (h > 23 || m > 59) return null;
   let dias;
   if (/^(todo dia|todos os dias|diariamente)\b/.test(a)) dias = [0, 1, 2, 3, 4, 5, 6];
   else if (/^dias uteis\b/.test(a)) dias = [1, 2, 3, 4, 5];
   else if (/^(fim de semana|fins de semana)\b/.test(a)) dias = [0, 6];
+  // só o horário ("08:00", "8h", "às 8 horas"): todo dia
+  else if (/^(?:(?:a|as) )?\d{1,2}(?:[:h]\d{2})?\s*(?:h|hs|hrs?|horas?)?$/.test(a)) dias = [0, 1, 2, 3, 4, 5, 6];
   else { const d = a.match(/^tod[oa]s? (?:as? |os? )?(domingo|segunda|terca|quarta|quinta|sexta|sabado)s?\b/); if (!d) return null; dias = [DIAS[d[1]]]; }
   for (let k = 0; k < 8; k++) {
     const c = new Date(depoisDe); c.setDate(c.getDate() + k); c.setHours(h, m, 0, 0);

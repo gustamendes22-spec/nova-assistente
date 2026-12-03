@@ -2248,3 +2248,9 @@ test('zona azul com 2 carros ligados: os dois são conferidos e o aviso do 2º c
   assert.equal(tg.filter(t => /AV000555555/.test(t)).length, 1); assert.match(tg.find(t => /AV000555555/.test(t)), /esposa|ABC-1D23/);
   await za.TOOLS.zona_azul_sai({}); delete cfg.zonaAzul;
 });
+
+test('especialista: agenda só com o horário ("08:00", "8h", "às 8 horas") vale como todo dia', () => {
+  const p = require('../src/especialistas')._t.proxima;
+  for (const a of ['08:00', '8h', 'às 8 horas', 'todo dia as 8 horas']) { const r = p(a, Date.now()); assert.ok(r && r.em, a); assert.equal(new Date(r.em).getHours(), 8); }
+  assert.equal(p('banana', Date.now()), null); assert.equal(p('25:00', Date.now()), null);
+});
