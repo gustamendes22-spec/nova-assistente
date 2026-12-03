@@ -32,7 +32,7 @@
       'NOTAS rápidas (anotar, listar_notas). TEXTOS RÁPIDOS: salvar_texto_rapido e copiar_texto_rapido ("copia meu pix" = copiar_texto_rapido com nome pix; se não existir, peça o texto e salve). ' +
       'Cotação de moedas (cotacao), notícias (noticias), estado do PC (status_pc: "como está meu PC", "por que está lento"), fechar programa travado (fechar_programa), desligar/reiniciar depois (agendar_desligamento, cancelar_desligamento). ' +
       'Modo foco/Pomodoro (modo_foco), água (beber_agua), gerar senha forte (gerar_senha: nunca fale a senha em voz alta, ela já vai para a área de transferência), cara ou coroa, dado e sorteios (sortear). ' +
-      'PESQUISAS NA INTERNET: para qualquer coisa atual (preços, notícias, lojas, horários) use pesquisar_web; para pesquisas grandes ou que viram arquivo ("pesquisa preços e monta uma lista no bloco de notas na área de trabalho") use pesquisa_em_segundo_plano com salvar_arquivo=true (formato pdf se pedir PDF). NUNCA diga "estou pesquisando" ou "vou pesquisar" sem chamar uma dessas ferramentas na mesma resposta; nunca diga que salvou um arquivo sem o resultado confirmar. ' +
+      'PESQUISAS NA INTERNET: para qualquer coisa atual (preços, notícias, lojas, horários) use pesquisar_web; para pesquisas grandes ou que viram arquivo ("pesquisa preços e monta uma lista no bloco de notas na área de trabalho") use pesquisa_em_segundo_plano com salvar_arquivo=true (formato pdf se pedir PDF). Jogos, placares, notícias, eventos, "quem ganhou" e datas que mudam: SEMPRE chame pesquisar_web antes de responder; nunca diga que não há jogo/evento/data sem ter pesquisado (sua memória está desatualizada). "Próximo jogo"/"quando tem" = a partir de HOJE, no ano atual: não troque o ano por conta própria. Pergunta simples ("quando tem jogo") usa pesquisar_web; arquivo só se ele pedir. NUNCA diga "estou pesquisando" ou "vou pesquisar" sem chamar uma dessas ferramentas na mesma resposta; nunca diga que salvou um arquivo sem o resultado confirmar. ' +
       'Você tem um rostinho de robô no topo da tela: use expressao para mostrar emoções quando combinar (feliz, rindo, carinho, descolado, surpreso, bravo, chorando, conseguiu).';
     return s;
   };
@@ -424,6 +424,20 @@
     { name: 'pesquisas_status', description: 'Mostra o andamento das pesquisas em segundo plano.', parameters: O({}) },
   );
   Object.assign(ACTION_LABEL, { pesquisar_web: 'Pesquisando na internet', pesquisa_em_segundo_plano: 'Iniciando pesquisa', pesquisas_status: 'Vendo pesquisas' });
+  // a IA às vezes "pula" para o ano seguinte ("jogos do São Paulo em 2027" em dezembro de 2026) e acha que não há nada:
+  // ano futuro que o usuário NÃO escreveu sai da pesquisa, e ela passa a valer "a partir de hoje"
+  function semAnoInventado(texto) {
+    const ano = new Date().getFullYear(), t = String(texto || '');
+    let pedido = ''; try { const u = [...history].reverse().find(m => m.role === 'user' && (m.parts || []).some(p => p.text)); pedido = u ? u.parts.map(p => p.text || '').join(' ') : ''; } catch (_) {}
+    let mudou = false;
+    const limpo = t.replace(/\b(?:em |de |para |no ano de |temporada )?(20\d\d)\b/g, (m, a) => (+a > ano && !pedido.includes(a)) ? (mudou = true, '') : m).replace(/\s{2,}/g, ' ').trim();
+    return mudou ? `${limpo} (a partir de hoje, ${hojeBR()})` : t;
+  }
+  window.__novaSemAnoInventado = semAnoInventado;
+  for (const [n, campo] of [['pesquisar_web', 'pergunta'], ['pesquisa_em_segundo_plano', 'tarefa']]) {
+    const f = LOCAL_TOOLS[n]; if (typeof f !== 'function') continue;
+    LOCAL_TOOLS[n] = function (a = {}, ...r) { if (a && a[campo]) a = { ...a, [campo]: semAnoInventado(a[campo]), ...(a.titulo ? { titulo: semAnoInventado(a.titulo).replace(/ \(a partir de hoje.*\)$/, '') } : {}) }; return f.call(this, a, ...r); };
+  }
 
   /* ---------------- canal com o entalhe ---------------- */
   let lastPub = '', lastPubT = 0;

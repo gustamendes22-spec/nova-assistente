@@ -161,6 +161,8 @@
     const nomes = new Set((tools || []).map(t => t.function.name));
     const corpo = { model, messages: toMessages(sysCompacto(sys, nomes, compacto ? 3500 : 6000), contents, compacto ? 6 : 14), temperature: withTools ? (st.jsonRuim ? 0 : 0.4) : 0.8, max_tokens: compacto ? 700 : 1024 };
     if (tools) { corpo.tools = tools; corpo.tool_choice = 'auto'; }
+    // fato que muda com o tempo (jogo, notícia, evento, "quem ganhou"): pesquisa ANTES de responder, em vez de chutar de memória
+    if (tools && nomes.has('pesquisar_web') && precisaPesquisar(contents)) corpo.tool_choice = { type: 'function', function: { name: 'pesquisar_web' } };
     window.novaDiagIA && window.novaDiagIA('groq', model, JSON.stringify(corpo).length);
     if (/gpt-oss/.test(model)) corpo.reasoning_effort = 'low';
     let j;
@@ -211,7 +213,15 @@
     if (window.novaPreferGroq() && !hasImage(contents)) { try { return await groqGenerate(sys, contents, false, 0, 3); } catch (e) { noteErr(e); } }   // tarefas de fundo não ficam esperando
     return geminiWithFallback(sys, contents, false);
   };
-  window.novaGroq = { generate: groqGenerate, pickModel, state: st, _t: { toMessages, pickTools, sc } };
+  // a última mensagem é a pergunta do usuário (ainda sem resultado de ferramenta nesta rodada) e é sobre algo atual
+  const ATUAL = /\b(jogo|jogos|joga|jogar|partida|placar|campeonato|brasileirao|libertadores|sul-?americana|copa do (brasil|mundo)|paulistao|champions|rodada|escalacao|classificacao|tabela do|gol|gols|f1|formula 1|grande premio|luta do|ufc)\b|\bquem (ganhou|venceu|perdeu|e o atual|e a atual|e o presidente|e o tecnico|e o tecnico)\b|\b(quando|que horas|que dia)\b.*\b(show|estreia|lancamento|eleicao|evento|sorteio|mega-?sena|feriado)\b|\bresultado d[ao]s?\b.*\b(jogo|sorteio|eleicao|mega-?sena|loteria)\b/;
+  function precisaPesquisar(contents) {
+    const u = (contents || [])[(contents || []).length - 1];
+    if (!u || u.role !== 'user' || (u.parts || []).some(p => p.functionResponse || p.inlineData)) return false;
+    const t = norm((u.parts || []).map(p => p.text || '').join(' '));
+    return t.length < 400 && ATUAL.test(t);
+  }
+  window.novaGroq = { generate: groqGenerate, pickModel, state: st, _t: { toMessages, pickTools, sc, precisaPesquisar } };
 
   const hasImage = contents => (contents || []).some(c => (c.parts || []).some(p => p.inlineData));
   const quotaErr = e => e && (e.status === 429 || /quota|exceeded|resource.?exhausted/i.test(e.message || ''));

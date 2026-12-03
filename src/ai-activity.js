@@ -37,6 +37,7 @@ const PROV = Object.fromEntries(PROVEDORES.map(p => [p.id, p]));
 const ROTULO_ESTADO = { disponivel: 'DISPONÍVEL', processando: 'PROCESSANDO', aguardando: 'AGUARDANDO VOCÊ', concluido: 'CONCLUÍDO', erro: 'ERRO', limite: 'LIMITE ATINGIDO (429)',
   desativado: 'DESATIVADO', nao_configurado: 'NÃO CONFIGURADO', desconhecido: 'ESTADO DESCONHECIDO', manual: 'MANUAL (pelo site)' };
 const ATIVOS = new Set(['executando', 'aguardando', 'pausada']);
+const PADRAO = { task_started: 'Tarefa iniciada', task_completed: 'Tarefa concluída', task_failed: 'Tarefa falhou', task_cancelled: 'Tarefa cancelada', task_paused: 'Tarefa pausada', task_resumed: 'Tarefa retomada', waiting_approval: 'Aguardando sua aprovação', tool_completed: 'Ferramenta terminou' };
 const FIM = { task_completed: 'concluida', task_failed: 'erro', task_cancelled: 'cancelada' };
 
 /* ---------------- privacidade ---------------- */
@@ -111,7 +112,7 @@ function registrar(ev) {
   const e = { seq: ++seq, t: Date.now(), quando: iso(Date.now()), tipo: ev.tipo, exec: ex ? ex.id : undefined,
     provedor: ev.provedor || (ex && ['task_started', 'task_completed', 'task_failed'].includes(ev.tipo) ? ex.provedor : undefined) || undefined,
     modelo: ev.modelo ? limpar(ev.modelo, 60) : undefined, origem: ev.origem || (ex && ex.origem) || undefined, projeto: ev.projeto ? limpar(ev.projeto, 80) : (ex && ex.projeto) || undefined,
-    etapa: ev.etapa ? limpar(ev.etapa, 60) : undefined, descricao: limpar(ev.descricao || '', 220), ferramenta: ev.ferramenta || undefined,
+    etapa: ev.etapa ? limpar(ev.etapa, 60) : undefined, descricao: limpar(ev.descricao || PADRAO[ev.tipo] || '', 220), ferramenta: ev.ferramenta || undefined,
     titulo: ex ? ex.titulo : undefined, meta: ev.meta || undefined, leve: ev.leve || undefined };
   if (!e.leve) { ring.push(e); if (ring.length > 400) ring.splice(0, ring.length - 400); }
   if (!e.leve) try { fs.mkdirSync(path.join(dir(), 'eventos'), { recursive: true }); fs.appendFile(path.join(dir(), 'eventos', diaDe() + '.jsonl'), JSON.stringify({ ...e, seq: undefined }) + '\n', () => {}); } catch (_) {}
@@ -143,6 +144,7 @@ function fechar(ex, e, ev) {
   // a conversa terminou mas nenhuma IA respondeu (todas deram erro): é falha, não sucesso
   if (ex.estado === 'concluida' && ex.ia.ok === 0 && ex.ia.erro > 0) { ex.estado = 'erro'; ex.erro ||= 'As IAs não responderam: ' + (ex.ia.ultimoErro || 'erro'); }
   if (ex.estado === 'concluida' && !ex.provedores.length && ex.dono === 'tela' && !ex.encaminhada) ex.semIA = true;
+  ex.etapa = { concluida: 'concluída', erro: 'encerrada com erro', cancelada: 'cancelada' }[ex.estado] || ex.etapa;
   execs.delete(ex.id);
   const guardado = { ...ex, eventos: ex.eventos.slice(-70) }; delete guardado.esperaDesde;
   const H_ = H(); const i = H_.findIndex(x => x.id === ex.id); if (i >= 0) H_[i] = guardado; else H_.push(guardado);
