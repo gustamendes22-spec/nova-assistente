@@ -30,7 +30,7 @@ const meta = e => ({ id: e.id, titulo: e.titulo, objetivo: e.objetivo, nivel: e.
 const contaFontes = e => { const k = new Set(), tit = new Set(); for (const a of e.achados || []) for (const l of a.links || []) { k.add(l.url || l.titulo); tit.add(String(l.titulo || '').toLowerCase()); }
   for (const a of e.achados || []) for (const t of a.fontes || []) if (!tit.has(String(t).toLowerCase())) k.add('t:' + String(t).toLowerCase()); return k.size; };
 // campos que a tela pode gravar (o motor salva o estado depois de cada passo para dar para retomar)
-const CAMPOS = ['pulos', 'consumo', 'retomar_em', 'orcamento', 'titulo', 'escopo', 'plano', 'fila', 'achados', 'fase', 'lacunas', 'contradicoes', 'analise', 'secoes', 'status', 'motivo', 'faltou', 'fontes', 'provedores', 'progresso', 'resumo', 'tipo_assunto', 'comparacao_anterior', 'erros'];
+const CAMPOS = ['auto_tentativas', 'pulos', 'consumo', 'retomar_em', 'orcamento', 'titulo', 'escopo', 'plano', 'fila', 'achados', 'fase', 'lacunas', 'contradicoes', 'analise', 'secoes', 'status', 'motivo', 'faltou', 'fontes', 'provedores', 'progresso', 'resumo', 'tipo_assunto', 'comparacao_anterior', 'erros'];
 
 async function investigacao_criar({ objetivo, nivel, titulo, especialista, limite_buscas, fontes_prioritarias, tipo } = {}) {
   objetivo = String(objetivo || '').trim().slice(0, 4000);

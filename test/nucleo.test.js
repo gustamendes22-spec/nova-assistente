@@ -2537,3 +2537,20 @@ test('avisos: lembrete/zona azul na tela vai para a janela própria (clique gara
   ex.setHooks({ aviso: undefined, avisoFechar: undefined, hudShow: undefined, foreground: undefined });
   await ex.TOOLS.ui_hud({});
 });
+
+test('investigação: IA que demora (503/timeout) tenta de novo com menos material; se continuar, para e agenda nova tentativa sozinha', async () => {
+  const { inv } = invTemp(); const tamanhos = []; let falhar = 1;
+  const M = require('../public/nova-investigacao.js');
+  const iaOrig = async (s, t) => { if (/analista sênior/.test(s)) { tamanhos.push(t.length); if (falhar-- > 0) throw Object.assign(new Error('O servidor da IA demorou demais para responder.'), { status: 503 }); } return (/planeja/.test(s) ? JSON.stringify({ titulo: 'Bolsa', frentes: [{ nome: 'A', perguntas: ['Ibovespa hoje fechamento', 'Selic Copom decisão', 'Dólar real cotação', 'Setor bancário B3'] }], secoes: ['Contexto', 'Riscos'] }) : /revisa/.test(s) ? '{"lacunas":[],"complementares":[],"conferir":[]}' : /fecha/.test(s) ? '## Resumo executivo\nx\n## Conclusões\ny' : 'texto ' + 'x'.repeat(5000)); };
+  const buscar = async (p, q) => { const ps = [...p.matchAll(/^P(\d+): (.*)$/gm)]; const um = x => 'Resultado longo sobre ' + x + ' ' + 'dado '.repeat(500) + x.split(' ').reverse().join(' ');
+    return { texto: ps.length ? ps.map(m => `### P${m[1]}\n${um(m[2])}`).join('\n') : um(q), links: [], fontes: [] }; };
+  const m = M.criarMotor({ sys: (n, a) => inv.TOOLS[n](a), ia: iaOrig, buscar, espera: async () => {}, pausa: 0 });
+  const r = await m.investigar({ objetivo: 'Analise a bolsa brasileira', nivel: 'profunda', forcar: true });
+  assert.equal(r.status, 'concluida'); assert.equal(tamanhos.length, 2); assert.ok(tamanhos[1] < tamanhos[0] * 0.7, 'a 2ª tentativa vai com menos material');
+  falhar = 99; tamanhos.length = 0;
+  const r2 = await m.investigar({ objetivo: 'Analise a bolsa brasileira de novo', nivel: 'profunda', forcar: true });
+  assert.equal(r2.status, 'incompleta'); assert.equal(tamanhos.length, 3, 'tenta 3 vezes e para');
+  assert.ok(r2.retomar_em && Math.abs(Date.parse(r2.retomar_em) - Date.now() - 10 * 60000) < 60000, 'agenda nova tentativa em 10 min');
+  assert.match(r2.motivo, /tenta de novo sozinha/);
+  assert.equal((await inv.TOOLS.investigacao_ver({ id: r2.id })).auto_tentativas, 1);
+});

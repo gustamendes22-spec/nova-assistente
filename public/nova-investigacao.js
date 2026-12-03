@@ -17,6 +17,9 @@
   const N = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
   const FIN = /\b(bolsa|b3|ibovespa|acoes|acao|mercado financeiro|investiment\w*|dividend\w*|fiis?|fundos imobiliarios|renda variavel|cotac\w*|selic|valuation|small caps?)\b/;
   const json = t => { const m = String(t || '').match(/\{[\s\S]*\}|\[[\s\S]*\]/); if (!m) return null; try { return JSON.parse(m[0]); } catch (_) { try { return JSON.parse(m[0].replace(/,\s*([}\]])/g, '$1')); } catch (__) { return null; } } };
+  // falha passageira (servidor demorou, sem conexão, sobrecarregado): tenta de novo com menos material
+  const ehPassageiro = e => !!(e && !ehCotaX(e) && ([500, 502, 503, 504].includes(+e.status) || /demorou demais|sem conex|timeout|timed out|overloaded|high demand|unavailable|fetch failed|econnreset|socket hang up|voltou vazia/i.test(e.message || '')));
+  const ehCotaX = e => ehCota(e);
   const ehCota = e => !!(e && (e.cota || e.status === 429 || /\b429\b|quota|rate.?limit|limite por minuto|resource.?exhausted|exhausted|too many requests/i.test(e.message || '')));
   // quanto o serviço mandou esperar (Groq: "try again in 7m12s"; Gemini: "retry in 37.6s"; ou o campo esperaMs/Retry-After)
   function esperaDe(e) {
@@ -96,7 +99,18 @@
         checa();
         if (e.consumo.chamadas_ia >= maxIA) throw Object.assign(new Error(`Orçamento desta investigação acabou (${maxIA} chamadas de IA).`), { orcamento: true });
         e.consumo.chamadas_ia++;
-        const r = await comCota(() => d.ia(sys, txt), avisoCota);
+        let r, t = String(txt);
+        for (let k = 0; ; k++) {
+          try { r = await comCota(() => d.ia(sys, t), avisoCota); break; }
+          catch (err) {
+            if (!ehPassageiro(err) || k >= 2) { if (ehPassageiro(err)) err.transitorio = true; throw err; }
+            // menos material na próxima tentativa: mantém o começo (pedido) e o fim (instruções), corta o meio
+            const alvo = Math.round(String(txt).length * (k === 0 ? 0.6 : 0.35)), ini = Math.round(alvo * 0.4);
+            if (String(txt).length > 3000) t = String(txt).slice(0, ini) + '\n[… parte do material omitida para a IA responder a tempo; está guardada no arquivo …]\n' + String(txt).slice(-(alvo - ini));
+            await prog(`⏳ a IA demorou/falhou; tento de novo${String(txt).length > 3000 ? ' com menos material' : ''}`);
+            await espera(k === 0 ? 4000 : 10000);
+          }
+        }
         e.consumo.tokens_estimados += Math.round((String(sys).length + String(txt).length + String(r).length) / 4);
         return r;
       };
@@ -271,12 +285,14 @@
         return { id: e.id, status: 'concluida', consumo: e.consumo, titulo: e.titulo, resumo, arquivo: s.arquivo, tamanho: md.length, fontes: fontesUnicas().map(f => f.titulo).filter(Boolean).slice(0, 12), buscas: e.achados.length };
       } catch (err) {
         // interrompida: guarda o que tem, marca INCOMPLETA, diz o que faltou (dá para retomar do mesmo ponto)
-        const cota = ehCota(err), retomar_em = cota && err.esperaMs ? new Date(agora().getTime() + err.esperaMs + 5000).toISOString() : null;
+        const cota = ehCota(err), passageira = !cota && (err.transitorio || ehPassageiro(err)) && (e.auto_tentativas || 0) < 2;
+        if (passageira) e.auto_tentativas = (e.auto_tentativas || 0) + 1;
+        const retomar_em = cota && err.esperaMs ? new Date(agora().getTime() + err.esperaMs + 5000).toISOString() : passageira ? new Date(agora().getTime() + 10 * 60000).toISOString() : null;
         const status = err.cancelado ? 'cancelada' : err.pausado ? 'pausada' : cota ? 'aguardando_cota' : 'incompleta';
-        const motivo = err.cancelado ? 'Cancelada por você.' : err.pausado ? 'Pausada por você. Dá para continuar de onde parou.' : cota ? `As IAs grátis chegaram no limite. ${retomar_em ? 'O serviço informou que libera às ' + new Date(retomar_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '; a NOVA continua sozinha nessa hora.' : 'O serviço não informou quando libera; dá para continuar depois.'} O que já foi pesquisado está guardado.` : String(err.message || err).slice(0, 300);
+        const motivo = passageira ? `A IA grátis demorou demais ou ficou indisponível (${String(err.message || '').slice(0, 120)}). A NOVA tenta de novo sozinha às ${new Date(retomar_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}, de onde parou.` : err.cancelado ? 'Cancelada por você.' : err.pausado ? 'Pausada por você. Dá para continuar de onde parou.' : cota ? `As IAs grátis chegaram no limite. ${retomar_em ? 'O serviço informou que libera às ' + new Date(retomar_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '; a NOVA continua sozinha nessa hora.' : 'O serviço não informou quando libera; dá para continuar depois.'} O que já foi pesquisado está guardado.` : String(err.message || err).slice(0, 300);
         const faltou = [...e.fila.map(x => 'busca: ' + x.q), ...((e.plano && e.plano.secoes) || []).filter(s => !e.secoes[s]).map(s => 'seção: ' + s)].concat(e.fase === 'lacunas' ? ['análise de lacunas'] : e.fase === 'cruzada' ? ['análise cruzada'] : []).slice(0, 40);
         e.erros.push({ quando: agora().toISOString(), fase: e.fase, motivo });
-        await salvar({ status, motivo, faltou, retomar_em, fila: e.fila, achados: e.achados, secoes: e.secoes, fase: e.fase, erros: e.erros.slice(-10), progresso: null, pulos: e.pulos }).catch(() => {});
+        await salvar({ status, motivo, faltou, retomar_em, auto_tentativas: e.auto_tentativas || 0, fila: e.fila, achados: e.achados, secoes: e.secoes, fase: e.fase, erros: e.erros.slice(-10), progresso: null, pulos: e.pulos }).catch(() => {});
         let arquivo = null, resumo = '';
         if (e.achados.some(a => a.ok)) {
           resumo = `Investigação ${status === 'cancelada' ? 'CANCELADA' : 'INCOMPLETA'} (parcial): ${motivo} Pesquisas com resultado: ${e.achados.filter(a => a.ok).length}.`;

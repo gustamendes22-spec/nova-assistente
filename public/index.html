@@ -1393,7 +1393,7 @@ async function geminiRequest(sys, contents, model, withTools){
   });
   const body = { system_instruction:{parts:[{text:sys}]}, contents, generationConfig:{ temperature: withTools ? .4 : .8, maxOutputTokens: 4096 } };
   if (withTools) body.tools = [{ functionDeclarations: TOOL_DECLS }];
-  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), withTools ? 45000 : 25000);   // com ferramentas o contexto é maior: dá mais tempo
+  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), withTools ? 45000 : (JSON.stringify(contents).length > 6000 ? 60000 : 25000));   // texto longo sem ferramentas (relatórios): mais tempo   // com ferramentas o contexto é maior: dá mais tempo
   let r, j;
   try {
     r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model||cfg.model||DEFAULTS.model)}:generateContent?key=${encodeURIComponent(cfg.key)}`,{

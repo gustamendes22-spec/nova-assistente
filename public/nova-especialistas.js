@@ -101,17 +101,17 @@
   // AGUARDANDO COTA com horário informado pelo serviço: volta sozinha nessa hora (até 6 h; se a NOVA estiver ocupada, tenta 2 min depois)
   const agendadas = new Map();
   function agendarRetomada(rel) {
-    if (!rel || rel.status !== 'aguardando_cota' || !rel.retomar_em || agendadas.has(rel.id) || cfg.investigacaoAutoRetomar === false) return;
+    if (!rel || !['aguardando_cota', 'incompleta'].includes(rel.status) || !rel.retomar_em || agendadas.has(rel.id) || cfg.investigacaoAutoRetomar === false) return;
     const ms = Date.parse(rel.retomar_em) - Date.now(); if (!(ms < 6 * 3600e3)) return;
     const tenta = () => { agendadas.delete(rel.id); if (investigando || rodando || window.NovaLocked) { agendadas.set(rel.id, setTimeout(tenta, 120000)); return; }
-      sys('investigacao_ver', { id: rel.id }).then(e => { if (e.status === 'aguardando_cota') { addMsg(`⏳ A cota liberou: continuando a investigação "${e.titulo}" de onde parou.`, 'sys'); Hc.investigacao_retomar({ id: rel.id }); } }).catch(() => {}); };
+      sys('investigacao_ver', { id: rel.id }).then(e => { if (['aguardando_cota', 'incompleta'].includes(e.status) && e.retomar_em) { addMsg(`⏳ Continuando a investigação "${e.titulo}" de onde parou.`, 'sys'); Hc.investigacao_retomar({ id: rel.id }); } }).catch(() => {}); };
     agendadas.set(rel.id, setTimeout(tenta, Math.max(5000, ms)));
   }
   // ao abrir a NOVA: avisa das investigações paradas (não sai gastando cota sozinha; só reagenda as que têm horário do serviço)
   setTimeout(async () => {
     let l = []; try { l = (await sys('investigacao_listar', { limite: 40 })).investigacoes; } catch (_) { return; }
     const paradas = l.filter(x => x.tipo !== 'comparacao' && ['aguardando_cota', 'pausada', 'incompleta'].includes(x.status) && !x.rodando && Date.now() - Date.parse(x.atualizado || x.criado) < 7 * 864e5);
-    const comHora = paradas.filter(x => x.status === 'aguardando_cota' && x.retomar_em && Date.parse(x.retomar_em) > Date.now());
+    const comHora = paradas.filter(x => x.retomar_em && Date.parse(x.retomar_em) > Date.now());
     comHora.forEach(agendarRetomada);
     const resto = paradas.filter(x => !comHora.includes(x)).slice(0, 5); if (!resto.length) return;
     const box = document.createElement('div'); box.style.cssText = 'display:flex;flex-direction:column;gap:5px;margin-top:6px';
