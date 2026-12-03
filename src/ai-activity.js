@@ -248,8 +248,11 @@ async function provedoresEstado() {
       marcos.sort();
       x.configurado = true; x.manual = true; x.ativos = 0; x.modelo = 'no site, pela sua conta';
       x.tarefas_hoje = marcos.filter(q => diaDe(new Date(q)) === hoje).length; x.ultima_atividade = marcos[marcos.length - 1] || null;
-      x.estado = esperando.length ? 'aguardando' : 'manual'; x.conexao = 'manual';
-      x.nota = 'A NOVA não automatiza o ChatGPT: ela prepara o texto e você cola no site. Não conta como execução automática.';
+      let cx = 0, temCodex = false; try { const C = require('./codex'); cx = C.rodando(); temCodex = !!(await C.findCodex()); } catch (_) {}
+      x.ativos = cx; x.codex = temCodex;
+      x.estado = cx ? 'processando' : esperando.length ? 'aguardando' : 'manual'; x.conexao = cx ? 'ok' : 'manual';
+      if (cx) x.modelo = 'Codex CLI (sua conta do ChatGPT)';
+      x.nota = 'A NOVA não automatiza o site do ChatGPT: ela prepara o texto e você cola.' + (temCodex ? ' As auditorias também podem ir pelo Codex CLI (instalado), com a sua conta, em modo só leitura.' : '');
       if (esperando[0]) x.agora = { missao: esperando[0].titulo, acao: esperando[0].estado === 'WAITING_AUDIT' ? 'esperando você colar a auditoria' : 'esperando você colar o plano' };
     }
     x.rotulo = ROTULO_ESTADO[x.estado];

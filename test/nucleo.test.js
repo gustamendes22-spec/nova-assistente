@@ -2119,3 +2119,39 @@ test('modo trabalho: sequência de etapas termina numa auditoria do sistema inte
   const r = await T.tarefa_importar_auditoria({ id: t.id, texto: '=== AUDITORIA ===\nITEM | GRAVIDADE | ARQUIVO | PROBLEMA | SOLUÇÃO\n1 | APROVADO | login.py | ok | -\nTESTES: lido\nCONCLUSÃO: APROVADO\n=== FIM DA AUDITORIA ===' });
   assert.ok(r.tarefa);
 });
+
+test('codex: auditor automático só leitura, pela conta do ChatGPT (nunca chave de API), relatório entra sozinho', async () => {
+  const C = require('../src/codex'), F = require('../src/trabalho-fluxo'), T = F.TOOLS; F._t.setArquivo(path.join(TMP, 'fluxo-codex.json'));
+  const bin = path.join(TMP, 'codex-bin'); fs.mkdirSync(bin, { recursive: true });
+  const log = path.join(TMP, 'codex-args.json');
+  fs.writeFileSync(path.join(bin, 'fake.js'), `const fs=require('fs');const a=process.argv.slice(2);
+if(a[0]==='--version'){console.log('codex-cli 0.173.0');process.exit(0)}
+if(a[0]==='login'){console.log(process.env.FAKE_LOGIN||'Logged in using ChatGPT');process.exit(0)}
+let inp='';process.stdin.on('data',d=>inp+=d);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(log)},JSON.stringify({a,env:!!process.env.OPENAI_API_KEY,inp}));
+const o=a[a.indexOf('-o')+1];fs.writeFileSync(o,'=== AUDITORIA ===\\nITEM | GRAVIDADE | ARQUIVO | PROBLEMA | SOLUÇÃO\\n1 | MÉDIO | app.py | falta tratar erro | tratar\\nTESTES: rodei pytest: 3 passaram\\nCONCLUSÃO: PRECISA DE CORREÇÕES\\n=== FIM DA AUDITORIA ===');process.exit(0)});`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), '@node "%~dp0fake.js" %*\r\n');
+  else { fs.writeFileSync(path.join(bin, 'codex'), '#!/usr/bin/env node\nrequire("./fake.js")\n'); fs.chmodSync(path.join(bin, 'codex'), 0o755); }
+  const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0; process.env.OPENAI_API_KEY = 'sk-teste-nao-usar';
+  try {
+    const st = await C.TOOLS.codex_status(); assert.ok(st.instalado); assert.strictEqual(st.login, 'chatgpt'); assert.strictEqual(st.versao, '0.173.0');
+    // projeto com uma execução do Claude esperando auditoria
+    const d = path.join(ROOT, 'proj-codex'); fs.mkdirSync(d, { recursive: true });
+    const g = (...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', ...a], { cwd: d });
+    g('init', '-q'); fs.writeFileSync(path.join(d, 'app.py'), 'x=1\n'); g('add', '-A'); g('commit', '-qm', 'i');
+    const ini = await T.tarefa_sequencia_inicio({ pasta: d });
+    fs.writeFileSync(path.join(d, 'app.py'), 'x=2\ndef salvar(): pass\n'); g('add', '-A'); g('commit', '-qm', 'Etapa 2');
+    const t = await T.tarefa_auditoria_sistema({ pasta: d, projeto: 'Teste', base: ini.base, etapas: [{ n: 2, titulo: 'Salvar', resumo: 'feito' }] });
+    const r = await C.TOOLS.codex_auditar({ id: t.id }); assert.ok(r.iniciado);
+    for (let i = 0; i < 100 && (await C.TOOLS.codex_auditoria_status({ tarefa: t.id })).job.status === 'rodando'; i++) await new Promise(res => setTimeout(res, 100));
+    const j = (await C.TOOLS.codex_auditoria_status({ tarefa: t.id })).job; assert.strictEqual(j.status, 'concluido', j.erro); assert.strictEqual(j.conclusao, 'PRECISA DE CORREÇÕES');
+    const chamada = JSON.parse(fs.readFileSync(log, 'utf8'));
+    assert.deepStrictEqual(chamada.a.slice(0, 3), ['exec', '--sandbox', 'read-only']); assert.ok(chamada.a.includes('-C')); assert.strictEqual(chamada.env, false);   // sem chave de API no Codex
+    assert.match(chamada.inp, /DENTRO do projeto \(Codex CLI, modo só leitura\)/); assert.match(chamada.inp, /def salvar/); assert.match(chamada.inp, new RegExp('git diff ' + ini.base));
+    const t2 = (await T.tarefa_ver({ id: t.id })); assert.strictEqual(t2.estado, 'CORRECTION_REQUIRED'); assert.strictEqual(t2.auditorias[0].via, 'codex');
+    await assert.rejects(C.TOOLS.codex_cancelar({ tarefa: t.id }), /Nenhuma/);
+    // login por chave de API (cobrança por uso): recusado
+    process.env.FAKE_LOGIN = 'Logged in using an API key'; const st2 = await C.TOOLS.codex_status(); assert.strictEqual(st2.login, 'api'); assert.match(st2.aviso, /CHAVE DE API/);
+    await assert.rejects(C.TOOLS.codex_auditar({ id: t.id }), /CHAVE DE API/);
+    assert.match(C._t.amigavel('Error: usage limit reached'), /limite de uso/);
+  } finally { process.env.PATH = PATH0; delete process.env.OPENAI_API_KEY; delete process.env.FAKE_LOGIN; }
+});

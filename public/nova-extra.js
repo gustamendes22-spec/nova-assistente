@@ -712,6 +712,7 @@
           if (Live.on) window.announce(e.texto);
           else { window.announce(e.texto); }
         }
+        else if (e.tipo === 'codex') { beep(); window.announce(e.texto); try { window.novaFluxo && window.novaFluxo.aoCodex && window.novaFluxo.aoCodex(e); } catch (_) {} }
         else if (e.tipo === 'claude') { beep(); window.announce(e.texto + (e.ok ? ' Quer que eu abra a pasta ou peça algum ajuste?' : '')); window.refreshMemory && window.refreshMemory(); }
         else window.announce(e.texto);
       }

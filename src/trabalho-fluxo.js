@@ -300,7 +300,7 @@ function montarDiff(diff, limite) {
   }
   return { texto: sai.join(''), fora, parciais };
 }
-async function tarefa_pacote_auditoria({ id } = {}) {
+async function tarefa_pacote_auditoria({ id, para } = {}) {
   const d = ler(), t = achar(d, id);
   if (!['WAITING_AUDIT', 'AUDITING', 'RE_AUDITING'].includes(t.estado)) throw new Error('A auditoria vem depois que o Claude termina.');
   const ex = t.execucoes[t.execucoes.length - 1] || {};
@@ -332,6 +332,15 @@ async function tarefa_pacote_auditoria({ id } = {}) {
   const formato = ['## Formato OBRIGATÓRIO da resposta (a NOVA lê automaticamente)', '=== AUDITORIA ===', 'ITEM | GRAVIDADE | ARQUIVO | PROBLEMA | SOLUÇÃO',
     '(uma linha por item; GRAVIDADE = CRÍTICO, ALTO, MÉDIO, BAIXO ou APROVADO; use APROVADO para o que você verificou e está certo)', 'TESTES: (o que foi realmente testado e o que você só analisou lendo)', 'CONCLUSÃO: APROVADO  ou  CONCLUSÃO: PRECISA DE CORREÇÕES', '=== FIM DA AUDITORIA ==='];
   let texto = cab.join('\n'); const resto = LIMITE_PACOTE - texto.length - formato.join('\n').length - 1200;
+  // Codex CLI: roda DENTRO do projeto (só leitura), então recebe o diff inteiro e pode abrir qualquer arquivo e rodar os testes
+  if (para === 'codex') {
+    const cmdTeste = (ex.testes && ex.testes.comando) || '';
+    texto += `\n## Você está DENTRO do projeto (Codex CLI, modo só leitura)\n- Você pode abrir qualquer arquivo do projeto: leia os arquivos COMPLETOS que importam (não só o diff), inclusive os testes.\n- Para ver as mudanças: ${t.base_diff ? `git diff ${t.base_diff}` : 'git diff HEAD e git status'}.\n- Rode os testes você mesmo se conseguir${cmdTeste ? ` (a NOVA usou: ${cmdTeste})` : ''}. A pasta é só leitura: se precisar, use PYTHONDONTWRITEBYTECODE=1 e "-p no:cacheprovider" no pytest. Diga claramente o que rodou de verdade e o resultado.\n- NÃO altere nenhum arquivo. Não acesse a internet.\n- Não abra .env nem arquivos de chaves/credenciais.\n` +
+      `\n## Diferenças do código (git diff completo)\n\`\`\`diff\n${sd.texto.length > 300000 ? sd.texto.slice(0, 300000) + '\n[… muito grande: veja o resto com git diff]' : (sd.texto || '(sem diferenças)')}\n\`\`\`\n\n${formato.join('\n')}\nResponda SÓ com o bloco === AUDITORIA === … === FIM DA AUDITORIA ===.`;
+    mudar(t, rodada > 0 ? 'RE_AUDITING' : 'AUDITING', 'auditoria automática pelo Codex');
+    t.pacote = { quando: agora(), tamanho: texto.length, via: 'codex', achados, omitidos: f.omitidos }; gravar(d);
+    return { texto, tamanho: texto.length, via: 'codex', tarefa: pub(t) };
+  }
   // não cabe numa mensagem só: divide em partes (o ChatGPT recebe TODO o código, sem cortar o arquivo mais importante)
   if (sd.texto.length > resto) {
     const pd = partesDiff(sd.texto, POR_PARTE), N = pd.partes.length;
@@ -375,7 +384,7 @@ function lerAuditoria(texto) {
   const conclusao = /precisa|corre[cç]|reprovad|not approved|changes required/i.test(conc) ? 'PRECISA DE CORREÇÕES' : /aprovad|approved/i.test(conc) ? 'APROVADO' : '';
   return { itens, conclusao, testes };
 }
-async function tarefa_importar_auditoria({ id, texto } = {}) {
+async function tarefa_importar_auditoria({ id, texto, via } = {}) {
   const d = ler(), t = achar(d, id);
   if (!['AUDITING', 'RE_AUDITING', 'WAITING_AUDIT'].includes(t.estado)) throw new Error('Essa tarefa não está esperando auditoria.');
   const a = lerAuditoria(texto);
@@ -385,7 +394,7 @@ async function tarefa_importar_auditoria({ id, texto } = {}) {
   const resumo = { 'CRÍTICO': cont('CRÍTICO'), 'ALTO': cont('ALTO'), 'MÉDIO': cont('MÉDIO'), 'BAIXO': cont('BAIXO'), 'APROVADO': cont('APROVADO') };
   const problemas = resumo['CRÍTICO'] + resumo['ALTO'] + resumo['MÉDIO'];
   const conclusao = problemas ? 'PRECISA DE CORREÇÕES' : (a.conclusao || 'APROVADO');
-  t.auditorias.push({ rodada: t.rodadas_correcao, quando: agora(), itens: a.itens, resumo, conclusao, testes: a.testes, texto: String(texto).slice(0, 30000) });
+  t.auditorias.push({ rodada: t.rodadas_correcao, quando: agora(), itens: a.itens, resumo, conclusao, testes: a.testes, texto: String(texto).slice(0, 30000), via: via === 'codex' ? 'codex' : 'chatgpt' });
   let proximo;
   if (resumo['CRÍTICO']) { mudar(t, 'SECURITY_BLOCKED', `${resumo['CRÍTICO']} problema(s) crítico(s)`); proximo = 'Há problema CRÍTICO (segurança ou perda de dados). A finalização normal está bloqueada: você decide se corrige, desfaz ou encerra.'; }
   else if (conclusao === 'PRECISA DE CORREÇÕES') { mudar(t, 'CORRECTION_REQUIRED', `${problemas} problema(s) para corrigir`); proximo = t.rodadas_correcao >= MAX_RODADAS ? `Já foram ${MAX_RODADAS} rodadas de correção: decida se finaliza com ressalvas ou abre uma nova tarefa.` : `Dá para mandar as correções ao Claude (rodada ${t.rodadas_correcao + 1} de ${MAX_RODADAS}).`; }

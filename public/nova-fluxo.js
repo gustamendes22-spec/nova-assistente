@@ -300,6 +300,7 @@
     if (!sq.feitas.length) { seq = null; salvarSeq(); return mostrarLista(); }
     const t = await sys('tarefa_auditoria_sistema', { pasta: sq.pasta, projeto: sq.nome, base: sq.base, etapas: sq.feitas, parada: parcial ? sq.parada : undefined });
     seq = null; salvarSeq();
+    if (await codexAutomatico(t)) { await abrir(t.id); return; }
     fala(parcial ? `Preparei a auditoria das ${sq.feitas.length} etapas feitas até aqui.` : `Sequência concluída: ${sq.feitas.length} etapas feitas e salvas. A auditoria do sistema inteiro está pronta no Painel de desenvolvimento.`);
     await abrir(t.id);
   }
@@ -449,6 +450,7 @@
     try {
       const t = await sys('tarefa_execucao_fim', { id: j.fluxoId, ok: s.status === 'concluido', cancelado: s.status === 'cancelado', erro: s.erro, resumo: s.resumo, arquivos: s.arquivos_editados, testes, alteracoes: linhas[linhas.length - 1], riscos: (x.rev && x.rev.riscos) || [] });
       if (seq && seq.atual && seq.atual.tarefa === t.id) return seguirSequencia(t, s, x);
+      if (t.estado === 'WAITING_AUDIT' && await codexAutomatico(t)) return;
       if (tarefa && tarefa.id === t.id) { tarefa = t; render(); }
       else if (t.estado === 'WAITING_AUDIT') abrir(t.id);
     } catch (e) { erro(e); }
@@ -463,10 +465,69 @@
       el('div', 'sub', tt ? (tt.ok ? '✓ testes rodados pela NOVA: passaram' : '✗ testes rodados pela NOVA: ' + (tt.resumo || 'falharam')) + (tt.comando ? ` (${tt.comando})` : '') : 'testes: não rodaram (projeto sem testes automáticos?)'),
       (ex.riscos || []).length ? lista(ex.riscos.map(r => `[${r.nivel}] ${r.texto}`)) : null);
   }
+  /* ----- auditoria automática pelo Codex CLI (conta do ChatGPT, só leitura) ----- */
+  let codexSt = null, codexT = 0;
+  async function codexInfo() { if (codexSt && Date.now() - codexT < 60e3) return codexSt; try { codexSt = await sys('codex_status'); codexT = Date.now(); } catch (_) { codexSt = { instalado: false }; } return codexSt; }
+  // AUTOMÁTICO: nas 2 primeiras auditorias de cada tarefa, o trabalho do Claude vai direto para o Codex (sem perguntar);
+  // a NOVA só volta para você na hora de autorizar o Claude a corrigir. Da 3ª em diante, é com o botão.
+  const AUTO_MAX = 2;
+  const codexAutoLigado = () => { try { return cfg.codexAuto !== false; } catch (_) { return true; } };
+  async function codexAutomatico(t) {
+    try {
+      if (!t || t.estado !== 'WAITING_AUDIT' || !codexAutoLigado() || (t.auditorias || []).length >= AUTO_MAX) return false;
+      codexT = 0; const st = await codexInfo();
+      if (!st.instalado || st.aviso || (st.rodando || []).length) return false;
+      await sys('codex_auditar', { id: t.id }); codexT = 0;
+      fala(`Mandei o trabalho do Claude para o Codex auditar (auditoria ${(t.auditorias || []).length + 1} de ${AUTO_MAX} automáticas). Eu aviso quando ele terminar.`);
+      if (tarefa && tarefa.id === t.id) await recarregar();
+      return true;
+    } catch (e) { fala('Não consegui mandar para o Codex sozinha: ' + e.message + '. O pacote manual continua no Painel.'); return false; }
+  }
+  async function auditarCodex(t) {
+    const st = await codexInfo();
+    if (!st.instalado) throw new Error(st.como_instalar || 'O Codex CLI não está instalado.');
+    if (st.aviso) throw new Error(st.aviso);
+    if (!(await confirmar(`Auditar "${t.titulo}" com o Codex?\n\nO Codex roda no seu PC com a sua conta do ChatGPT, em modo SÓ LEITURA: lê o projeto inteiro, pode rodar os testes, mas não altera nada. Usa a cota do Codex da sua conta. Leva alguns minutos; o relatório entra sozinho aqui.`, 'Mando para o Codex auditar?'))) return;
+    await sys('codex_auditar', { id: t.id }); codexT = 0;
+    fala('O Codex está auditando. Eu aviso quando terminar.'); await recarregar();
+  }
+  function chaveAuto() {
+    const lb = el('label', 'sub'); lb.style.cssText = 'display:flex;gap:6px;align-items:center;cursor:pointer';
+    const ck = el('input'); ck.type = 'checkbox'; ck.checked = codexAutoLigado();
+    ck.onchange = () => { try { cfg.codexAuto = ck.checked; saveCfg(); } catch (_) {} fala(ck.checked ? 'Auditoria automática pelo Codex ligada.' : 'Auditoria automática pelo Codex desligada.'); };
+    lb.append(ck, document.createTextNode(` mandar sozinha para o Codex nas ${AUTO_MAX} primeiras auditorias de cada tarefa (você só autoriza as correções)`));
+    return lb;
+  }
+  function caixaCodex(c, t) {
+    const info = el('div', '', '🤖 o Codex está lendo o projeto…'), sub = el('div', 'sub', ''), err = el('div', 'aviso ruim'); err.hidden = true;
+    const cx = caixa('🤖 CODEX AUDITANDO (só leitura, conta do ChatGPT)', info, sub, err, linha(botao('■ Cancelar a auditoria do Codex', async () => { if (!(await confirmar('Parar a auditoria do Codex?', 'Paro o Codex?'))) return; await sys('codex_cancelar', { tarefa: t.id }).catch(() => {}); })));
+    c.prepend(cx);
+    const tick = async () => {
+      if (!tarefa || tarefa.id !== t.id) return clearInterval(timer);
+      let r; try { r = (await sys('codex_auditoria_status', { tarefa: t.id })).job; } catch (_) { return; }
+      if (!r) { cx.remove(); clearInterval(timer); return; }
+      const min = Math.max(0, Math.round((Date.now() - Date.parse(r.inicio)) / 60000));
+      if (r.status === 'rodando') { info.textContent = '⏳ ' + (r.agora || 'auditando'); sub.textContent = `${min} min · o relatório entra sozinho quando ele terminar`; return; }
+      clearInterval(timer);
+      if (r.status === 'concluido') { fala('O Codex terminou a auditoria.'); return recarregar(); }
+      info.textContent = r.status === 'cancelado' ? '■ Auditoria do Codex cancelada.' : '✕ A auditoria do Codex não deu certo.'; err.hidden = !r.erro; err.textContent = '⚠ ' + (r.erro || '');
+      if (r.resposta) { const o = el('textarea', 'grande'); o.readOnly = true; o.value = r.resposta; cx.append(el('div', 'sub', 'O que o Codex respondeu (dá para colar no campo do relatório abaixo, se estiver no formato):'), o); }
+    };
+    tick(); clearInterval(timer); timer = setInterval(tick, 4000);
+  }
   function telaAuditoria(c, t) {
     c.append(resumoExecucao(t));
     const lugar = el('div'); c.append(lugar);
+    if (t.pacote && t.pacote.via === 'codex' && ['AUDITING', 'RE_AUDITING'].includes(t.estado) && !t.auditorias.some(a => a.rodada === t.rodadas_correcao)) caixaCodex(c, t);
     if (t.estado === 'WAITING_AUDIT') {
+      const lugarCodex = el('div'); c.append(lugarCodex);
+      codexInfo().then(st => {
+        if (!st.instalado) return;
+        lugarCodex.append(caixa('🤖 AUDITORIA AUTOMÁTICA COM O CODEX', el('div', 'sub', st.aviso ? '⚠ ' + st.aviso : 'O Codex CLI (sua conta do ChatGPT) lê o projeto inteiro e pode rodar os testes, em modo só leitura. Sem copiar e colar: o relatório entra sozinho.'),
+          st.aviso ? null : linha(principal(botao('🤖 Auditar com o Codex', () => auditarCodex(t), 'primary'))), chaveAuto()));
+        // com o Codex disponível, ele vira o passo principal; o pacote manual continua logo abaixo
+        if (!st.aviso) { const p = lugarCodex.parentNode && lugarCodex.parentNode.querySelectorAll('[data-principal]'); if (p) for (const b of p) if (!lugarCodex.contains(b)) delete b.dataset.principal; const pr = $('fxProximo').querySelector('b'); if (pr) pr.textContent = 'Mande o Codex auditar (automático) — ou cole o pacote no ChatGPT'; }
+      });
       c.append(caixa(`AUDITORIA COM O CHATGPT${t.rodadas_correcao ? ` (depois da correção ${t.rodadas_correcao})` : ''}`, el('div', 'sub', 'A NOVA monta o pacote: tarefa, especificação, resumo, arquivos, testes, verificações e o diff (sem .env, chaves ou dados pessoais). De preferência, cole numa conversa NOVA do ChatGPT, para a auditoria ser independente.'),
         linha(principal(botao('🔍 Preparar e copiar o pacote de auditoria', async () => { const r = await sys('tarefa_pacote_auditoria', { id: t.id }); window.__fxPacote = { id: t.id, r }; tarefa = r.tarefa; render(); copiar(r.texto).then(ok => fala(r.partes && r.partes.length > 1 ? `O pacote veio em ${r.partes.length} partes. A parte 1 já está copiada: cole numa conversa nova do ChatGPT e depois copie as outras pelo Painel.` : ok ? 'Pacote pronto e copiado. Cole numa conversa nova do ChatGPT.' : 'Pacote pronto. Copie e cole no ChatGPT.')); }, 'primary'))),
         mais(botao('Finalizar sem auditoria', async () => { if (!(await confirmar('Finalizar sem a auditoria do ChatGPT? A tarefa fica como "concluída com ressalvas".', 'Finalizo sem auditoria?'))) return; await finalizar(t, { sem_auditoria: true }); }))));
@@ -487,7 +548,7 @@
     const tb = el('table'); const h = el('tr'); for (const x of ['Gravidade', 'Arquivo', 'Problema', 'Solução']) h.append(el('th', '', x)); tb.append(h);
     for (const i of au.itens) { const r = el('tr'); const g = el('td', 'g', i.gravidade); g.style.color = COR[i.gravidade] || ''; r.append(g, el('td', '', i.arquivo), el('td', '', i.problema), el('td', '', i.solucao)); tb.append(r); }
     const res = Object.entries(au.resumo).filter(([, v]) => v).map(([k, v]) => `${v} ${k}`).join(' · ') || 'sem itens';
-    return caixa(`AUDITORIA${au.rodada ? ` (depois da correção ${au.rodada})` : ''} · ${au.conclusao}`, el('div', 'sub', res), au.itens.length ? tb : null, au.testes ? el('div', 'sub', 'Testes, segundo o ChatGPT: ' + au.testes) : null);
+    return caixa(`AUDITORIA${au.via === 'codex' ? ' DO CODEX' : ''}${au.rodada ? ` (depois da correção ${au.rodada})` : ''} · ${au.conclusao}`, el('div', 'sub', res), au.itens.length ? tb : null, au.testes ? el('div', 'sub', `Testes, segundo ${au.via === 'codex' ? 'o Codex' : 'o ChatGPT'}: ` + au.testes) : null);
   }
 
   /* ----- 4. correção coordenada ----- */
@@ -579,5 +640,5 @@
   // tela recarregada no meio de uma execução: retoma o acompanhamento
   setTimeout(async () => { const p = proj(); if (!p || !p.pasta) return; try { const ab = await sys('tarefa_aberta', { pasta: p.pasta }); if (ab.tarefa && ['EXECUTING', 'CORRECTING'].includes(ab.tarefa.estado)) abrir(ab.tarefa.id); } catch (_) {} }, 4000);
 
-  window.novaFluxo = { abrir, estado: () => ({ tarefa, aberta: aba.classList.contains('open') }), _aoTerminar: aoTerminar };
+  window.novaFluxo = { abrir, estado: () => ({ tarefa, aberta: aba.classList.contains('open') }), _aoTerminar: aoTerminar, aoCodex: e => { codexT = 0; if (tarefa && e && e.tarefa === tarefa.id) recarregar().catch(() => {}); } };
 })();
