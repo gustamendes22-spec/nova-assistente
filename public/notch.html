@@ -472,5 +472,26 @@ function drawTimers() {
 function refreshBig() { loadTasks(); loadWeather(); loadSaude(); pollMusic(); window.roboRefreshBig && roboRefreshBig(); }
 setInterval(() => { if (big) { loadTasks(); loadWeather(); loadSaude(); } }, 30000);
 </script>
+<script>
+// alerta falado pelo robô (zona azul com o cérebro fechado): alarme + "Alerta zona azul!" na voz do Windows
+window.__novaAlertaFalar = function (texto) {
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    for (let i = 0; i < 6; i++) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'square'; o.frequency.value = i % 2 ? 880 : 1320; o.connect(g); g.connect(ac.destination);
+      const t0 = ac.currentTime + i * 0.28; g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.35, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24); o.start(t0); o.stop(t0 + 0.26); }
+    setTimeout(() => { try { ac.close(); } catch (_) {} }, 3000);
+  } catch (_) {}
+  if (!('speechSynthesis' in window)) return false;
+  setTimeout(() => {
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(String(texto || 'Alerta zona azul!')); u.lang = 'pt-BR'; u.volume = 1; u.rate = 1;
+      const v = speechSynthesis.getVoices().find(x => /^pt(-|_)BR/i.test(x.lang)); if (v) u.voice = v;
+      speechSynthesis.speak(u);
+    } catch (_) {}
+  }, 1800);
+  return true;
+};
+</script>
 <script src="robo-painel.js"></script>
 </body>

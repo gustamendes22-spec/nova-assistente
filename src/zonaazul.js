@@ -81,6 +81,8 @@ function alertar(av, z = Z()) {
   tools.pushEvent('zona_azul', texto, { aviso: av.aviso, ate: limite.toISOString() });
   try { hooks.hud && hooks.hud({ id: 'za-' + av.aviso, tipo: 'lembrete', texto: '🚗 ' + texto, quando: 'ZONA AZUL · até ' + hhmm(limite), ate: limite.toISOString(), semAdiar: true, acoes: [{ rotulo: 'Abrir o portal', cmd: 'zona_azul_portal' }] }); } catch (_) {}
   try { hooks.notify && hooks.notify('Zona azul — ' + z.placa, texto); } catch (_) {}
+  // só o robô aberto (cérebro fechado ou bloqueado): o robô fala "Alerta zona azul" em voz alta
+  try { hooks.alertaRobo && hooks.alertaRobo(texto); } catch (_) {}
   try { hooks.telegram && hooks.telegram(`🚨 ${texto}\n${av.motivo ? 'Motivo: ' + av.motivo + '\n' : ''}Aviso ${av.aviso}${cancelamento().ligado && hooks.prepararEmissao ? '\nVou abrir a emissão do e-Tíquete para cancelar (R$ ' + reais(cancelamento().valor) + ').' : '\nRegularizar: ' + (Z().url || PORTAL)}`); } catch (_) {}
   // ligação no celular (CallMeBot, se ele ligou): texto curto, sem nome, só o final da placa
   try { const lg = require('./ligacao'); lg.ligar({ chave: 'za-' + av.aviso, texto: `Atenção. Aviso de zona azul no carro de placa ${lg.placaCurta(z.placa)}. ${resta > 0 ? 'Você tem até ' + hhmm(limite) + ' para regularizar.' : 'O prazo pode já ter passado.'}` }).catch(() => {}); } catch (_) {}

@@ -450,7 +450,10 @@ function pushEvent(tipo, texto, extra = {}) {
   events.push({ tipo, texto, quando: new Date().toISOString(), ...extra });
   if (events.length > 100) events.splice(0, events.length - 100);
 }
-async function eventos() { return { eventos: events.splice(0) }; }
+// o cérebro (Edge) busca os eventos a cada 10 s; se parou (fechado ou bloqueado), quem fala o alerta é o robô
+let ultimoPollEventos = 0;
+async function eventos() { ultimoPollEventos = Date.now(); return { eventos: events.splice(0) }; }
+const cerebroOuvindo = () => Date.now() - ultimoPollEventos < 25000;
 
 /* ------------------------------------------------------------------ */
 /* PDF                                                                  */
@@ -744,5 +747,5 @@ async function runTool(name, args) {
   return r;
 }
 
-module.exports = { _corrigeUsuario: corrigeUsuario, _notaPrograma: notaPrograma, _programasTeste: (list, lancar) => { appsCache = { at: Date.now(), list, teste: !!list }; if (lancar) lancarApp = lancar; }, realOf, runTool, loadConfig, saveConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
+module.exports = { cerebroOuvindo, _corrigeUsuario: corrigeUsuario, _notaPrograma: notaPrograma, _programasTeste: (list, lancar) => { appsCache = { at: Date.now(), list, teste: !!list }; if (lancar) lancarApp = lancar; }, realOf, runTool, loadConfig, saveConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
   setHooks, pushEvent, startScheduler, mdToHtml, parseWingetTable };

@@ -110,6 +110,23 @@ function hudAplicar(on, origem) {
   hudDiag.trocas++; hudDiag.ultimaTroca = { on, origem, t: new Date().toISOString() };
   try { const { screen } = require('electron'); const p = screen.getCursorScreenPoint(); (hudDiag.historico ||= []).push({ on, origem, mouse: p.x + ',' + p.y, t: new Date().toISOString().slice(11, 23) }); hudDiag.historico = hudDiag.historico.slice(-14); } catch (_) {}
 }
+// ALERTA FALADO PELO ROBÔ (v2.54.3): com o cérebro fechado/bloqueado ninguém falava o aviso da zona azul.
+// O robô (entalhe) toca um alarme e fala "Alerta zona azul!" com a voz do Windows; se o robô não responder,
+// fala pelo próprio Windows (System.Speech). Com o cérebro aberto, ele mesmo fala (sem voz dupla).
+function alertaRobo(texto) {
+  if (tools.cerebroOuvindo()) return 'cerebro';
+  const t = 'Alerta zona azul! Alerta zona azul! ' + String(texto || '').replace(/^ATENÇÃO:\s*/i, '').replace(/\s+/g, ' ').slice(0, 300) + ' Alerta zona azul!';
+  const pelaVozDoWindows = () => {
+    if (process.platform !== 'win32') return;
+    const frase = t.replace(/'/g, "''");
+    const ps = `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Volume = 100; try { $v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'pt-BR' } | Select-Object -First 1; if ($v) { $s.SelectVoice($v.VoiceInfo.Name) } } catch {}; [console]::beep(1200,300); [console]::beep(1200,300); [console]::beep(1200,300); $s.Speak('${frase}')`;
+    try { require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 60000 }, () => {}); } catch (_) {}
+  };
+  if (!notchWin || notchWin.isDestroyed()) { pelaVozDoWindows(); return 'windows'; }
+  Promise.race([notchWin.webContents.executeJavaScript(`window.__novaAlertaFalar ? window.__novaAlertaFalar(${JSON.stringify(t)}) : false`, true), new Promise(r => setTimeout(() => r(false), 3000))])
+    .then(ok => { if (!ok) pelaVozDoWindows(); }).catch(() => pelaVozDoWindows());
+  return 'robo';
+}
 const IS_WIN_HUD = process.platform === 'win32';
 async function hudDiagnostico() {
   const { screen } = require('electron');
@@ -503,7 +520,7 @@ app.whenReady().then(async () => {
   vigias.start();
   // zona azul (eFácil): só enquanto ele está estacionado; login feito por ele numa janela própria
   const zona = require('./zonaazul'), portal = require('./zonaportal');
-  zona.setHooks({ lerPortal: portal.lerPortal, abrirPortal: portal.abrirPortal, prepararEmissao: portal.prepararEmissao, emitir: portal.emitir, hud: it => extras.TOOLS.hud_popup(it), notify, telegram: t => telegram.send(t), telegramFoto: (png, cap) => telegram.sendPhoto(png, cap) });
+  zona.setHooks({ alertaRobo, lerPortal: portal.lerPortal, abrirPortal: portal.abrirPortal, prepararEmissao: portal.prepararEmissao, emitir: portal.emitir, hud: it => extras.TOOLS.hud_popup(it), notify, telegram: t => telegram.send(t), telegramFoto: (png, cap) => telegram.sendPhoto(png, cap) });
   telegram.interceptar(t => zona.responderCaptcha(t));
   zona.start();
   // hábitos (cutucadas) e agenda (aviso 15 min antes)

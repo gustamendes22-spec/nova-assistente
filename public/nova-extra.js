@@ -709,8 +709,7 @@
           // urgente: 10 minutos para regularizar. Bipa três vezes e fala mesmo no Live
           beep(); setTimeout(beep, 450); setTimeout(beep, 900);
           addMsg('🚗 ' + e.texto, 'sys');
-          if (Live.on) window.announce(e.texto);
-          else { window.announce(e.texto); }
+          window.announce('Alerta zona azul! ' + String(e.texto || '').replace(/^ATENÇÃO:\s*/i, ''));
         }
         else if (e.tipo === 'codex') { beep(); window.announce(e.texto); try { window.novaFluxo && window.novaFluxo.aoCodex && window.novaFluxo.aoCodex(e); } catch (_) {} }
         else if (e.tipo === 'claude') { beep(); window.announce(e.texto + (e.ok ? ' Quer que eu abra a pasta ou peça algum ajuste?' : '')); window.refreshMemory && window.refreshMemory(); }

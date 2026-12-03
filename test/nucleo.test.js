@@ -2289,3 +2289,18 @@ test('especialista: execução que ficou "trabalhando" há mais de 20 min vira f
   const h = (await E.TOOLS.especialista_historico({ arquivo: s.arquivo })).execucoes[0];
   assert.equal(h.id, ini.run); assert.equal(h.ok, false); assert.match(h.resultado, /não terminou/);
 });
+
+test('zona azul: aviso novo chama o alerta do robô; o robô só fala quando o cérebro parou de buscar eventos', async () => {
+  const za = require('../src/zonaazul'); const cfg = tools.getConfig(); delete cfg.zonaAzul; delete cfg.ligacao;
+  const robo = []; let tabela = [];
+  za.setHooks({ lerPortal: async () => ({ linhas: tabela }), abrirPortal: () => {}, hud: () => {}, telegram: () => {}, notify: () => {}, alertaRobo: t => robo.push(t) });
+  await za.TOOLS.zona_azul_estacionei({ placa: 'DQZ1643', horas: 2 });
+  const ag = new Date(); const d = `${String(ag.getDate()).padStart(2, '0')}/${String(ag.getMonth() + 1).padStart(2, '0')}/${ag.getFullYear()} ${String(ag.getHours()).padStart(2, '0')}:${String(ag.getMinutes()).padStart(2, '0')}`;
+  tabela = [{ aviso: 'AV000777777', data: d, placa: 'DQZ1643', situacao: 'Aguardando' }];
+  await za._t.ciclo(Date.now() + 3 * 60000);
+  assert.equal(robo.length, 1); assert.match(robo[0], /DQZ-1643/);
+  await za.TOOLS.zona_azul_sai({}); delete cfg.zonaAzul;
+  // cérebro ouvindo = buscou eventos há pouco
+  await tools.TOOLS.eventos(); assert.equal(tools.cerebroOuvindo(), true);
+  const real = Date.now; Date.now = () => real() + 30000; try { assert.equal(tools.cerebroOuvindo(), false); } finally { Date.now = real; }
+});
