@@ -108,6 +108,7 @@ function hudAplicar(on, origem) {
     else hudWin.setIgnoreMouseEvents(true, { forward: true });
   } catch (e) { hudDiag.erros.push(String(e.message).slice(0, 120)); hudDiag.erros = hudDiag.erros.slice(-5); }
   hudDiag.trocas++; hudDiag.ultimaTroca = { on, origem, t: new Date().toISOString() };
+  try { const { screen } = require('electron'); const p = screen.getCursorScreenPoint(); (hudDiag.historico ||= []).push({ on, origem, mouse: p.x + ',' + p.y, t: new Date().toISOString().slice(11, 23) }); hudDiag.historico = hudDiag.historico.slice(-14); } catch (_) {}
 }
 const IS_WIN_HUD = process.platform === 'win32';
 async function hudDiagnostico() {
@@ -486,6 +487,8 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+N', openUI);
   globalShortcut.register('Control+Alt+Space', () => extras.TOOLS.ui_comando({ cmd: 'ouvir' }));
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
+  // Ctrl+Alt+X fecha os avisos da tela (saída garantida quando o clique não chega no aviso)
+  try { globalShortcut.register('Control+Alt+X', () => { hudFecharAvisos().catch(() => {}); }); } catch (_) {}
   extras.setHooks({ foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');

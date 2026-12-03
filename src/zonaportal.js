@@ -192,7 +192,7 @@ function janelaEmissao() {
   return emissaoWin;
 }
 function prepararEmissao(a) { const p = fila.then(() => prepararEmissao1(a)); fila = p.catch(() => {}); return p; }
-async function prepararEmissao1({ placa, url, urlEmissao, mostrar = true }) {
+async function prepararEmissao1({ placa, url, urlEmissao, mostrar = true, valor }) {
   const w = janelaEmissao();
   let alvo = urlEmissao && hostOk(urlEmissao) ? urlEmissao : url;
   if (!hostOk(alvo)) throw new Error('Endereço do portal inesperado.');
@@ -202,8 +202,12 @@ async function prepararEmissao1({ placa, url, urlEmissao, mostrar = true }) {
     let r = await w.webContents.executeJavaScript(scriptEmissao(placa, '', false));
     if (r.pw) { w.show(); return { precisaLogin: true }; }
     if (r.ehEmissao) {
-      await espera(900);   // o total recalcula depois de escolher tarifa/períodos
-      r = await w.webContents.executeJavaScript(scriptEmissao(placa, '', false));
+      // o total recalcula depois de escolher tarifa/períodos (às vezes pelo servidor): reaplica e relê por até ~8 s
+      for (let k = 0; k < 8; k++) {
+        await espera(1000);
+        r = await w.webContents.executeJavaScript(scriptEmissao(placa, '', false));
+        if (!r.ehEmissao || (valor && r.total != null && Math.abs(r.total - valor) < 0.001)) break;
+      }
       let png = null;
       if (r.captchaRect && r.captchaRect.width > 10) { try { png = (await w.webContents.capturePage(r.captchaRect)).toPNG(); } catch (_) {} }
       if (mostrar) { w.show(); w.focus(); }

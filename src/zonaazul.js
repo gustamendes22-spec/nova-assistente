@@ -125,13 +125,13 @@ async function prepararCancelamento(av, z, limite, novaTentativa) {
   }
   if (Date.now() > limite - 45000) { avisarTudo('Não dá mais tempo de cancelar com e-Tíquete (passou dos 10 minutos).'); return { tarde: true }; }
   let r;
-  try { r = await hooks.prepararEmissao({ placa: z.placa, url: conta.url || PORTAL, urlEmissao: conta.urlEmissao }); }
+  try { r = await hooks.prepararEmissao({ placa: z.placa, url: conta.url || PORTAL, urlEmissao: conta.urlEmissao, valor: c.valor }); }
   catch (e) { avisarTudo(`Não consegui abrir a emissão do e-Tíquete (${e.message}). Emita pelo app para cancelar o aviso.`); return { erro: e.message }; }
   if (r.precisaLogin) { avisarTudo('O login do portal caiu: abri a janela para você entrar e emitir o e-Tíquete.'); return { login: true }; }
   if (r.url && /estacionamentofacil\.com\.br/.test(r.url)) { conta.urlEmissao = r.url; save(); }
   const so = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const problema = so(r.placa) !== so(z.placa) ? `a placa na tela é ${r.placa || '?'}, não ${z.placa}`
-    : r.total == null || Math.abs(r.total - c.valor) > 0.001 ? `o total na tela é R$ ${r.total == null ? '?' : reais(r.total)}, não R$ ${reais(c.valor)}`
+    : r.total == null || Math.abs(r.total - c.valor) > 0.001 ? `o total na tela é R$ ${r.total == null ? '?' : reais(r.total)}, não R$ ${reais(c.valor)} (tarifa: ${r.tarifa || '?'}; períodos: ${r.periodos || '?'}${(r.opcoesTarifa || []).length ? '; opções de tarifa: ' + r.opcoesTarifa.join(' | ') : ''})`
     : !/saldo/i.test(r.pagamento || '') ? 'não consegui escolher "Utilizar saldo atual"'
     : r.saldo != null && r.saldo < c.valor ? `o saldo é R$ ${reais(r.saldo)}, menor que R$ ${reais(c.valor)}: compre crédito ou emita pelo app`
     : !r.temCaptcha || !r.temBotao ? 'não achei o captcha ou o botão Gerar' : '';

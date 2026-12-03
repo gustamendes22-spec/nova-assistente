@@ -306,8 +306,10 @@ let capt = false;
 let viaMain = false;
 // ?nova=1: este HUD roda DENTRO da tela da NOVA (iframe) e mostra só o que foi pedido lá dentro
 const DENTRO = /[?&]nova=1\b/.test(location.search);
+const histCapt = [];
 function capture(on) {
   if (on === capt) return; capt = on;
+  histCapt.push({ on, x: ultimo.x, y: ultimo.y, t: new Date().toISOString().slice(11, 23) }); if (histCapt.length > 14) histCapt.shift();
   if (DENTRO) { try { parent.__hudNovaCapturar && parent.__hudNovaCapturar(on); } catch (_) {} return; }
   // mesmo com o processo principal cuidando do mouse, a página avisa quando ELA vê o mouse entrar/sair de um aviso
   // (se a conta de lá falhar, o clique ainda é segurado)
@@ -847,7 +849,7 @@ document.addEventListener('click', e => {
 // diagnóstico (a NOVA pergunta quando um aviso não fecha) e "fechar todos os avisos" (bandeja / voz), que não depende do clique
 let ultPointer = null;
 document.addEventListener('pointerdown', e => { ultPointer = { x: e.clientX, y: e.clientY, alvo: (e.target && (e.target.dataset && e.target.dataset.a || e.target.className || e.target.tagName)) + '', t: new Date().toISOString() }; }, true);
-window.__hudEstado = () => ({ capt, viaMain, mouse_pagina: pagMouse, mouse_main: ultMain, ultimo_clique: ultPointer, tamanho: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
+window.__hudEstado = () => ({ capt, viaMain, historico_pagina: histCapt, sobre_agora: sobre(ultimo.x, ultimo.y), sob_mouse: (() => { const el = ultimo.x >= 0 && document.elementFromPoint(ultimo.x, ultimo.y); return el ? ((el.dataset && el.dataset.a) || el.className || el.tagName) + '' : null; })(), mouse_pagina: pagMouse, mouse_main: ultMain, ultimo_clique: ultPointer, tamanho: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
   avisos: [...document.querySelectorAll(PAINEIS)].filter(p => !p.classList.contains('sai')).map(p => { const r = p.getBoundingClientRect(); return { classe: p.className.slice(0, 40), x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; }).slice(0, 8) });
 window.__hudFecharTudo = () => {
   let n = 0;
