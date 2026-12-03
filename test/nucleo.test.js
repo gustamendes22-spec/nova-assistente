@@ -2209,3 +2209,42 @@ test('zona azul: página geral do eFácil (sem cidade) = login caído; a emissã
   const linha = src.split('\n').find(l => /const l = \(r\.links/.test(l));
   assert.ok(linha && !/find\(x => \/\^inicio\$\/\.test\(x\.t\) &&/.test(linha) && /!\/\^inicio\$\//.test(linha));
 });
+
+test('ligação (CallMeBot): desligada por padrão; só https/host certo; texto sem dados pessoais; 1 por aviso; limite do dia', async () => {
+  const lg = require('../src/ligacao'); const cfg = tools.getConfig(); delete cfg.ligacao;
+  const urls = []; let resp = 'Call queued';
+  lg._t.fetch = async (u, o) => { urls.push(u); assert.equal(o.redirect, 'error'); return { ok: true, status: 200, text: async () => resp }; };
+  assert.equal((await lg.ligar({ chave: 'a', texto: 'x' })).motivo, 'desligado'); assert.equal(urls.length, 0);
+  assert.equal((await lg.TOOLS.ligacao_configurar({})).precisa_usuario, true);
+  await assert.rejects(() => lg.TOOLS.ligacao_configurar({ usuario: 'a b' }));
+  assert.equal(lg._t.usuarioOk('gustavo_22'), '@gustavo_22'); assert.equal(lg._t.usuarioOk('+55 (11) 99999-0000'), '+5511999990000');
+  const r = await lg.TOOLS.ligacao_configurar({ usuario: '@gustavo_22' }); assert.equal(r.ligado, true);
+  assert.equal(lg.placaCurta('DQZ-1643'), 'final 1 6 4 3');
+  assert.equal((await lg.ligar({ chave: 'za-AV1', texto: 'Aviso placa final 1643. email a@b.com cpf 123.456.789-00' })).ligou, true);
+  const u = new URL(urls[0]); assert.equal(u.protocol, 'https:'); assert.equal(u.hostname, 'api.callmebot.com'); assert.equal(u.searchParams.get('user'), '@gustavo_22');
+  assert.doesNotMatch(u.searchParams.get('text'), /a@b\.com|123\.456/); assert.equal(u.searchParams.get('cc'), 'missed');
+  assert.equal((await lg.ligar({ chave: 'za-AV1', texto: 'de novo' })).ligou, false, 'uma ligação por aviso');
+  for (let i = 2; i <= 6; i++) await lg.ligar({ chave: 'za-AV' + i, texto: 't' });
+  assert.match((await lg.ligar({ chave: 'za-AV9', texto: 't' })).motivo, /limite/); assert.equal(urls.length, 6);
+  resp = 'User not authorized. Please authorize'; const t = await lg.TOOLS.ligacao_testar(); assert.equal(t.ok, false); assert.match(t.erro, /CallMeBot_txtbot/);
+  assert.equal((await lg.TOOLS.ligacao_configurar({ ligado: false })).ligado, false);
+  delete cfg.ligacao;
+});
+
+test('zona azul com 2 carros ligados: os dois são conferidos e o aviso do 2º carro alerta', async () => {
+  const za = require('../src/zonaazul'); const cfg = tools.getConfig(); delete cfg.zonaAzul; delete cfg.ligacao;
+  const lidas = []; const tg = [];
+  let tabelas = { 'DQZ-1643': [], 'ABC-1D23': [] };
+  za.setHooks({ lerPortal: async ({ placa }) => { lidas.push(placa); return { linhas: tabelas[placa] }; }, abrirPortal: () => {}, hud: () => {}, telegram: t => tg.push(t), notify: () => {} });
+  await za.TOOLS.zona_azul_carros({ adicionar: 'DQZ1643', apelido: 'meu' });
+  await za.TOOLS.zona_azul_carros({ adicionar: 'ABC1D23', apelido: 'esposa' });
+  assert.equal((await za.TOOLS.zona_azul_estacionei({ placa: 'DQZ1643', horas: 2 })).ligado, true);
+  assert.equal((await za.TOOLS.zona_azul_estacionei({ placa: 'ABC1D23', horas: 2 })).ligado, true);
+  lidas.length = 0;
+  const agora = new Date(); const d = `${String(agora.getDate()).padStart(2, '0')}/${String(agora.getMonth() + 1).padStart(2, '0')}/${agora.getFullYear()} ${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
+  tabelas['ABC-1D23'] = [{ aviso: 'AV000555555', data: d, placa: 'ABC1D23', situacao: 'Aguardando' }];
+  await za._t.ciclo(Date.now() + 3 * 60000);
+  assert.deepEqual(lidas.sort(), ['ABC-1D23', 'DQZ-1643']);
+  assert.equal(tg.filter(t => /AV000555555/.test(t)).length, 1); assert.match(tg.find(t => /AV000555555/.test(t)), /esposa|ABC-1D23/);
+  await za.TOOLS.zona_azul_sai({}); delete cfg.zonaAzul;
+});

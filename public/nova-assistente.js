@@ -78,6 +78,12 @@
     { name: 'zona_azul_conferir_agora', description: 'Zona azul: confere agora no portal se tem aviso/multa (todos os carros, ou o dito).', parameters: { type: 'OBJECT', properties: { carro: { type: 'STRING', description: 'Com mais de um carro: o apelido (ex.: carro da esposa) ou a placa' } } } },
     { name: 'zona_azul_carros', description: 'Zona azul: carros cadastrados (até 4). Listar (sem argumentos), cadastrar outro (adicionar=placa, apelido), dar apelido (placa + apelido) ou tirar (remover=placa ou apelido).', parameters: { type: 'OBJECT', properties: { adicionar: { type: 'STRING' }, placa: { type: 'STRING' }, apelido: { type: 'STRING' }, remover: { type: 'STRING' } } } },
     { name: 'zona_azul_entrar', description: 'Zona azul: abre o portal do eFácil numa janela para ele fazer o login (a NOVA não vê a senha).', parameters: { type: 'OBJECT', properties: {} } });
+  for (const n of ['ligacao_configurar', 'ligacao_testar', 'ligacao_status']) LOCAL_TOOLS[n] = a => sysCall(n, a || {});
+  TOOL_DECLS.push(
+    { name: 'ligacao_configurar', description: 'Ligação no celular (pelo Telegram, serviço gratuito CallMeBot) quando aparecer aviso novo da zona azul: liga/desliga e guarda o @usuário do Telegram dele ("me liga quando tiver aviso", "meu telegram é @fulano", "para de me ligar").', parameters: { type: 'OBJECT', properties: { usuario: { type: 'STRING', description: '@usuário do Telegram ou número com +55' }, ligado: { type: 'BOOLEAN', description: 'false para desligar' } } } },
+    { name: 'ligacao_testar', description: 'Faz uma ligação de teste no celular dele pelo Telegram ("testar ligação", "me liga para testar").', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'ligacao_status', description: 'Se a ligação de aviso no celular está ligada, para qual @usuário e quantas foram hoje.', parameters: { type: 'OBJECT', properties: {} } });
+  Object.assign(ACTION_LABEL, { ligacao_configurar: 'Configurando a ligação', ligacao_testar: 'Ligando para testar', ligacao_status: 'Vendo a ligação' });
   (window.__novaCmdHandlers ||= {}).zona_azul_portal = () => sysCall('zona_azul_entrar', {}).catch(e => addMsg('⚠ ' + e.message, 'sys'));
   Object.assign(ACTION_LABEL, { zona_azul_estacionei: 'Ligando a zona azul', zona_azul_sai: 'Desligando a zona azul', zona_azul_status: 'Vendo a zona azul', zona_azul_conferir_agora: 'Conferindo o portal', zona_azul_entrar: 'Abrindo o portal' });
 

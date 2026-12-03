@@ -48,13 +48,16 @@ function script(placa, pesquisar) {
     // pagina geral do eFacil, sem cidade escolhida: a sessao caiu (cidade e login se perdem juntos)
     const semPraca = !linhas.length && /selecione\\W+pracas de estacionamento/.test(texto);
     if (semPraca) return { pw, linhas, semResultado: false, semPraca: true };
-    if (!pesquisar || pw) return { pw, linhas, semResultado };
+    // a página ainda é a de ANTES do clique em Pesquisar (com a tabela do outro carro, ou o "nenhum registro" dele)?
+    const mesma = !pesquisar && typeof window.__novaAntes === 'string' && window.__novaAntes === texto;
+    if (!pesquisar || pw) return { pw, linhas, semResultado, mesma };
     const rot = i => (i.name || '') + ' ' + (i.id || '') + ' ' + (i.placeholder || '') + ' ' + ((i.labels && i.labels[0] && i.labels[0].innerText) || '');
     const inp = [...document.querySelectorAll('input')].find(i => vis(i) && /placa/i.test(rot(i)));
     const btn = [...document.querySelectorAll('button, input[type=submit], input[type=button], a')].find(b => vis(b) && /pesquisar/i.test(b.innerText || b.value || ''));
     if (!inp || !btn) return { pw, linhas, semResultado, clicou: false, achouCampo: !!inp, achouBotao: !!btn, menu: [...document.querySelectorAll('a')].filter(vis).filter(a => /regulariz/.test(n(a.innerText))).map(a => a.href).slice(0, 3) };
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     set.call(inp, placa); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+    window.__novaAntes = texto;   // marca a página de antes: a leitura só vale quando ela mudar (navegou ou a tabela trocou)
     setTimeout(() => btn.click(), 60);
     return { pw, linhas: [], clicou: true };
   })(${JSON.stringify(placa)}, ${pesquisar ? 'true' : 'false'})`;
@@ -96,15 +99,25 @@ async function lerPortal1({ placa, url }) {
     throw new Error('Não achei o campo da placa ou o botão Pesquisar no portal.');
   }
   // depois do clique a página pode recarregar (o script some no meio): tenta ler por até 15 s
-  let ult = null;
+  // v2.53.8: só aceita o resultado quando a página MUDOU depois do clique e a tabela é desta placa. Antes, com dois
+  // carros, a leitura do 2º carro podia pegar a tabela que ainda estava na tela (do 1º carro, ou o "nenhum registro" dele)
+  // e o aviso do 2º carro passava sem alerta.
+  const so = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  let ult = null, valido = false;
   for (let i = 0; i < 15; i++) {
     await espera(1000);
     try { ult = await w.webContents.executeJavaScript(script(placa, false)); } catch (_) { continue; }
     if (ult.pw) return { precisaLogin: true, onde: onde(), senha_na_tela: true };
+    if (ult.mesma) continue;
+    const comPlaca = ult.linhas.filter(l => so(l.placa));
+    if (comPlaca.length && !comPlaca.some(l => so(l.placa) === so(placa))) continue;   // tabela de outra placa: ainda carregando
+    if (ult.linhas.length || ult.semResultado) { valido = true; break; }
     if (ult.semPraca) return { precisaLogin: true, onde: onde(), sem_cidade: true };
-    if (ult.linhas.length || ult.semResultado) break;
   }
-  return { linhas: ult ? ult.linhas : [] };
+  // mesma página por 15 s sem tabela de outra placa: a pesquisa respondeu igual (ex.: "nenhum registro" nos dois carros)
+  if (!valido && ult && ult.mesma && (ult.linhas.length || ult.semResultado) && !ult.linhas.some(l => so(l.placa) && so(l.placa) !== so(placa))) valido = true;
+  if (!valido) throw new Error('A pesquisa da placa ' + placa + ' não trouxe resultado a tempo. Tento de novo na próxima conferência.');
+  return { linhas: ult.linhas };
 }
 
 function abrirPortal(url) {
