@@ -563,6 +563,7 @@ app.whenReady().then(async () => {
   zona.setHooks({ alertaRobo, lerPortal: portal.lerPortal, abrirPortal: portal.abrirPortal, prepararEmissao: portal.prepararEmissao, emitir: portal.emitir, hud: it => extras.TOOLS.hud_popup(it), notify, telegram: t => telegram.send(t), telegramFoto: (png, cap) => telegram.sendPhoto(png, cap) });
   telegram.interceptar(t => zona.responderCaptcha(t));
   zona.start();
+  try { const com = require('./comunicacoes'); com.setHooks({ hud: it => extras.TOOLS.hud_popup(it) }); com.start(); } catch (e) { console.error('comunicacoes', e.message); }
   // hábitos (cutucadas) e agenda (aviso 15 min antes)
   const vida = require('./vida');
   vida.setHooks({ hud: it => extras.TOOLS.hud_popup(it), telegram: t => telegram.send(t) });

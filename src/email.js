@@ -96,4 +96,33 @@ async function email_ler({ id } = {}) {
   });
 }
 
-module.exports = { TOOLS: { email_status, email_conectar, email_desconectar, email_listar, email_ler }, _t: { textoDe, setCripto: c => { _cripto = c; }, setConectar: f => { _conectar = f; } } };
+// SINCRONIZAÇÃO INCREMENTAL (Central de Comunicações): só os e-mails com UID maior que o último visto (somente leitura,
+// BODY.PEEK — nada marcado como lido). Traz o que o filtro precisa: cabeçalhos de lista/automático, Reply-To,
+// resultado de autenticação (SPF/DKIM), links e anexos (só o nome/tipo; nada é aberto nem executado).
+async function emailNovos({ desde_uid = 0, uid_validity, max = 40, dias = 3 } = {}) {
+  const lim = Math.max(1, Math.min(80, +max || 40));
+  return comCaixa(async cli => {
+    const val = String((cli.mailbox && cli.mailbox.uidValidity) || '');
+    const recomeca = !desde_uid || (uid_validity && String(uid_validity) !== val);
+    let uids = recomeca ? await cli.search({ since: new Date(Date.now() - Math.min(30, +dias || 3) * 864e5) }, { uid: true }) : await cli.search({ uid: `${(+desde_uid) + 1}:*` }, { uid: true });
+    uids = (uids || []).filter(u => recomeca || u > +desde_uid).sort((a, b) => a - b);
+    const pulados = Math.max(0, uids.length - lim); uids = uids.slice(-lim);
+    const out = [];
+    if (uids.length) for await (const m of cli.fetch(uids, { uid: true, envelope: true, flags: true, source: { start: 0, maxLength: 400000 } }, { uid: true })) {
+      let p = null; try { p = await parse(m.source); } catch (_) {}
+      const h = k => { try { const v = p && p.headers && p.headers.get(k); return v == null ? '' : typeof v === 'string' ? v : (v.text || v.value || JSON.stringify(v)); } catch (_) { return ''; } };
+      const de = (m.envelope.from && m.envelope.from[0]) || {};
+      const html = p && p.html ? String(p.html) : '';
+      const links = [...new Set([...(html.matchAll(/href\s*=\s*["']([^"']+)["']/gi))].map(x => x[1]).concat([...String((p && p.text) || '').matchAll(/https?:\/\/[^\s<>"')\]]+/g)].map(x => x[0])))].filter(u => /^https?:/i.test(u)).slice(0, 40);
+      out.push({ uid: m.uid, de: quem(m.envelope.from), de_email: String(de.address || '').toLowerCase(), de_nome: de.name || '', para: quem(m.envelope.to),
+        assunto: m.envelope.subject || '(sem assunto)', data: m.envelope.date ? new Date(m.envelope.date).toISOString() : '', lido: m.flags ? m.flags.has('\\Seen') : true,
+        texto: p ? textoDe(p).slice(0, 6000) : '', links,
+        anexos: ((p && p.attachments) || []).map(a => ({ nome: a.filename || '', tipo: a.contentType || '', tamanho: a.size || 0 })).slice(0, 15),
+        cab: { list_unsubscribe: h('list-unsubscribe') || (() => { try { const l = p && p.headers && p.headers.get('list'); return l && (l.unsubscribe || l.id) ? JSON.stringify(l.unsubscribe || l.id) : ''; } catch (_) { return ''; } })(), precedence: h('precedence'), auto_submitted: h('auto-submitted'), reply_to: quem(m.envelope.replyTo), autenticacao: h('authentication-results').slice(0, 600) } });
+    }
+    const prox = cli.mailbox && cli.mailbox.uidNext ? cli.mailbox.uidNext - 1 : 0;
+    return { uid_validity: val, ultimo_uid: Math.max(out.length ? Math.max(...out.map(x => x.uid)) : 0, +desde_uid || 0, prox), recomecou: recomeca, pulados, emails: out };
+  });
+}
+
+module.exports = { emailNovos, TOOLS: { email_status, email_conectar, email_desconectar, email_listar, email_ler }, _t: { textoDe, setCripto: c => { _cripto = c; }, setConectar: f => { _conectar = f; } } };
