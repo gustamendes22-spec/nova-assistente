@@ -50,7 +50,7 @@ um resumo honesto do que foi validado e do que não foi.
 - Central de Controle: `src/ai-activity.js` (camada única de eventos; só observa; ações conferidas lá) + `public/nova-central.js` (tela, núcleo em canvas, apelidos).
   Módulos novos que rodam IA ou processos longos devem avisar por `require('./ai-activity')` (iniciar/evento/concluir); chamadas HTTP às IAs já são vistas pelo `ia-uso`.
 - Central dos Especialistas: `public/nova-agentes.js` (tela) + `public/nova-especialistas.js` (execução; pesquisa profunda = várias buscas + relatório) + `src/especialistas.js`/`src/habilidades.js` (arquivo, agenda, ajustar).
-- Investigação (pesquisa profunda/exaustiva): `public/nova-investigacao.js` (motor: plano → buscas → lacunas/conferência → análise cruzada → relatório por seções; roda também no Node com dependências falsas) + `src/investigacao.js` (estado para retomar, relatório .md completo em Documentos\NOVA Relatórios, PDF, comparação).
+- Investigação (pesquisa profunda/exaustiva): `public/nova-investigacao.js` (motor: plano → buscas → lacunas/conferência → análise cruzada → relatório por seções; roda também no Node com dependências falsas) + `src/investigacao.js` (estado e trava contra execução dupla, cache de buscas com validade por tipo, refazer etapa, relatório .md completo em Documentos\NOVA Relatórios, PDF, comparação). Estados: em_andamento, aguardando_cota, pausada, incompleta, concluida, cancelada.
 - Codex CLI como auditor automático do modo trabalho: `src/codex.js` (só leitura, conta do ChatGPT; recusa login por chave de API).
 - Modos: `public/nova-modos.js` (seletor e voz), `nova-pesquisa.js` + `src/pesquisa.js`, `nova-autopilot.js` + `src/autopilot.js`.
 

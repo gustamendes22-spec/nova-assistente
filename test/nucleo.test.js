@@ -2329,7 +2329,11 @@ function motorFalso({ inv, buscarImpl, iaLog = [], secaoTam = 3000 } = {}) {
     if (/compara duas/.test(s)) return '### O que mudou\nIbovespa subiu.';
     return 'ok';
   };
-  const buscar = buscarImpl || (async (p, q) => ({ texto: `Resultado: ${q}. Dado 123 em 02/12/2026 (B3).`, links: [{ titulo: 'b3.com.br', url: 'https://vertexaisearch.cloud.google.com/x/' + encodeURIComponent(q).slice(0, 20) }, { titulo: 'infomoney.com.br', url: 'https://infomoney.com.br/a' }], fontes: ['b3.com.br', 'infomoney.com.br'], via: 'google' }));
+  // busca falsa que entende lote ("P1: …", "P2: …") e responde cada pergunta com o marcador ### Pn
+  const resp = q => `Resultado sobre ${q}: dado ${q.length * 7} em 02/12/2026 (B3). ` + q.split(' ').map((w, i) => w + i).join(' ') + ' detalhe complementar ' + q;
+  const buscar = buscarImpl || (async (p, q) => { const ps = [...p.matchAll(/^P(\d+): (.*)$/gm)];
+    const texto = ps.length ? ps.map(m => `### P${m[1]}\n${resp(m[2])}`).join('\n\n') : resp(q);
+    return { texto, links: [{ titulo: 'b3.com.br', url: 'https://vertexaisearch.cloud.google.com/x/' + encodeURIComponent(q).slice(0, 20) }, { titulo: 'infomoney.com.br', url: 'https://www.infomoney.com.br/a?utm_source=x' }], fontes: ['b3.com.br', 'infomoney.com.br'], via: 'google' }; });
   const motor = M.criarMotor({ sys, ia, buscar, espera: async () => {}, pausa: 0, esperasCota: [0, 0], prog: null });
   return { motor, progs, M };
 }
@@ -2347,7 +2351,7 @@ test('investigação profunda: plano por frentes sem repetição, teto por níve
   const ini = e.achados.filter(a => a.tipo === 'inicial'), comp = e.achados.filter(a => a.tipo === 'complementar'), conf = e.achados.filter(a => a.tipo === 'conferencia');
   assert.equal(ini.length, 12, 'teto do nível profunda'); assert.ok(comp.length <= 4 && comp.length >= 3); assert.equal(conf.length, 3);
   assert.equal(new Set(ini.map(a => a.q.toLowerCase().replace(/\W/g, ''))).size, 12); assert.ok(!ini.some(a => /^Qual a Selic/.test(a.q)), 'pergunta repetida com outras palavras sai');
-  assert.ok(new Set(ini.slice(0, 6).map(a => a.frente)).size === 6, 'alterna entre as frentes (o teto não corta uma frente inteira)');
+  assert.equal(new Set(ini.map(a => a.frente)).size, 6, 'o teto não corta uma frente inteira (o plano alterna entre as frentes)');
   assert.ok(!comp.some(a => /^Selic atual/.test(a.q)), 'complementar que já foi pesquisada não repete');
   assert.ok(conf.every(a => /fonte oficial/.test(a.q)));
   const md = fs.readFileSync(r.arquivo, 'utf8');
@@ -2359,21 +2363,23 @@ test('investigação profunda: plano por frentes sem repetição, teto por níve
   const l = (await inv.TOOLS.investigacao_listar({ especialista: 'esp-fin.md' })).investigacoes;
   assert.equal(l[0].status, 'concluida'); assert.ok(l[0].resumo.length < 3100 && /173\.885/.test(l[0].resumo), 'histórico guarda só o resumo');
   const etapas = progs.map(p => p[0]).join(' | ');
-  for (const t of ['Planejando', 'busca 1 de', 'lacunas', 'Conferindo', 'Cruzando', 'Escrevendo o relatório', 'Relatório concluído']) assert.ok(etapas.includes(t), 'progresso sem: ' + t);
+  for (const t of ['Planejando', 'busca 1', 'lacunas', 'Conferindo', 'Cruzando', 'Escrevendo o relatório', 'Relatório concluído']) assert.ok(etapas.includes(t), 'progresso sem: ' + t);
   const ult = progs[progs.length - 1][1]; assert.equal(ult.buscas_feitas, e.achados.length); assert.ok(ult.fontes >= 2); assert.ok(ult.frentes_feitas.length >= 6);
 });
 
 test('investigação: 429 no meio vira INCOMPLETA (guarda o que achou, diz o que faltou) e retoma do mesmo ponto', async () => {
   const { inv } = invTemp(); let n = 0, cota = true;
-  const buscarImpl = async (p, q) => { n++; if (n > 5 && cota) throw Object.assign(new Error('HTTP 429 rate limit'), { status: 429 }); return { texto: 'Achado sobre ' + q + ' com número 42 em 01/12.', links: [], fontes: ['valor.globo.com'], via: 'google' }; };
+  const buscarImpl = async (p, q) => { n++; if (n > 5 && cota) throw Object.assign(new Error('HTTP 429 rate limit'), { status: 429 }); return { texto: 'Achado sobre ' + q + ' com número ' + n + ' em 01/12. ' + q.split(' ').map((w, i) => w + n + i).join(' '), links: [], fontes: ['valor.globo.com'], via: 'google' }; };
   const { motor } = motorFalso({ inv, buscarImpl });
   const r1 = await motor.investigar({ objetivo: 'Analise o setor de energia elétrica na bolsa', nivel: 'profunda' });
-  assert.equal(r1.status, 'incompleta'); assert.match(r1.motivo, /limite/); assert.ok(r1.faltou.some(x => /^busca:/.test(x)));
+  assert.equal(r1.status, 'aguardando_cota'); assert.match(r1.motivo, /limite/); assert.equal(r1.retomar_em, null, 'sem tempo informado pelo serviço: não inventa horário'); assert.ok(r1.faltou.some(x => /^busca:/.test(x)));
   assert.match(fs.readFileSync(r1.arquivo, 'utf8'), /RELATÓRIO INCOMPLETO[\s\S]*## O que faltou/);
-  const feitas = (await inv.TOOLS.investigacao_ver({ id: r1.id })).achados.length;
-  assert.equal(feitas, 5, 'as 5 buscas que deram certo ficam guardadas');
+  const ant = await inv.TOOLS.investigacao_ver({ id: r1.id });
+  assert.equal(ant.status, 'aguardando_cota'); assert.ok(ant.achados.filter(a => a.ok).length >= 4, 'as buscas que deram certo ficam guardadas'); assert.ok(!ant.trava, 'a trava é solta ao parar');
+  // "a NOVA reiniciou": outro motor (novo processo) retoma pelo estado salvo
+  const { motor: motor2 } = motorFalso({ inv, buscarImpl });
   cota = false;
-  const r2 = await motor.investigar({ id: r1.id });
+  const r2 = await motor2.investigar({ id: r1.id });
   assert.equal(r2.status, 'concluida'); assert.equal(r2.id, r1.id);
   const e = await inv.TOOLS.investigacao_ver({ id: r1.id });
   assert.equal(new Set(e.achados.map(a => a.q)).size, e.achados.length, 'retomada não repete busca');
@@ -2398,8 +2404,8 @@ test('investigação: assunto simples usa poucas buscas; exaustiva tem teto maio
   // parar
   const tok = { cancelado: false }; let k = 0;
   const m3 = M.criarMotor({ sys, ia: iaSimples, buscar: async (p, q) => { if (++k === 1) tok.cancelado = true; return { texto: 'resultado longo o suficiente para contar', links: [], fontes: [] }; }, espera: async () => {}, pausa: 0 });
-  const r3 = await m3.investigar({ objetivo: 'Quanto está a saca do café', nivel: 'profunda', token: tok });
-  assert.equal(r3.status, 'incompleta'); assert.equal(r3.motivo, 'Parado por você.');
+  const r3 = await m3.investigar({ objetivo: 'Quanto está a saca do café', nivel: 'profunda', token: tok, forcar: true });
+  assert.equal(r3.status, 'cancelada'); assert.equal(r3.motivo, 'Cancelada por você.');
 });
 
 test('investigação: segunda pesquisa do mesmo especialista traz "o que mudou"; comparar duas pesquisas gera arquivo', async () => {
@@ -2434,4 +2440,88 @@ test('especialista: nível rápida/profunda/exaustiva, limite de buscas e fontes
   assert.equal(e.trabalhando.extra.buscas_feitas, 3); assert.equal(e.trabalhando.total, 12); assert.equal(e.trabalhando.extra.lixo, undefined);
   const c = await E.TOOLS.especialista_concluir({ run: ini.run, ok: true, resultado: 'resumo', relatorio: { id: 'Iabc12345678', arquivo: 'C:\\x.md', status: 'concluida' } });
   assert.equal(c.relatorio.id, 'Iabc12345678');
+});
+
+test('investigação: cache por tipo de dado (reaproveita sem buscar, respeita validade, "forçar" ignora) e buscas em lote', async () => {
+  const { inv } = invTemp();
+  assert.equal(inv.tipoValidade('Cotação da PETR4 hoje')[0], 'cotacao'); assert.equal(inv.tipoValidade('O que é a taxa Selic e como funciona')[0], 'conceito');
+  assert.equal(inv.tipoValidade('Selic atual e próxima reunião do Copom')[0], 'indicador'); assert.equal(inv.tipoValidade('Notícias da semana na B3')[0], 'noticia');
+  let chamadas = 0; const prompts = [];
+  const M = require('../public/nova-investigacao.js');
+  const mf = motorFalso({ inv, buscarImpl: async (p, q) => { chamadas++; prompts.push(p); const ps = [...p.matchAll(/^P(\d+): (.*)$/gm)];
+    return { texto: ps.length ? ps.map(m => `### P${m[1]}\nResposta detalhada sobre ${m[2]} número ${m[1]}${chamadas} ${m[2].split(' ').reverse().join(' ')}`).join('\n') : `Resposta detalhada sobre ${q} ${q.split(' ').reverse().join(' ')}`, links: [{ titulo: 'valor.globo.com', url: 'https://valor.globo.com/x' }], fontes: [] }; } });
+  const r1 = await mf.motor.investigar({ objetivo: 'Analise a bolsa de valores brasileira', nivel: 'profunda' });
+  const e1 = await inv.TOOLS.investigacao_ver({ id: r1.id });
+  assert.ok(e1.achados.some(a => a.lote >= 2), 'perguntas da mesma frente foram juntas numa busca');
+  assert.ok(e1.consumo.buscas < e1.achados.length, `menos buscas (${e1.consumo.buscas}) que perguntas (${e1.achados.length})`);
+  assert.ok(prompts.some(p => /### P1/.test(p) && /P2: /.test(p)));
+  assert.ok(!prompts.some(p => /P\d: Confirme/.test(p)), 'conferência nunca vai em lote');
+  const antes = chamadas;
+  const r2 = await mf.motor.investigar({ objetivo: 'Analise a bolsa de valores brasileira', nivel: 'profunda' });
+  const e2 = await inv.TOOLS.investigacao_ver({ id: r2.id });
+  assert.ok(e2.consumo.do_cache >= 10, 'segunda pesquisa reaproveita o cache: ' + e2.consumo.do_cache);
+  assert.ok(chamadas - antes < e1.consumo.buscas, 'gastou menos buscas na segunda');
+  assert.match(fs.readFileSync(r2.arquivo, 'utf8'), /reaproveitadas do cache[\s\S]*cache de \d\d\/\d\d/);
+  // vencido: cotação de 4 h atrás não serve
+  await inv.TOOLS.investigacao_cache_salvar({ q: 'Cotação do dólar hoje', texto: 'x'.repeat(60) });
+  assert.equal((await inv.TOOLS.investigacao_cache_buscar({ q: 'cotação do dólar hoje' })).achou, true);
+  const real = Date.now; Date.now = () => real() + 4 * 3600e3; try { assert.equal((await inv.TOOLS.investigacao_cache_buscar({ q: 'Cotação do dólar hoje' })).achou, false); } finally { Date.now = real; }
+  // forçar atualização: não usa o cache
+  const antes2 = chamadas; const r3 = await mf.motor.investigar({ objetivo: 'Analise a bolsa de valores brasileira', nivel: 'profunda', forcar: true });
+  assert.equal((await inv.TOOLS.investigacao_ver({ id: r3.id })).consumo.do_cache, 0); assert.ok(chamadas > antes2);
+});
+
+test('investigação: limite com tempo informado pelo serviço → AGUARDANDO COTA com horário; trava contra execução dupla; pausar e refazer etapa', async () => {
+  const { inv } = invTemp();
+  let n = 0;
+  const longo = async (p, q) => { n++; if (n === 3) throw Object.assign(new Error('Rate limit reached. Please try again in 7m12.5s.'), { status: 429 }); return { texto: 'Achado ' + n + ' sobre ' + q + ' ' + q.split(' ').map((w, i) => w + n + i).join(' '), links: [], fontes: [] }; };
+  const { motor } = motorFalso({ inv, buscarImpl: longo });
+  const t0 = Date.now();
+  const r = await motor.investigar({ objetivo: 'Analise o setor bancário na bolsa', nivel: 'profunda', forcar: true });
+  assert.equal(r.status, 'aguardando_cota'); assert.ok(r.retomar_em);
+  const espera = Date.parse(r.retomar_em) - t0; assert.ok(espera > 7 * 60000 && espera < 8 * 60000, 'usa o tempo pedido pelo serviço: ' + espera);
+  assert.equal(n, 3, 'não insiste quando o serviço manda esperar minutos');
+  // trava: duas execuções da mesma investigação ao mesmo tempo
+  await inv.TOOLS.investigacao_tomar({ id: r.id, dono: 'outro' });
+  await assert.rejects(motor.investigar({ id: r.id }), /já está rodando/);
+  await inv.TOOLS.investigacao_soltar({ id: r.id, dono: 'outro' });
+  // pausar no meio
+  const tok = { pausar: false }; let k = 0;
+  const m2 = motorFalso({ inv, buscarImpl: async (p, q) => { if (++k === 2) tok.pausar = true; return { texto: 'resultado bem completo sobre ' + q + ' ' + k + ' ' + q.split(' ').join(k + ' '), links: [], fontes: [] }; } });
+  const rp = await m2.motor.investigar({ id: r.id, token: tok, forcar: true });
+  assert.equal(rp.status, 'pausada'); assert.equal((await inv.TOOLS.investigacao_ver({ id: r.id })).status, 'pausada');
+  const rc = await m2.motor.investigar({ id: r.id, forcar: true });
+  assert.equal(rc.status, 'concluida');
+  const lista = (await inv.TOOLS.investigacao_listar({})).investigacoes.find(x => x.id === r.id);
+  assert.ok(lista.secoes_total > 0 && lista.secoes_feitas === lista.secoes_total); assert.equal(lista.rodando, false);
+  // refazer um capítulo específico
+  const cap = (await inv.TOOLS.investigacao_ver({ id: r.id })).plano.secoes[1];
+  await inv.TOOLS.investigacao_refazer({ id: r.id, etapa: 'secao:' + cap });
+  const ref = await inv.TOOLS.investigacao_ver({ id: r.id }); assert.equal(ref.status, 'incompleta'); assert.ok(!(cap in ref.secoes)); assert.equal(ref.fase, 'secoes');
+  const iaLog = []; const m3 = motorFalso({ inv, iaLog });
+  const rr = await m3.motor.investigar({ id: r.id });
+  assert.equal(rr.status, 'concluida'); assert.equal(iaLog.filter(x => /UMA seção/.test(x)).length, 1, 'refez só aquele capítulo');
+});
+
+test('investigação: orçamento de IA guarda chamadas para o relatório; evidências classificadas, endereços normalizados e conteúdo repetido não conta duas vezes', async () => {
+  const { inv } = invTemp(); const iaLog = [];
+  const TXT = 'A Selic está em 15% ao ano desde junho segundo o Banco Central e o Copom manteve a taxa na última reunião com sinalização de cautela para os próximos meses de inflação.';
+  let k = 0;
+  const { motor } = motorFalso({ inv, iaLog, buscarImpl: async (p, q) => { k++; const ps = [...p.matchAll(/^P(\d+): (.*)$/gm)];
+    const unico = x => 'Outro achado diferente número ' + k + ' sobre ' + x + ' ' + x.split(' ').map((w, i) => w + k + i).join(' ');
+    if (k === 1) return { texto: ps.length ? ps.map(m => `### P${m[1]}\n${TXT}`).join('\n') : TXT, links: [{ titulo: 'bcb.gov.br', url: 'https://www.bcb.gov.br/a?utm_source=x#t' }, { titulo: 'bcb.gov.br', url: 'https://bcb.gov.br/a' }], fontes: [] };
+    return { texto: ps.length ? ps.map(m => `### P${m[1]}\n${unico(m[2])}`).join('\n') : unico(q), links: [], fontes: [] }; } });
+  const id = (await inv.TOOLS.investigacao_criar({ objetivo: 'Analise a bolsa de valores brasileira', nivel: 'profunda' })).id;
+  await inv.TOOLS.investigacao_salvar({ id, orcamento: { max_ia: 9 } });
+  const r = await motor.investigar({ id, forcar: true });
+  const e = await inv.TOOLS.investigacao_ver({ id });
+  assert.equal(r.status, 'concluida'); assert.ok(e.consumo.chamadas_ia <= 9, 'respeita o orçamento: ' + e.consumo.chamadas_ia);
+  assert.ok(!iaLog.some(x => /revisa uma/.test(x)) && !iaLog.some(x => /analista sênior/.test(x)), 'etapas opcionais puladas para caber o relatório');
+  assert.match(fs.readFileSync(r.arquivo, 'utf8'), /Etapas puladas:.*orçamento/);
+  assert.ok(e.consumo.tokens_estimados > 0);
+  const [a1, a2] = e.achados;
+  assert.equal(a1.links.length, 1, 'mesmo endereço (com utm/#) conta uma vez'); assert.match(a1.classe, /fato confirmado/);
+  assert.equal(a2.ok, false, 'a mesma notícia em duas respostas conta uma vez'); assert.match(a2.erro, /conteúdo igual/); assert.equal(a2.repetido, a1.id);
+  assert.match(e.achados.find(a => a.ok && !(a.links || []).length).classe, /não confirmada/);
+  assert.match(fs.readFileSync(r.arquivo, 'utf8'), /## Apêndice — evidências coletadas[\s\S]*\| E1 \|/);
 });

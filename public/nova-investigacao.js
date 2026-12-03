@@ -10,13 +10,32 @@
    O mesmo arquivo roda nos testes (Node) com dependências falsas: criarMotor({ ia, buscar, sys, espera, agora, prog }). */
 (function (raiz) {
   const NIVEIS = {
-    profunda: { inicial: 12, compl: 4, conf: 3, frentes: 6, secoes: 10, rotulo: 'profunda' },
-    exaustiva: { inicial: 20, compl: 6, conf: 5, frentes: 8, secoes: 14, rotulo: 'exaustiva' },
+    // ia = teto de chamadas de IA (plano, lacunas, análise, capítulos, fechamento); lote = perguntas por busca agrupada
+    profunda: { inicial: 12, compl: 4, conf: 3, frentes: 6, secoes: 10, ia: 20, lote: 3, rotulo: 'profunda' },
+    exaustiva: { inicial: 20, compl: 6, conf: 5, frentes: 8, secoes: 14, ia: 32, lote: 3, rotulo: 'exaustiva' },
   };
   const N = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
   const FIN = /\b(bolsa|b3|ibovespa|acoes|acao|mercado financeiro|investiment\w*|dividend\w*|fiis?|fundos imobiliarios|renda variavel|cotac\w*|selic|valuation|small caps?)\b/;
   const json = t => { const m = String(t || '').match(/\{[\s\S]*\}|\[[\s\S]*\]/); if (!m) return null; try { return JSON.parse(m[0]); } catch (_) { try { return JSON.parse(m[0].replace(/,\s*([}\]])/g, '$1')); } catch (__) { return null; } } };
   const ehCota = e => !!(e && (e.cota || e.status === 429 || /\b429\b|quota|rate.?limit|limite por minuto|resource.?exhausted|exhausted|too many requests/i.test(e.message || '')));
+  // quanto o serviço mandou esperar (Groq: "try again in 7m12s"; Gemini: "retry in 37.6s"; ou o campo esperaMs/Retry-After)
+  function esperaDe(e) {
+    if (!e) return null; if (+e.esperaMs > 0) return +e.esperaMs; if (+e.retryAfter > 0) return +e.retryAfter * 1000;
+    const m = String(e.message || '').match(/(?:try again|retry)\s+in\s+(?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*([\d.]+)?\s*s?/i);
+    if (m && (m[1] || m[2] || m[3])) return Math.round(((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 1000);
+    return null;
+  }
+  // evidências: domínio, endereço normalizado, conteúdo repetido
+  function normUrl(u) { try { const x = new URL(u); x.hash = ''; [...x.searchParams.keys()].filter(k => /^(utm_|fbclid|gclid|ref$|src$)/i.test(k)).forEach(k => x.searchParams.delete(k)); return (x.hostname.replace(/^www\./, '').toLowerCase() + x.pathname.replace(/\/+$/, '') + (x.search || '')).slice(0, 300); } catch (_) { return String(u || ''); } }
+  function dominio(l) { try { const h = new URL(l.url).hostname.replace(/^www\./, ''); if (!/vertexaisearch|google\./.test(h)) return h.toLowerCase(); } catch (_) {} return String(l.titulo || '').toLowerCase().replace(/^www\./, '').trim(); }
+  const palavras = t => new Set(N(t).split(/\W+/).filter(w => w.length > 3));
+  function parecido(a, b) { const A = palavras(a), B = palavras(b); if (A.size < 15 || B.size < 15) return 0; let i = 0; for (const w of A) if (B.has(w)) i++; return i / (A.size + B.size - i); }
+  function classificar(a) {
+    const ds = [...new Set([...(a.links || []).map(dominio), ...(a.fontes || []).map(f => String(f).toLowerCase())].filter(Boolean))];
+    a.dominios = ds.slice(0, 8);
+    a.classe = !ds.length ? 'não confirmada (sem fonte)' : ds.some(x => OFICIAL.test(x)) ? 'fato confirmado (fonte oficial)' : ds.length >= 2 ? 'confirmada por fontes independentes' : 'uma fonte só (a confirmar)';
+    return a;
+  }
   const OFICIAL = /(b3\.com\.br|\bb3\b|cvm\.gov|\bcvm\b|bcb\.gov|banco central|ibge|tesouro|anbima|gov\.br|\bri\.|relac\w* com investidores|investidores\.|\bipea\b|receita federal|planalto)/i;
   const IMPRENSA = /(valor|infomoney|estadao|folha|g1|globo|uol|exame|reuters|bloomberg|cnn|moneytimes|investing|seudinheiro|einvestidor|bmc ?news|istoe|veja|forbes|financial times|wsj|cnbc|marketwatch|xp|btg|itau|bradesco|suno|status ?invest|fundamentus|tradingview|google finance|yahoo)/i;
   function confianca(f) { const s = (f.titulo || '') + ' ' + (f.url || ''); return OFICIAL.test(s) ? 'alta (fonte oficial)' : IMPRENSA.test(s) ? 'média (imprensa/portal)' : 'a confirmar'; }
@@ -36,35 +55,55 @@
       for (let t = 0; ; t++) {
         try { return await fn(); }
         catch (e) {
-          if (!ehCota(e) || t >= ESPERAS.length) { if (ehCota(e)) e.cota = true; throw e; }
-          if (aviso) await aviso(`⏳ limite das IAs grátis: espero ${Math.round(ESPERAS[t] / 1000)} s e tento de novo`);
-          await espera(ESPERAS[t]);
+          const pedido = ehCota(e) ? esperaDe(e) : null;
+          // o serviço mandou esperar mais de 90 s: não fica insistindo — a investigação pausa e volta na hora certa
+          if (!ehCota(e) || t >= ESPERAS.length || (pedido && pedido > 90000)) { if (ehCota(e)) { e.cota = true; e.esperaMs = pedido; } throw e; }
+          const ms = pedido || ESPERAS[t];
+          if (aviso) await aviso(`⏳ limite das IAs grátis: espero ${Math.round(ms / 1000)} s${pedido ? ' (tempo pedido pelo serviço)' : ''} e tento de novo`);
+          await espera(ms);
         }
       }
     }
 
     async function investigar(o = {}) {
       const tok = o.token || {};
-      const parou = () => !!tok.cancelado;
+      const parou = () => !!(tok.cancelado || tok.pausar);
+      const dono = 'm' + Math.random().toString(36).slice(2, 10);
       let e;
       if (o.id) e = await d.sys('investigacao_ver', { id: o.id });
       else { const m = await d.sys('investigacao_criar', { objetivo: o.objetivo, nivel: o.nivel, titulo: o.titulo, especialista: o.especialista, limite_buscas: o.limite_buscas, fontes_prioritarias: o.fontes }); e = await d.sys('investigacao_ver', { id: m.id }); }
       e.fila ||= []; e.achados ||= []; e.secoes ||= {}; e.lacunas ||= []; e.contradicoes ||= []; e.erros ||= [];
-      if (e.status !== 'em_andamento') { e.status = 'em_andamento'; e.motivo = ''; await d.sys('investigacao_salvar', { id: e.id, status: 'em_andamento', motivo: '' }); }
+      await d.sys('investigacao_tomar', { id: e.id, dono });   // recusa se já estiver rodando (sem execução duplicada)
+      e.status = 'em_andamento'; e.motivo = '';
+      e.consumo ||= { buscas: 0, do_cache: 0, chamadas_ia: 0, tokens_estimados: 0 };
       const cfg = NIVEIS[e.nivel] || NIVEIS.profunda;
       const lim = Math.min(e.limite_buscas || 99, cfg.inicial + cfg.compl + cfg.conf);
       const fin = FIN.test(N(e.objetivo));
-      const salvar = patch => d.sys('investigacao_salvar', { id: e.id, ...patch });
+      const maxIA = (e.orcamento && e.orcamento.max_ia) || cfg.ia;
+      e.orcamento = { max_buscas: lim, max_ia: maxIA, lote: cfg.lote };
+      const salvar = patch => d.sys('investigacao_salvar', { id: e.id, dono, consumo: e.consumo, orcamento: e.orcamento, ...patch });
       const fontesUnicas = () => { const m = new Map(); for (const a of e.achados) for (const l of (a.links || [])) { const k = l.url || l.titulo; if (!k) continue; const x = m.get(k) || { titulo: l.titulo || '', url: l.url || '', frentes: new Set() }; x.frentes.add(a.frente || ''); m.set(k, x); }
         for (const a of e.achados) for (const t of (a.fontes || [])) if (![...m.values()].some(x => N(x.titulo) === N(t))) m.set('t:' + t, { titulo: t, url: '', frentes: new Set([a.frente || '']) });
         return [...m.values()].map(x => ({ ...x, frentes: [...x.frentes].filter(Boolean) })); };
       const frentes = () => ((e.plano && e.plano.frentes) || []).map(f => f.nome);
-      const stats = busca => ({ fase: e.fase, busca_atual: busca || '', buscas_planejadas: e.achados.length + e.fila.length, buscas_feitas: e.achados.length, buscas_ok: e.achados.filter(a => a.ok).length, fontes: fontesUnicas().length,
+      const stats = busca => ({ estado: 'em_andamento', do_cache: e.consumo.do_cache, chamadas_ia: e.consumo.chamadas_ia, max_ia: maxIA, tokens_estimados: e.consumo.tokens_estimados,
+        secoes_feitas: Object.keys(e.secoes).length, secoes_total: ((e.plano && e.plano.secoes) || []).length, fase: e.fase, busca_atual: busca || '', buscas_planejadas: e.achados.length + e.fila.length, buscas_feitas: e.achados.length, buscas_ok: e.achados.filter(a => a.ok).length, fontes: fontesUnicas().length,
         frentes: frentes(), frentes_feitas: frentes().filter(n => e.achados.some(a => a.frente === n) && !e.fila.some(q => q.frente === n)), lacunas: e.lacunas.slice(0, 8) });
       const prog = (etapa, busca) => Promise.resolve(o.prog && o.prog(etapa, stats(busca), e.id)).catch(() => {});
       const avisoCota = t => prog(t);
-      const ia = (sys, txt) => comCota(() => d.ia(sys, txt), avisoCota);
-      const checa = () => { if (parou()) { const x = new Error('Parado por você.'); x.parado = true; throw x; } };
+      // toda chamada de IA passa aqui: confere o orçamento, conta e estima tokens (caracteres ÷ 4 — estimativa, não medição)
+      const ia = async (sys, txt) => {
+        checa();
+        if (e.consumo.chamadas_ia >= maxIA) throw Object.assign(new Error(`Orçamento desta investigação acabou (${maxIA} chamadas de IA).`), { orcamento: true });
+        e.consumo.chamadas_ia++;
+        const r = await comCota(() => d.ia(sys, txt), avisoCota);
+        e.consumo.tokens_estimados += Math.round((String(sys).length + String(txt).length + String(r).length) / 4);
+        return r;
+      };
+      const checa = () => { if (tok.cancelado) throw Object.assign(new Error('Cancelada por você.'), { parado: true, cancelado: true }); if (tok.pausar) throw Object.assign(new Error('Pausada por você.'), { parado: true, pausado: true }); };
+      // etapas opcionais (lacunas, análise cruzada) só entram se sobrar orçamento para os capítulos e o fechamento
+      const sobraIA = () => maxIA - e.consumo.chamadas_ia - ((((e.plano && e.plano.secoes) || []).filter(x => !e.secoes[x]).length) + 2);
+      e.pulos ||= [];
 
       try {
         /* 1) plano */
@@ -91,18 +130,53 @@
         }
 
         /* 2) e 4) buscas, uma por vez */
+        // guarda o achado com a origem, classifica pela fonte e marca conteúdo repetido (não entra duas vezes na análise)
+        const registrar = (it, r, extra = {}) => {
+          const a = classificar({ ...it, id: 'E' + (e.achados.length + 1), ok: String(r.texto || '').length > 40, texto: String(r.texto || '').slice(0, 20000),
+            links: [...new Map((r.links || []).map(l => [normUrl(l.url) || l.titulo, l])).values()].slice(0, 10), fontes: (r.fontes || []).slice(0, 8), via: r.via || '', quando: agora().toISOString(), ...extra });
+          if (a.ok) { const igual = e.achados.find(b => b.ok && !b.repetido && parecido(a.texto, b.texto) > 0.8); if (igual) { a.repetido = igual.id; a.ok = false; a.erro = 'conteúdo igual ao de ' + igual.id; } }
+          e.achados.push(a); return a;
+        };
+        const PEDIDO = `Para cada dado: o número, a DATA de referência e de qual fonte veio. Diga claramente o que é fato confirmado, expectativa de mercado ou opinião de analista. Cotações: diga a data/hora (podem estar atrasadas). Se não encontrar, diga que não encontrou. Não invente.`;
         async function rodarFila(rot) {
           while (e.fila.length) {
             checa();
             if (e.achados.length >= lim) { e.pulou = (e.pulou || []).concat(e.fila.map(x => x.q)); e.fila = []; await salvar({ fila: [] }); break; }
             const it = e.fila[0];
+            // 1) cache válido? (cotação 3 h, notícia 24 h, indicador 7 dias, conceito 30 dias) — não gasta busca
+            const tira = x => { const k = e.fila.indexOf(x); if (k >= 0) e.fila.splice(k, 1); };
+            const doCache = async x => { if (o.forcar) return false; let c = null; try { c = await d.sys('investigacao_cache_buscar', { q: x.q }); } catch (_) {} if (!(c && c.achou)) return false;
+              tira(x); registrar(x, c, { cache: { quando: c.quando, tipo: c.tipo } }); e.consumo.do_cache++; return true; };
+            if (await doCache(it)) { await salvar({ fila: e.fila, achados: e.achados }); continue; }
+            // 2) lote: até N perguntas da MESMA frente numa busca só (menos chamadas); conferência vai sempre sozinha
+            const lote = [it];
+            if (!e.semLote && it.tipo !== 'conferencia') for (const x of e.fila.slice(1)) {
+              if (lote.length >= cfg.lote || e.achados.length + lote.length >= lim) break;
+              if (x.frente !== it.frente || x.tipo !== it.tipo) continue;
+              if (await doCache(x)) continue;
+              lote.push(x);
+            }
             const n = e.achados.length + 1, tot = e.achados.length + e.fila.length;
-            await prog(`${rot(it)} — busca ${n} de ${tot}`, it.q);
-            const prompt = `Data de hoje: ${hojeTxt()}. ${e.fontes_prioritarias ? 'Prefira estas fontes: ' + e.fontes_prioritarias + '. ' : ''}Pesquise na internet e responda em português, em tópicos curtos e objetivos: ${it.q}\nPara cada dado: o número, a DATA de referência e de qual fonte veio. Diga claramente o que é fato confirmado, expectativa de mercado ou opinião de analista. Cotações: diga a data/hora (podem estar atrasadas). Se não encontrar, diga que não encontrou. Não invente.`;
-            let a;
-            try { const r = await comCota(() => d.buscar(prompt, it.q), avisoCota); a = { ...it, ok: String(r.texto || '').length > 40, texto: String(r.texto || '').slice(0, 3500), links: (r.links || []).slice(0, 10), fontes: (r.fontes || []).slice(0, 8), via: r.via || '', quando: agora().toISOString() }; }
-            catch (err) { if (ehCota(err) || err.parado) throw err; a = { ...it, ok: false, erro: String(err.message || err).slice(0, 200), quando: agora().toISOString() }; }
-            e.fila.shift(); e.achados.push(a);
+            await prog(`${rot(it)} — busca ${n}${lote.length > 1 ? '–' + (n + lote.length - 1) : ''} de ${tot}`, lote.map(x => x.q).join(' | '));
+            const pref = `Data de hoje: ${hojeTxt()}. ${e.fontes_prioritarias ? 'Prefira estas fontes: ' + e.fontes_prioritarias + '. ' : ''}`;
+            const prompt = lote.length === 1 ? `${pref}Pesquise na internet e responda em português, em tópicos curtos e objetivos: ${it.q}\n${PEDIDO}`
+              : `${pref}Pesquise na internet e responda em português cada pergunta SEPARADAMENTE, em tópicos curtos. Comece cada resposta com uma linha só com o marcador (### P1, ### P2…).\n${lote.map((x, k) => `P${k + 1}: ${x.q}`).join('\n')}\n${PEDIDO}`;
+            try {
+              const r = await comCota(() => d.buscar(prompt, lote.map(x => x.q).join(' ; ')), avisoCota);
+              e.consumo.buscas++;
+              if (lote.length === 1) { tira(it); const a = registrar(it, r); if (a.ok) d.sys('investigacao_cache_salvar', { q: it.q, texto: a.texto, links: a.links, fontes: a.fontes, via: a.via }).catch(() => {}); }
+              else {
+                const partes = String(r.texto || '').split(/^\s*#{1,4}\s*P(\d+)\b[^\n]*$/m); const por = {};
+                for (let k = 1; k < partes.length; k += 2) por[+partes[k]] = (partes[k + 1] || '').trim();
+                if (lote.every((x, k) => String(por[k + 1] || '').length > 40)) {
+                  lote.forEach((x, k) => { tira(x); const a = registrar(x, { ...r, texto: por[k + 1] }, { lote: lote.length }); if (a.ok) d.sys('investigacao_cache_salvar', { q: x.q, texto: a.texto, links: a.links, fontes: a.fontes, via: a.via }).catch(() => {}); });
+                } else { e.semLote = true; }   // a resposta não veio separada: volta a uma por vez (nada se perde, as perguntas continuam na fila)
+              }
+            } catch (err) {
+              if (ehCota(err) || err.parado) throw err;
+              if (lote.length > 1) e.semLote = true;
+              else { tira(it); e.achados.push({ ...it, id: 'E' + (e.achados.length + 1), ok: false, erro: String(err.message || err).slice(0, 200), quando: agora().toISOString() }); }
+            }
             await salvar({ fila: e.fila, achados: e.achados });
             if (e.fila.length) await espera(pausa);
           }
@@ -115,6 +189,7 @@
 
         /* 3) lacunas, contradições e o que conferir */
         const digest = (max, por) => e.achados.filter(a => a.ok).map((a, i) => `[${i + 1}] (${a.frente}${a.tipo !== 'inicial' ? ' · ' + a.tipo : ''}) ${a.q}\n${a.texto.slice(0, por)}`).join('\n\n').slice(0, max);
+        if (e.fase === 'lacunas' && sobraIA() < 1) { e.pulos.push('revisão de lacunas e conferência (orçamento de IA guardado para o relatório)'); e.fila = []; e.fase = 'complementar'; await salvar({ fila: [], fase: e.fase, pulos: e.pulos }); }
         if (e.fase === 'lacunas') {
           checa();
           await prog('Procurando lacunas, divergências e dados a conferir');
@@ -135,6 +210,7 @@
         }
 
         /* 5) análise cruzada */
+        if (e.fase === 'cruzada' && sobraIA() < 1) { e.pulos.push('análise cruzada (orçamento de IA guardado para o relatório)'); e.analise = ''; e.fase = 'secoes'; await salvar({ analise: '', fase: e.fase }); }
         if (e.fase === 'cruzada') {
           checa();
           await prog('Cruzando as evidências (relações, contradições, dados antigos)');
@@ -190,21 +266,24 @@
         await prog('Validando as referências e salvando o relatório');
         const md = montar({ e, fin, resumo, conclusoes, mudou, fontes: fontesUnicas(), status: 'concluida' });
         const s = await d.sys('investigacao_relatorio_salvar', { id: e.id, markdown: md, resumo, status: 'concluida' });
-        await salvar({ fase: 'feito', status: 'concluida', progresso: null, resumo });
+        await salvar({ fase: 'feito', status: 'concluida', progresso: null, resumo, pulos: e.pulos });
         await prog('Relatório concluído');
-        return { id: e.id, status: 'concluida', titulo: e.titulo, resumo, arquivo: s.arquivo, tamanho: md.length, fontes: fontesUnicas().map(f => f.titulo).filter(Boolean).slice(0, 12), buscas: e.achados.length };
+        return { id: e.id, status: 'concluida', consumo: e.consumo, titulo: e.titulo, resumo, arquivo: s.arquivo, tamanho: md.length, fontes: fontesUnicas().map(f => f.titulo).filter(Boolean).slice(0, 12), buscas: e.achados.length };
       } catch (err) {
         // interrompida: guarda o que tem, marca INCOMPLETA, diz o que faltou (dá para retomar do mesmo ponto)
-        const motivo = err.parado ? 'Parado por você.' : ehCota(err) ? 'As IAs grátis chegaram no limite no meio da investigação. O que já foi pesquisado está guardado; dá para retomar depois.' : String(err.message || err).slice(0, 300);
+        const cota = ehCota(err), retomar_em = cota && err.esperaMs ? new Date(agora().getTime() + err.esperaMs + 5000).toISOString() : null;
+        const status = err.cancelado ? 'cancelada' : err.pausado ? 'pausada' : cota ? 'aguardando_cota' : 'incompleta';
+        const motivo = err.cancelado ? 'Cancelada por você.' : err.pausado ? 'Pausada por você. Dá para continuar de onde parou.' : cota ? `As IAs grátis chegaram no limite. ${retomar_em ? 'O serviço informou que libera às ' + new Date(retomar_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '; a NOVA continua sozinha nessa hora.' : 'O serviço não informou quando libera; dá para continuar depois.'} O que já foi pesquisado está guardado.` : String(err.message || err).slice(0, 300);
         const faltou = [...e.fila.map(x => 'busca: ' + x.q), ...((e.plano && e.plano.secoes) || []).filter(s => !e.secoes[s]).map(s => 'seção: ' + s)].concat(e.fase === 'lacunas' ? ['análise de lacunas'] : e.fase === 'cruzada' ? ['análise cruzada'] : []).slice(0, 40);
         e.erros.push({ quando: agora().toISOString(), fase: e.fase, motivo });
-        await salvar({ status: 'incompleta', motivo, faltou, fila: e.fila, achados: e.achados, secoes: e.secoes, fase: e.fase, erros: e.erros.slice(-10), progresso: null }).catch(() => {});
+        await salvar({ status, motivo, faltou, retomar_em, fila: e.fila, achados: e.achados, secoes: e.secoes, fase: e.fase, erros: e.erros.slice(-10), progresso: null, pulos: e.pulos }).catch(() => {});
         let arquivo = null, resumo = '';
         if (e.achados.some(a => a.ok)) {
-          resumo = `Investigação INCOMPLETA: ${motivo} Pesquisas feitas: ${e.achados.filter(a => a.ok).length}.`;
+          resumo = `Investigação ${status === 'cancelada' ? 'CANCELADA' : 'INCOMPLETA'} (parcial): ${motivo} Pesquisas com resultado: ${e.achados.filter(a => a.ok).length}.`;
           try { arquivo = (await d.sys('investigacao_relatorio_salvar', { id: e.id, markdown: montar({ e, fin, resumo, conclusoes: '', mudou: '', fontes: fontesUnicas(), status: 'incompleta', motivo, faltou }), resumo, status: 'incompleta' })).arquivo; } catch (_) {}
+          await d.sys('investigacao_salvar', { id: e.id, dono, status, motivo }).catch(() => {});   // o arquivo parcial não muda o estado real
         }
-        return { id: e.id, status: 'incompleta', motivo, faltou, titulo: e.titulo, resumo: resumo || motivo, arquivo, buscas: e.achados.length };
+        return { id: e.id, status, motivo, faltou, retomar_em, titulo: e.titulo, resumo: resumo || motivo, arquivo, buscas: e.achados.length, consumo: e.consumo };
       }
     }
 
@@ -238,10 +317,12 @@
       L.push('## Metodologia', '', `- **Plano:** ${(e.plano && e.plano.frentes || []).length} frentes — ${(e.plano && e.plano.frentes || []).map(f => f.nome).join('; ')}.`,
         `- **Etapas:** ${por('inicial').length} buscas iniciais, ${por('complementar').length} complementares (lacunas e divergências) e ${por('conferencia').length} de conferência em fonte oficial ou independente; depois, análise cruzada e relatório escrito seção por seção.`,
         `- **Busca:** Google pelo Gemini${e.achados.some(a => a.via === 'busca') ? ' e, quando a cota acabou, a busca da própria NOVA' : ''}; análise e redação pelas IAs grátis da NOVA (Groq/Gemini).`,
+        `- **Consumo:** ${e.consumo.buscas} buscas na internet${e.consumo.do_cache ? ` + ${e.consumo.do_cache} respostas reaproveitadas do cache (com a data de quando foram obtidas)` : ''}${e.achados.some(a => a.lote) ? ', perguntas da mesma frente agrupadas na mesma busca' : ''}; ${e.consumo.chamadas_ia} chamadas de IA (orçamento ${e.orcamento.max_ia}); ~${e.consumo.tokens_estimados.toLocaleString('pt-BR')} tokens (estimativa por caracteres, não medição do provedor).`,
+        ...(e.pulos.length ? [`- **Etapas puladas:** ${e.pulos.join('; ')}.`] : []),
         `- **Confiabilidade das fontes:** alta = órgão oficial (B3, CVM, Banco Central, IBGE, Tesouro, ANBIMA, relações com investidores); média = imprensa/portais; "a confirmar" = demais. Só aparecem fontes devolvidas pelas buscas.`, '');
       if (status === 'incompleta') {
         L.push('## Achados das pesquisas (sem a análise final)', '');
-        for (const a of ok) L.push(`### ${a.frente}: ${a.q}`, '', a.texto.slice(0, 2500), '');
+        for (const a of ok) L.push(`### ${a.frente}: ${a.q}`, '', a.texto, '');
         L.push('## O que faltou', '', ...(faltou || []).map(x => '- ' + x), '', 'Para continuar do mesmo ponto: na Central dos Especialistas, abra a investigação e clique em **Retomar**.', '');
       } else {
         for (const s of e.plano.secoes) L.push(`## ${s}`, '', String(e.secoes[s] || 'não escrita').trim(), '');
@@ -253,13 +334,17 @@
       if (fin) lim.push('- Cotações e indicadores podem estar atrasados; não são valores em tempo real.', '- Análise técnica só aparece quando as buscas trouxeram os números; a NOVA não tem série histórica de preços própria.', '- As empresas analisadas são uma amostra, não a bolsa inteira.');
       const falhas = e.achados.filter(a => !a.ok); if (falhas.length) lim.push(`- ${falhas.length} busca(s) não trouxeram resultado: ${falhas.map(a => '"' + a.q.slice(0, 80) + '"').join('; ')}.`);
       if ((e.pulou || []).length) lim.push(`- Limite de buscas desta execução atingido; ficaram de fora: ${e.pulou.slice(0, 6).map(q => '"' + q.slice(0, 70) + '"').join('; ')}.`);
+      const doCache = e.achados.filter(a => a.cache); if (doCache.length) lim.push(`- ${doCache.length} resposta(s) vieram do cache de pesquisas anteriores (dentro da validade do tipo de dado); a data de cada uma está no apêndice.`);
       if (e.lacunas.length) lim.push(`- Lacunas apontadas na revisão: ${e.lacunas.slice(0, 8).join('; ')}.`);
       if (e.contradicoes.length) lim.push(`- Divergências entre fontes: ${e.contradicoes.slice(0, 6).join('; ')}.`);
       L.push('## Limitações da pesquisa', '', ...lim, '');
       L.push('## Fontes e referências', '');
       if (fontes.length) { L.push('| # | Fonte | Link | Usada em | Confiança |', '|---|---|---|---|---|'); fontes.forEach((f, i) => L.push(`| ${i + 1} | ${String(f.titulo || '—').replace(/\|/g, '/')} | ${f.url ? `[abrir](${f.url})` : '—'} | ${(f.frentes || []).join(', ').replace(/\|/g, '/') || '—'} | ${confianca(f)} |`)); }
       else L.push('Nenhuma fonte foi devolvida pelas buscas: trate todos os dados como não confirmados.');
-      L.push('', '## Apêndice — buscas feitas', '', ...e.achados.map((a, i) => `${i + 1}. ${a.ok ? '✓' : '✕'} [${a.frente}${a.tipo !== 'inicial' ? ' · ' + a.tipo : ''}] ${a.q}${a.ok ? '' : ' — ' + (a.erro || 'sem resultado')}`), '');
+      L.push('', '## Apêndice — evidências coletadas', '', '| # | Frente | Pergunta | Classificação | Fontes | Obtida em |', '|---|---|---|---|---|---|');
+      const dt = x => new Date(x).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      for (const a of e.achados) L.push(`| ${a.id || ''} | ${String(a.frente || '').replace(/\|/g, '/')}${a.tipo !== 'inicial' ? ' · ' + a.tipo : ''} | ${String(a.q).replace(/\|/g, '/').slice(0, 160)} | ${a.ok ? (a.classe || '—') : '✕ ' + String(a.erro || 'sem resultado').replace(/\|/g, '/')} | ${(a.dominios || []).join(', ').replace(/\|/g, '/') || '—'} | ${a.cache ? 'cache de ' + dt(a.cache.quando) : a.quando ? dt(a.quando) : '—'} |`);
+      L.push('');
       return L.join('\n').replace(/\n{3,}/g, '\n\n');
     }
 

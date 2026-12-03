@@ -42,15 +42,16 @@
       try {
         window.__mostrarComo = `🧑‍🔧 ${ini.nome}${origem === 'agendado' ? ' (agendado)' : ''}`;
         try { addMsg(`🧑‍🔧 ${ini.nome}: investigação ${ini.nivel} ${alvo.retomar ? 'retomada' : 'começou'} (plano, várias buscas, conferência e relatório completo; pode levar vários minutos). Acompanhe na Central dos Especialistas.`, 'sys'); } catch (_) {}
-        const p = window.NovaInvestigacao.investigar({ id: alvo.retomar, objetivo: ini.instrucoes, nivel: ini.nivel, titulo: ini.funcao || ini.nome, especialista: { arquivo: ini.arquivo, nome: ini.nome },
+        const forcar = !!window.__semCache; window.__semCache = false;
+        const p = window.NovaInvestigacao.investigar({ id: alvo.retomar, forcar, objetivo: ini.instrucoes, nivel: ini.nivel, titulo: ini.funcao || ini.nome, especialista: { arquivo: ini.arquivo, nome: ini.nome },
           limite_buscas: ini.limite_buscas, fontes: ini.fontes, token, prog: (etapa, extra) => sys('especialista_progresso', { run: ini.run, etapa, extra }).catch(() => {}) });
         const pr = comLimite(p, ini.nivel === 'exaustiva' ? 90 * 60000 : 45 * 60000, ini.nome);
-        const c0 = cancelarAtual; cancelarAtual = () => { token.cancelado = true; if (c0) c0(); };
+        const c0 = cancelarAtual; cancelarAtual = (cancelar) => { if (cancelar) token.cancelado = true; else token.pausar = true; if (c0) c0(); };
         rel = await pr;
         ok = rel.status === 'concluida'; resultado = rel.resumo || rel.motivo || ''; fontes = rel.fontes || [];
-        mostrarRelatorio(ini.nome, rel);
+        mostrarRelatorio(ini.nome, rel); agendarRetomada(rel);
         if (origem === 'manual') fala(ok ? `${ini.nome} terminou a investigação. O relatório completo está salvo; o resumo está na conversa.` : `${ini.nome} parou no meio: ${rel.motivo || ''} O que já foi pesquisado ficou guardado.`);
-      } catch (e) { token.cancelado = true; ok = false; resultado = e.message; try { addMsg(`⚠ ${ini.nome}: ${e.message}`, 'sys'); } catch (_) {} }
+      } catch (e) { if (!token.cancelado) token.pausar = true; ok = false; resultado = e.message; try { addMsg(`⚠ ${ini.nome}: ${e.message}`, 'sys'); } catch (_) {} }
       finally { window.__agenteAtivo = null; rodando = null; rodandoRun = null; cancelarAtual = null; }
       await sys('especialista_concluir', { run: ini.run, ok, resultado: (resultado || '').slice(0, 6000), fontes, relatorio: rel && rel.id ? { id: rel.id, arquivo: rel.arquivo || '', status: rel.status } : undefined }).catch(() => {});
       if (origem === 'agendado' && rel) push({ tipo: 'lista', id: 'especialista-' + ini.run, icone: '🧑‍🔧', rotulo: '◈ ESPECIALISTA · ' + ini.nome.toUpperCase(), titulo: (ok ? 'Relatório pronto: ' : 'Investigação incompleta: ') + (rel.titulo || ''), sub: 'execução agendada · ' + quando(new Date().toISOString()), itens: [], duracao: 15 * 60000,
@@ -81,32 +82,59 @@
       const bt = (t, f) => { const b = document.createElement('button'); b.textContent = t; b.style.cssText = 'cursor:pointer;padding:5px 10px;border-radius:8px;border:1px solid rgba(var(--id-clara-rgb),.35);background:rgba(var(--id-rgb),.12);color:inherit;font-size:12px'; b.onclick = f; box.append(b); };
       if (rel.arquivo) { bt('📄 Abrir relatório completo', () => sys('investigacao_abrir', { id: rel.id }).catch(e => addMsg('⚠ ' + e.message, 'sys'))); bt('📑 Gerar PDF', () => sys('investigacao_pdf', { id: rel.id }).catch(e => addMsg('⚠ ' + e.message, 'sys'))); }
       bt('🧑‍🔧 Ver na Central', () => window.novaAgentes && window.novaAgentes.abrir({ inv: rel.id }));
-      if (rel.status !== 'concluida') bt('▶ Retomar', () => Hc.investigacao_retomar({ id: rel.id }));
-      addMsg(`🧑‍🔧 ${nome} — ${rel.status === 'concluida' ? 'relatório concluído' : '⚠ investigação INCOMPLETA'}: ${rel.titulo || ''}\n\n${rel.status === 'concluida' ? 'Resumo executivo:\n' + (rel.resumo || '').slice(0, 2500) : (rel.motivo || '') + (rel.faltou && rel.faltou.length ? '\nFaltou: ' + rel.faltou.slice(0, 6).join('; ') + (rel.faltou.length > 6 ? '…' : '') : '')}${rel.arquivo ? '\n\nRelatório completo: ' + rel.arquivo : ''}`, 'bot', box);
+      if (rel.status !== 'concluida' && rel.status !== 'cancelada') bt('▶ Continuar de onde parou', () => Hc.investigacao_retomar({ id: rel.id }));
+      addMsg(`🧑‍🔧 ${nome} — ${({ concluida: 'relatório concluído', aguardando_cota: '⏳ aguardando a cota das IAs grátis', pausada: '⏸ investigação pausada', cancelada: '■ investigação cancelada' })[rel.status] || '⚠ investigação INCOMPLETA'}: ${rel.titulo || ''}\n\n${rel.status === 'concluida' ? 'Resumo executivo:\n' + (rel.resumo || '').slice(0, 2500) : (rel.motivo || '') + (rel.faltou && rel.faltou.length ? '\nFaltou: ' + rel.faltou.slice(0, 6).join('; ') + (rel.faltou.length > 6 ? '…' : '') : '')}${rel.arquivo ? '\n\nRelatório completo: ' + rel.arquivo : ''}`, 'bot', box);
     } catch (_) {}
   }
   // investigação avulsa ("NOVA, faça uma análise completa da bolsa") — roda em segundo plano, uma por vez
   let investigando = null;
-  async function investigarAvulsa({ objetivo, nivel = 'profunda', id } = {}) {
+  async function investigarAvulsa({ objetivo, nivel = 'profunda', id, forcar } = {}) {
     if (investigando || rodando) { const m = 'Já tem uma investigação ou especialista trabalhando. Espere terminar (acompanhe na Central dos Especialistas).'; fala(m); return { ocupado: true, motivo: m }; }
     const token = { cancelado: false }; investigando = token;
     let invId = id;
-    const p = window.NovaInvestigacao.investigar({ id, objetivo, nivel, token, prog: (etapa, extra, iid) => { invId = iid; return sys('investigacao_progresso', { id: iid, etapa, extra }).catch(() => {}); } });
-    p.then(rel => { mostrarRelatorio('Investigação', rel); fala(rel.status === 'concluida' ? 'Terminei a investigação. O resumo está na conversa e o relatório completo ficou salvo.' : 'A investigação parou no meio: ' + (rel.motivo || '') + ' Dá para retomar.'); })
+    const p = window.NovaInvestigacao.investigar({ id, objetivo, nivel, token, forcar, prog: (etapa, extra, iid) => { invId = iid; return sys('investigacao_progresso', { id: iid, etapa, extra }).catch(() => {}); } });
+    p.then(rel => { mostrarRelatorio('Investigação', rel); agendarRetomada(rel); fala(rel.status === 'concluida' ? 'Terminei a investigação. O resumo está na conversa e o relatório completo ficou salvo.' : rel.status === 'cancelada' ? 'Investigação cancelada.' : 'A investigação parou: ' + (rel.motivo || '')); })
       .catch(e => addMsg('⚠ Investigação: ' + e.message, 'sys')).finally(() => { investigando = null; });
     return { comecou: true };
   }
-  window.__investigacao = { parar: () => { if (investigando) { investigando.cancelado = true; return true; } return false; }, get ativa() { return !!investigando; } };
+  window.__investigacao = { parar: () => { if (investigando) { investigando.pausar = true; return true; } return false; }, cancelar: () => { if (investigando) { investigando.cancelado = true; return true; } return false; }, get ativa() { return !!investigando; } };
+  // AGUARDANDO COTA com horário informado pelo serviço: volta sozinha nessa hora (até 6 h; se a NOVA estiver ocupada, tenta 2 min depois)
+  const agendadas = new Map();
+  function agendarRetomada(rel) {
+    if (!rel || rel.status !== 'aguardando_cota' || !rel.retomar_em || agendadas.has(rel.id) || cfg.investigacaoAutoRetomar === false) return;
+    const ms = Date.parse(rel.retomar_em) - Date.now(); if (!(ms < 6 * 3600e3)) return;
+    const tenta = () => { agendadas.delete(rel.id); if (investigando || rodando || window.NovaLocked) { agendadas.set(rel.id, setTimeout(tenta, 120000)); return; }
+      sys('investigacao_ver', { id: rel.id }).then(e => { if (e.status === 'aguardando_cota') { addMsg(`⏳ A cota liberou: continuando a investigação "${e.titulo}" de onde parou.`, 'sys'); Hc.investigacao_retomar({ id: rel.id }); } }).catch(() => {}); };
+    agendadas.set(rel.id, setTimeout(tenta, Math.max(5000, ms)));
+  }
+  // ao abrir a NOVA: avisa das investigações paradas (não sai gastando cota sozinha; só reagenda as que têm horário do serviço)
+  setTimeout(async () => {
+    let l = []; try { l = (await sys('investigacao_listar', { limite: 40 })).investigacoes; } catch (_) { return; }
+    const paradas = l.filter(x => x.tipo !== 'comparacao' && ['aguardando_cota', 'pausada', 'incompleta'].includes(x.status) && !x.rodando && Date.now() - Date.parse(x.atualizado || x.criado) < 7 * 864e5);
+    const comHora = paradas.filter(x => x.status === 'aguardando_cota' && x.retomar_em && Date.parse(x.retomar_em) > Date.now());
+    comHora.forEach(agendarRetomada);
+    const resto = paradas.filter(x => !comHora.includes(x)).slice(0, 5); if (!resto.length) return;
+    const box = document.createElement('div'); box.style.cssText = 'display:flex;flex-direction:column;gap:5px;margin-top:6px';
+    for (const x of resto) { const b = document.createElement('button'); b.textContent = `▶ Continuar: ${x.titulo.slice(0, 60)} (${x.status === 'aguardando_cota' ? 'esperando cota' : x.status === 'pausada' ? 'pausada' : 'parou no meio'})`; b.style.cssText = 'cursor:pointer;text-align:left;padding:5px 10px;border-radius:8px;border:1px solid rgba(var(--id-clara-rgb),.35);background:rgba(var(--id-rgb),.12);color:inherit;font-size:12px'; b.onclick = () => { b.disabled = true; Hc.investigacao_retomar({ id: x.id }); }; box.append(b); }
+    try { addMsg(`🔎 Tem ${resto.length} investigação(ões) parada(s). O que já foi pesquisado está guardado; continuo de onde parou só se você pedir.`, 'sys', box); } catch (_) {}
+  }, 25000);
   Hc.investigacao_retomar = async d => {
     try { const e = await sys('investigacao_ver', { id: d.id });
       if (e.status === 'concluida') return fala('Essa investigação já está concluída. Para uma nova, use Reexecutar.');
+      if (e.status === 'cancelada') return fala('Essa investigação foi cancelada. Para uma nova, use Reexecutar.');
       if (e.especialista && e.especialista.arquivo) return executar({ arquivo: e.especialista.arquivo, retomar: e.id }, 'manual');
       return investigarAvulsa({ id: e.id, objetivo: e.objetivo, nivel: e.nivel });
     } catch (er) { fala(er.message); }
   };
-  LOCAL_TOOLS.investigacao_iniciar = async a => { const r = await investigarAvulsa({ objetivo: a.objetivo, nivel: /exaust/.test(String(a.nivel || '')) ? 'exaustiva' : 'profunda' }); return r.ocupado ? r : { ...r, instrucao: 'Diga em 1-2 frases que começou a investigação, que leva vários minutos e que dá para acompanhar na Central dos Especialistas; o relatório completo fica salvo em Documentos\\NOVA Relatórios.' }; };
+  LOCAL_TOOLS.investigacao_iniciar = async a => { const r = await investigarAvulsa({ objetivo: a.objetivo, forcar: !!a.forcar, nivel: /exaust/.test(String(a.nivel || '')) ? 'exaustiva' : 'profunda' }); return r.ocupado ? r : { ...r, instrucao: 'Diga em 1-2 frases que começou a investigação, que leva vários minutos e que dá para acompanhar na Central dos Especialistas; o relatório completo fica salvo em Documentos\\NOVA Relatórios.' }; };
   CONFIRM.investigacao_iniciar = a => [`Começar uma investigação ${/exaust/.test(String(a.nivel || '')) ? 'EXAUSTIVA' : 'profunda'}?\n\n${a.objetivo}\n\nUsa ${/exaust/.test(String(a.nivel || '')) ? 'até ~31' : 'até ~19'} buscas da cota grátis das IAs (com pausas) e pode levar de vários minutos a meia hora. O relatório completo fica salvo em Documentos\\NOVA Relatórios.`, 'Posso começar?'];
-  LOCAL_TOOLS.investigacao_retomar = async a => { await Hc.investigacao_retomar({ id: a.id }); return { ok: true, instrucao: 'Diga em 1 frase que retomou de onde parou.' }; };
+  LOCAL_TOOLS.investigacao_retomar = async a => {
+    let id = a.id;
+    if (!id || !/^I[a-z0-9]{8,}$/.test(id)) { const l = (await sys('investigacao_listar', { limite: 60 })).investigacoes.filter(x => x.tipo !== 'comparacao' && ['aguardando_cota', 'pausada', 'incompleta'].includes(x.status));
+      const q = Nn(a.busca || a.id || ''); const x = l.find(i => q && Nn(i.titulo + ' ' + i.objetivo).includes(q)) || l.find(i => q && q.split(' ').filter(w => w.length > 3).every(w => Nn(i.titulo + ' ' + i.objetivo).includes(w))) || (!q ? l[0] : null);
+      if (!x) return { ok: false, instrucao: 'Diga que não achou investigação parada com esse assunto' + (l.length ? '; as paradas são: ' + l.slice(0, 5).map(i => i.titulo).join('; ') : '.') }; id = x.id; }
+    await Hc.investigacao_retomar({ id }); return { ok: true, instrucao: 'Diga em 1 frase que continuou de onde parou (sem repetir o que já foi feito).' };
+  };
   LOCAL_TOOLS.investigacao_listar = async () => { const r = await sys('investigacao_listar', { limite: 15 }); return { pasta: r.pasta, investigacoes: r.investigacoes.map(x => ({ id: x.id, titulo: x.titulo, status: x.status, nivel: x.nivel, quando: x.criado, especialista: x.especialista && x.especialista.nome, arquivo: x.arquivo })) }; };
 
   // durante a execução de um especialista com lista de ferramentas, as outras ficam bloqueadas (de verdade, aqui na tela)
@@ -117,7 +145,7 @@
       return { erro: `O especialista "${a.nome}" não tem permissão para usar ${name}. Permitidas: ${a.ferramentas.join(', ')}. Diga ao usuário o que faltou.` };
     return _ex.apply(this, arguments);
   };
-  window.__especialistas = { executar, get rodando() { return rodando; }, parar: () => { if (cancelarAtual) { cancelarAtual(); return true; } return false; } };
+  window.__especialistas = { executar, get rodando() { return rodando; }, parar: () => { if (cancelarAtual) { cancelarAtual(false); return true; } return false; }, cancelar: () => { if (cancelarAtual) { cancelarAtual(true); return true; } return false; } };
   // o que está acontecendo durante a execução aparece na Central dos Especialistas (ferramenta, espera da IA, confirmação)
   const _ex2 = executeTool;
   executeTool = async function (name) { if (window.__agenteAtivo) progEsp('usando ' + String(name).replace(/_/g, ' ')); const r = await _ex2.apply(this, arguments); if (window.__agenteAtivo) progEsp('pensando (IA)'); return r; };
@@ -187,7 +215,7 @@
       parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' }, funcao: { type: 'STRING', description: 'a função em 1 frase' }, frases: { type: 'STRING', description: 'frases que chamam, separadas por ;' }, instrucoes: { type: 'STRING', description: 'o que ele faz, com as palavras do usuário' },
         agenda: { type: 'STRING', description: 'opcional, ex.: "todo dia 08:00" (se ele falou um horário, PREENCHA aqui)' }, nivel: { type: 'STRING', description: 'rapida (uma busca), profunda (investigação com relatório completo; padrão para quem pesquisa) ou exaustiva (investigação maior)' }, limite_buscas: { type: 'NUMBER', description: 'opcional: máximo de buscas por execução' }, fontes: { type: 'STRING', description: 'opcional: fontes prioritárias' }, ferramentas: { type: 'STRING', description: 'opcional: nomes de ferramentas permitidas separados por vírgula (ex.: pesquisar_web)' }, limite_dia: { type: 'NUMBER' } }, required: ['nome', 'instrucoes'] } },
     { name: 'investigacao_iniciar', description: 'Investigação de verdade na internet com relatório completo salvo em arquivo: "faça uma análise completa da bolsa", "investigue o mercado de X", "pesquisa aprofundada sobre…". Planeja frentes, faz várias buscas, confere dados, cruza evidências e escreve o relatório. Para perguntas rápidas use pesquisar_web.', parameters: { type: 'OBJECT', properties: { objetivo: { type: 'STRING', description: 'o pedido completo, com as palavras dele' }, nivel: { type: 'STRING', description: 'profunda (padrão) ou exaustiva (só se ele pedir algo exaustivo/o mais completo possível)' } }, required: ['objetivo'] } },
-    { name: 'investigacao_retomar', description: 'Retoma uma investigação que ficou incompleta (cota acabou, parou no meio).', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' } }, required: ['id'] } },
+    { name: 'investigacao_retomar', description: 'Continua uma investigação parada (cota acabou, pausada, parou no meio) de onde parou: "retome a pesquisa da bolsa".', parameters: { type: 'OBJECT', properties: { busca: { type: 'STRING', description: 'assunto da investigação, ex.: bolsa' }, id: { type: 'STRING' } } } },
     { name: 'investigacao_listar', description: 'Lista os relatórios de investigação (concluídos, incompletos, em andamento) e onde estão salvos.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'especialista_ajustar', description: 'Muda um especialista já criado: agenda ("todo dia 08:00"), nível da pesquisa (rapida, profunda ou exaustiva), limite de buscas por execução, fontes prioritárias ou limite por dia. Ex.: "deixa o especialista de valores exaustivo", "muda a agenda dele para dias úteis 9h".', parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' }, agenda: { type: 'STRING' }, nivel: { type: 'STRING', description: 'rapida, profunda ou exaustiva' }, limite_buscas: { type: 'NUMBER' }, fontes: { type: 'STRING', description: 'fontes prioritárias, ex.: B3, Banco Central, IBGE' }, limite_dia: { type: 'NUMBER' } }, required: ['nome'] } },
     { name: 'abrir_central_especialistas', description: 'Abre a CENTRAL DOS ESPECIALISTAS: tela para acompanhar os especialistas (quem está trabalhando, agenda, últimos relatórios, erros).', parameters: { type: 'OBJECT', properties: {} } },

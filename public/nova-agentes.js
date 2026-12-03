@@ -170,7 +170,7 @@ const NIVROT = { rapida: 'rápida (uma busca)', profunda: '🔎 profunda (invest
         : '<div class="esc-nota">Ainda não há execuções. Elas aparecem aqui com o relatório completo.</div>';
       c.querySelectorAll('tr[data-run]').forEach(tr => tr.onclick = () => abrirDet({ tipo: 'run', id: tr.dataset.run }));
     } else if (S.aba === 'rel') {
-      const st = x => x.status === 'concluida' ? ['✔ concluída', 'var(--sem-sucesso)'] : x.status === 'em_andamento' ? ['◉ em andamento', 'var(--id-destaque)'] : x.status === 'incompleta' ? ['⚠ incompleta', 'var(--sem-aviso)'] : ['✕ falhou', 'var(--sem-erro)'];
+      const st = estInv;
       c.innerHTML = (S.inv || []).length ? `<div class="esc-linha" style="margin-bottom:6px"><span class="esc-nota">Marque duas pesquisas para comparar.</span>${S.sel.length === 2 ? botao('cmp:x', '⇄ Comparar as 2 marcadas', '⇄ Confirmar: comparar') : ''}<span class="esc-nota" style="margin-left:auto">Pasta: ${esc(S.pastaRel)}</span></div>
         <table class="esc-tab"><tr><th></th><th>Quando</th><th>Título</th><th>Especialista</th><th>Nível</th><th>Situação</th><th>Buscas</th><th>Fontes</th></tr>${S.inv.map(x => { const k = st(x);
           return `<tr data-inv="${esc(x.id)}"><td><input type="checkbox" data-sel="${esc(x.id)}" ${S.sel.includes(x.id) ? 'checked' : ''} ${x.arquivo ? '' : 'disabled'}></td><td>${dia(x.criado)}</td><td>${x.tipo === 'comparacao' ? '⇄ ' : ''}${esc(x.titulo)}</td><td>${esc(x.especialista ? x.especialista.nome : 'avulsa')}</td><td>${esc(x.nivel)}</td><td style="color:${k[1]}">${k[0]}</td><td>${x.buscas_ok}/${x.buscas}</td><td>${x.fontes}</td></tr>`; }).join('')}</table>`
@@ -189,11 +189,14 @@ const NIVROT = { rapida: 'rápida (uma busca)', profunda: '🔎 profunda (invest
       c.querySelectorAll('tr[data-arq]').forEach(tr => tr.onclick = () => abrirDet({ tipo: 'esp', id: tr.dataset.arq }));
     }
   }
+  const estInv = x => x.status === 'concluida' ? ['✔ concluída', 'var(--sem-sucesso)'] : x.status === 'em_andamento' ? ['◉ ' + ({ plano: 'planejando', buscas: 'pesquisando', lacunas: 'analisando lacunas', complementar: 'pesquisando (complementar)', cruzada: 'analisando', secoes: 'escrevendo o relatório', final: 'fechando o relatório' }[x.fase] || 'em andamento'), 'var(--id-destaque)']
+    : x.status === 'aguardando_cota' ? ['⏳ aguardando cota' + (x.retomar_em ? ' até ' + hm(x.retomar_em) : ''), 'var(--sem-aviso)'] : x.status === 'pausada' ? ['⏸ pausada', 'var(--sem-neutro)'] : x.status === 'cancelada' ? ['■ cancelada', 'var(--sem-neutro)']
+    : x.status === 'incompleta' ? ['⚠ parcial (parou no meio)', 'var(--sem-aviso)'] : ['✕ falhou', 'var(--sem-erro)'];
   // andamento REAL (números que o motor registra, sem porcentagem inventada)
   function blocoProg(t) {
     const x = t.extra;
     return `<div class="esc-rel" style="border-color:var(--id-destaque)">◉ ${esc(t.etapa || 'trabalhando')}${t.desde ? ' · há ' + dur(Date.now() - Date.parse(t.desde)) : ''}${x ? `
-${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.buscas_feitas} feitas (${x.buscas_ok} com resultado) de ${x.buscas_planejadas} planejadas · Fontes: ${x.fontes}${x.frentes && x.frentes.length ? `\nFrentes investigadas: ${x.frentes_feitas.length} de ${x.frentes.length}${x.frentes_feitas.length ? ' (' + esc(x.frentes_feitas.join(', ')) + ')' : ''}` : ''}${x.lacunas && x.lacunas.length ? '\nLacunas encontradas: ' + esc(x.lacunas.join('; ')) : ''}` : ''}</div>`;
+${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.buscas_feitas} feitas (${x.buscas_ok} com resultado) de ${x.buscas_planejadas} planejadas · Fontes: ${x.fontes}${x.frentes && x.frentes.length ? `\nFrentes investigadas: ${x.frentes_feitas.length} de ${x.frentes.length}${x.frentes_feitas.length ? ' (' + esc(x.frentes_feitas.join(', ')) + ')' : ''}` : ''}${x.secoes_total ? `\nCapítulos escritos: ${x.secoes_feitas} de ${x.secoes_total}` : ''}${x.max_ia ? `\nIA: ${x.chamadas_ia} de ${x.max_ia} chamadas do orçamento · ~${Number(x.tokens_estimados || 0).toLocaleString('pt-BR')} tokens (estimativa) · ${x.do_cache} do cache` : ''}${x.lacunas && x.lacunas.length ? '\nLacunas encontradas: ' + esc(x.lacunas.join('; ')) : ''}` : ''}</div>`;
   }
   // Markdown simples → HTML (títulos, listas, tabelas, negrito, links como texto) para ler o relatório dentro da Central
   function mdHtml(md) {
@@ -258,19 +261,23 @@ ${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.b
       });
     } else if (d.tipo === 'inv') {
       const x = (S.inv || []).find(r => r.id === d.id); if (!x) { c.innerHTML = '<div class="esc-nota">Carregando…</div>'; $('escDet').classList.add('on'); return; }
-      const st = x.status === 'concluida' ? 'concluída' : x.status === 'em_andamento' ? '◉ em andamento' : x.status === 'incompleta' ? '⚠ INCOMPLETA' : 'falhou';
+      const st = estInv(x)[0];
       if (!silencioso || S.mdDe !== x.id) { S.md = null; S.mdDe = null; }
       c.innerHTML = `<h3>${x.tipo === 'comparacao' ? '⇄ ' : '📄 '}${esc(x.titulo)}</h3>
         ${x.status === 'em_andamento' && x.progresso ? blocoProg(x.progresso) : ''}
         <div class="esc-grade"><span>Situação</span><span>${st}</span><span>Quando</span><span>${dia(x.criado)}${x.atualizado && x.atualizado !== x.criado ? ' · atualizado ' + dia(x.atualizado) : ''}</span>
           <span>Especialista</span><span>${esc(x.especialista ? x.especialista.nome : 'investigação avulsa')}</span><span>Nível</span><span>${esc(x.nivel)}</span>
-          ${x.tipo === 'comparacao' ? '' : `<span>Buscas</span><span>${x.buscas_ok} com resultado de ${x.buscas}</span><span>Fontes</span><span>${x.fontes}</span>`}${x.arquivo ? `<span>Arquivo</span><span style="word-break:break-all">${esc(x.arquivo)}</span>` : ''}</div>
+          ${x.tipo === 'comparacao' ? '' : `<span>Buscas</span><span>${x.buscas_ok} com resultado de ${x.buscas}</span><span>Fontes</span><span>${x.fontes}</span>${x.secoes_total ? `<span>Capítulos</span><span>${x.secoes_feitas} de ${x.secoes_total}</span>` : ''}${x.consumo ? `<span>Consumo</span><span>${x.consumo.buscas} buscas na internet · ${x.consumo.do_cache} do cache · ${x.consumo.chamadas_ia}${x.orcamento ? ' de ' + x.orcamento.max_ia : ''} chamadas de IA · ~${Number(x.consumo.tokens_estimados || 0).toLocaleString('pt-BR')} tokens (estimativa; o provedor não informa a medida exata aqui)</span>` : ''}`}${x.arquivo ? `<span>Arquivo</span><span style="word-break:break-all">${esc(x.arquivo)}</span>` : ''}</div>
         ${x.motivo && x.status !== 'concluida' ? `<div class="esc-rel" style="border-color:var(--sem-aviso)">${esc(x.motivo)}${x.faltou && x.faltou.length ? '\n\nFaltou:\n' + esc(x.faltou.slice(0, 12).map(f => '• ' + f).join('\n')) : ''}</div>` : ''}
         <div class="esc-linha">${x.arquivo ? `<button class="cb" data-ia="ver">👁 Ver aqui</button><button class="cb" data-ia="abrir">📄 Abrir arquivo</button><button class="cb" data-ia="pdf">📑 PDF</button><button class="cb" data-ia="pasta">📁 Pasta</button>` : ''}
-          ${x.status === 'em_andamento' ? botao('ipar:' + x.id, '■ Parar', '■ Confirmar: parar') : ''}${x.status === 'incompleta' ? botao('iret:' + x.id, '▶ Retomar de onde parou', '▶ Confirmar: retomar') : ''}
-          ${x.tipo !== 'comparacao' && x.status !== 'em_andamento' ? botao('ire:' + x.id, '↻ Reexecutar (nova pesquisa)', '↻ Confirmar: nova pesquisa') : ''}</div>
+          ${x.status === 'em_andamento' ? botao('ipar:' + x.id, '⏸ Pausar', '⏸ Confirmar: pausar') : ''}${['em_andamento', 'pausada', 'aguardando_cota', 'incompleta'].includes(x.status) ? botao('ican:' + x.id, '■ Cancelar', '■ Confirmar: cancelar') : ''}
+          ${['incompleta', 'pausada', 'aguardando_cota'].includes(x.status) ? botao('iret:' + x.id, '▶ Continuar de onde parou', '▶ Confirmar: continuar') : ''}
+          ${x.tipo !== 'comparacao' && x.status !== 'em_andamento' ? botao('ire:' + x.id, '↻ Nova pesquisa', '↻ Confirmar: nova pesquisa') + botao('iref:' + x.id, '↻ Nova pesquisa sem cache', '↻ Confirmar: sem cache') : ''}</div>
+        ${x.tipo !== 'comparacao' && x.status !== 'em_andamento' && (x.secoes_lista || []).length ? `<div class="esc-linha"><select id="escRefazer" style="background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(var(--id-clara-rgb),.22);border-radius:8px;padding:5px 8px;font-size:12px;max-width:300px"><option value="">Refazer uma etapa…</option>${x.secoes_lista.map(n => `<option value="secao:${esc(n)}">Capítulo: ${esc(n)}</option>`).join('')}<option value="cruzada">Análise cruzada (e capítulos)</option><option value="lacunas">Revisão de lacunas + buscas complementares</option><option value="fechamento">Resumo e conclusões</option></select>${botao('irefz:' + x.id, 'Refazer', 'Confirmar: refazer')}</div>` : ''}
+        ${(x.pulos || []).length ? `<div class="esc-nota">Etapas puladas: ${esc(x.pulos.join('; '))}</div>` : ''}
         <h4>Resumo</h4><div class="esc-rel">${esc(x.resumo || '—')}</div>
         <div id="escMd">${S.md && S.mdDe === x.id ? `<h4>Relatório completo</h4><div class="esc-rel esc-md">${mdHtml(S.md)}</div>` : ''}</div>`;
+      const sr = $('escRefazer'); if (sr) { sr.value = S.refazer || ''; sr.onchange = () => { S.refazer = sr.value; }; sr.onfocus = () => { S.focoAg = true; }; sr.onblur = () => { S.focoAg = false; }; }
       c.querySelectorAll('[data-ia]').forEach(b => b.onclick = async () => {
         try {
           if (b.dataset.ia === 'ver') { const r = await sys('investigacao_ler_relatorio', { id: x.id }); S.md = r.markdown; S.mdDe = x.id; abrirDet(d, true); }
@@ -283,6 +290,14 @@ ${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.b
         const [acao, id] = b.dataset.b.split(/:(.+)/);
         clicar(b.dataset.b, async () => {
           if (acao === 'ipar') { const ok = (window.__investigacao && window.__investigacao.parar()) || (window.__especialistas && window.__especialistas.parar()); if (!ok) throw new Error('Não achei a investigação rodando nesta janela.'); }
+          else if (acao === 'ican') { const roda = (window.__investigacao && window.__investigacao.cancelar()) || (window.__especialistas && window.__especialistas.cancelar());
+            if (!roda) await sys('investigacao_salvar', { id, status: 'cancelada', motivo: 'Cancelada por você.' }); }
+          else if (acao === 'irefz') { const v = S.refazer; if (!v) throw new Error('Escolha a etapa para refazer.'); await sys('investigacao_refazer', { id, etapa: v }); S.refazer = ''; const h = (window.__novaCmdHandlers || {}).investigacao_retomar; if (h) h({ id }); await new Promise(r => setTimeout(r, 900)); }
+          else if (acao === 'iref') {
+            if (typeof LOCAL_TOOLS === 'undefined') throw new Error('Indisponível.');
+            if (x.especialista && x.especialista.arquivo) { if (!window.__especialistas) throw new Error('Indisponível.'); window.__semCache = true; window.__especialistas.executar({ arquivo: x.especialista.arquivo }, 'manual'); }
+            else await LOCAL_TOOLS.investigacao_iniciar({ objetivo: x.objetivo, nivel: x.nivel, forcar: true });
+            await new Promise(r => setTimeout(r, 900)); }
           else if (acao === 'iret') { const h = (window.__novaCmdHandlers || {}).investigacao_retomar; if (!h) throw new Error('Indisponível.'); h({ id }); await new Promise(r => setTimeout(r, 900)); }
           else if (acao === 'ire') {
             if (x.especialista && x.especialista.arquivo) { if (!window.__especialistas) throw new Error('Especialistas indisponíveis.'); window.__especialistas.executar({ arquivo: x.especialista.arquivo }, 'manual'); }
