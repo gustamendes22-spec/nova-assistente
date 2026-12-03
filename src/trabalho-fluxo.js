@@ -254,6 +254,35 @@ const DEPS = /(^|\/)(package(-lock)?\.json|requirements[^/]*\.txt|pyproject\.tom
 const LIMITE_PACOTE = 45000;
 // junta o diff por arquivo: código primeiro (menores antes), documentação por último e resumida; o que não couber fica listado
 const DOC = /\.(md|txt|rst|adoc)$|(^|\/)(LICENSE|CHANGELOG)[^/]*$/i;
+const POR_PARTE = 36000, MAX_PARTES = 6;
+function blocosDiff(diff) {
+  const bl = String(diff || '').split(/(?=^diff --git |^--- arquivo novo: )/m).filter(b => b.trim()).map(b => {
+    const mm = b.match(/^diff --git a\/(\S+)|^--- arquivo novo: (.+)$/m); const nome = mm ? (mm[1] || mm[2] || '').trim() : '?';
+    const doc = DOC.test(nome); let txt = b;
+    if (doc) { const l = b.split('\n'); if (l.length > 45) txt = l.slice(0, 45).join('\n') + `\n[… ${l.length - 45} linhas de documentação omitidas]\n`; }
+    return { nome, doc, txt, inteiro: txt === b };
+  });
+  return bl.sort((a, b) => (a.doc - b.doc) || (/readme/i.test(a.nome) - /readme/i.test(b.nome)) || (a.txt.length - b.txt.length));
+}
+// várias mensagens: cada arquivo inteiro (um arquivo enorme vai em pedaços numerados); até MAX_PARTES
+function partesDiff(diff, por = POR_PARTE) {
+  const pedacos = [];
+  for (const b of blocosDiff(diff)) {
+    if (b.txt.length <= por) { pedacos.push(b); continue; }
+    const grupos = []; let g = '';   // corta só entre linhas
+    for (const l of b.txt.split('\n')) { if (g.length + l.length + 1 > por - 300 && g) { grupos.push(g); g = ''; } g += l + '\n'; }
+    if (g) grupos.push(g);
+    grupos.forEach((x, k) => pedacos.push({ nome: b.nome, txt: (k ? `[${b.nome} — continuação, pedaço ${k + 1} de ${grupos.length}]\n` : '') + x + (k < grupos.length - 1 ? `[${b.nome} — continua no próximo pedaço]\n` : '') }));
+  }
+  const partes = [], fora = []; let cur = '';
+  for (const p of pedacos) {
+    if (cur.length + p.txt.length > por && cur) { partes.push(cur); cur = ''; }
+    if (partes.length >= MAX_PARTES) { if (!fora.includes(p.nome)) fora.push(p.nome); continue; }
+    cur += p.txt;
+  }
+  if (cur && partes.length < MAX_PARTES) partes.push(cur);
+  return { partes: partes.length ? partes : ['(sem diferenças)'], fora };
+}
 function montarDiff(diff, limite) {
   const blocos = String(diff || '').split(/(?=^diff --git |^--- arquivo novo: )/m).filter(b => b.trim()).map(b => {
     const mm = b.match(/^diff --git a\/(\S+)|^--- arquivo novo: (.+)$/m); const nome = mm ? (mm[1] || mm[2] || '').trim() : '?';
@@ -275,7 +304,7 @@ async function tarefa_pacote_auditoria({ id } = {}) {
   const d = ler(), t = achar(d, id);
   if (!['WAITING_AUDIT', 'AUDITING', 'RE_AUDITING'].includes(t.estado)) throw new Error('A auditoria vem depois que o Claude termina.');
   const ex = t.execucoes[t.execucoes.length - 1] || {};
-  let dif = { resumo: '', diferencas: '' }; try { dif = await dev().TOOLS.git_diff({ pasta: t.pasta }); } catch (e) { dif = { resumo: 'não consegui ler o diff: ' + e.message, diferencas: '' }; }
+  let dif = { resumo: '', diferencas: '' }; try { dif = await dev().TOOLS.git_diff({ pasta: t.pasta, ...(t.base_diff ? { de: t.base_diff } : {}) }); } catch (e) { dif = { resumo: 'não consegui ler o diff: ' + e.message, diferencas: '' }; }
   const f = filtrarDiff(dif.diferencas);
   const sd = sanitizar(f.diff), sr = sanitizar(ex.resumo || ''), st = sanitizar(ex.testes ? ex.testes.saida : ''), so = sanitizar(t.objetivo), se = sanitizar(t.especificacao || '');
   const achados = juntarAchados(sd.achados, sr.achados, st.achados, so.achados, se.achados);
@@ -285,10 +314,10 @@ async function tarefa_pacote_auditoria({ id } = {}) {
   const deps = [...novos, ...modificados].filter(x => DEPS.test(x));
   const rodada = t.rodadas_correcao;
   const anteriores = rodada > 0 && t.auditorias.length ? t.auditorias[t.auditorias.length - 1].itens.filter(i => i.gravidade !== 'APROVADO') : [];
-  const cab = [`# Auditoria independente — projeto ${t.projeto}${rodada ? ` (nova auditoria depois da correção ${rodada})` : ''}`, '',
+  const cab = [`# Auditoria independente — projeto ${t.projeto}${t.sistema_completo ? ' — SISTEMA COMPLETO (várias etapas)' : ''}${rodada ? ` (nova auditoria depois da correção ${rodada})` : ''}`, '',
     'Você é um AUDITOR independente. Analise só o que está abaixo. Aponte apenas problemas CONCRETOS (com arquivo, gravidade e solução); não invente problemas para encher o relatório. Diferencie o que você só LEU (análise estática) do que foi TESTADO de verdade (a NOVA rodou os testes do projeto no PC; o resultado está abaixo). Não diga que algo funciona só por ter lido o código.', '',
     '## Tarefa original', so.texto.length > 3000 ? cortar(so.texto, 3000) + '\n(o plano completo está no PLANO.md do projeto)' : so.texto, ...(se.texto ? ['', '## Especificação aprovada', cortar(se.texto, 5000)] : []), '',
-    '## Escopo desta auditoria', `Avalie SÓ o que foi pedido e feito NESTA execução${t.plano_inteiro ? ' (o texto acima é o plano do sistema inteiro; o Claude Code implementa uma etapa por vez — veja o resumo dele abaixo)' : ''}. Funcionalidades de etapas futuras não são problema desta entrega: no máximo cite como observação.`, '',
+    '## Escopo desta auditoria', t.sistema_completo ? 'Avalie o SISTEMA construído nas etapas listadas acima, como um todo (funcionamento, integração entre as etapas, segurança e testes). O diff é de tudo desde o começo da sequência. Etapas do plano que ainda não foram feitas não são problema.' : `Avalie SÓ o que foi pedido e feito NESTA execução${t.plano_inteiro ? ' (o texto acima é o plano do sistema inteiro; o Claude Code implementa uma etapa por vez — veja o resumo dele abaixo)' : ''}. Funcionalidades de etapas futuras não são problema desta entrega: no máximo cite como observação.`, '',
     '## O que o Claude Code disse que fez', sr.texto || '(sem resumo)', '',
     `## Arquivos criados (${novos.length})`, novos.length ? novos.map(x => '- ' + x).join('\n') : '- nenhum', '',
     `## Arquivos modificados (${modificados.length})`, modificados.length ? modificados.map(x => '- ' + x).join('\n') : '- nenhum', '',
@@ -303,6 +332,20 @@ async function tarefa_pacote_auditoria({ id } = {}) {
   const formato = ['## Formato OBRIGATÓRIO da resposta (a NOVA lê automaticamente)', '=== AUDITORIA ===', 'ITEM | GRAVIDADE | ARQUIVO | PROBLEMA | SOLUÇÃO',
     '(uma linha por item; GRAVIDADE = CRÍTICO, ALTO, MÉDIO, BAIXO ou APROVADO; use APROVADO para o que você verificou e está certo)', 'TESTES: (o que foi realmente testado e o que você só analisou lendo)', 'CONCLUSÃO: APROVADO  ou  CONCLUSÃO: PRECISA DE CORREÇÕES', '=== FIM DA AUDITORIA ==='];
   let texto = cab.join('\n'); const resto = LIMITE_PACOTE - texto.length - formato.join('\n').length - 1200;
+  // não cabe numa mensagem só: divide em partes (o ChatGPT recebe TODO o código, sem cortar o arquivo mais importante)
+  if (sd.texto.length > resto) {
+    const pd = partesDiff(sd.texto, POR_PARTE), N = pd.partes.length;
+    const partes = pd.partes.map((d, i) => {
+      const ult = i === N - 1, topo = i === 0 ? texto + `\n## ATENÇÃO: este pacote veio em ${N} PARTES (o código não cabe numa mensagem). NÃO responda ainda: depois desta parte, diga só "recebido, aguardando a parte 2".\n`
+        : `# Auditoria do projeto ${t.projeto} — PARTE ${i + 1} de ${N} (continuação do diff)\n${ult ? '' : `Não responda ainda: diga só "recebido, aguardando a parte ${i + 2}".\n`}`;
+      return topo + `\n## Diferenças do código — parte ${i + 1} de ${N} (código e testes primeiro, documentação resumida no fim)\n\`\`\`diff\n${d}\n\`\`\`\n` +
+        (ult ? (pd.fora.length ? `\n## Arquivos que NÃO couberam nem nas partes (não foram vistos)\n${pd.fora.map(x => '- ' + x).join('\n')}\n` : '') + `\nAgora você recebeu as ${N} partes: audite TUDO junto e responda.\n\n${formato.join('\n')}` : '');
+    });
+    mudar(t, rodada > 0 ? 'RE_AUDITING' : 'AUDITING', `pacote de auditoria preparado (${N} partes)`);
+    t.pacote = { quando: agora(), tamanho: partes.reduce((a, x) => a + x.length, 0), partes: N, cortado: pd.fora.length > 0, achados, omitidos: f.omitidos };
+    gravar(d);
+    return { texto: partes[0], partes, tamanho: t.pacote.tamanho, cortado: pd.fora.length > 0 || undefined, removidos: achados, omitidos: f.omitidos, aviso_sensivel: Object.keys(achados).length || f.omitidos.length ? `Tirei ${[textoAchados(achados), f.omitidos.length ? f.omitidos.length + ' arquivo(s) sensível(is)' : ''].filter(Boolean).join(' e ')}. Confira antes de colar.` : undefined, tarefa: pub(t) };
+  }
   const m = montarDiff(sd.texto, resto), cortado = m.fora.length > 0 || m.parciais.length > 0;
   texto += `\n## Diferenças do código (git diff — código primeiro, documentação resumida no fim${cortado ? '; NEM TUDO COUBE: veja a lista abaixo e diga que essa parte não foi vista' : ''})\n\`\`\`diff\n${m.texto || '(sem diferenças)'}\n\`\`\`\n` +
     (m.parciais.length ? `\n## Arquivos mostrados só em parte\n${m.parciais.map(x => '- ' + x).join('\n')}\n` : '') +
@@ -386,6 +429,37 @@ async function tarefa_finalizar({ id, sem_auditoria = false, decisao } = {}) {
   } catch (_) {}
   return pub(t);
 }
+/* ---------------- SEQUÊNCIA: todas as etapas do plano, uma depois da outra, e UMA auditoria do sistema no fim ---------------- */
+const ARVORE_VAZIA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';   // "antes do primeiro commit" no Git
+async function tarefa_sequencia_inicio({ pasta } = {}) {
+  const dir = tools().checkAllowed(pasta);
+  const raiz = await dev().gitRoot(dir);
+  if (!raiz) throw new Error('Para fazer as etapas em sequência o projeto precisa de Git: é ele que guarda cada etapa (commit local) e permite desfazer.');
+  if (ler().tarefas.some(t => N(t.pasta) === N(dir) && ['EXECUTING', 'CORRECTING'].includes(t.estado))) throw new Error('Já tem uma tarefa com o Claude trabalhando nesse projeto.');
+  const h = await dev().git(raiz, ['rev-parse', 'HEAD']);
+  const st = (await dev().git(raiz, ['status', '--porcelain'])).out.trim();
+  return { base: h.code === 0 && /^[0-9a-f]{7,40}$/.test(h.out.trim()) ? h.out.trim() : ARVORE_VAZIA, alteracoes_pendentes: st ? st.split('\n').length : 0 };
+}
+// fim da sequência: uma tarefa já "esperando auditoria", com o diff de TUDO desde o começo da sequência
+async function tarefa_auditoria_sistema({ pasta, projeto, base, etapas = [], parada } = {}) {
+  const dir = tools().checkAllowed(pasta);
+  if (!/^[0-9a-f]{7,40}$/.test(String(base || ''))) throw new Error('Não sei de onde a sequência começou.');
+  const l = (Array.isArray(etapas) ? etapas : []).slice(0, 40);
+  if (!l.length) throw new Error('Nenhuma etapa foi concluída na sequência.');
+  const faixa = l.length > 1 ? `etapas ${l[0].n} a ${l[l.length - 1].n}` : `etapa ${l[0].n}`;
+  const d = ler(), ult = l[l.length - 1];
+  const t = { id: 'T' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), projeto: String(projeto || path.basename(dir)).slice(0, 80), pasta: dir,
+    titulo: `${String(projeto || path.basename(dir)).slice(0, 50)} — auditoria do sistema (${faixa})`,
+    objetivo: `Auditoria do sistema construído em sequência (${faixa} do PLANO.md):\n${l.map(e => `- Etapa ${e.n}: ${String(e.titulo || '').slice(0, 120)}`).join('\n')}${parada ? `\n\nA sequência parou antes do fim: ${String(parada).slice(0, 300)}` : ''}`,
+    estado: 'WAITING_AUDIT', historico: [{ de: null, para: 'WAITING_AUDIT', quando: agora(), nota: `sequência concluída (${faixa}); auditoria do sistema` }], criado: agora(), atualizado: agora(),
+    rodadas_correcao: 0, auditorias: [], base_diff: base, sistema_completo: true,
+    execucoes: [{ rodada: 0, tipo: 'implementacao', inicio: agora(), fim: agora(), ok: true, arquivos: [...new Set(l.flatMap(e => e.arquivos || []))].slice(0, 100),
+      resumo: l.map(e => `Etapa ${e.n} (${String(e.titulo || '').slice(0, 80)}): ${String(e.resumo || 'concluída').slice(0, 400)}${e.testes ? ` [testes: ${e.testes}]` : ''}`).join('\n').slice(0, 3000),
+      testes: ult.testes_obj || null, riscos: [] }] };
+  d.tarefas.unshift(t); d.tarefas = d.tarefas.slice(0, 200); gravar(d);
+  try { require('./ai-activity').registrar({ tipo: 'waiting_approval', origem: 'trabalho', projeto: t.projeto, provedor: 'chatgpt', descricao: `Missão "${t.titulo}": esperando você colar a auditoria do ChatGPT`, meta: { missao: 'missao:' + t.id } }); } catch (_) {}
+  return pub(t);
+}
 function montarRelatorio(t, status, semAuditoria) {
   const exs = t.execucoes, au = t.auditorias[t.auditorias.length - 1];
   const arquivos = [...new Set(exs.flatMap(e => e.arquivos || []))];
@@ -399,5 +473,5 @@ function montarRelatorio(t, status, semAuditoria) {
 }
 
 module.exports = { TOOLS: { tarefa_criar, tarefa_listar, tarefa_ver, tarefa_aberta, tarefa_cancelar, tarefa_contexto_planejamento, tarefa_importar_prompt, tarefa_definir_prompt, tarefa_pre_execucao, tarefa_branch,
-  tarefa_execucao_inicio, tarefa_execucao_fim, tarefa_pacote_auditoria, tarefa_importar_auditoria, tarefa_prompt_correcao, tarefa_finalizar },
-  segredo, _t: { sanitizar, montarDiff, tituloDe, planoInteiro, filtrarDiff, proibido, lerAuditoria, blocoEntre, setArquivo: f => { ARQ = f; }, ESTADOS, PODE, MAX_RODADAS } };
+  tarefa_execucao_inicio, tarefa_execucao_fim, tarefa_pacote_auditoria, tarefa_importar_auditoria, tarefa_prompt_correcao, tarefa_finalizar, tarefa_sequencia_inicio, tarefa_auditoria_sistema },
+  segredo, _t: { sanitizar, montarDiff, partesDiff, tituloDe, planoInteiro, filtrarDiff, proibido, lerAuditoria, blocoEntre, setArquivo: f => { ARQ = f; }, ESTADOS, PODE, MAX_RODADAS } };

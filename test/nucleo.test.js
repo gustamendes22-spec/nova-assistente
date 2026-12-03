@@ -2085,3 +2085,37 @@ test('modo trabalho: pacote de auditoria sem alarme falso, testes na subpasta, c
   assert.strictEqual(F.tituloDe('Criar a tela de login\ncom e-mail'), 'Criar a tela de login');
   assert.ok(F.planoInteiro('=== PLANO ===\n{}')); assert.ok(!F.planoInteiro('Corrigir o botão de salvar'));
 });
+
+test('modo trabalho: teste em subpasta roda lá dentro e pacote grande vai em partes, sem cortar arquivo', async () => {
+  const dev = require('../src/dev'), F = require('../src/trabalho-fluxo')._t;
+  const p = path.join(ROOT, 'proj-sub'); fs.mkdirSync(path.join(p, 'backend'), { recursive: true });
+  const r = await dev.TOOLS.terminal_executar({ pasta: p, comando: process.platform === 'win32' ? 'cd /d "backend" && cd' : 'cd "backend" && pwd' });
+  assert.ok(r.ok, r.erros); assert.strictEqual(r.subpasta, 'backend'); assert.match(r.saida.trim(), /backend$/);
+  await assert.rejects(dev.TOOLS.terminal_executar({ pasta: p, comando: 'cd "../.." && rm -rf /' }));          // fora do projeto não vale (e o comando perigoso continua bloqueado)
+  const d = '--- arquivo novo: backend/app/multiempresa.py\n' + '+x = 1  # isolamento\n'.repeat(4000) + '--- arquivo novo: backend/tests/test_etapa2.py\n' + '+def test(): pass\n'.repeat(800) + 'diff --git a/README.md b/README.md\n' + '+doc\n'.repeat(500);
+  const pd = F.partesDiff(d);
+  assert.ok(pd.partes.length >= 3 && pd.partes.every(x => x.length <= 36500)); assert.deepStrictEqual(pd.fora, []);
+  const tudo = pd.partes.join(''); assert.strictEqual(tudo.split('isolamento').length - 1, 4000); assert.ok(tudo.includes('test_etapa2.py'));
+  assert.ok(tudo.indexOf('test_etapa2.py') < tudo.indexOf('README.md'));
+});
+
+test('modo trabalho: sequência de etapas termina numa auditoria do sistema inteiro (diff desde o começo)', async () => {
+  const F = require('../src/trabalho-fluxo'), T = F.TOOLS; F._t.setArquivo(path.join(TMP, 'fluxo-seq.json'));
+  const d = path.join(ROOT, 'proj-seq'); fs.mkdirSync(d, { recursive: true });
+  const g = (...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', ...a], { cwd: d });
+  g('init', '-q'); fs.writeFileSync(path.join(d, 'a.py'), 'print(1)\n'); g('add', '-A'); g('commit', '-qm', 'inicio');
+  const ini = await T.tarefa_sequencia_inicio({ pasta: d });
+  assert.match(ini.base, /^[0-9a-f]{40}$/); assert.strictEqual(ini.alteracoes_pendentes, 0);
+  // etapas feitas e salvas (commit) pela sequência
+  fs.writeFileSync(path.join(d, 'login.py'), 'def entrar(): return True\n'); g('add', '-A'); g('commit', '-qm', 'Etapa 2: Login');
+  fs.writeFileSync(path.join(d, 'agenda.py'), 'def agendar(): return 1\n'); g('add', '-A'); g('commit', '-qm', 'Etapa 3: Agenda');
+  await assert.rejects(T.tarefa_auditoria_sistema({ pasta: d, base: ini.base, etapas: [] }), /Nenhuma etapa/);
+  const t = await T.tarefa_auditoria_sistema({ pasta: d, projeto: 'ClinicPro', base: ini.base, etapas: [{ n: 2, titulo: 'Login', resumo: 'login feito', testes: 'passaram (5)' }, { n: 3, titulo: 'Agenda', resumo: 'agenda feita', testes: 'passaram (9)' }] });
+  assert.strictEqual(t.estado, 'WAITING_AUDIT'); assert.match(t.titulo, /auditoria do sistema \(etapas 2 a 3\)/);
+  const p = await T.tarefa_pacote_auditoria({ id: t.id });
+  assert.match(p.texto, /SISTEMA COMPLETO/); assert.match(p.texto, /def entrar/); assert.match(p.texto, /def agendar/); assert.ok(!/print\(1\)/.test(p.texto));   // só o que mudou na sequência
+  assert.match(p.texto, /Etapa 2 \(Login\): login feito \[testes: passaram \(5\)\]/);
+  // o resto do fluxo continua igual: importar a auditoria
+  const r = await T.tarefa_importar_auditoria({ id: t.id, texto: '=== AUDITORIA ===\nITEM | GRAVIDADE | ARQUIVO | PROBLEMA | SOLUÇÃO\n1 | APROVADO | login.py | ok | -\nTESTES: lido\nCONCLUSÃO: APROVADO\n=== FIM DA AUDITORIA ===' });
+  assert.ok(r.tarefa);
+});

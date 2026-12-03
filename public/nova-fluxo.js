@@ -87,6 +87,7 @@
   const lista = itens => { const u = el('ul'); for (const x of itens) u.append(el('li', '', x)); return u; };
   // bloco "texto para o ChatGPT": mostra, avisa o que foi tirado, copia e abre o site
   function blocoChatGPT(r, rotulo) {
+    if (r.partes && r.partes.length > 1) return blocoPartes(r, rotulo);
     const t = el('textarea', 'grande'); t.value = r.texto; t.readOnly = true;
     const av = r.aviso_sensivel ? el('div', 'aviso', '🔒 ' + r.aviso_sensivel) : null;
     const info = el('div', 'sub', `${r.tamanho || r.texto.length} caracteres${r.cortado ? ' · o diff foi cortado para caber (o ChatGPT vai saber)' : ''} · nada sai do PC sem você colar`);
@@ -94,6 +95,18 @@
       botao('📋 Copiar', async () => { if (await copiar(r.texto)) fala('Copiado. Cole no ChatGPT.'); else { t.select(); fala('Não consegui copiar sozinha: o texto está selecionado, use Ctrl+C.'); } }, 'primary'),
       botao('🌐 Abrir o ChatGPT', abrirChatGPT),
       botao('📋 Copiar e abrir', async () => { await copiar(r.texto); await abrirChatGPT(); fala('Copiei e abri o ChatGPT. Cole a mensagem lá.'); })));
+  }
+  // pacote grande: várias mensagens, na ordem (o ChatGPT só responde depois da última)
+  function blocoPartes(r, rotulo) {
+    const N = r.partes.length, av = r.aviso_sensivel ? el('div', 'aviso', '🔒 ' + r.aviso_sensivel) : null;
+    const cx = caixa(`${rotulo} · ${N} PARTES`, av, el('div', 'aviso', `O código não cabe numa mensagem só, então o pacote veio em ${N} partes. Numa conversa NOVA do ChatGPT: cole a parte 1, espere ele dizer "recebido", cole a 2… Ele só audita depois da parte ${N}.${r.cortado ? ' Alguns arquivos não couberam nem assim (a lista está na última parte).' : ''}`));
+    r.partes.forEach((txt, i) => {
+      const b = botao(`📋 Copiar parte ${i + 1} de ${N}`, async () => { if (await copiar(txt)) { b.textContent = `✓ Parte ${i + 1} copiada`; fala(i === N - 1 ? 'Última parte copiada. Cole e espere a auditoria.' : `Parte ${i + 1} copiada. Cole no ChatGPT e depois copie a próxima.`); } }, i === 0 ? 'primary' : '');
+      if (i === 0) principal(b);
+      cx.append(linha(b, el('span', 'sub', `${txt.length.toLocaleString('pt-BR')} caracteres${i === N - 1 ? ' · traz o formato da resposta' : ''}`)));
+    });
+    cx.append(linha(botao('🌐 Abrir o ChatGPT', abrirChatGPT)));
+    return cx;
   }
   function colar(rotulo, dica, acao, txtBotao) {
     const t = el('textarea'); t.placeholder = dica; t.style.minHeight = '110px'; t.dataset.colar = '1';
@@ -174,7 +187,9 @@
   function proximo(t) {
     const box = $('fxProximo'); box.innerHTML = '';
     let titulo, sub, acao;
-    if (!t) { titulo = 'Escolha o que fazer neste projeto'; sub = 'Escreva uma tarefa abaixo, ou construa a próxima etapa do plano (se houver).'; acao = () => { const x = $('fxConteudo').querySelector('[data-principal],textarea'); if (x) { x.scrollIntoView({ behavior: 'smooth', block: 'center' }); x.focus(); } }; }
+    if (seq && !seq.parada && (!t || (seq.atual && seq.atual.tarefa === t.id))) { titulo = `Sequência em andamento: etapa ${seq.atual ? seq.atual.n : '…'} (${seq.feitas.length} de ${seq.total} feitas)`; sub = 'Não precisa fazer nada: o Claude faz cada etapa, a NOVA testa e salva. No fim aparece a auditoria do sistema para você colar no ChatGPT.'; acao = () => {}; }
+    else if (seq && seq.parada && !t) { titulo = 'A sequência parou: decida como continuar'; sub = seq.parada; }
+    else if (!t) { titulo = 'Escolha o que fazer neste projeto'; sub = 'Escreva uma tarefa abaixo, ou construa a próxima etapa do plano (se houver).'; acao = () => { const x = $('fxConteudo').querySelector('[data-principal],textarea'); if (x) { x.scrollIntoView({ behavior: 'smooth', block: 'center' }); x.focus(); } }; }
     else if (['COMPLETED', 'FAILED'].includes(t.estado)) {
       const salvo = salvos.has(t.id), ok = t.estado === 'COMPLETED' && t.execucoes.some(e => e.ok);
       titulo = ok && !salvo ? 'Teste e salve o que o Claude fez' : 'Tarefa encerrada: próxima tarefa ou próxima etapa';
@@ -183,7 +198,7 @@
     if (t && t.estado === 'CORRECTION_REQUIRED' && t.rodadas_correcao >= t.max_rodadas) [titulo, sub] = ['Finalize com ressalvas ou abra uma tarefa nova', `Já foram ${t.max_rodadas} rodadas de correção. O que sobrou fica registrado como pendência.`];
     const b = el('button', 'primary', '➜ Ir para o próximo passo');
     b.onclick = acao || (() => { const x = $('fxConteudo').querySelector('[data-principal]') || $('fxConteudo').querySelector('[data-colar]'); if (!x) return; x.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (x.tagName === 'TEXTAREA') x.focus(); else x.click(); });
-    const tem = !t || ($('fxConteudo') && 1);
+    const tem = !(seq && !seq.parada && (!t || (seq.atual && seq.atual.tarefa === t.id)));
     box.append(el('div', 'prox'));
     const p = box.firstChild; p.append(el('small', '', 'PRÓXIMO PASSO'), el('b', '', titulo), sub ? el('div', 'sub', sub) : '', tem && !['EXECUTING', 'CORRECTING'].includes(t && t.estado) ? linha(b) : '');
   }
@@ -193,6 +208,7 @@
     $('fxVoltar').hidden = true; $('fxPassos').hidden = true; $('fxEstado').hidden = true;
     const c = $('fxConteudo'); c.innerHTML = '';
     proximo(null);
+    const cs = caixaSequencia(); if (cs) c.append(cs);
     const etapas = el('div'); c.append(etapas); etapasDoPlano(etapas);
     const obj = el('textarea'); obj.placeholder = 'Uma tarefa por vez. Ex.: "criar a tela de login com e-mail e senha", "corrigir o erro ao salvar paciente".';
     const avisoPlano = el('div', 'aviso'); avisoPlano.hidden = true;
@@ -225,7 +241,84 @@
       cx.append(d);
     });
     if (!prox) cx.append(el('div', 'sub', '🎉 Todas as etapas feitas.'));
+    const restantes = s.plano.etapas.map((_, i) => i + 1).filter(n => !feitas.includes(n));
+    if (restantes.length > 1 && !seq) cx.append(linha(botao(`⏩ Fazer todas em sequência (${restantes.length} etapas)`, () => iniciarSequencia(s, restantes), 'primary'),
+      el('span', 'sub', 'o Claude faz uma etapa depois da outra; no fim, UMA auditoria do sistema inteiro')));
     lugar.append(cx);
+  }
+  /* ---------- SEQUÊNCIA: todas as etapas seguidas (o Claude faz uma, a NOVA testa e salva, vai para a próxima) ---------- */
+  let seq = (typeof cfg !== 'undefined' && cfg.fluxoSequencia) || null;
+  const salvarSeq = () => { try { cfg.fluxoSequencia = seq; saveCfg(); } catch (_) {} };
+  async function iniciarSequencia(s, restantes) {
+    const of = window.novaOficina; if (!of) throw new Error('O modo trabalho não carregou.');
+    if (of.estado().job) throw new Error('O Claude já está trabalhando. Espere terminar ou cancele.');
+    const ini = await sys('tarefa_sequencia_inicio', { pasta });
+    if (ini.error) throw new Error(ini.error);
+    const nomes = restantes.map(n => `  ${n}. ${(s.plano.etapas[n - 1] || {}).titulo || ''}`).join('\n');
+    if (!(await confirmar(`Fazer ${restantes.length} etapas em sequência no ${nomeProj}?\n\n${nomes}\n\nPara cada etapa: o Claude Code faz → a NOVA roda os testes → salva com commit local (nada vai para o GitHub) → próxima.\nSem auditoria entre as etapas: no fim a NOVA prepara UMA auditoria do sistema inteiro para você colar no ChatGPT.\nPara sozinha se o Claude falhar ou se os testes falharem. Dá para parar a qualquer momento.\nCada etapa usa uma sessão do Claude (sua assinatura) e pode levar vários minutos.${ini.alteracoes_pendentes ? `\n\n⚠ Há ${ini.alteracoes_pendentes} alteração(ões) não salvas no projeto: elas entram no primeiro commit da sequência.` : ''}`, 'Começo a sequência?'))) return;
+    seq = { sistema: s.id, nome: s.nome || nomeProj, pasta, projeto: nomeProj, base: ini.base, pendentes: restantes.slice(), total: restantes.length, feitas: [], parar: false, parada: null, atual: null, inicio: new Date().toISOString() };
+    salvarSeq(); fala(`Começando a sequência: ${restantes.length} etapas. Eu aviso a cada uma.`);
+    proximaDaSequencia().catch(e => pararSequencia('erro ao começar a etapa: ' + e.message));
+  }
+  async function proximaDaSequencia() {
+    if (!seq) return;
+    if (seq.parar) return pararSequencia('você pediu para parar');
+    const n = seq.pendentes[0]; if (!n) return fimDaSequencia();
+    const s = await sys('sistema_ver', { id: seq.sistema }), e = await sys('sistema_etapa', { id: seq.sistema, n });
+    let t = await sys('tarefa_criar', { pasta: e.pasta, projeto: seq.projeto, objetivo: `Etapa ${e.n}: ${e.titulo}\n${(s.plano.etapas[e.n - 1] || {}).descricao || ''}`.trim() });
+    t = await sys('tarefa_definir_prompt', { id: t.id, prompt: e.tarefa + `\n\n(Esta etapa faz parte de uma sequência automática: termine com os testes passando; não comece a próxima etapa.)` });
+    const pre = await sys('tarefa_pre_execucao', { id: t.id }); if (!pre.git) throw new Error(pre.aviso || 'sem Git');
+    const r = await window.novaOficina.enviarPrompt({ prompt: t.prompt, objetivo: t.titulo, pasta: t.pasta, fluxoId: t.id });
+    let soltos; try { soltos = (await sys('claude_status', { id: r.id })).soltos_antes; } catch (_) {}
+    tarefa = await sys('tarefa_execucao_inicio', { id: t.id, job_id: r.id, ponto: r.ponto_recuperacao, soltos });
+    seq.atual = { n, tarefa: t.id, titulo: e.titulo }; salvarSeq();
+    fala(`Etapa ${n} de ${seq.nome} mandada para o Claude (${seq.feitas.length + 1} de ${seq.total}).`);
+    if (aba.classList.contains('open')) render();
+  }
+  // chamado quando o Claude termina uma etapa da sequência (depois do diff e dos testes da NOVA)
+  async function seguirSequencia(t, s, x) {
+    const a = seq.atual; seq.atual = null;
+    if (s.status !== 'concluido') return pararSequencia(`o Claude ${s.status === 'cancelado' ? 'foi cancelado' : 'falhou'} na etapa ${a.n}${s.erro ? ': ' + s.erro : ''}`, t.id);
+    if (x.testes && x.testes.ok === false) return pararSequencia(`os testes falharam depois da etapa ${a.n} (${x.testes.resumo || x.testes.erro || 'veja a tarefa'})`, t.id);
+    const of = window.novaOficina; let c;
+    try { c = of && of.estado().ultimoTrabalho ? await of.aprovar() : await sys('git_commit_local', { pasta: t.pasta, mensagem: `Etapa ${a.n}: ${a.titulo}` }); } catch (e) { return pararSequencia(`não consegui salvar a etapa ${a.n}: ${e.message}`, t.id); }
+    await sys('sistema_etapa_feita', { id: seq.sistema, n: a.n }).catch(() => {});
+    await sys('tarefa_finalizar', { id: t.id, sem_auditoria: true }).catch(() => {});
+    const ex = t.execucoes[t.execucoes.length - 1] || {};
+    seq.feitas.push({ n: a.n, titulo: a.titulo, resumo: s.resumo || ex.resumo, arquivos: s.arquivos_editados || ex.arquivos, testes: x.testes ? (x.testes.ok ? 'passaram' : 'falharam') + (x.testes.passaram != null ? ` (${x.testes.passaram})` : '') : 'sem testes automáticos', testes_obj: ex.testes || null, commit: c && c.sha });
+    seq.pendentes = seq.pendentes.filter(n => n !== a.n); salvarSeq();
+    if (seq.pendentes.length && !seq.parar) fala(`Etapa ${a.n} pronta e salva. Indo para a etapa ${seq.pendentes[0]}.`);
+    setTimeout(() => proximaDaSequencia().catch(e => pararSequencia('erro ao começar a próxima etapa: ' + e.message)), 1500);
+  }
+  function pararSequencia(motivo, tarefaId) {
+    if (!seq) return; seq.parada = motivo; seq.atual = null; seq.tarefaParada = tarefaId || null; salvarSeq();
+    fala(`Sequência parada: ${motivo}.`); try { addMsg('⏸ Sequência parada: ' + motivo, 'sys'); } catch (_) {}
+    if (aba.classList.contains('open')) { tarefa = null; mostrarLista(); }
+  }
+  async function fimDaSequencia(parcial) {
+    const sq = seq; if (!sq) return;
+    if (!sq.feitas.length) { seq = null; salvarSeq(); return mostrarLista(); }
+    const t = await sys('tarefa_auditoria_sistema', { pasta: sq.pasta, projeto: sq.nome, base: sq.base, etapas: sq.feitas, parada: parcial ? sq.parada : undefined });
+    seq = null; salvarSeq();
+    fala(parcial ? `Preparei a auditoria das ${sq.feitas.length} etapas feitas até aqui.` : `Sequência concluída: ${sq.feitas.length} etapas feitas e salvas. A auditoria do sistema inteiro está pronta no Painel de desenvolvimento.`);
+    await abrir(t.id);
+  }
+  function caixaSequencia() {
+    if (!seq) return null;
+    const feitas = seq.feitas.map(f => `✓ Etapa ${f.n} — ${f.titulo}`), cx = caixa(`⏩ SEQUÊNCIA · ${seq.feitas.length} de ${seq.total} etapas feitas`);
+    if (feitas.length) cx.append(lista(feitas));
+    if (seq.parada) {
+      cx.append(el('div', 'aviso ruim', '⏸ Parada: ' + seq.parada));
+      cx.append(linha(principal(botao(seq.pendentes[0] ? `▶ Refazer a etapa ${seq.pendentes[0]} e continuar` : '▶ Continuar a sequência', async () => { seq.parada = null; seq.parar = false; salvarSeq(); await proximaDaSequencia(); }, 'primary')),
+        seq.tarefaParada ? botao('Ver a tarefa que parou', () => carregar(seq.tarefaParada)) : null,
+        seq.feitas.length ? botao('🔍 Auditar o que já foi feito', () => fimDaSequencia(true)) : null,
+        botao('Encerrar a sequência', async () => { if (!(await confirmar('Encerrar a sequência? O que já foi feito continua salvo.', 'Encerro a sequência?'))) return; seq = null; salvarSeq(); mostrarLista(); })));
+    } else {
+      cx.append(el('div', 'sub', seq.atual ? `▶ Agora: etapa ${seq.atual.n} — ${seq.atual.titulo} (o Claude está trabalhando)` : 'preparando a próxima etapa…'));
+      cx.append(linha(seq.atual ? botao('Ver o andamento', () => carregar(seq.atual.tarefa)) : null,
+        botao(seq.parar ? '⏸ Vai parar depois desta etapa' : '⏸ Parar depois desta etapa', async b => { seq.parar = true; salvarSeq(); b.textContent = '⏸ Vai parar depois desta etapa'; fala('Paro a sequência quando esta etapa terminar.'); })));
+    }
+    return cx;
   }
   async function construirEtapa(s, n) {
     const e = await sys('sistema_etapa', { id: s.id, n });
@@ -249,6 +342,7 @@
     const t = tarefa, c = $('fxConteudo'); c.innerHTML = '';
     cabecalho(t);
     c.append(caixa('TAREFA', el('div', '', t.objetivo), t.rodadas_correcao ? el('div', 'sub', `rodadas de correção: ${t.rodadas_correcao} de ${t.max_rodadas}`) : null, t.branch ? el('div', 'sub', `branch: ${t.branch.nome} (saiu de ${t.branch.base})`) : null));
+    if (seq && seq.atual && seq.atual.tarefa === t.id) { const cs = caixaSequencia(); if (cs) c.prepend(cs); }
     if (['PLANNING', 'WAITING_CHATGPT', 'PROMPT_READY'].includes(t.estado)) return telaPlanejamento(c, t);
     if (['EXECUTING', 'CORRECTING'].includes(t.estado)) return telaExecucao(c, t);
     if (['WAITING_AUDIT', 'AUDITING', 'RE_AUDITING'].includes(t.estado)) return telaAuditoria(c, t);
@@ -354,6 +448,7 @@
     const linhas = String((x.diff && x.diff.resumo) || '').trim().split('\n').filter(Boolean);
     try {
       const t = await sys('tarefa_execucao_fim', { id: j.fluxoId, ok: s.status === 'concluido', cancelado: s.status === 'cancelado', erro: s.erro, resumo: s.resumo, arquivos: s.arquivos_editados, testes, alteracoes: linhas[linhas.length - 1], riscos: (x.rev && x.rev.riscos) || [] });
+      if (seq && seq.atual && seq.atual.tarefa === t.id) return seguirSequencia(t, s, x);
       if (tarefa && tarefa.id === t.id) { tarefa = t; render(); }
       else if (t.estado === 'WAITING_AUDIT') abrir(t.id);
     } catch (e) { erro(e); }
@@ -373,7 +468,7 @@
     const lugar = el('div'); c.append(lugar);
     if (t.estado === 'WAITING_AUDIT') {
       c.append(caixa(`AUDITORIA COM O CHATGPT${t.rodadas_correcao ? ` (depois da correção ${t.rodadas_correcao})` : ''}`, el('div', 'sub', 'A NOVA monta o pacote: tarefa, especificação, resumo, arquivos, testes, verificações e o diff (sem .env, chaves ou dados pessoais). De preferência, cole numa conversa NOVA do ChatGPT, para a auditoria ser independente.'),
-        linha(principal(botao('🔍 Preparar e copiar o pacote de auditoria', async () => { const r = await sys('tarefa_pacote_auditoria', { id: t.id }); window.__fxPacote = { id: t.id, r }; tarefa = r.tarefa; render(); copiar(r.texto).then(ok => fala(ok ? 'Pacote pronto e copiado. Cole numa conversa nova do ChatGPT.' : 'Pacote pronto. Copie e cole no ChatGPT.')); }, 'primary'))),
+        linha(principal(botao('🔍 Preparar e copiar o pacote de auditoria', async () => { const r = await sys('tarefa_pacote_auditoria', { id: t.id }); window.__fxPacote = { id: t.id, r }; tarefa = r.tarefa; render(); copiar(r.texto).then(ok => fala(r.partes && r.partes.length > 1 ? `O pacote veio em ${r.partes.length} partes. A parte 1 já está copiada: cole numa conversa nova do ChatGPT e depois copie as outras pelo Painel.` : ok ? 'Pacote pronto e copiado. Cole numa conversa nova do ChatGPT.' : 'Pacote pronto. Copie e cole no ChatGPT.')); }, 'primary'))),
         mais(botao('Finalizar sem auditoria', async () => { if (!(await confirmar('Finalizar sem a auditoria do ChatGPT? A tarefa fica como "concluída com ressalvas".', 'Finalizo sem auditoria?'))) return; await finalizar(t, { sem_auditoria: true }); }))));
       return;
     }

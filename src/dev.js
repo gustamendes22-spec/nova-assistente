@@ -604,6 +604,10 @@ async function terminal_executar({ pasta, comando, tempo_max = 120 }) {
   const cmd = String(comando || '').trim();
   if (!cmd) throw new Error('Diga o comando.');
   if (cmd.length > 1000) throw new Error('Comando longo demais.');
+  // "cd /d "backend" && …": o cmd do Windows recebe as aspas escapadas e não acha a pasta; roda direto na subpasta (que precisa estar dentro do projeto)
+  { const m = cmd.match(/^cd\s+(?:\/d\s+)?"?([^"&]+?)"?\s*&&\s*([\s\S]+)$/i);
+    if (m) { const sub = path.resolve(dir, m[1].trim()), rel = path.relative(dir, sub);
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel) && fs.existsSync(sub)) return terminal_executar({ pasta: sub, comando: m[2].trim(), tempo_max }).then(r => ({ ...r, pasta: dir, subpasta: rel, comando: cmd })); } }
   if (PERIGO.some(rx => rx.test(cmd))) throw new Error('Esse comando pode causar dano sério ou publicar algo (formatar, apagar disco, git push, publicar pacote…). Por segurança, não executo; rode você mesmo se tiver certeza.');
   const t0 = Date.now();
   const r = IS_WIN ? await run('cmd.exe', ['/d', '/s', '/c', cmd], dir, Math.min(600, +tempo_max || 120) * 1000) : await run('/bin/sh', ['-c', cmd], dir, Math.min(600, +tempo_max || 120) * 1000);
