@@ -2276,3 +2276,16 @@ test('especialista: pesquisa profunda no arquivo, ajustar agenda/profundidade (c
   assert.equal(r.resultado.length, rel.length, 'relatório não é cortado em 1500'); assert.deepEqual(r.fontes, ['InfoMoney', 'Valor']);
   l = (await E.TOOLS.especialistas_listar()).especialistas; assert.equal(l[0].trabalhando, null);
 });
+
+test('especialista: execução que ficou "trabalhando" há mais de 20 min vira falha (não fica presa)', async () => {
+  const Hb = require('../src/habilidades'), E = require('../src/especialistas');
+  const d = path.join(TMP, 'hab-trava-' + Date.now()); Hb.setDir(d); E._t.setArquivo(path.join(d, 'esp.json'));
+  const s = await Hb.TOOLS.especialista_salvar({ nome: 'Travado', frases: 'travado', instrucoes: 'faz algo demorado' });
+  const ini = await E.TOOLS.especialista_iniciar({ arquivo: s.arquivo });
+  let l = (await E.TOOLS.especialistas_listar()).especialistas; assert.ok(l[0].trabalhando);
+  const real = Date.now; Date.now = () => real() + 21 * 60000;
+  try { l = (await E.TOOLS.especialistas_listar()).especialistas; } finally { Date.now = real; }
+  assert.equal(l[0].trabalhando, null);
+  const h = (await E.TOOLS.especialista_historico({ arquivo: s.arquivo })).execucoes[0];
+  assert.equal(h.id, ini.run); assert.equal(h.ok, false); assert.match(h.resultado, /não terminou/);
+});

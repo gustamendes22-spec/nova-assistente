@@ -191,14 +191,19 @@
           <span>Agenda</span><span>${esc(e.agenda || 'só quando você chamar')}</span><span>Próxima</span><span>${e.pausado ? 'pausado' : e.proxima ? dia(e.proxima) : '—'}</span>
           <span>Hoje</span><span>${e.hoje} de ${e.limite_dia} execuções</span><span>Pesquisa</span><span>${e.profundo ? '🔎 profunda (várias buscas + relatório)' : 'rápida (uma busca)'}</span>
           <span>Ferramentas</span><span>${esc((e.ferramentas || []).join(', ') || 'as da NOVA')}</span></div>
-        <div class="esc-linha">${t ? '' : botao('rodar:' + e.arquivo, '▶ Executar agora', '▶ Confirmar: executar')}${botao('pausa:' + e.arquivo, e.pausado ? '▶ Retomar' : '⏸ Pausar', e.pausado ? 'Confirmar: retomar' : 'Confirmar: pausar')}
+        <div class="esc-linha">${t ? botao('parar:' + e.arquivo, '■ Parar', '■ Confirmar: parar') : botao('rodar:' + e.arquivo, '▶ Executar agora', '▶ Confirmar: executar')}${botao('pausa:' + e.arquivo, e.pausado ? '▶ Retomar' : '⏸ Pausar', e.pausado ? 'Confirmar: retomar' : 'Confirmar: pausar')}
           ${botao('prof:' + e.arquivo, e.profundo ? 'Usar pesquisa rápida' : '🔎 Usar pesquisa profunda', 'Confirmar: mudar a pesquisa')}</div>
+        <h4>Agenda</h4><div class="esc-linha"><input id="escAg" value="${esc(e.agenda || '')}" placeholder="ex.: todo dia 08:00 · dias úteis 9h · a cada 3 horas" style="flex:1;min-width:200px;background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(var(--id-clara-rgb),.22);border-radius:8px;padding:6px 8px;font-size:12px">${botao('ag:' + e.arquivo, 'Salvar agenda', 'Confirmar: salvar')}</div>
+        <div class="esc-nota">Deixe vazio para ele rodar só quando você chamar.</div>
         <h4>Instruções</h4><div class="esc-nota">${esc(e.instrucoes || '')}</div>
         <h4>Último relatório</h4>${ult ? `<div class="esc-nota">${dia(ult.quando)} · ${ult.ok === false ? '⚠ falhou' : 'concluído'}${ult.fim ? ' em ' + dur(Date.parse(ult.fim) - Date.parse(ult.quando)) : ''}</div><div class="esc-rel">${esc(ult.resultado || '')}</div>${(ult.fontes || []).length ? `<div class="esc-nota">Fontes: ${esc(ult.fontes.join(' · '))}</div>` : ''}` : '<div class="esc-nota">Ainda não rodou.</div>'}`;
+      const ag = $('escAg'); if (ag) { if (S.agenda != null && S.agendaDe === e.arquivo) ag.value = S.agenda; ag.oninput = () => { S.agenda = ag.value; S.agendaDe = e.arquivo; }; if (S.focoAg) { ag.focus(); ag.setSelectionRange(ag.value.length, ag.value.length); } ag.onfocus = () => { S.focoAg = true; }; ag.onblur = () => { S.focoAg = false; }; }
       c.querySelectorAll('[data-b]').forEach(b => b.onclick = () => {
         const [acao, arq] = b.dataset.b.split(/:(.+)/);
         clicar(b.dataset.b, async () => {
-          if (acao === 'rodar') { if (!window.__especialistas) throw new Error('Especialistas indisponíveis.'); window.__especialistas.executar({ arquivo: arq }, 'manual'); await new Promise(r => setTimeout(r, 900)); }
+          if (acao === 'parar') { if (!window.__especialistas || !window.__especialistas.parar()) throw new Error('Não achei a execução para parar (ela termina sozinha em alguns minutos).'); await new Promise(r => setTimeout(r, 600)); }
+          else if (acao === 'ag') { await sys('especialista_ajustar', { arquivo: arq, agenda: S.agenda != null ? S.agenda : (e.agenda || '') }); try { await window.__novaHab.carregar(); } catch (_) {} S.agenda = null; }
+          else if (acao === 'rodar') { if (!window.__especialistas) throw new Error('Especialistas indisponíveis.'); window.__especialistas.executar({ arquivo: arq }, 'manual'); await new Promise(r => setTimeout(r, 900)); }
           else if (acao === 'pausa') await sys('especialista_pausar', { arquivo: arq, pausado: !e.pausado });
           else if (acao === 'prof') { await sys('especialista_ajustar', { arquivo: arq, profundo: !e.profundo }); try { await window.__novaHab.carregar(); } catch (_) {} }
         });
@@ -221,7 +226,7 @@
     for (const el of document.querySelectorAll('.side.open')) if (el.id !== 'drawer') el.classList.remove('open');
     S.aberto = true; window.__centralAberta = true; raiz.classList.add('on');
     carregar().then(() => { if (o && o.run) abrirDet({ tipo: 'run', id: o.run }); });
-    clearInterval(S.t); S.t = setInterval(() => { if (S.aberto && !S.conf) carregar(); }, 2500);
+    clearInterval(S.t); S.t = setInterval(() => { if (S.aberto && !S.conf && !S.focoAg) carregar(); }, 2500);
     return { aberto: true };
   }
   function fechar() { S.aberto = false; window.__centralAberta = false; raiz.classList.remove('on'); clearInterval(S.t); fecharDet(); }

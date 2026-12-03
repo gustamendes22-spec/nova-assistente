@@ -44,6 +44,10 @@ const progresso = {};   // arquivo → { run, desde, etapa, passo, total } (só 
 async function lista() { return (await H().TOOLS.habilidades_listar()).habilidades.filter(h => h.tipo === 'especialista'); }
 async function especialistas_listar() {
   const d = ler(), hoje = diaLocal(Date.now());
+  // execução que ficou "trabalhando" sem fim (tela recarregada no meio): vira falha depois de 20 min
+  for (const [arq, p] of Object.entries(progresso)) if (Date.now() - Date.parse(p.desde) > 20 * 60000) {
+    delete progresso[arq]; const r = d.execucoes.find(x => x.id === p.run); if (r && r.ok == null) { r.ok = false; r.fim = new Date().toISOString(); r.resultado = 'A execução não terminou (a NOVA foi fechada ou travou no meio).'; gravar(d); }
+  }
   return { especialistas: (await lista()).map(e => {
     const ex = d.execucoes.filter(x => x.arquivo === e.arquivo);
     const ult = ex[ex.length - 1];

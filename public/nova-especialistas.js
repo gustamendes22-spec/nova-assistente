@@ -11,14 +11,23 @@
   const Hc = (window.__novaCmdHandlers ||= {});
   const quando = iso => { if (!iso) return ''; try { return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
   const SEMPRE = new Set(['memoria_lembrar', 'memoria_buscar', 'memoria_fontes']);   // ler a memória sempre pode
-  let rodando = null;
+  let rodando = null, rodandoRun = null, cancelarAtual = null;
+  // corrida com tempo máximo e com o botão Parar: a execução nunca fica "trabalhando" para sempre
+  function comLimite(p, ms, nome) {
+    return new Promise((ok, falha) => {
+      const t = setTimeout(() => falha(new Error(`${nome} passou de ${Math.round(ms / 60000)} min sem terminar (a IA pode ter travado ou ficado esperando). Parei a execução.`)), ms);
+      cancelarAtual = () => { clearTimeout(t); falha(new Error('Parado por você.')); };
+      Promise.resolve(p).then(v => { clearTimeout(t); ok(v); }, e => { clearTimeout(t); falha(e); });
+    });
+  }
+  const progEsp = etapa => { if (rodandoRun) sys('especialista_progresso', { run: rodandoRun, etapa }).catch(() => {}); };
 
   /* ---------- executar ---------- */
   async function executar(alvo, origem = 'manual') {
     if (rodando) { if (origem === 'manual') fala(`O especialista ${rodando} ainda está trabalhando.`); return { ocupado: true }; }
     const ini = await sys('especialista_iniciar', { ...alvo, origem });
     if (!ini.pode) { if (origem === 'manual') fala(ini.motivo); return { pode: false, motivo: ini.motivo }; }
-    rodando = ini.nome;
+    rodando = ini.nome; rodandoRun = ini.run;
     window.__agenteAtivo = { nome: ini.nome, ferramentas: ini.ferramentas || [], run: ini.run };
     const prompt = `Você está agindo como o ESPECIALISTA "${ini.nome}" da NOVA${ini.funcao ? ` (função: ${ini.funcao})` : ''}. Instruções escritas pelo usuário:\n"""\n${ini.instrucoes}\n"""\n` +
       (ini.ferramentas && ini.ferramentas.length ? `Ferramentas permitidas: ${ini.ferramentas.join(', ')} (as outras estão bloqueadas).\n` : '') +
@@ -30,13 +39,13 @@
       try {
         window.__mostrarComo = `🧑‍🔧 ${ini.nome}${origem === 'agendado' ? ' (agendado)' : ''}`;
         try { addMsg(`🧑‍🔧 ${ini.nome}: pesquisa profunda começou (várias buscas; pode levar alguns minutos). Acompanhe na Central dos Especialistas.`, 'sys'); } catch (_) {}
-        const r = await pesquisaProfunda(ini);
+        const r = await comLimite(pesquisaProfunda(ini), 15 * 60000, ini.nome);
         resultado = r.texto; fontes = r.fontes;
         try { addMsg(`🧑‍🔧 ${ini.nome}\n\n${resultado}${fontes.length ? '\n\nFontes: ' + fontes.join(' · ') : ''}`, 'bot'); } catch (_) {}
         const resumo = (resultado.match(/RESUMO[^\n]*\n+([^\n]+)/i) || [])[1] || resultado.split('\n').find(l => l.trim().length > 30) || '';
         if (origem === 'manual' && resumo) fala(resumo.replace(/[*#_]/g, '').slice(0, 400));
       } catch (e) { ok = false; resultado = e.message; try { addMsg(`⚠ ${ini.nome}: ${e.message}`, 'sys'); } catch (_) {} }
-      finally { window.__agenteAtivo = null; rodando = null; }
+      finally { window.__agenteAtivo = null; rodando = null; rodandoRun = null; cancelarAtual = null; }
       await sys('especialista_concluir', { run: ini.run, ok, resultado, fontes }).catch(() => {});
       if (origem === 'agendado' && ok) push({ tipo: 'lista', id: 'especialista-' + ini.run, icone: '🧑‍🔧', rotulo: '◈ ESPECIALISTA · ' + ini.nome.toUpperCase(), titulo: ((resultado.match(/RESUMO[^\n]*\n+([^\n]+)/i) || [])[1] || resultado).slice(0, 160), sub: 'relatório agendado · ' + quando(new Date().toISOString()), itens: [], duracao: 15 * 60000,
         botoes: [{ rotulo: 'Ver relatório', cmd: 'especialistas_ver', dados: { run: ini.run } }] });
@@ -44,12 +53,13 @@
     }
     try {
       window.__mostrarComo = `🧑‍🔧 ${ini.nome}${origem === 'agendado' ? ' (agendado)' : ''}`;
-      await processInput(prompt);
+      progEsp('pensando (IA)');
+      await comLimite(processInput(prompt), 5 * 60000, ini.nome);
       const novo = typeof history !== 'undefined' ? history.slice(antes).filter(m => m.role === 'model') : [];
       resultado = (novo.length ? (novo[novo.length - 1].parts || []).map(p => p.text || '').join(' ') : '').trim();
       if (!resultado) { ok = false; resultado = 'Sem resposta da IA.'; }
     } catch (e) { ok = false; resultado = e.message; }
-    finally { window.__agenteAtivo = null; rodando = null; }
+    finally { window.__agenteAtivo = null; rodando = null; rodandoRun = null; cancelarAtual = null; }
     await sys('especialista_concluir', { run: ini.run, ok, resultado }).catch(() => {});
     if (origem === 'agendado' && ok && !/^\s*nada a avisar/i.test(resultado)) {
       push({ tipo: 'lista', id: 'especialista-' + ini.run, icone: '🧑‍🔧', rotulo: '◈ ESPECIALISTA · ' + ini.nome.toUpperCase(), titulo: resultado.slice(0, 160), sub: 'execução agendada · ' + quando(new Date().toISOString()), itens: [], duracao: 10 * 60000,
@@ -101,7 +111,12 @@
       return { erro: `O especialista "${a.nome}" não tem permissão para usar ${name}. Permitidas: ${a.ferramentas.join(', ')}. Diga ao usuário o que faltou.` };
     return _ex.apply(this, arguments);
   };
-  window.__especialistas = { executar, get rodando() { return rodando; } };
+  window.__especialistas = { executar, get rodando() { return rodando; }, parar: () => { if (cancelarAtual) { cancelarAtual(); return true; } return false; } };
+  // o que está acontecendo durante a execução aparece na Central dos Especialistas (ferramenta, espera da IA, confirmação)
+  const _ex2 = executeTool;
+  executeTool = async function (name) { if (window.__agenteAtivo) progEsp('usando ' + String(name).replace(/_/g, ' ')); const r = await _ex2.apply(this, arguments); if (window.__agenteAtivo) progEsp('pensando (IA)'); return r; };
+  if (typeof addMsg === 'function') { const _am = addMsg; addMsg = function (text, who) { try { if (window.__agenteAtivo && who === 'sys' && text) progEsp(String(text).replace(/\s+/g, ' ').slice(0, 160)); } catch (_) {} return _am.apply(this, arguments); }; }
+  if (typeof askConfirm === 'function') { const _ac = askConfirm; askConfirm = function () { if (window.__agenteAtivo) progEsp('⏳ esperando a sua confirmação na conversa'); return _ac.apply(this, arguments); }; }
 
   /* ---------- agenda: um por vez, só com a NOVA livre ---------- */
   setInterval(async () => {
