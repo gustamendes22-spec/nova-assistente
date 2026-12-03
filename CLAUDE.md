@@ -49,6 +49,7 @@ um resumo honesto do que foi validado e do que não foi.
   `public/nova-identidade.js`). Use `var(--id-…)` para destaques do modo e `var(--sem-…)` para erro/aviso; não espalhe cores fixas.
 - Central de Controle: `src/ai-activity.js` (camada única de eventos; só observa; ações conferidas lá) + `public/nova-central.js` (tela, núcleo em canvas, apelidos).
   Módulos novos que rodam IA ou processos longos devem avisar por `require('./ai-activity')` (iniciar/evento/concluir); chamadas HTTP às IAs já são vistas pelo `ia-uso`.
+- Central dos Especialistas: `public/nova-agentes.js` (tela) + `public/nova-especialistas.js` (execução; pesquisa profunda = várias buscas + relatório) + `src/especialistas.js`/`src/habilidades.js` (arquivo, agenda, ajustar).
 - Codex CLI como auditor automático do modo trabalho: `src/codex.js` (só leitura, conta do ChatGPT; recusa login por chave de API).
 - Modos: `public/nova-modos.js` (seletor e voz), `nova-pesquisa.js` + `src/pesquisa.js`, `nova-autopilot.js` + `src/autopilot.js`.
 

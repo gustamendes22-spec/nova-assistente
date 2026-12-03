@@ -50,7 +50,8 @@ function ler(arquivo) {
   const h = { arquivo, nome, frases, instrucoes: instrucoes.slice(0, 4000) };
   // ESPECIALISTA: uma habilidade com identidade (função, agenda, ferramentas permitidas, limite por dia)
   if (/^(especialista|agente)$/i.test(campo('tipo'))) Object.assign(h, { tipo: 'especialista', funcao: campo('fun[cç][aã]o').slice(0, 200), agenda: campo('agenda').slice(0, 80),
-    ferramentas: campo('ferramentas').split(/[,;]/).map(x => x.trim()).filter(x => /^[a-z0-9_]+$/.test(x)).slice(0, 30), limite_dia: Math.max(1, Math.min(48, +campo('limite(?: por| ao)? dia') || 6)) });
+    ferramentas: campo('ferramentas').split(/[,;]/).map(x => x.trim()).filter(x => /^[a-z0-9_]+$/.test(x)).slice(0, 30), limite_dia: Math.max(1, Math.min(48, +campo('limite(?: por| ao)? dia') || 6)),
+    profundo: /^(profunda|aprofundada|completa|sim)$/i.test(campo('pesquisa')) });
   return h;
 }
 async function habilidades_listar() {
@@ -89,7 +90,7 @@ async function habilidades_pasta() {
 }
 const TOOLS = { habilidades_listar, habilidade_salvar, habilidade_apagar, habilidades_pasta };
 // especialista: grava o arquivo com os campos extras (nunca sobrescreve; o usuário pode editar à mão depois)
-async function especialista_salvar({ nome, funcao = '', frases, instrucoes, agenda = '', ferramentas = [], limite_dia = 6 } = {}) {
+async function especialista_salvar({ nome, funcao = '', frases, instrucoes, agenda = '', ferramentas = [], limite_dia = 6, profundo = false } = {}) {
   nome = String(nome || '').replace(/[\r\n#]/g, ' ').trim().slice(0, 60);
   instrucoes = String(instrucoes || '').trim().slice(0, 4000);
   if (!nome) throw new Error('Diga o nome do especialista.');
@@ -106,8 +107,34 @@ async function especialista_salvar({ nome, funcao = '', frases, instrucoes, agen
   while (fs.existsSync(path.join(dir(), arq))) arq = `${base}-${i++}.md`;
   const lim = Math.max(1, Math.min(48, +limite_dia || 6));
   fs.writeFileSync(path.join(dir(), arq), [`# ${nome}`, 'tipo: especialista', `função: ${String(funcao || '').replace(/[\r\n]/g, ' ').slice(0, 200)}`, `quando eu disser: ${fr.join('; ')}`,
-    ...(ag ? [`agenda: ${ag}`] : []), ...(fe.length ? [`ferramentas: ${fe.join(', ')}`] : []), `limite por dia: ${lim}`, '---', instrucoes.replace(/\r?\n/g, '\r\n'), ''].join('\r\n'), { flag: 'wx' });
-  return { salvo: nome, arquivo: arq, frases: fr, agenda: ag || null, ferramentas: fe, limite_dia: lim };
+    ...(ag ? [`agenda: ${ag}`] : []), ...(fe.length ? [`ferramentas: ${fe.join(', ')}`] : []), `limite por dia: ${lim}`, ...(profundo ? ['pesquisa: profunda'] : []), '---', instrucoes.replace(/\r?\n/g, '\r\n'), ''].join('\r\n'), { flag: 'wx' });
+  return { salvo: nome, arquivo: arq, frases: fr, agenda: ag || null, ferramentas: fe, limite_dia: lim, profundo: !!profundo };
 }
 TOOLS.especialista_salvar = especialista_salvar;
+// muda agenda / pesquisa profunda / limite de um especialista já criado. Mexe só nessas linhas do cabeçalho;
+// a versão anterior do arquivo fica guardada ao lado (.anterior) para dar para voltar.
+async function especialista_ajustar({ arquivo, nome, agenda, profundo, limite_dia } = {}) {
+  const l = (await habilidades_listar()).habilidades.filter(h => h.tipo === 'especialista');
+  const e = l.find(x => x.arquivo === arquivo) || l.find(x => norm(x.nome) === norm(nome)) || l.find(x => nome && norm(x.nome).includes(norm(nome)));
+  if (!e) throw new Error('Especialista não encontrado.');
+  const f = path.join(dir(), e.arquivo);
+  const txt = fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  const i = txt.search(/\n-{3,}\s*\n/); if (i < 0) throw new Error('O arquivo do especialista está num formato que não reconheço.');
+  let cab = txt.slice(0, i).split('\n'); const resto = txt.slice(i);
+  const troca = (re, linha) => { const k = cab.findIndex(x => re.test(x)); if (linha == null) { if (k >= 0) cab.splice(k, 1); } else if (k >= 0) cab[k] = linha; else cab.push(linha); };
+  const mud = {};
+  if (agenda !== undefined) {
+    let ag = String(agenda || '').replace(/[\r\n]/g, ' ').trim().slice(0, 80);
+    const so = norm(ag).match(/^(?:(?:a|as) )?(\d{1,2})(?:[:h](\d{2}))?\s*(?:h|hs|hrs?|horas?)?$/); if (so && +so[1] < 24 && +(so[2] || 0) < 60) ag = `todo dia ${String(so[1]).padStart(2, '0')}:${so[2] || '00'}`;
+    if (ag && !require('./especialistas')._t.proxima(ag, Date.now())) throw new Error(`Não entendi a agenda "${ag}". Exemplos: "todo dia 08:00", "dias úteis 07:30", "toda segunda 09:00", "a cada 3 horas".`);
+    troca(/^\s*agenda\s*:/i, ag ? `agenda: ${ag}` : null); mud.agenda = ag || null;
+  }
+  if (profundo !== undefined) { troca(/^\s*pesquisa\s*:/i, profundo ? 'pesquisa: profunda' : null); mud.profundo = !!profundo; }
+  if (limite_dia !== undefined) { const lim = Math.max(1, Math.min(48, +limite_dia || 6)); troca(/^\s*limite(?: por| ao)? dia\s*:/i, `limite por dia: ${lim}`); mud.limite_dia = lim; }
+  if (!Object.keys(mud).length) throw new Error('Diga o que mudar: agenda, pesquisa profunda ou limite por dia.');
+  fs.writeFileSync(f + '.anterior', txt.replace(/\n/g, '\r\n'));
+  fs.writeFileSync(f, (cab.join('\n') + resto).replace(/\n/g, '\r\n'));
+  return { nome: e.nome, arquivo: e.arquivo, ...mud };
+}
+TOOLS.especialista_ajustar = especialista_ajustar;
 module.exports = { TOOLS, setDir, _t: { ler, norm } };

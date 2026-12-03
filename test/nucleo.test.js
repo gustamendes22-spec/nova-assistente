@@ -2254,3 +2254,25 @@ test('especialista: agenda só com o horário ("08:00", "8h", "às 8 horas") val
   for (const a of ['08:00', '8h', 'às 8 horas', 'todo dia as 8 horas']) { const r = p(a, Date.now()); assert.ok(r && r.em, a); assert.equal(new Date(r.em).getHours(), 8); }
   assert.equal(p('banana', Date.now()), null); assert.equal(p('25:00', Date.now()), null);
 });
+
+test('especialista: pesquisa profunda no arquivo, ajustar agenda/profundidade (com cópia anterior), progresso e relatório com fontes', async () => {
+  const Hb = require('../src/habilidades'), E = require('../src/especialistas');
+  const d = path.join(TMP, 'hab-prof-' + Date.now()); Hb.setDir(d); E._t.setArquivo(path.join(d, 'esp.json'));
+  const s = await Hb.TOOLS.especialista_salvar({ nome: 'Especialista de Valores', funcao: 'bolsa', frases: 'especialista de valores', instrucoes: 'Pesquise como está a bolsa de valores hoje.', profundo: true, agenda: 'às 8 horas' });
+  assert.equal(s.agenda, 'todo dia 08:00'); assert.equal(s.profundo, true);
+  let l = (await E.TOOLS.especialistas_listar()).especialistas; assert.equal(l[0].profundo, true); assert.equal(l[0].agenda, 'todo dia 08:00');
+  const a = await Hb.TOOLS.especialista_ajustar({ nome: 'valores', profundo: false, agenda: 'dias úteis 9h' });
+  assert.equal(a.profundo, false); assert.equal(a.agenda, 'dias úteis 9h');
+  assert.ok(fs.existsSync(path.join(d, s.arquivo + '.anterior')), 'guarda a versão anterior');
+  l = (await E.TOOLS.especialistas_listar()).especialistas; assert.equal(l.length, 1, 'a cópia .anterior não vira outro especialista'); assert.equal(l[0].profundo, false); assert.equal(l[0].agenda, 'dias úteis 9h');
+  assert.match(fs.readFileSync(path.join(d, s.arquivo), 'utf8'), /Pesquise como está a bolsa/);
+  await assert.rejects(Hb.TOOLS.especialista_ajustar({ nome: 'valores', agenda: 'quando der' }), /Não entendi a agenda/);
+  await Hb.TOOLS.especialista_ajustar({ nome: 'valores', profundo: true });
+  const ini = await E.TOOLS.especialista_iniciar({ arquivo: s.arquivo }); assert.equal(ini.pode, true); assert.equal(ini.profundo, true);
+  await E.TOOLS.especialista_progresso({ run: ini.run, etapa: 'pesquisando 2/5: dólar hoje', passo: 2, total: 5 });
+  l = (await E.TOOLS.especialistas_listar()).especialistas; assert.equal(l[0].trabalhando.passo, 2); assert.match(l[0].trabalhando.etapa, /dólar/);
+  const rel = 'RESUMO\n' + 'x'.repeat(3000);
+  const r = await E.TOOLS.especialista_concluir({ run: ini.run, ok: true, resultado: rel, fontes: ['InfoMoney', 'Valor'] });
+  assert.equal(r.resultado.length, rel.length, 'relatório não é cortado em 1500'); assert.deepEqual(r.fontes, ['InfoMoney', 'Valor']);
+  l = (await E.TOOLS.especialistas_listar()).especialistas; assert.equal(l[0].trabalhando, null);
+});
