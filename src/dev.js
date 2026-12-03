@@ -501,7 +501,8 @@ async function git_log({ pasta, quantidade = 15, arquivo }) {
   return { repositorio: r, commits: l.out.split('\n').filter(Boolean).map(x => { const [h, d, a, ...s] = x.split('|'); return { hash: h, data: d, autor: a, mensagem: s.join('|') }; }) };
 }
 const REF = /^[\w./~^@{}-]{1,80}$/;
-async function git_diff({ pasta, de, para, arquivo, resumo = false }) {
+async function git_diff({ pasta, de, para, arquivo, resumo = false, limite }) {
+  const LIM = Math.max(24000, Math.min(600000, +limite || 24000));   // a auditoria pede mais (o pacote divide em partes / o Codex lê tudo)
   const r = await repo(pasta);
   for (const x of [de, para]) if (x && !REF.test(x)) throw new Error('Referência inválida: ' + x);
   const args = ['diff', ...(de ? [de] : []), ...(para ? [para] : [])];
@@ -518,8 +519,8 @@ async function git_diff({ pasta, de, para, arquivo, resumo = false }) {
   if (resumo) return { repositorio: r, resumo: cut(resumoTxt, 6000), arquivos_novos: novos.length || undefined };
   const d = await git(r, [...args, '-U3', ...(arquivo ? ['--', arquivo] : [])]);
   let dif = d.out;
-  for (const n of novos) { if (dif.length > 24000) break; dif += `\n--- arquivo novo: ${n.caminho}\n` + (n.binario ? '(binário)\n' : n.texto.split('\n').map(l => '+' + l).join('\n') + '\n'); }
-  return { repositorio: r, resumo: cut(resumoTxt, 3000), diferencas: cut(dif, 24000), comparando: de ? `${de}${para ? ' → ' + para : ' → arquivos atuais'}` : 'alterações ainda não commitadas' };
+  for (const n of novos) { if (dif.length > LIM) break; dif += `\n--- arquivo novo: ${n.caminho}\n` + (n.binario ? '(binário)\n' : n.texto.split('\n').map(l => '+' + l).join('\n') + '\n'); }
+  return { repositorio: r, resumo: cut(resumoTxt, 3000), diferencas: cut(dif, LIM), comparando: de ? `${de}${para ? ' → ' + para : ' → arquivos atuais'}` : 'alterações ainda não commitadas' };
 }
 async function arquivosNovos(r, arquivo) {
   const l = await git(r, ['ls-files', '--others', '--exclude-standard', '-z', ...(arquivo ? ['--', arquivo] : [])]);

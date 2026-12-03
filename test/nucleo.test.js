@@ -2145,7 +2145,8 @@ const o=a[a.indexOf('-o')+1];fs.writeFileSync(o,'=== AUDITORIA ===\\nITEM | GRAV
     for (let i = 0; i < 100 && (await C.TOOLS.codex_auditoria_status({ tarefa: t.id })).job.status === 'rodando'; i++) await new Promise(res => setTimeout(res, 100));
     const j = (await C.TOOLS.codex_auditoria_status({ tarefa: t.id })).job; assert.strictEqual(j.status, 'concluido', j.erro); assert.strictEqual(j.conclusao, 'PRECISA DE CORREÇÕES');
     const chamada = JSON.parse(fs.readFileSync(log, 'utf8'));
-    assert.deepStrictEqual(chamada.a.slice(0, 3), ['exec', '--sandbox', 'read-only']); assert.ok(chamada.a.includes('-C')); assert.strictEqual(chamada.env, false);   // sem chave de API no Codex
+    assert.deepStrictEqual(chamada.a.slice(0, 3), ['exec', '--sandbox', 'read-only']);
+    if (process.platform === 'win32') assert.ok(chamada.a.includes('windows.sandbox="unelevated"'), chamada.a.join(' '));   // sem isso o Windows bloqueia todo comando assert.ok(chamada.a.includes('-C')); assert.strictEqual(chamada.env, false);   // sem chave de API no Codex
     assert.match(chamada.inp, /DENTRO do projeto \(Codex CLI, modo só leitura\)/); assert.match(chamada.inp, /def salvar/); assert.match(chamada.inp, new RegExp('git diff ' + ini.base));
     const t2 = (await T.tarefa_ver({ id: t.id })); assert.strictEqual(t2.estado, 'CORRECTION_REQUIRED'); assert.strictEqual(t2.auditorias[0].via, 'codex');
     await assert.rejects(C.TOOLS.codex_cancelar({ tarefa: t.id }), /Nenhuma/);
@@ -2154,4 +2155,20 @@ const o=a[a.indexOf('-o')+1];fs.writeFileSync(o,'=== AUDITORIA ===\\nITEM | GRAV
     await assert.rejects(C.TOOLS.codex_auditar({ id: t.id }), /CHAVE DE API/);
     assert.match(C._t.amigavel('Error: usage limit reached'), /limite de uso/);
   } finally { process.env.PATH = PATH0; delete process.env.OPENAI_API_KEY; delete process.env.FAKE_LOGIN; }
+});
+
+test('modo trabalho: o diff da auditoria não é mais cortado em 24 mil caracteres (arquivo grande chega inteiro)', async () => {
+  const F = require('../src/trabalho-fluxo'), T = F.TOOLS; F._t.setArquivo(path.join(TMP, 'fluxo-grande.json'));
+  const d = path.join(ROOT, 'proj-grande'); fs.mkdirSync(d, { recursive: true });
+  const g = (...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@t', ...a], { cwd: d });
+  g('init', '-q'); fs.writeFileSync(path.join(d, 'a.py'), 'x=1\n'); g('add', '-A'); g('commit', '-qm', 'i');
+  const ini = await T.tarefa_sequencia_inicio({ pasta: d });
+  fs.writeFileSync(path.join(d, 'multiempresa.py'), Array.from({ length: 3000 }, (_, i) => `linha_${i} = ${i}  # isolamento`).join('\n') + '\nFIM_DO_ARQUIVO = True\n'); g('add', '-A'); g('commit', '-qm', 'grande');
+  const t = await T.tarefa_auditoria_sistema({ pasta: d, projeto: 'X', base: ini.base, etapas: [{ n: 1, titulo: 'a' }] });
+  const p = await T.tarefa_pacote_auditoria({ id: t.id });
+  const tudo = (p.partes || [p.texto]).join('\n');
+  assert.ok(tudo.includes('FIM_DO_ARQUIVO'), 'o fim do arquivo grande chegou'); assert.ok(p.partes && p.partes.length >= 2);
+  const c = await T.tarefa_pacote_auditoria({ id: t.id, para: 'codex' }); assert.ok(c.texto.includes('FIM_DO_ARQUIVO'));
+  await T.tarefa_atualizar_testes({ id: t.id, testes: { ok: true, comando: 'pytest -q', resumo: 'Testes passaram', passaram: 54 } });
+  assert.match((await T.tarefa_pacote_auditoria({ id: t.id, para: 'codex' })).texto, /Resultado: PASSARAM[\s\S]*54 passaram/);
 });

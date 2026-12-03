@@ -300,11 +300,18 @@ function montarDiff(diff, limite) {
   }
   return { texto: sai.join(''), fora, parciais };
 }
+// a NOVA roda os testes de novo antes da auditoria: o auditor recebe o resultado de AGORA, não o da execução antiga
+async function tarefa_atualizar_testes({ id, testes } = {}) {
+  const d = ler(), t = d.tarefas.find(x => x.id === id); if (!t) throw new Error('Tarefa não encontrada.');
+  const ex = t.execucoes[t.execucoes.length - 1]; if (!ex || !testes) return pub(t);
+  ex.testes = { ok: testes.ok === true, comando: testes.comando, resumo: String([testes.resumo || testes.erro, testes.passaram != null ? `${testes.passaram} passaram` : '', testes.falharam ? `${testes.falharam} falharam` : ''].filter(Boolean).join(' · ')).slice(0, 1500), saida: String(testes.saida || '').slice(-3000), quando: agora() };
+  t.atualizado = agora(); gravar(d); return pub(t);
+}
 async function tarefa_pacote_auditoria({ id, para } = {}) {
   const d = ler(), t = achar(d, id);
   if (!['WAITING_AUDIT', 'AUDITING', 'RE_AUDITING'].includes(t.estado)) throw new Error('A auditoria vem depois que o Claude termina.');
   const ex = t.execucoes[t.execucoes.length - 1] || {};
-  let dif = { resumo: '', diferencas: '' }; try { dif = await dev().TOOLS.git_diff({ pasta: t.pasta, ...(t.base_diff ? { de: t.base_diff } : {}) }); } catch (e) { dif = { resumo: 'não consegui ler o diff: ' + e.message, diferencas: '' }; }
+  let dif = { resumo: '', diferencas: '' }; try { dif = await dev().TOOLS.git_diff({ pasta: t.pasta, limite: 400000, ...(t.base_diff ? { de: t.base_diff } : {}) }); } catch (e) { dif = { resumo: 'não consegui ler o diff: ' + e.message, diferencas: '' }; }
   const f = filtrarDiff(dif.diferencas);
   const sd = sanitizar(f.diff), sr = sanitizar(ex.resumo || ''), st = sanitizar(ex.testes ? ex.testes.saida : ''), so = sanitizar(t.objetivo), se = sanitizar(t.especificacao || '');
   const achados = juntarAchados(sd.achados, sr.achados, st.achados, so.achados, se.achados);
@@ -482,5 +489,5 @@ function montarRelatorio(t, status, semAuditoria) {
 }
 
 module.exports = { TOOLS: { tarefa_criar, tarefa_listar, tarefa_ver, tarefa_aberta, tarefa_cancelar, tarefa_contexto_planejamento, tarefa_importar_prompt, tarefa_definir_prompt, tarefa_pre_execucao, tarefa_branch,
-  tarefa_execucao_inicio, tarefa_execucao_fim, tarefa_pacote_auditoria, tarefa_importar_auditoria, tarefa_prompt_correcao, tarefa_finalizar, tarefa_sequencia_inicio, tarefa_auditoria_sistema },
+  tarefa_execucao_inicio, tarefa_execucao_fim, tarefa_pacote_auditoria, tarefa_importar_auditoria, tarefa_prompt_correcao, tarefa_finalizar, tarefa_sequencia_inicio, tarefa_auditoria_sistema, tarefa_atualizar_testes },
   segredo, _t: { sanitizar, montarDiff, partesDiff, tituloDe, planoInteiro, filtrarDiff, proibido, lerAuditoria, blocoEntre, setArquivo: f => { ARQ = f; }, ESTADOS, PODE, MAX_RODADAS } };

@@ -66,11 +66,15 @@ async function codex_auditar({ id } = {}) {
   if (!st.instalado) throw new Error(NAO_INSTALADO);
   if (st.login === 'api') throw new Error(st.aviso);
   if (st.login === 'nenhum') throw new Error(st.aviso);
+  // testes de AGORA (o registro da execução pode ser antigo); se não der para rodar, segue com o que tem
+  try { const tv = await F.tarefa_ver({ id }); const tst = await require('./dev').TOOLS.projeto_testar({ pasta: tv.pasta }); await F.tarefa_atualizar_testes({ id, testes: tst }); } catch (_) {}
   const pac = await F.tarefa_pacote_auditoria({ id, para: 'codex' });
   const t = pac.tarefa;
   const dir = tools.checkAllowed(t.pasta);
   const saida = path.join(os.tmpdir(), `nova-codex-${crypto.randomBytes(4).toString('hex')}.md`);
-  const args = ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--color', 'never', '-C', dir, '-o', saida, '-'];
+  // no Windows, sem escolher uma sandbox o Codex recusa TODO comando ("blocked by policy"), até ler arquivo:
+  // a "unelevated" não precisa de administrador e continua só leitura
+  const args = ['exec', '--sandbox', 'read-only', ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', '-C', dir, '-o', saida, '-'];
   const job = { id: 'X' + Date.now().toString(36), tarefa: id, projeto: t.projeto, pasta: dir, status: 'rodando', inicio: new Date().toISOString(), agora: 'lendo o projeto' };
   jobs.unshift(job); if (jobs.length > 10) jobs.pop();
   let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: 'Auditoria do Codex: ' + t.titulo, origem: 'trabalho', provedor: 'chatgpt', modelo: 'Codex CLI (conta do ChatGPT)', projeto: t.projeto, pasta: dir, etapa: 'auditoria', controles: [], ref: { tipo: 'codex', id: job.id }, descricao: 'Codex auditando (só leitura)' }); } catch (_) {}
