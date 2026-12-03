@@ -45,6 +45,9 @@ function script(placa, pesquisar) {
     }
     const texto = n(document.body ? document.body.innerText : '').slice(0, 4000);
     const semResultado = /nenhum (registro|aviso|resultado)|nao (foram )?encontrad|sem (registros|avisos)/.test(texto);
+    // pagina geral do eFacil, sem cidade escolhida: a sessao caiu (cidade e login se perdem juntos)
+    const semPraca = !linhas.length && /selecione\\W+pracas de estacionamento/.test(texto);
+    if (semPraca) return { pw, linhas, semResultado: false, semPraca: true };
     if (!pesquisar || pw) return { pw, linhas, semResultado };
     const rot = i => (i.name || '') + ' ' + (i.id || '') + ' ' + (i.placeholder || '') + ' ' + ((i.labels && i.labels[0] && i.labels[0].innerText) || '');
     const inp = [...document.querySelectorAll('input')].find(i => vis(i) && /placa/i.test(rot(i)));
@@ -74,17 +77,18 @@ async function lerPortal1({ placa, url }) {
   for (let i = 0; i < 8; i++) {
     await espera(i ? 1000 : 800);
     try { r0 = await w.webContents.executeJavaScript(script(placa, true)); } catch (_) { r0 = null; continue; }
-    if (r0.pw || r0.clicou || r0.linhas.length || r0.semResultado || r0.achouCampo || r0.achouBotao) break;
+    if (r0.pw || r0.semPraca || r0.clicou || r0.linhas.length || r0.semResultado || r0.achouCampo || r0.achouBotao) break;
   }
   // abriu o portal mas não a pesquisa (o portal "lembra" a última tela): entra pelo menu "Regularizar", como você faria
-  if (r0 && !r0.pw && !r0.clicou && !r0.achouCampo && !r0.achouBotao && !r0.linhas.length && !r0.semResultado && (r0.menu || []).some(hostOk)) {
+  if (r0 && !r0.pw && !r0.semPraca && !r0.clicou && !r0.achouCampo && !r0.achouBotao && !r0.linhas.length && !r0.semResultado && (r0.menu || []).some(hostOk)) {
     const alvo = r0.menu.find(hostOk);
     await w.loadURL(alvo).catch(() => {});
-    for (let i = 0; i < 6; i++) { await espera(i ? 1000 : 800); try { r0 = await w.webContents.executeJavaScript(script(placa, true)); } catch (_) { continue; } if (r0.pw || r0.clicou || r0.linhas.length || r0.semResultado || r0.achouCampo || r0.achouBotao) break; }
+    for (let i = 0; i < 6; i++) { await espera(i ? 1000 : 800); try { r0 = await w.webContents.executeJavaScript(script(placa, true)); } catch (_) { continue; } if (r0.pw || r0.semPraca || r0.clicou || r0.linhas.length || r0.semResultado || r0.achouCampo || r0.achouBotao) break; }
   }
   if (!r0) throw new Error('O portal não carregou a tempo. Tento de novo na próxima conferência.');
   const onde = () => { try { const u = new URL(w.webContents.getURL()); return (u.pathname + u.search).slice(0, 120); } catch (_) { return ''; } };
   if (r0.pw) return { precisaLogin: true, onde: onde(), senha_na_tela: true };
+  if (r0.semPraca) return { precisaLogin: true, onde: onde(), sem_cidade: true };
   if (!r0.clicou) {
     if (r0.linhas.length || r0.semResultado) return { linhas: r0.linhas };
     // sem campo e sem botão: só é "falta de login" se o portal mandou para uma tela de login/entrada
@@ -97,6 +101,7 @@ async function lerPortal1({ placa, url }) {
     await espera(1000);
     try { ult = await w.webContents.executeJavaScript(script(placa, false)); } catch (_) { continue; }
     if (ult.pw) return { precisaLogin: true, onde: onde(), senha_na_tela: true };
+    if (ult.semPraca) return { precisaLogin: true, onde: onde(), sem_cidade: true };
     if (ult.linhas.length || ult.semResultado) break;
   }
   return { linhas: ult ? ult.linhas : [] };
@@ -137,6 +142,7 @@ function scriptEmissao(placa, captcha, gerar, valor) {
     const escolhe = (sel, re) => { if (!sel || sel.tagName !== 'SELECT') return false; const o = [...sel.options].find(o => re.test(n(o.text))); if (!o) return false; if (sel.value !== o.value) { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); } return true; };
     const setv = (inp, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; d.call(inp, v); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); };
     if (pw) return { pw: true };
+    if (!ehEmissao && /selecione\\W+pracas de estacionamento/.test(body)) return { pw: true, semPraca: true };
     if (!ehEmissao) { const links = [...document.querySelectorAll('a')].filter(vis).map(a => ({ t: n(a.innerText), h: a.href })); return { ehEmissao: false, links }; }
     const cPlaca = campo(/^placa$/), cTarifa = campo(/^tarifa$/), cPer = campo(/^periodos?$/), cTotal = campo(/^total r\\$$/), cSaldo = campo(/^saldo atual$/);
     const cPag = [...document.querySelectorAll('select')].find(s => vis(s) && [...s.options].some(o => /saldo/.test(n(o.text))));
@@ -187,8 +193,9 @@ async function prepararEmissao1({ placa, url, urlEmissao, mostrar = true }) {
       if (mostrar) { w.show(); w.focus(); }
       return { ...r, url: w.webContents.getURL(), captchaPng: png };
     }
-    // não é a emissão: segue o link do menu (Início / e-Tíquetes)
-    const l = (r.links || []).find(x => /^inicio$/.test(x.t) && hostOk(x.h)) || (r.links || []).find(x => /e-?tiquetes?/.test(x.t) && hostOk(x.h));
+    // não é a emissão: segue só um link de e-Tíquete/emissão. NUNCA "Início": ele leva à página geral do eFácil,
+    // que tira a cidade (São Roque) da sessão e derruba o login (era isso que quebrava a vigia desde a v2.49)
+    const l = (r.links || []).find(x => /emissao|e-?tiquetes?/.test(x.t) && !/^inicio$/.test(x.t) && hostOk(x.h));
     if (!l) break; alvo = l.h;
   }
   throw new Error('Não achei a tela "Emissão de e-Tíquete" no portal.');

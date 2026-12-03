@@ -60,7 +60,7 @@ async function ler(z = Z()) {
   if (r.precisaLogin) {
     // guarda ONDE caiu (sem dados pessoais) para entender por que o portal pediu login
     try { const zz = Z(); zz.ultimoLogin = { quando: new Date().toISOString(), onde: r.onde || '', senha_na_tela: !!r.senha_na_tela }; save(); } catch (_) {}
-    const e = new Error('Você não está logado no portal do eFácil nesta janela da NOVA.' + (r.onde ? ` (o portal abriu: ${r.onde})` : '')); e.login = true; throw e;
+    const e = new Error(r.sem_cidade ? 'O portal do eFácil perdeu a cidade e o login. Na janela que abri: Praças de Estacionamento → São Roque → Entrar.' : 'Você não está logado no portal do eFácil nesta janela da NOVA.' + (r.onde ? ` (o portal abriu: ${r.onde})` : '')); e.login = true; throw e;
   }
   // as células da tabela vêm com quebras de linha ("24/11/2026\n12:54"): deixa tudo numa linha só
   const linhas = (r.linhas || []).filter(l => l.aviso).map(l => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, String(v || '').replace(/\s+/g, ' ').trim()])));
@@ -235,7 +235,7 @@ async function zona_azul_estacionei({ placa, carro, horas } = {}) {
   let linhas;
   try { linhas = await ler(c); }
   catch (e) {
-    if (e.login) { try { hooks.abrirPortal && hooks.abrirPortal(z.url || PORTAL); } catch (_) {} return { ligado: false, precisa_login: true, instrucao: 'Abri o portal do eFácil numa janela da NOVA. Peça para ele fazer o login ali (a NOVA não vê a senha) e depois dizer "estacionei" de novo.' }; }
+    if (e.login) { try { hooks.abrirPortal && hooks.abrirPortal(z.url || PORTAL); } catch (_) {} return { ligado: false, precisa_login: true, instrucao: 'Abri o portal do eFácil numa janela da NOVA. Peça para ele fazer o login ali (se aparecer a página geral: Praças de Estacionamento → São Roque → Entrar; a NOVA não vê a senha) e depois dizer "estacionei" de novo.' }; }
     throw e;
   }
   const abertos = linhas.filter(l => !resolvido(l.situacao));

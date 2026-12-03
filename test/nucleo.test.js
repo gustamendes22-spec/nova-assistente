@@ -2196,3 +2196,16 @@ test('central: o Codex aparece como agente próprio (estado real do programa, au
     assert.deepStrictEqual(A._t.etapasMissao({ estado: 'AUDITING', pacote: { via: 'codex' }, historico: [], execucoes: [], auditorias: [] })[2].responsavel, 'codex');
   } finally { process.env.PATH = PATH0; }
 });
+
+test('zona azul: página geral do eFácil (sem cidade) = login caído; a emissão nunca segue o link Início', () => {
+  const zp = require('../src/zonaportal')._t;
+  const fs = require('fs'); const src = fs.readFileSync(require.resolve('../src/zonaportal'), 'utf8');
+  // o texto da página geral é reconhecido nos dois scripts (regex com escape certo dentro do template)
+  assert.match(zp.script('DQZ1643', true), /selecione\\W\+pracas de estacionamento/);
+  assert.match(zp.scriptEmissao('DQZ1643', '', false, 2), /selecione\\W\+pracas de estacionamento/);
+  const re = new RegExp(zp.script('X', true).match(/\/(selecione\\W\+pracas de estacionamento)\//)[1]);
+  assert.ok(re.test('para informacoes sobre regularizacao, selecione "pracas de estacionamento" no menu acima'));
+  // o link escolhido na emissão: só e-Tíquete/emissão, nunca "Início" (derrubava a cidade e o login)
+  const linha = src.split('\n').find(l => /const l = \(r\.links/.test(l));
+  assert.ok(linha && !/find\(x => \/\^inicio\$\/\.test\(x\.t\) &&/.test(linha) && /!\/\^inicio\$\//.test(linha));
+});
