@@ -468,17 +468,18 @@
   /* ----- auditoria automática pelo Codex CLI (conta do ChatGPT, só leitura) ----- */
   let codexSt = null, codexT = 0;
   async function codexInfo() { if (codexSt && Date.now() - codexT < 60e3) return codexSt; try { codexSt = await sys('codex_status'); codexT = Date.now(); } catch (_) { codexSt = { instalado: false }; } return codexSt; }
-  // AUTOMÁTICO: nas 2 primeiras auditorias de cada tarefa, o trabalho do Claude vai direto para o Codex (sem perguntar);
-  // a NOVA só volta para você na hora de autorizar o Claude a corrigir. Da 3ª em diante, é com o botão.
+  // AUTOMÁTICO (só no PROJETO COMPLETO, para poupar o limite semanal do Codex): a auditoria do sistema no fim da
+  // sequência vai direto para o Codex nas 2 primeiras rodadas; a NOVA só volta para você autorizar o Claude a corrigir.
+  // Tarefas avulsas/etapas soltas: o Codex é opcional, pelo botão.
   const AUTO_MAX = 2;
   const codexAutoLigado = () => { try { return cfg.codexAuto !== false; } catch (_) { return true; } };
   async function codexAutomatico(t) {
     try {
-      if (!t || t.estado !== 'WAITING_AUDIT' || !codexAutoLigado() || (t.auditorias || []).length >= AUTO_MAX) return false;
+      if (!t || !t.sistema_completo || t.estado !== 'WAITING_AUDIT' || !codexAutoLigado() || (t.auditorias || []).length >= AUTO_MAX) return false;
       codexT = 0; const st = await codexInfo();
       if (!st.instalado || st.aviso || (st.rodando || []).length) return false;
       await sys('codex_auditar', { id: t.id }); codexT = 0;
-      fala(`Mandei o trabalho do Claude para o Codex auditar (auditoria ${(t.auditorias || []).length + 1} de ${AUTO_MAX} automáticas). Eu aviso quando ele terminar.`);
+      fala(`Mandei o projeto completo para o Codex auditar (rodada ${(t.auditorias || []).length + 1} de ${AUTO_MAX} automáticas). Eu aviso quando ele terminar.`);
       if (tarefa && tarefa.id === t.id) await recarregar();
       return true;
     } catch (e) { fala('Não consegui mandar para o Codex sozinha: ' + e.message + '. O pacote manual continua no Painel.'); return false; }
@@ -495,7 +496,7 @@
     const lb = el('label', 'sub'); lb.style.cssText = 'display:flex;gap:6px;align-items:center;cursor:pointer';
     const ck = el('input'); ck.type = 'checkbox'; ck.checked = codexAutoLigado();
     ck.onchange = () => { try { cfg.codexAuto = ck.checked; saveCfg(); } catch (_) {} fala(ck.checked ? 'Auditoria automática pelo Codex ligada.' : 'Auditoria automática pelo Codex desligada.'); };
-    lb.append(ck, document.createTextNode(` mandar sozinha para o Codex nas ${AUTO_MAX} primeiras auditorias de cada tarefa (você só autoriza as correções)`));
+    lb.append(ck, document.createTextNode(` mandar sozinha para o Codex a auditoria do PROJETO COMPLETO (fim da sequência), nas ${AUTO_MAX} primeiras rodadas — você só autoriza as correções`));
     return lb;
   }
   function caixaCodex(c, t) {
@@ -523,10 +524,11 @@
       const lugarCodex = el('div'); c.append(lugarCodex);
       codexInfo().then(st => {
         if (!st.instalado) return;
-        lugarCodex.append(caixa('🤖 AUDITORIA AUTOMÁTICA COM O CODEX', el('div', 'sub', st.aviso ? '⚠ ' + st.aviso : 'O Codex CLI (sua conta do ChatGPT) lê o projeto inteiro e pode rodar os testes, em modo só leitura. Sem copiar e colar: o relatório entra sozinho.'),
-          st.aviso ? null : linha(principal(botao('🤖 Auditar com o Codex', () => auditarCodex(t), 'primary'))), chaveAuto()));
-        // com o Codex disponível, ele vira o passo principal; o pacote manual continua logo abaixo
-        if (!st.aviso) { const p = lugarCodex.parentNode && lugarCodex.parentNode.querySelectorAll('[data-principal]'); if (p) for (const b of p) if (!lugarCodex.contains(b)) delete b.dataset.principal; const pr = $('fxProximo').querySelector('b'); if (pr) pr.textContent = 'Mande o Codex auditar (automático) — ou cole o pacote no ChatGPT'; }
+        const sist = !!t.sistema_completo;
+        lugarCodex.append(caixa(sist ? '🤖 AUDITORIA DO PROJETO COMPLETO COM O CODEX' : '🤖 CODEX (opcional)', el('div', 'sub', st.aviso ? '⚠ ' + st.aviso : sist ? 'O Codex CLI (sua conta do ChatGPT) lê o projeto inteiro e pode rodar os testes, em modo só leitura. O relatório entra sozinho.' : 'Para poupar o limite semanal do Codex, o normal aqui é colar o pacote no ChatGPT (abaixo). Use o Codex só se quiser.'),
+          st.aviso ? null : linha(sist ? principal(botao('🤖 Auditar com o Codex', () => auditarCodex(t), 'primary')) : botao('🤖 Auditar com o Codex', () => auditarCodex(t))), chaveAuto()));
+        // projeto completo: o Codex vira o passo principal; tarefa avulsa: continua o pacote manual
+        if (!st.aviso && sist) { const p = lugarCodex.parentNode && lugarCodex.parentNode.querySelectorAll('[data-principal]'); if (p) for (const b of p) if (!lugarCodex.contains(b)) delete b.dataset.principal; const pr = $('fxProximo').querySelector('b'); if (pr) pr.textContent = 'Mande o Codex auditar (automático) — ou cole o pacote no ChatGPT'; }
       });
       c.append(caixa(`AUDITORIA COM O CHATGPT${t.rodadas_correcao ? ` (depois da correção ${t.rodadas_correcao})` : ''}`, el('div', 'sub', 'A NOVA monta o pacote: tarefa, especificação, resumo, arquivos, testes, verificações e o diff (sem .env, chaves ou dados pessoais). De preferência, cole numa conversa NOVA do ChatGPT, para a auditoria ser independente.'),
         linha(principal(botao('🔍 Preparar e copiar o pacote de auditoria', async () => { const r = await sys('tarefa_pacote_auditoria', { id: t.id }); window.__fxPacote = { id: t.id, r }; tarefa = r.tarefa; render(); copiar(r.texto).then(ok => fala(r.partes && r.partes.length > 1 ? `O pacote veio em ${r.partes.length} partes. A parte 1 já está copiada: cole numa conversa nova do ChatGPT e depois copie as outras pelo Painel.` : ok ? 'Pacote pronto e copiado. Cole numa conversa nova do ChatGPT.' : 'Pacote pronto. Copie e cole no ChatGPT.')); }, 'primary'))),
@@ -535,6 +537,11 @@
     }
     if (window.__fxPacote && window.__fxPacote.id === t.id) lugar.append(blocoChatGPT(window.__fxPacote.r, 'PACOTE DE AUDITORIA (cole no ChatGPT)'));
     else lugar.append(linha(botao('↻ Gerar e copiar o pacote de novo', async () => { const r = await sys('tarefa_pacote_auditoria', { id: t.id }); window.__fxPacote = { id: t.id, r }; tarefa = r.tarefa; render(); copiar(r.texto); })));
+    // já preparou o pacote manual, mas dá para mandar ao Codex em vez de colar
+    if (!(t.pacote && t.pacote.via === 'codex') && !t.auditorias.some(a => a.rodada === t.rodadas_correcao)) codexInfo().then(st => {
+      if (!st.instalado || st.aviso) return;
+      lugar.append(caixa('🤖 OU, EM VEZ DE COLAR: CODEX', el('div', 'sub', 'O Codex (sua conta do ChatGPT) audita direto no projeto, em modo só leitura, e o relatório entra sozinho.'), linha(botao('🤖 Auditar com o Codex', () => auditarCodex(t), 'primary'))));
+    });
     const au = t.auditorias.filter(a => a.rodada === t.rodadas_correcao).pop();
     if (au) {   // já importou e foi aprovado: pode finalizar
       c.append(tabelaAuditoria(au));
