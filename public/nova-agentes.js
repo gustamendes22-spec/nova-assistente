@@ -245,6 +245,8 @@ ${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.b
         <h4>Agenda</h4><div class="esc-linha"><input id="escAg" value="${esc(e.agenda || '')}" placeholder="ex.: todo dia 08:00 · dias úteis 9h · a cada 3 horas" style="flex:1;min-width:200px;background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(var(--id-clara-rgb),.22);border-radius:8px;padding:6px 8px;font-size:12px">${botao('ag:' + e.arquivo, 'Salvar agenda', 'Confirmar: salvar')}</div>
         <div class="esc-nota">Deixe vazio para ele rodar só quando você chamar.</div>
         <h4>Instruções</h4><div class="esc-nota">${esc(e.instrucoes || '')}</div>
+        <div class="esc-linha" style="margin-top:4px">${t ? '' : botao('apagar:' + e.arquivo, '🗑 Apagar especialista', '🗑 Confirmar: apagar (vai para a Lixeira)')}</div>
+        <div class="esc-nota">Apagar manda o arquivo do especialista para a Lixeira (dá para recuperar). Os relatórios salvos e o histórico continuam.</div>
         <h4>Último relatório</h4>${ult ? `<div class="esc-nota">${dia(ult.quando)} · ${ult.ok === false ? '⚠ falhou' : 'concluído'}${ult.fim ? ' em ' + dur(Date.parse(ult.fim) - Date.parse(ult.quando)) : ''}</div><div class="esc-rel">${esc(ult.resultado || '')}</div>${(ult.fontes || []).length ? `<div class="esc-nota">Fontes: ${esc(ult.fontes.join(' · '))}</div>` : ''}` : '<div class="esc-nota">Ainda não rodou.</div>'}`;
       const ag = $('escAg'); if (ag) { if (S.agenda != null && S.agendaDe === e.arquivo) ag.value = S.agenda; ag.oninput = () => { S.agenda = ag.value; S.agendaDe = e.arquivo; }; if (S.focoAg) { ag.focus(); ag.setSelectionRange(ag.value.length, ag.value.length); } ag.onfocus = () => { S.focoAg = true; }; ag.onblur = () => { S.focoAg = false; }; }
       c.querySelectorAll('[data-vinv]').forEach(b => b.onclick = () => abrirDet({ tipo: 'inv', id: b.dataset.vinv }));
@@ -252,6 +254,7 @@ ${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.b
         const [acao, arq] = b.dataset.b.split(/:(.+)/);
         clicar(b.dataset.b, async () => {
           if (acao === 'parar') { if (!window.__especialistas || !window.__especialistas.parar()) throw new Error('Não achei a execução para parar (ela termina sozinha em alguns minutos).'); await new Promise(r => setTimeout(r, 600)); }
+          else if (acao === 'apagar') { await sys('especialista_apagar', { arquivo: arq }); try { await window.__novaHab.carregar(); } catch (_) {} fecharDet(); }
           else if (acao === 'ag') { await sys('especialista_ajustar', { arquivo: arq, agenda: S.agenda != null ? S.agenda : (e.agenda || '') }); try { await window.__novaHab.carregar(); } catch (_) {} S.agenda = null; }
           else if (acao === 'rodar') { if (!window.__especialistas) throw new Error('Especialistas indisponíveis.'); window.__especialistas.executar({ arquivo: arq }, 'manual'); await new Promise(r => setTimeout(r, 900)); }
           else if (acao === 'pausa') await sys('especialista_pausar', { arquivo: arq, pausado: !e.pausado });

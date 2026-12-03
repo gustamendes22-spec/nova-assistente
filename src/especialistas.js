@@ -104,6 +104,17 @@ async function especialista_pausar({ arquivo, nome, pausado = true } = {}) {
 async function especialista_historico({ arquivo, limite = 20 } = {}) {
   const d = ler(); return { execucoes: d.execucoes.filter(x => !arquivo || x.arquivo === arquivo).slice(-Math.max(1, Math.min(100, +limite || 20))).reverse() };
 }
+// apagar um especialista: o arquivo (e a cópia .anterior) vão para a Lixeira — dá para recuperar. O histórico de
+// execuções e os relatórios salvos em Documentos\NOVA Relatórios continuam. Não apaga um que está trabalhando.
+async function especialista_apagar({ arquivo, nome } = {}) {
+  const l = await lista(); const e = l.find(x => x.arquivo === arquivo) || l.find(x => N(x.nome) === N(nome)) || l.find(x => nome && N(x.nome).includes(N(nome)));
+  if (!e) throw new Error('Especialista não encontrado.');
+  if (progresso[e.arquivo]) throw new Error(`O especialista "${e.nome}" está trabalhando agora. Pare ou espere terminar antes de apagar.`);
+  const r = await H().TOOLS.habilidade_apagar({ arquivo: e.arquivo });
+  try { const hd = require('./habilidades')._t.dir(); const c = path.join(hd, path.basename(e.arquivo) + '.anterior'); if (fs.existsSync(c) && electron && electron.shell) await electron.shell.trashItem(c); } catch (_) {}
+  const d = ler(); delete d.pausados[e.arquivo]; delete d.agendados[e.arquivo]; gravar(d);
+  return { apagado: e.nome, para: r.para || 'Lixeira', relatorios_mantidos: true };
+}
 // quais agendados já passaram da hora (a tela roda um por vez, quando a NOVA estiver livre)
 async function especialistas_devidos({ agora } = {}) {
   const t = +agora || Date.now(), d = ler(), out = [];
@@ -119,5 +130,5 @@ async function especialistas_devidos({ agora } = {}) {
   return { devidos: out };
 }
 
-module.exports = { TOOLS: { especialistas_listar, especialista_iniciar, especialista_concluir, especialista_progresso, especialista_pausar, especialista_historico, especialistas_devidos },
+module.exports = { TOOLS: { especialista_apagar, especialistas_listar, especialista_iniciar, especialista_concluir, especialista_progresso, especialista_pausar, especialista_historico, especialistas_devidos },
   _t: { proxima, setArquivo: f => { ARQ = f; } } };

@@ -144,4 +144,4 @@ async function especialista_ajustar({ arquivo, nome, agenda, profundo, limite_di
   return { nome: e.nome, arquivo: e.arquivo, ...mud };
 }
 TOOLS.especialista_ajustar = especialista_ajustar;
-module.exports = { TOOLS, setDir, _t: { ler, norm } };
+module.exports = { TOOLS, setDir, _t: { ler, norm, dir } };

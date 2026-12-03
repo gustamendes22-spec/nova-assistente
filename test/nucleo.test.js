@@ -2554,3 +2554,16 @@ test('investigação: IA que demora (503/timeout) tenta de novo com menos materi
   assert.match(r2.motivo, /tenta de novo sozinha/);
   assert.equal((await inv.TOOLS.investigacao_ver({ id: r2.id })).auto_tentativas, 1);
 });
+
+test('especialista: apagar manda para a Lixeira, mantém o histórico e não apaga um que está trabalhando', async () => {
+  const Hb = require('../src/habilidades'), E = require('../src/especialistas');
+  const d = path.join(TMP, 'hab-apg-' + Date.now()); Hb.setDir(d); E._t.setArquivo(path.join(d, 'esp.json'));
+  const s = await Hb.TOOLS.especialista_salvar({ nome: 'Para Apagar', frases: 'para apagar', instrucoes: 'faz algo útil aqui', agenda: 'todo dia 08:00' });
+  const ini = await E.TOOLS.especialista_iniciar({ arquivo: s.arquivo });
+  await assert.rejects(E.TOOLS.especialista_apagar({ arquivo: s.arquivo }), /trabalhando agora/);
+  await E.TOOLS.especialista_concluir({ run: ini.run, ok: true, resultado: 'feito' });
+  // fora do app não há Lixeira: a recusa vem do módulo de habilidades (no app, shell.trashItem)
+  await assert.rejects(E.TOOLS.especialista_apagar({ nome: 'para apagar' }), /Só funciona dentro do app/);
+  assert.equal((await E.TOOLS.especialista_historico({ arquivo: s.arquivo })).execucoes.length, 1);
+  await assert.rejects(E.TOOLS.especialista_apagar({ nome: 'não existe' }), /não encontrado/);
+});
