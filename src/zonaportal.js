@@ -151,14 +151,17 @@ function scriptEmissao(placa, captcha, gerar, valor) {
     const btn = [...document.querySelectorAll('button,input[type=submit],input[type=button],a')].find(b => vis(b) && /gerar e-?tiquete/.test(n(b.innerText || b.value)));
     if (!gerar) {
       if (cPlaca && so(val(cPlaca)) !== so(placa)) { if (cPlaca.tagName === 'SELECT') { const o = [...cPlaca.options].find(o => so(o.text) === so(placa)); if (o) { cPlaca.value = o.value; cPlaca.dispatchEvent(new Event('change', { bubbles: true })); } } else setv(cPlaca, placa); }
-      escolhe(cTarifa, /\\b1 hora\\b/); escolhe(cPer, /^1$/); escolhe(cPag, /saldo/);
+      // tarifa de 1 hora (o texto varia: "1 Hora", "1 hora(s)", "01:00", "60 minutos"); períodos = 1 (select ou campo de número)
+      escolhe(cTarifa, /(^|\\D)0?1 ?h(ora)?s?\\b|(^|\\D)0?1:00\\b|\\b60 ?min/) || escolhe(cTarifa, /\\b1 hora/);
+      if (cPer && cPer.tagName === 'SELECT') escolhe(cPer, /^0?1$/); else if (cPer && String(cPer.value).trim() !== '1') setv(cPer, '1');
+      escolhe(cPag, /saldo/);
     }
-    const r = { ehEmissao: true, placa: val(cPlaca), tarifa: val(cTarifa), periodos: val(cPer), pagamento: val(cPag), total: num(val(cTotal)), saldo: num(val(cSaldo)), temCaptcha: !!cCap, temBotao: !!btn,
+    const r = { ehEmissao: true, placa: val(cPlaca), tarifa: val(cTarifa), periodos: val(cPer), pagamento: val(cPag), total: num(val(cTotal)), saldo: num(val(cSaldo)), temCaptcha: !!cCap, temBotao: !!btn, opcoesTarifa: cTarifa && cTarifa.tagName === 'SELECT' ? [...cTarifa.options].map(o => o.text.trim()).slice(0, 8) : [],
       captchaRect: img ? (b => ({ x: Math.round(b.left), y: Math.round(b.top), width: Math.round(b.width), height: Math.round(b.height) }))(img.getBoundingClientRect()) : null };
     if (gerar && cCap && btn) {
       // trava: só clica se for a placa certa, o total exato e pagando com o saldo
       if (so(r.placa) !== so(placa)) { r.recusado = 'a placa na tela (' + r.placa + ') não é a ' + placa; return r; }
-      if (r.total == null || Math.abs(r.total - valor) > 0.001) { r.recusado = 'o total na tela é R$ ' + r.total + ', não R$ ' + valor; return r; }
+      if (r.total == null || Math.abs(r.total - valor) > 0.001) { r.recusado = 'o total na tela é R$ ' + r.total + ', não R$ ' + valor + ' (tarifa: ' + (r.tarifa || '?') + ', períodos: ' + (r.periodos || '?') + (r.opcoesTarifa.length ? '; opções de tarifa: ' + r.opcoesTarifa.join(' | ') : '') + ')'; return r; }
       if (!/saldo/.test(n(r.pagamento))) { r.recusado = 'o pagamento não está em "Utilizar saldo atual"'; return r; }
       if (r.saldo != null && r.saldo < valor) { r.recusado = 'saldo insuficiente (R$ ' + r.saldo + ')'; return r; }
       setv(cCap, captcha); setTimeout(() => btn.click(), 80); r.clicou = true;
@@ -203,6 +206,8 @@ async function prepararEmissao1({ placa, url, urlEmissao, mostrar = true }) {
 function emitir(a) { const p = fila.then(() => emitir1(a)); fila = p.catch(() => {}); return p; }
 async function emitir1({ placa, captcha, valor }) {
   const w = emissaoWin; if (!w || w.isDestroyed()) throw new Error('A janela da emissão foi fechada. Vou preparar de novo.');
+  // reaplica placa/1 hora/1 período/saldo (a página pode ter voltado ao padrão enquanto você lia o captcha) e espera o total recalcular
+  try { const r0 = await w.webContents.executeJavaScript(scriptEmissao(placa, '', false)); if (r0 && r0.ehEmissao) await espera(1500); } catch (_) {}
   const r = await w.webContents.executeJavaScript(scriptEmissao(placa, captcha, true, valor));
   if (!r.ehEmissao) throw new Error('A janela não está mais na emissão do e-Tíquete.');
   if (r.recusado) return { recusado: r.recusado };
