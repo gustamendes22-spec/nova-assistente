@@ -243,7 +243,9 @@ async function zona_azul_estacionei({ placa, carro, horas } = {}) {
   Object.assign(c, { ativo: true, inicio: new Date().toISOString(), ate: new Date(Date.now() + h * 3600e3).toISOString(), ultimoCiclo: Date.now(), ultimaVez: new Date().toISOString(), erro: null, falhas: 0, avisouLogin: false });
   save();
   let saldo; const cc = cancelamento();
-  if (cc.ligado && hooks.prepararEmissao) { try { const r = await hooks.prepararEmissao({ placa: c.placa, url: z.url || PORTAL, urlEmissao: z.urlEmissao, mostrar: false }); if (r && r.saldo != null) saldo = r.saldo; if (r && r.url) { z.urlEmissao = r.url; save(); } } catch (_) {} }
+  // (o "Estacionei" NÃO abre mais a tela de emissão só para ler o saldo: navegar pelo e-Tíquete no meio da vigia
+  //  tirava o portal da tela de "Regularizar" e as conferências seguintes não achavam a pesquisa. O saldo é lido
+  //  só quando chega um aviso de verdade.)
   return { ligado: true, placa: c.placa, saldo: saldo != null ? 'R$ ' + reais(saldo) : undefined, saldo_baixo: saldo != null && saldo < cc.valor ? true : undefined, apelido: c.apelido || undefined, carro: nomeCarro(c), confere_a_cada_min: INTERVALO_MIN, ate: hhmm(new Date(c.ate)), telegram: !!(cfg().telegram && cfg().telegram.chatId),
     outros_vigiando: carros().filter(x => x !== c && x.ativo).map(nomeCarro),
     avisos_no_historico: linhas.length, avisos_em_aberto_agora: abertos.map(l => ({ aviso: l.aviso, data: l.data, local: l.local, motivo: l.motivo, situacao: l.situacao })),

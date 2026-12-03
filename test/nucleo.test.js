@@ -1841,10 +1841,11 @@ test('zona azul: aviso novo → e-Tíquete de R$ 2 preparado para cancelar; capt
   const tg = [], fotos = [], hud = [], emitidos = []; let resposta = 'e-Tiquete gerado com sucesso';
   za.setHooks({ lerPortal: async () => ({ linhas }), abrirPortal: () => {}, hud: it => hud.push(it), telegram: t => tg.push(t), notify: () => {},
     prepararEmissao: async a => ({ ...tela, mostrou: a.mostrar !== false }), emitir: async a => { emitidos.push(a); return { texto: resposta }; }, telegramFoto: async (png, cap) => fotos.push(cap) });
-  // ao estacionar: confere o saldo (sem mostrar a janela)
-  tela.saldo = 1;
+  // ao estacionar: NÃO abre a emissão só para ler o saldo (isso tirava o portal da tela de Regularizar e quebrava a vigia)
+  tela.saldo = 1; let abriuEmissao = 0;
+  za.setHooks({ prepararEmissao: async a => { abriuEmissao++; return { ...tela, mostrou: a.mostrar !== false }; } });
   const e = await za.TOOLS.zona_azul_estacionei({ placa: 'DQZ-1643', horas: 2 });
-  assert.equal(e.saldo, 'R$ 1,00'); assert.equal(e.saldo_baixo, true); assert.match(e.instrucao, /comprar crédito/);
+  assert.equal(e.saldo, undefined); assert.equal(abriuEmissao, 0);
   // aviso novo com saldo baixo: NÃO prepara
   linhas = [{ aviso: 'AV000200001', data: d, local: 'Rua A', situacao: 'Aguardando' }, ...linhas];
   await za._t.ciclo(Date.now() + 3 * 60000); await new Promise(r => setTimeout(r, 30));

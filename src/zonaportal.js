@@ -49,7 +49,7 @@ function script(placa, pesquisar) {
     const rot = i => (i.name || '') + ' ' + (i.id || '') + ' ' + (i.placeholder || '') + ' ' + ((i.labels && i.labels[0] && i.labels[0].innerText) || '');
     const inp = [...document.querySelectorAll('input')].find(i => vis(i) && /placa/i.test(rot(i)));
     const btn = [...document.querySelectorAll('button, input[type=submit], input[type=button], a')].find(b => vis(b) && /pesquisar/i.test(b.innerText || b.value || ''));
-    if (!inp || !btn) return { pw, linhas, semResultado, clicou: false, achouCampo: !!inp, achouBotao: !!btn };
+    if (!inp || !btn) return { pw, linhas, semResultado, clicou: false, achouCampo: !!inp, achouBotao: !!btn, menu: [...document.querySelectorAll('a')].filter(vis).filter(a => /regulariz/.test(n(a.innerText))).map(a => a.href).slice(0, 3) };
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     set.call(inp, placa); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
     setTimeout(() => btn.click(), 60);
@@ -75,6 +75,12 @@ async function lerPortal1({ placa, url }) {
     await espera(i ? 1000 : 800);
     try { r0 = await w.webContents.executeJavaScript(script(placa, true)); } catch (_) { r0 = null; continue; }
     if (r0.pw || r0.clicou || r0.linhas.length || r0.semResultado || r0.achouCampo || r0.achouBotao) break;
+  }
+  // abriu o portal mas não a pesquisa (o portal "lembra" a última tela): entra pelo menu "Regularizar", como você faria
+  if (r0 && !r0.pw && !r0.clicou && !r0.achouCampo && !r0.achouBotao && !r0.linhas.length && !r0.semResultado && (r0.menu || []).some(hostOk)) {
+    const alvo = r0.menu.find(hostOk);
+    await w.loadURL(alvo).catch(() => {});
+    for (let i = 0; i < 6; i++) { await espera(i ? 1000 : 800); try { r0 = await w.webContents.executeJavaScript(script(placa, true)); } catch (_) { continue; } if (r0.pw || r0.clicou || r0.linhas.length || r0.semResultado || r0.achouCampo || r0.achouBotao) break; }
   }
   if (!r0) throw new Error('O portal não carregou a tempo. Tento de novo na próxima conferência.');
   const onde = () => { try { const u = new URL(w.webContents.getURL()); return (u.pathname + u.search).slice(0, 120); } catch (_) { return ''; } };
