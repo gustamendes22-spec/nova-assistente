@@ -17,7 +17,10 @@ const jobs = [];   // auditorias em andamento/recentes (só na memória)
 
 /* ---------- achar o Codex (mesmo instalado depois que a NOVA abriu: o PATH do processo fica velho) ---------- */
 function rodar(cmd, args, opts = {}) {
-  return new Promise(res => execFile(cmd, args, { windowsHide: true, timeout: opts.timeout || 15000, env: opts.env || ambiente(), encoding: 'utf8' }, (e, out, err) => res({ ok: !e, out: String(out || ''), err: String(err || (e && e.message) || '') })));
+  // .cmd/.bat (instalação pelo npm) só roda com shell no Windows (senão o Node dá "spawn EINVAL")
+  const shell = IS_WIN && /\.(cmd|bat)$/i.test(cmd);
+  const a = shell ? args.map(x => /[\s"&|<>^]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x) : args;
+  return new Promise(res => { try { execFile(shell ? `"${cmd}"` : cmd, a, { windowsHide: true, shell, timeout: opts.timeout || 15000, env: opts.env || ambiente(), encoding: 'utf8' }, (e, out, err) => res({ ok: !e, out: String(out || ''), err: String(err || (e && e.message) || '') })); } catch (e) { res({ ok: false, out: '', err: e.message }); } });
 }
 async function pathsDoUsuario() {
   if (!IS_WIN) return (process.env.PATH || '').split(path.delimiter);
