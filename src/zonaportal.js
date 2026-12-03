@@ -17,7 +17,8 @@ function protege(w) {
 }
 function janelaLeitora() {
   clearTimeout(fecharT);
-  fecharT = setTimeout(() => { try { leitor && !leitor.isDestroyed() && leitor.destroy(); } catch (_) {} leitor = null; }, 90000);
+  // fica aberta 10 min depois da última leitura (a vigia lê a cada 2 min): a mesma janela/aba durante toda a vigia
+  fecharT = setTimeout(() => { try { leitor && !leitor.isDestroyed() && leitor.destroy(); } catch (_) {} leitor = null; }, 10 * 60e3);
   if (leitor && !leitor.isDestroyed()) return leitor;
   leitor = new (E().BrowserWindow)({ show: false, width: 1280, height: 900, webPreferences: PREFS });
   protege(leitor);
@@ -56,7 +57,11 @@ function script(placa, pesquisar) {
   })(${JSON.stringify(placa)}, ${pesquisar ? 'true' : 'false'})`;
 }
 
-async function lerPortal({ placa, url }) {
+// uma leitura por vez: com dois carros (ou "Estacionei" durante a conferência do outro) as duas usavam a MESMA janela
+// escondida ao mesmo tempo, uma recarregava a página no meio da outra e a NOVA achava que era falta de login
+let fila = Promise.resolve();
+function lerPortal(a) { const p = fila.then(() => lerPortal1(a)); fila = p.catch(() => {}); return p; }
+async function lerPortal1({ placa, url }) {
   if (!hostOk(url)) throw new Error('Endereço do portal inesperado.');
   const w = janelaLeitora();
   await w.loadURL(url).catch(e => {
@@ -64,12 +69,20 @@ async function lerPortal({ placa, url }) {
     if (/ERR_CERT/.test(e.message)) throw new Error('o certificado do portal não é válido agora (não vou ignorar isso). Tente mais tarde.');
     throw new Error('Não consegui abrir o portal (' + e.message.replace(/^.*?(ERR_\w+).*$/, '$1') + ').');
   });
-  await espera(800);
-  const r0 = await w.webContents.executeJavaScript(script(placa, true));
-  if (r0.pw) return { precisaLogin: true };
+  // a página pode demorar para montar: espera o campo/botão (ou a tela de login) por até ~8 s antes de concluir qualquer coisa
+  let r0 = null;
+  for (let i = 0; i < 8; i++) {
+    await espera(i ? 1000 : 800);
+    try { r0 = await w.webContents.executeJavaScript(script(placa, true)); } catch (_) { r0 = null; continue; }
+    if (r0.pw || r0.clicou || r0.linhas.length || r0.semResultado || r0.achouCampo || r0.achouBotao) break;
+  }
+  if (!r0) throw new Error('O portal não carregou a tempo. Tento de novo na próxima conferência.');
+  const onde = () => { try { const u = new URL(w.webContents.getURL()); return (u.pathname + u.search).slice(0, 120); } catch (_) { return ''; } };
+  if (r0.pw) return { precisaLogin: true, onde: onde(), senha_na_tela: true };
   if (!r0.clicou) {
     if (r0.linhas.length || r0.semResultado) return { linhas: r0.linhas };
-    if (!r0.achouCampo && !r0.achouBotao) return { precisaLogin: true };          // não está na tela de pesquisa: quase sempre é o login
+    // sem campo e sem botão: só é "falta de login" se o portal mandou para uma tela de login/entrada
+    if (!r0.achouCampo && !r0.achouBotao) { const u = w.webContents.getURL(); if (/login|entrar|acesso|autentic/i.test(u) || !/regulariza/i.test(u)) return { precisaLogin: true, onde: onde() }; throw new Error('O portal abriu, mas a tela de pesquisa não apareceu. Tento de novo na próxima conferência.'); }
     throw new Error('Não achei o campo da placa ou o botão Pesquisar no portal.');
   }
   // depois do clique a página pode recarregar (o script some no meio): tenta ler por até 15 s
@@ -77,7 +90,7 @@ async function lerPortal({ placa, url }) {
   for (let i = 0; i < 15; i++) {
     await espera(1000);
     try { ult = await w.webContents.executeJavaScript(script(placa, false)); } catch (_) { continue; }
-    if (ult.pw) return { precisaLogin: true };
+    if (ult.pw) return { precisaLogin: true, onde: onde(), senha_na_tela: true };
     if (ult.linhas.length || ult.semResultado) break;
   }
   return { linhas: ult ? ult.linhas : [] };
@@ -150,7 +163,8 @@ function janelaEmissao() {
   emissaoWin.on('closed', () => { emissaoWin = null; });
   return emissaoWin;
 }
-async function prepararEmissao({ placa, url, urlEmissao, mostrar = true }) {
+function prepararEmissao(a) { const p = fila.then(() => prepararEmissao1(a)); fila = p.catch(() => {}); return p; }
+async function prepararEmissao1({ placa, url, urlEmissao, mostrar = true }) {
   const w = janelaEmissao();
   let alvo = urlEmissao && hostOk(urlEmissao) ? urlEmissao : url;
   if (!hostOk(alvo)) throw new Error('Endereço do portal inesperado.');
@@ -173,7 +187,8 @@ async function prepararEmissao({ placa, url, urlEmissao, mostrar = true }) {
   }
   throw new Error('Não achei a tela "Emissão de e-Tíquete" no portal.');
 }
-async function emitir({ placa, captcha, valor }) {
+function emitir(a) { const p = fila.then(() => emitir1(a)); fila = p.catch(() => {}); return p; }
+async function emitir1({ placa, captcha, valor }) {
   const w = emissaoWin; if (!w || w.isDestroyed()) throw new Error('A janela da emissão foi fechada. Vou preparar de novo.');
   const r = await w.webContents.executeJavaScript(scriptEmissao(placa, captcha, true, valor));
   if (!r.ehEmissao) throw new Error('A janela não está mais na emissão do e-Tíquete.');

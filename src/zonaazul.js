@@ -57,7 +57,11 @@ function dataDoAviso(s) {
 async function ler(z = Z()) {
   if (!hooks.lerPortal) throw new Error('O portal só pode ser lido com a NOVA aberta no PC.');
   const r = await hooks.lerPortal({ placa: z.placa, url: Z().url || PORTAL });
-  if (r.precisaLogin) { const e = new Error('Você não está logado no portal do eFácil nesta janela da NOVA.'); e.login = true; throw e; }
+  if (r.precisaLogin) {
+    // guarda ONDE caiu (sem dados pessoais) para entender por que o portal pediu login
+    try { const zz = Z(); zz.ultimoLogin = { quando: new Date().toISOString(), onde: r.onde || '', senha_na_tela: !!r.senha_na_tela }; save(); } catch (_) {}
+    const e = new Error('Você não está logado no portal do eFácil nesta janela da NOVA.' + (r.onde ? ` (o portal abriu: ${r.onde})` : '')); e.login = true; throw e;
+  }
   // as células da tabela vêm com quebras de linha ("24/11/2026\n12:54"): deixa tudo numa linha só
   const linhas = (r.linhas || []).filter(l => l.aviso).map(l => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, String(v || '').replace(/\s+/g, ' ').trim()])));
   // confere que a tabela é mesmo da placa pesquisada (se a pesquisa não trocou de placa, não vigia o carro errado em silêncio)
