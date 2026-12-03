@@ -63,15 +63,23 @@ const REDACOES = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, 'chave privada'],
   [/\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|cci_[a-z_]+_live_[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|APP_USR-[0-9a-f-]{20,}|sk-or-(?:v1-)?[A-Za-z0-9]{20,})\b/g, 'chave de API'],
   [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, 'token'],
+  // senha dentro de endereço (postgresql://usuario:SENHA@host)
+  [/(\b[a-z][\w+.-]*:\/\/[^\s:\/@'"]+:)([^\s@'"\/]{3,})(?=@)/gi, 'senha em endereço', 2],
   [/((?:password|passwd|senha|secret|segredo|token|api[_-]?key|apikey|client[_-]?secret|access[_-]?token|refresh[_-]?token|private[_-]?key|authorization)\s*["']?\s*[:=]\s*["']?)([^"'\s,;]{6,})/gi, 'valor sensível', 2],
   [/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, 'CPF'], [/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g, 'CNPJ'],
   [/\b(?:\d[ -]?){15,18}\d\b/g, 'número de cartão'],
-  [/\b[\w.+-]+@(?!example\.|exemplo\.|test\.|teste\.|localhost)[\w-]+\.[\w.-]+\b/g, 'e-mail'],
+  [/\b[\w.+-]+@(?!example\.|exemplo\.|test\.|teste\.|localhost|\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b)[\w-]+\.[\w.-]+\b/g, 'e-mail'],
 ];
+// valor que claramente NÃO é segredo: referência a variável de ambiente ou texto de exemplo/teste
+const exemplo = v => { const x = String(v || ''); return /^(\$\{|\$[A-Z_]|%[A-Z_]+%|<[^>]+>|\{\{)/.test(x) || /^(os\.getenv|os\.environ|process\.env|env\(|settings\.|config\.)/i.test(x)
+  || /^(troque|change|changeme|your|seu|sua|minha|meu|example|exemplo|xxx+|\*{3,}|placeholder|dummy|fake|teste?|senha(secreta)?|password|secret|segredo|senhasecreta|123456|abc123)([-_].*)?$/i.test(x) || /^(troque|change|your|sua|seu|coloque|defina|insira)[-_ ]/i.test(x); };
 function sanitizar(texto) {
   let t = String(texto || ''); const achados = {};
   for (const [re, nome, grupo] of REDACOES) {
-    t = t.replace(re, (...m) => { achados[nome] = (achados[nome] || 0) + 1; return grupo ? m[1] + '«REMOVIDO»' : '«REMOVIDO: ' + nome + '»'; });
+    t = t.replace(re, (...m) => {
+      if (grupo && exemplo(m[2])) return m[0];   // ${VARIAVEL}, %VAR%, "troque-esta-senha", "senhasecreta" de teste: não é segredo de verdade
+      achados[nome] = (achados[nome] || 0) + 1; return grupo ? m[1] + '«REMOVIDO»' : '«REMOVIDO: ' + nome + '»';
+    });
   }
   return { texto: t, achados };
 }
@@ -87,13 +95,23 @@ const cortar = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0,
 const lerTrecho = (dir, nome, n) => { const f = path.join(dir, nome); try { if (proibido(nome) || !fs.existsSync(f)) return ''; return cortar(fs.readFileSync(f, 'utf8'), n); } catch (_) { return ''; } };
 
 /* ---------------- tarefas ---------------- */
+// título legível: nada de "=== PLANO ===" ou "{" — usa o nome do plano colado ou a primeira frase de verdade
+function tituloDe(obj) {
+  const t = String(obj || '');
+  const nome = (t.match(/"nome"\s*:\s*"([^"]{2,60})"/) || [])[1];
+  if (nome && planoInteiro(t)) return (nome + ' — plano completo').slice(0, 90);
+  const l = t.split('\n').map(x => x.trim()).find(x => x && !/^[=#*_{}\[\]\-\s]+$/.test(x) && !/^=+.*=+$/.test(x) && !/^[{\[]/.test(x) && !/^"\w+"\s*:/.test(x));
+  return (l || nome || 'Tarefa').replace(/^#+\s*/, '').slice(0, 90);
+}
+// o texto é o plano de um sistema inteiro (e não uma tarefa)? Então o caminho certo é construir por etapas
+const planoInteiro = t => /=+\s*PLANO\s*=+/i.test(t) || (/"funcionalidades(_v1)?"\s*:|"etapas"\s*:|"fora_da_v1"\s*:/.test(t) && t.length > 800);
 async function tarefa_criar({ projeto, pasta, objetivo } = {}) {
   const dir = tools().checkAllowed(pasta);
   if (!fs.existsSync(dir)) throw new Error('A pasta do projeto não existe.');
   const obj = String(objetivo || '').trim(); if (obj.length < 5) throw new Error('Descreva o que você quer fazer.');
   const d = ler();
   if (d.tarefas.some(t => N(t.pasta) === N(dir) && ['EXECUTING', 'CORRECTING'].includes(t.estado))) throw new Error('Já tem uma tarefa com o Claude trabalhando nesse projeto. Espere terminar.');
-  const t = { id: 'T' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), projeto: String(projeto || path.basename(dir)).slice(0, 80), pasta: dir, titulo: obj.split('\n')[0].slice(0, 90), objetivo: obj.slice(0, 4000),
+  const t = { id: 'T' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), projeto: String(projeto || path.basename(dir)).slice(0, 80), pasta: dir, titulo: tituloDe(obj), objetivo: obj.slice(0, 12000), plano_inteiro: planoInteiro(obj) || undefined,
     estado: 'PLANNING', historico: [{ de: null, para: 'PLANNING', quando: agora() }], criado: agora(), atualizado: agora(), rodadas_correcao: 0, execucoes: [], auditorias: [] };
   d.tarefas.unshift(t); d.tarefas = d.tarefas.slice(0, 200); gravar(d);
   return pub(t);
@@ -233,7 +251,26 @@ async function tarefa_execucao_fim({ id, ok, cancelado, erro, resumo, arquivos, 
 
 /* ---------------- ETAPA 3: pacote de auditoria ---------------- */
 const DEPS = /(^|\/)(package(-lock)?\.json|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|Pipfile(\.lock)?|composer\.(json|lock)|go\.(mod|sum)|Cargo\.(toml|lock)|Gemfile(\.lock)?|pom\.xml|build\.gradle(\.kts)?|.*\.csproj)$/i;
-const LIMITE_PACOTE = 30000;
+const LIMITE_PACOTE = 45000;
+// junta o diff por arquivo: código primeiro (menores antes), documentação por último e resumida; o que não couber fica listado
+const DOC = /\.(md|txt|rst|adoc)$|(^|\/)(LICENSE|CHANGELOG)[^/]*$/i;
+function montarDiff(diff, limite) {
+  const blocos = String(diff || '').split(/(?=^diff --git |^--- arquivo novo: )/m).filter(b => b.trim()).map(b => {
+    const mm = b.match(/^diff --git a\/(\S+)|^--- arquivo novo: (.+)$/m); const nome = mm ? (mm[1] || mm[2] || '').trim() : '?';
+    const doc = DOC.test(nome); let txt = b;
+    if (doc) { const l = b.split('\n'); if (l.length > 45) txt = l.slice(0, 45).join('\n') + `\n[… ${l.length - 45} linhas de documentação omitidas]\n`; }
+    return { nome, doc, txt, inteiro: txt === b };
+  });
+  blocos.sort((a, b) => (a.doc - b.doc) || (/readme/i.test(a.nome) - /readme/i.test(b.nome)) || (a.txt.length - b.txt.length));
+  let usado = 0; const sai = [], fora = [], parciais = [];
+  for (const b of blocos) {
+    if (usado + b.txt.length <= limite) { sai.push(b.txt); usado += b.txt.length; if (!b.inteiro) parciais.push(b.nome + ' (documentação resumida)'); continue; }
+    const sobra = limite - usado;
+    if (sobra > 2500 && !b.doc) { sai.push(b.txt.slice(0, sobra - 200) + '\n[… resto deste arquivo cortado para caber]\n'); usado = limite; parciais.push(b.nome); continue; }
+    fora.push(b.nome);
+  }
+  return { texto: sai.join(''), fora, parciais };
+}
 async function tarefa_pacote_auditoria({ id } = {}) {
   const d = ler(), t = achar(d, id);
   if (!['WAITING_AUDIT', 'AUDITING', 'RE_AUDITING'].includes(t.estado)) throw new Error('A auditoria vem depois que o Claude termina.');
@@ -250,13 +287,14 @@ async function tarefa_pacote_auditoria({ id } = {}) {
   const anteriores = rodada > 0 && t.auditorias.length ? t.auditorias[t.auditorias.length - 1].itens.filter(i => i.gravidade !== 'APROVADO') : [];
   const cab = [`# Auditoria independente — projeto ${t.projeto}${rodada ? ` (nova auditoria depois da correção ${rodada})` : ''}`, '',
     'Você é um AUDITOR independente. Analise só o que está abaixo. Aponte apenas problemas CONCRETOS (com arquivo, gravidade e solução); não invente problemas para encher o relatório. Diferencie o que você só LEU (análise estática) do que foi TESTADO de verdade (a NOVA rodou os testes do projeto no PC; o resultado está abaixo). Não diga que algo funciona só por ter lido o código.', '',
-    '## Tarefa original', so.texto, ...(se.texto ? ['', '## Especificação aprovada', cortar(se.texto, 5000)] : []), '',
+    '## Tarefa original', so.texto.length > 3000 ? cortar(so.texto, 3000) + '\n(o plano completo está no PLANO.md do projeto)' : so.texto, ...(se.texto ? ['', '## Especificação aprovada', cortar(se.texto, 5000)] : []), '',
+    '## Escopo desta auditoria', `Avalie SÓ o que foi pedido e feito NESTA execução${t.plano_inteiro ? ' (o texto acima é o plano do sistema inteiro; o Claude Code implementa uma etapa por vez — veja o resumo dele abaixo)' : ''}. Funcionalidades de etapas futuras não são problema desta entrega: no máximo cite como observação.`, '',
     '## O que o Claude Code disse que fez', sr.texto || '(sem resumo)', '',
     `## Arquivos criados (${novos.length})`, novos.length ? novos.map(x => '- ' + x).join('\n') : '- nenhum', '',
     `## Arquivos modificados (${modificados.length})`, modificados.length ? modificados.map(x => '- ' + x).join('\n') : '- nenhum', '',
     '## Dependências', deps.length ? deps.map(x => `- ${x} mudou: confira pacotes novos e vulnerabilidades conhecidas`).join('\n') : '- nenhum arquivo de dependências mudou', '',
     '## Testes executados pela NOVA (de verdade, no PC)', ex.testes ? `- Comando: ${ex.testes.comando || '?'}\n- Resultado: ${ex.testes.ok ? 'PASSARAM' : 'FALHARAM ou não rodaram'}\n- Resumo: ${ex.testes.resumo || '-'}${st.texto ? '\n- Final da saída:\n```\n' + cortar(st.texto, 2500) + '\n```' : ''}` : '- não foram rodados', '',
-    '## Verificações locais da NOVA', (ex.riscos || []).length ? ex.riscos.map(r => `- [${r.nivel}] ${r.texto}`).join('\n') : '- nenhum ponto levantado', ...(Object.keys(achados).length ? [`- A NOVA tirou do material ${textoAchados(achados)} (aparecem como «REMOVIDO»). Chave ou senha escrita no código é problema CRÍTICO.`] : []),
+    '## Verificações locais da NOVA', (ex.riscos || []).length ? ex.riscos.map(r => `- [${r.nivel}] ${r.texto}`).join('\n') : '- nenhum ponto levantado', ...(Object.keys(achados).length ? [`- A NOVA tirou do material, por precaução, ${textoAchados(achados)} (aparecem como «REMOVIDO»). Avalie pelo contexto: senha/chave real fixa no código de produção é CRÍTICO; valor de exemplo (.env.example) ou de teste não é. Referências como \${VARIAVEL} não foram removidas.`] : []),
     ...(f.omitidos.length ? [`- Arquivos sensíveis fora do pacote (não foram enviados): ${f.omitidos.join(', ')}`] : []),
     ...(anteriores.length ? ['', '## Problemas apontados na auditoria anterior (confira se foram resolvidos)', ...anteriores.map(i => `- [${i.gravidade}] ${i.arquivo}: ${i.problema}`)] : []), '',
     '## O que investigar', '- Bugs e funcionamento: erros de lógica, funcionalidades incompletas, integração, interface, compatibilidade, regressões no que já existia.',
@@ -264,10 +302,11 @@ async function tarefa_pacote_auditoria({ id } = {}) {
     '- Qualidade: duplicação, arquitetura, exceções mal tratadas, consultas ineficientes, desempenho, validação de entrada, manutenção futura.', ''];
   const formato = ['## Formato OBRIGATÓRIO da resposta (a NOVA lê automaticamente)', '=== AUDITORIA ===', 'ITEM | GRAVIDADE | ARQUIVO | PROBLEMA | SOLUÇÃO',
     '(uma linha por item; GRAVIDADE = CRÍTICO, ALTO, MÉDIO, BAIXO ou APROVADO; use APROVADO para o que você verificou e está certo)', 'TESTES: (o que foi realmente testado e o que você só analisou lendo)', 'CONCLUSÃO: APROVADO  ou  CONCLUSÃO: PRECISA DE CORREÇÕES', '=== FIM DA AUDITORIA ==='];
-  let texto = cab.join('\n'); const resto = LIMITE_PACOTE - texto.length - formato.join('\n').length - 400;
-  const diffTxt = sd.texto.length > resto ? sd.texto.slice(0, Math.max(2000, resto)) : sd.texto;
-  const cortado = sd.texto.length > diffTxt.length;
-  texto += `\n## Diferenças do código (git diff${cortado ? ', CORTADO para caber: analise o que veio e diga que o resto não foi visto' : ''})\n\`\`\`diff\n${diffTxt || '(sem diferenças)'}\n\`\`\`\n\n${formato.join('\n')}`;
+  let texto = cab.join('\n'); const resto = LIMITE_PACOTE - texto.length - formato.join('\n').length - 1200;
+  const m = montarDiff(sd.texto, resto), cortado = m.fora.length > 0 || m.parciais.length > 0;
+  texto += `\n## Diferenças do código (git diff — código primeiro, documentação resumida no fim${cortado ? '; NEM TUDO COUBE: veja a lista abaixo e diga que essa parte não foi vista' : ''})\n\`\`\`diff\n${m.texto || '(sem diferenças)'}\n\`\`\`\n` +
+    (m.parciais.length ? `\n## Arquivos mostrados só em parte\n${m.parciais.map(x => '- ' + x).join('\n')}\n` : '') +
+    (m.fora.length ? `\n## Arquivos que NÃO couberam (não foram vistos — não aprove nem reprove o que não viu)\n${m.fora.map(x => '- ' + x).join('\n')}\n` : '') + `\n${formato.join('\n')}`;
   mudar(t, rodada > 0 ? 'RE_AUDITING' : 'AUDITING', 'pacote de auditoria preparado');
   t.pacote = { quando: agora(), tamanho: texto.length, cortado, achados, omitidos: f.omitidos };
   gravar(d);
@@ -361,4 +400,4 @@ function montarRelatorio(t, status, semAuditoria) {
 
 module.exports = { TOOLS: { tarefa_criar, tarefa_listar, tarefa_ver, tarefa_aberta, tarefa_cancelar, tarefa_contexto_planejamento, tarefa_importar_prompt, tarefa_definir_prompt, tarefa_pre_execucao, tarefa_branch,
   tarefa_execucao_inicio, tarefa_execucao_fim, tarefa_pacote_auditoria, tarefa_importar_auditoria, tarefa_prompt_correcao, tarefa_finalizar },
-  segredo, _t: { sanitizar, filtrarDiff, proibido, lerAuditoria, blocoEntre, setArquivo: f => { ARQ = f; }, ESTADOS, PODE, MAX_RODADAS } };
+  segredo, _t: { sanitizar, montarDiff, tituloDe, planoInteiro, filtrarDiff, proibido, lerAuditoria, blocoEntre, setArquivo: f => { ARQ = f; }, ESTADOS, PODE, MAX_RODADAS } };

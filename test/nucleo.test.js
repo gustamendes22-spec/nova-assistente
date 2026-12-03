@@ -783,7 +783,7 @@ test('revisão da NOVA: aponta teste apagado, chave no código, banco e arquivo 
   assert.match(t, /alto:parece ter escrito uma senha\/chave/);
   assert.match(t, /alto:tem comando que apaga dados do banco/);
   assert.match(t, /medio:mexeu num arquivo sensível.*auth\.py/);
-  assert.match(t, /info:adicionou dependências: pyyaml, boto3/);
+  assert.match(t, /info:adicionou dependências em requirements-backup\.txt: pyyaml, boto3/);
   assert.equal(r.riscos[0].nivel, 'alto');
   assert.equal(analisarDiff('diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n+Mais uma linha').riscos.length, 0);
 });
@@ -2043,4 +2043,45 @@ test('central de controle: integra especialistas, pesquisas, missões do modo tr
   delete cfg.tarefaAuto; delete cfg.central;
   // o servidor registra as ferramentas da Central
   assert.ok(Au.TOOLS.tarefa_cancelar);
+});
+
+test('modo trabalho: pacote de auditoria sem alarme falso, testes na subpasta, código antes do README e título legível', () => {
+  const { analisarDiff, testCommand } = require('../src/dev')._t;
+  const F = require('../src/trabalho-fluxo')._t;
+  // alarmes falsos que apareceram no ClinicPro
+  const diff = ['--- arquivo novo: frontend/package.json', '+{', '+  "name": "clinicpro-frontend",', '+  "version": "0.1.0",', '+  "dependencies": {', '+    "react": "^18.3.1",', '+    "vite": "^5.4.0"', '+  }',
+    '--- arquivo novo: frontend/src/api.ts', '+  resposta = await fetch("/api/saude", { signal: sinal });',
+    '--- arquivo novo: docker-compose.yml', "+      test: [\"CMD\", \"python\", \"-c\", \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/ping')\"]",
+    '--- arquivo novo: backend/requirements-dev.txt', '+-r requirements.txt', '+pytest>=8,<10', '+httpx>=0.27,<1',
+    '--- arquivo novo: backend/tests/test_x.py', '+@pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="sem banco")', '+def test_a(): pass',
+    '--- arquivo novo: .env.example', '+POSTGRES_PASSWORD=troque-esta-senha',
+    '--- arquivo novo: src/envio.py', '+requests.post("https://api.externa.com/v1/x")'].join('\n');
+  const t = analisarDiff(diff).riscos.map(x => x.nivel + ':' + x.texto).join('\n');
+  assert.match(t, /adicionou dependências em frontend\/package\.json: react, vite$/m);
+  assert.match(t, /adicionou dependências em backend\/requirements-dev\.txt: pytest, httpx$/m);
+  assert.ok(!/internet.*(api\.ts|docker-compose|requirements)/.test(t), t);
+  assert.match(t, /info:passou a acessar a internet ou mandar e-mail \(src\/envio\.py\)/);
+  assert.match(t, /info:tem teste que só roda em certas condições/); assert.ok(!/medio:desativou/.test(t));
+  assert.match(t, /info:mexeu no modelo de configuração \.env\.example/); assert.ok(!/medio:.*\.env\.example/.test(t));
+  // testes numa subpasta com o .venv dela
+  const p = path.join(TMP, 'clinic'); fs.mkdirSync(path.join(p, 'backend', 'tests'), { recursive: true }); fs.writeFileSync(path.join(p, 'backend', 'pytest.ini'), '[pytest]');
+  const venvPy = process.platform === 'win32' ? path.join(p, 'backend', '.venv', 'Scripts', 'python.exe') : path.join(p, 'backend', '.venv', 'bin', 'python');
+  fs.mkdirSync(path.dirname(venvPy), { recursive: true }); fs.writeFileSync(venvPy, '');
+  if (process.platform === 'win32') fs.mkdirSync(path.join(p, 'backend', '.venv', 'Lib', 'site-packages', 'pytest'), { recursive: true }); else fs.mkdirSync(path.join(p, 'backend', '.venv', 'lib', 'python3.12', 'site-packages', 'pytest'), { recursive: true });
+  const cmd = testCommand(p, null, ['backend/tests/test_etapa1.py', 'frontend/src/App.tsx']);
+  assert.match(cmd, /^cd (\/d )?"backend" && \.venv[\\/](Scripts|bin)[\\/]python -m pytest -q$/);
+  assert.strictEqual(testCommand(path.join(TMP, 'clinic', 'nada'), null, ['tests/test_a.py']), 'python -m pytest -q');   // na raiz continua igual
+  // limpeza: referência ${VAR} e exemplos ficam; senha de verdade sai
+  const s = F.sanitizar('POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina}\nPOSTGRES_PASSWORD=troque-esta-senha\nx postgresql://u:senhasecreta@127.0.0.1:1/n\ny postgresql://adm:Xk9qPz2Lm@db.prod.com/x\npassword = "Hj28sKq1"');
+  assert.match(s.texto, /\$\{POSTGRES_PASSWORD:\?Defina\}/); assert.match(s.texto, /troque-esta-senha/); assert.match(s.texto, /senhasecreta@127\.0\.0\.1/);
+  assert.match(s.texto, /adm:«REMOVIDO»@db\.prod\.com/); assert.ok(!/Hj28sKq1|Xk9qPz2Lm/.test(s.texto));
+  // código antes da documentação; o que não cabe é listado
+  const d = 'diff --git a/README.md b/README.md\n' + '+linha\n'.repeat(300) + '--- arquivo novo: scripts/iniciar.ps1\n' + '+x\n'.repeat(40) + '--- arquivo novo: src/grande.py\n' + '+codigo\n'.repeat(2000);
+  const m = F.montarDiff(d, 3000);
+  assert.ok(m.texto.indexOf('iniciar.ps1') < m.texto.indexOf('README.md') || !m.texto.includes('README.md')); assert.ok(m.fora.includes('README.md') || m.parciais.some(x => /README/.test(x)));
+  assert.ok(m.parciais.includes('src/grande.py') || m.fora.includes('src/grande.py'));
+  // título
+  assert.strictEqual(F.tituloDe('=== PLANO ===\n{\n"nome": "ClinicPro",\n"funcionalidades_v1": ["a"]' + ' '.repeat(900)), 'ClinicPro — plano completo');
+  assert.strictEqual(F.tituloDe('Criar a tela de login\ncom e-mail'), 'Criar a tela de login');
+  assert.ok(F.planoInteiro('=== PLANO ===\n{}')); assert.ok(!F.planoInteiro('Corrigir o botão de salvar'));
 });

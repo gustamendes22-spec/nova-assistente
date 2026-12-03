@@ -142,11 +142,31 @@ function pythonDoProjeto(dir) {
   }
   return null;
 }
+// nomes das dependências adicionadas (package.json: só as linhas "pacote": "versão"; requirements: só os pacotes)
+function nomesDeps(nome, linhas) {
+  if (/package\.json$/.test(nome)) return linhas.map(l => (l.match(/^\s*"(@?[\w.\/-]+)"\s*:\s*"(?:[~^<>=]|\d|latest|workspace:|npm:|github:|file:)/) || [])[1]).filter(n => n && !['name', 'version', 'description', 'main', 'module', 'type', 'license', 'author', 'packageManager', 'node', 'npm'].includes(n));
+  return linhas.map(l => l.trim()).filter(l => l && !/^[#-]/.test(l) && !/^[{}\[\]]/.test(l)).map(l => (l.match(/^([A-Za-z0-9_.\[\]-]+)/) || [])[1]).filter(Boolean);
+}
+function subpastaPython(dir, files) {
+  const tops = new Set((files || []).map(f => String(f).replace(/\\/g, '/')).filter(f => /(^|\/)(test_[^/]*|[^/]*_test)\.py$/.test(f) && f.includes('/')).map(f => f.split('/')[0]));
+  for (const t of tops) {
+    const d = path.join(dir, t);
+    if (!fs.existsSync(path.join(d, 'pytest.ini')) && !fs.existsSync(path.join(d, 'pyproject.toml')) && !pythonDoProjeto(d)) continue;
+    const py = pythonDoProjeto(d), cd = IS_WIN ? `cd /d "${t}" && ` : `cd "${t}" && `;
+    if (py && py.pytest) return `${cd}${py.exe} -m pytest -q`;
+    if (py) return `${cd}${py.exe} -m unittest discover${fs.existsSync(path.join(d, 'tests')) ? ' -s tests' : ''} -v`;
+    return `${cd}python -m pytest -q`;
+  }
+  return null;
+}
 function testCommand(dir, pkg, files) {
   if (pkg && pkg.scripts && pkg.scripts.test && !/no test specified/.test(pkg.scripts.test)) return 'npm test';
   if (fs.existsSync(path.join(dir, 'vendor', 'bin', 'phpunit')) || fs.existsSync(path.join(dir, 'phpunit.xml')) || fs.existsSync(path.join(dir, 'phpunit.xml.dist'))) return IS_WIN ? 'vendor\\bin\\phpunit' : 'vendor/bin/phpunit';
   if (fs.existsSync(path.join(dir, 'artisan'))) return 'php artisan test';
   if ((files || []).some(f => /(^|[\\/])(test_.*|.*_test)\.py$/.test(f)) || fs.existsSync(path.join(dir, 'pytest.ini'))) {
+    // testes Python numa subpasta (ex.: backend/ com pytest.ini e .venv próprios): roda LÁ, com o Python de lá
+    const sub = !fs.existsSync(path.join(dir, 'pytest.ini')) && !pythonDoProjeto(dir) && subpastaPython(dir, files);
+    if (sub) return sub;
     const py = pythonDoProjeto(dir);
     if (!py) return 'python -m pytest -q';
     if (py.pytest) return `${py.exe} -m pytest -q`;
@@ -597,7 +617,7 @@ async function projeto_testar({ pasta, comando }) {
   const all = r.saida + '\n' + r.erros;
   const m = all.match(/(\d+)\s+(passed|passing|passaram)/i), f = all.match(/(\d+)\s+(failed|failing|falharam)/i);
   // "falhou" porque falta instalar biblioteca não é defeito do código: diz qual falta
-  const falta = !r.ok && [...all.matchAll(/(?:ModuleNotFoundError: No module named|Cannot find module|ImportError: No module named) ['"]?([\w.@/-]+)/g)].map(x => x[1].split('.')[0]);
+  const falta = !r.ok && [...all.matchAll(/(?:ModuleNotFoundError: No module named|Cannot find module|ImportError: No module named|python(?:\.exe)?: No module named) ['"]?([\w.@/-]+)/g)].map(x => x[1].split('.')[0]);
   const faltando = falta && falta.length ? [...new Set(falta)].slice(0, 6) : undefined;
   return { ...r, resumo: r.ok ? 'Testes passaram' : faltando ? 'Testes não rodaram: falta instalar ' + faltando.join(', ') : 'Há testes falhando ou erro ao rodar', faltam_bibliotecas: faltando, passaram: m ? +m[1] : undefined, falharam: f ? +f[1] : undefined };
 }
@@ -942,15 +962,19 @@ function analisarDiff(diff) {
     else if (f.apagado) add('medio', `apagou o arquivo ${nome}`);
     const testesFora = (menos.match(/^\s*(def test_|async def test_|(it|test|describe)\s*\()/gm) || []).length - (mais.match(/^\s*(def test_|async def test_|(it|test|describe)\s*\()/gm) || []).length;
     if (!f.apagado && testesFora > 0) add('alto', `removeu ${testesFora} teste${testesFora > 1 ? 's' : ''} em ${nome}`);
-    if (/@unittest\.skip|pytest\.mark\.skip|\b(xit|xdescribe)\s*\(|\.(skip|only)\s*\(/.test(mais)) add('medio', `desativou/limitou testes em ${nome}`);
+    if (/@unittest\.skip\b(?!If|Unless)|pytest\.mark\.skip\b(?!if)|\b(xit|xdescribe)\s*\(|\.(skip|only)\s*\(/.test(mais)) add('medio', `desativou/limitou testes em ${nome}`);
+    else if (/pytest\.mark\.skipif|@unittest\.skip(If|Unless)/.test(mais)) add('info', `tem teste que só roda em certas condições (skipif) em ${nome}: confira o motivo`);
     if (/(api[_-]?key|secret|token|senha|password|passwd)\s*[:=]\s*['"][^'"\s]{6,}['"]|\b(gsk_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,})/i.test(mais)) add('alto', `parece ter escrito uma senha/chave direto no código em ${nome}`);
-    if (SENS.test(nome) && (f.mais.length || f.menos.length)) add('medio', `mexeu num arquivo sensível (login/senha/segurança): ${nome}`);
+    if (/(^|\/)\.env\.(example|sample|exemplo)$/i.test(nome) && (f.mais.length || f.menos.length)) add('info', `mexeu no modelo de configuração ${nome}: confira se só tem valores de exemplo`);
+    else if (SENS.test(nome) && (f.mais.length || f.menos.length)) add('medio', `mexeu num arquivo sensível (login/senha/segurança): ${nome}`);
     if (/\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\s+\w+\s*;/i.test(mais)) add('alto', `tem comando que apaga dados do banco em ${nome}`);
     else if (/\b(CREATE|ALTER)\s+TABLE\b|(^|\/)migrations?\//i.test(mais + '\n' + nome)) add('medio', `muda a estrutura do banco de dados (${nome})`);
     if (/\brm\s+-rf\b|shutil\.rmtree|os\.remove\(|os\.unlink\(|fs\.(rm|unlink|rmdir)(Sync)?\(|Remove-Item/.test(mais)) add('medio', `passou a apagar arquivos pelo programa (${nome})`);
     if (/\bos\.system\(|subprocess\.|child_process|\beval\(|\bexec\(/.test(mais)) add('medio', `passou a rodar comandos/código dinâmico (${nome})`);
-    if (/\brequests\.(get|post|put)|\bfetch\(|urllib|http\.client|axios|smtplib|httpx/.test(mais)) add('info', `passou a acessar a internet ou mandar e-mail (${nome})`);
-    if (/(^|\/)(requirements[^/]*\.txt|package\.json|pyproject\.toml|Pipfile)$/.test(nome) && f.mais.length) add('info', `adicionou dependências: ${f.mais.map(x => x.trim()).filter(x => x && !/^[{}\],]/.test(x)).slice(0, 5).join(', ')}`);
+    // internet: só quando chama um endereço de FORA (o próprio backend, localhost e os serviços do docker não contam); e-mail sempre
+    const DEP = /(^|\/)(requirements[^/]*\.txt|constraints[^/]*\.txt|package(-lock)?\.json|pyproject\.toml|Pipfile(\.lock)?|poetry\.lock)$/.test(nome);
+    if (!DEP && (/smtplib|nodemailer/.test(mais) || (/\brequests\.(get|post|put)|\bfetch\(|urllib|http\.client|axios|httpx/.test(mais) && /https?:\/\/(?!localhost\b|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|backend\b|frontend\b|db\b|\$\{)[\w-]+\.[\w.-]+/.test(mais)))) add('info', `passou a acessar a internet ou mandar e-mail (${nome})`);
+    if (DEP && !/lock/.test(nome) && f.mais.length) { const novas = nomesDeps(nome, f.mais); if (novas.length) add('info', `adicionou dependências em ${nome}: ${novas.slice(0, 8).join(', ')}${novas.length > 8 ? '…' : ''}`); }
     if (f.menos.length > 150 && !f.apagado) add('info', `apagou ${f.menos.length} linhas em ${nome}`);
     if (/\b(TODO|FIXME|XXX)\b/.test(mais)) add('info', `deixou pendências (TODO/FIXME) em ${nome}`);
   }
