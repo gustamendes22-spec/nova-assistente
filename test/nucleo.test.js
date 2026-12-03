@@ -2525,3 +2525,15 @@ test('investigação: orçamento de IA guarda chamadas para o relatório; evidê
   assert.match(e.achados.find(a => a.ok && !(a.links || []).length).classe, /não confirmada/);
   assert.match(fs.readFileSync(r.arquivo, 'utf8'), /## Apêndice — evidências coletadas[\s\S]*\| E1 \|/);
 });
+
+test('avisos: lembrete/zona azul na tela vai para a janela própria (clique garantido); o resto continua na camada de avisos', async () => {
+  const ex = require('../src/extras'); const recebidos = []; let mostrou = 0;
+  ex.setHooks({ aviso: it => { recebidos.push(it); return true; }, avisoFechar: id => recebidos.push({ fechar: id }), hudShow: () => mostrou++, foreground: () => 'outro' });
+  const r = await ex.TOOLS.hud_popup({ id: 'za-X', tipo: 'lembrete', texto: 'aviso de zona azul', quando: 'ZONA AZUL' });
+  assert.equal(r.destino, 'janela'); assert.equal(recebidos[0].id, 'za-X'); assert.equal(mostrou, 0);
+  const r2 = await ex.TOOLS.hud_popup({ id: 'lst', tipo: 'lista', titulo: 'x' }); assert.equal(r2.destino, 'tela'); assert.equal(mostrou, 1);
+  await ex.TOOLS.hud_popup({ tipo: 'fechar', alvo: 'za-X' }); assert.deepEqual(recebidos[recebidos.length - 1], { fechar: 'za-X' });
+  ex.setHooks({ aviso: () => false }); const r3 = await ex.TOOLS.hud_popup({ id: 'za-Y', tipo: 'lembrete', texto: 't' }); assert.equal(r3.destino, 'tela', 'sem a janela (tela cheia): comportamento antigo');
+  ex.setHooks({ aviso: undefined, avisoFechar: undefined, hudShow: undefined, foreground: undefined });
+  await ex.TOOLS.ui_hud({});
+});

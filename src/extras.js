@@ -353,6 +353,9 @@ async function hud_popup(p) {
   if (!/fechar$/.test(it.tipo || '')) destinos.set(ref, { destino, dono, t: Date.now() });
   if (destinos.size > 300) destinos.delete(destinos.keys().next().value);
   delete it.destino; if (dono) it.dono = dono;
+  // lembretes/zona azul na tela: janela própria e opaca (o clique sempre chega; a camada transparente às vezes deixava atravessar)
+  if (destino === 'tela' && it.tipo === 'lembrete' && hooks.aviso) { try { if (hooks.aviso(it)) return { id: it.id, destino: 'janela' }; } catch (_) {} }
+  if (it.tipo === 'fechar' && hooks.avisoFechar) { try { hooks.avisoFechar(it.alvo); } catch (_) {} }
   const q = destino === 'nova' ? novaQ : hudQ;
   q.push(it); if (q.length > 60) q.splice(0, q.length - 60);
   if (destino === 'tela') hooks.hudShow && hooks.hudShow();

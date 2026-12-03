@@ -136,11 +136,51 @@ async function hudDiagnostico() {
   return { visivel: !!(hudWin && !hudWin.isDestroyed() && hudWin.isVisible()), capturando: hudCapt, focavel: hudWin && !hudWin.isDestroyed() ? hudWin.isFocusable() : null, focada: hudWin && !hudWin.isDestroyed() ? hudWin.isFocused() : null,
     tela_cheia_escondida: fsHidden, janela: hudWin && !hudWin.isDestroyed() ? hudWin.getBounds() : null, mouse: p, monitor: { bounds: d.bounds, area: d.workArea, escala: d.scaleFactor }, ...hudDiag, pagina };
 }
+/* ---------- AVISOS EM JANELA PRÓPRIA (v2.56.1) ----------
+   O diagnóstico do Gustavo mostrou: mouse em cima do "Ok, entendi", camada transparente capturando o mouse
+   e nenhum clique chegando na página. Lembretes e zona azul agora vão para uma janela comum (opaca, sem moldura,
+   por cima das outras, sem roubar o foco ao aparecer), que sempre recebe o clique. Some sozinha sem avisos. */
+let avisoWin = null, avisoPronto = false; const avisoFila = [];
+function avisoBounds(h) {
+  const { screen } = require('electron'); const wa = screen.getPrimaryDisplay().workArea;
+  const w = Math.min(560, wa.width - 40), hh = Math.max(120, Math.min(+h || 200, wa.height - 80));
+  return { x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + wa.height * 0.14), width: w, height: hh };
+}
+function avisoCriar() {
+  if (avisoWin && !avisoWin.isDestroyed()) return avisoWin;
+  avisoPronto = false;
+  avisoWin = new BrowserWindow({ ...avisoBounds(200), frame: false, transparent: false, backgroundColor: '#070d1a', resizable: false, movable: true, minimizable: false, maximizable: false,
+    fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, show: false, focusable: true, icon: ICON, webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  avisoWin.setAlwaysOnTop(true, 'screen-saver');
+  avisoWin.setVisibleOnAllWorkspaces(true);
+  avisoWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  // a página avisa pelo título: "h:<altura>" (ajusta o tamanho) ou "vazio" (esconde)
+  avisoWin.on('page-title-updated', (e, t) => {
+    e.preventDefault(); if (!avisoWin || avisoWin.isDestroyed()) return;
+    const m = /^h:(\d+)/.exec(t);
+    if (m) { const b = avisoBounds(+m[1]), a = avisoWin.getBounds(); avisoWin.setBounds({ x: a.x, y: a.y, width: b.width, height: b.height }); if (!avisoWin.isVisible()) avisoWin.showInactive(); }
+    else if (/^vazio/.test(t)) avisoWin.hide();
+  });
+  avisoWin.webContents.on('did-finish-load', () => { avisoPronto = true; const f = avisoFila.splice(0); for (const it of f) avisoMandar(it); });
+  avisoWin.on('closed', () => { avisoWin = null; avisoPronto = false; });
+  avisoWin.loadURL(srv.url + 'aviso.html');
+  return avisoWin;
+}
+function avisoMandar(it) { avisoWin.webContents.executeJavaScript(`window.__avisoAdd && window.__avisoAdd(${JSON.stringify(it)})`, true).catch(() => {}); }
+function aviso(it) {
+  if (!srv || fsHidden) return false;   // tela cheia (jogo, vídeo): fica com o comportamento antigo
+  avisoCriar();
+  if (avisoPronto) avisoMandar(it); else avisoFila.push(it);
+  return true;
+}
+function avisoFechar(id) { if (avisoWin && !avisoWin.isDestroyed() && avisoPronto && id) avisoWin.webContents.executeJavaScript(`window.__avisoTira && window.__avisoTira(${JSON.stringify(String(id))})`, true).catch(() => {}); }
+async function avisoLimpar() { if (!avisoWin || avisoWin.isDestroyed() || !avisoPronto) return 0; const n = await avisoWin.webContents.executeJavaScript('window.__avisoLimpa ? window.__avisoLimpa() : 0', true).catch(() => 0); try { avisoWin.hide(); } catch (_) {} return n; }
 async function hudFecharAvisos() {
-  if (!hudWin || hudWin.isDestroyed()) return { fechados: 0 };
+  if (!hudWin || hudWin.isDestroyed()) return { fechados: await avisoLimpar() };
   const n = await hudWin.webContents.executeJavaScript('window.__hudFecharTudo ? window.__hudFecharTudo() : 0', false).catch(() => 0);
   hudAplicar(false, 'fechar avisos');
-  return { fechados: n };
+  const n2 = await avisoLimpar();
+  return { fechados: n + n2 };
 }
 function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) { hudWin.showInactive(); hudAplicar(false, 'mostrar'); } }
 function hudMouse(capturar, forcar) { if (hudWin && !hudWin.isDestroyed() && (!hudMain || forcar)) hudAplicar(!!capturar, forcar ? 'pagina' : 'pagina-sem-main'); }
@@ -506,7 +546,7 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
   // Ctrl+Alt+X fecha os avisos da tela (saída garantida quando o clique não chega no aviso)
   try { globalShortcut.register('Control+Alt+X', () => { hudFecharAvisos().catch(() => {}); }); } catch (_) {}
-  extras.setHooks({ foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir });
+  extras.setHooks({ aviso, avisoFechar, foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');
   activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>NOVA — aviso</title>
+<link rel="stylesheet" href="tema.css">
+<link rel="stylesheet" href="tema-modos.css">
+<!-- AVISOS (lembretes, zona azul) numa janela NORMAL e opaca. A camada transparente (hud-popups) às vezes deixava o
+     clique atravessar no Windows (o diagnóstico mostrou: mouse em cima do botão, captura ligada e nenhum clique chegando).
+     Uma janela comum sempre recebe o clique. Ela aparece por cima, sem roubar o foco, e some quando não há avisos. -->
+<style>
+  html,body{margin:0;background:#070d1a;color:#e8f3ff;font-family:Inter,'Segoe UI',system-ui,sans-serif;overflow:hidden;user-select:none}
+  body{border:1px solid rgba(var(--id-clara-rgb,120,210,255),.45);box-sizing:border-box;min-height:100vh}
+  #topo{-webkit-app-region:drag;display:flex;align-items:center;justify-content:space-between;padding:6px 10px 4px;font-size:10.5px;letter-spacing:.2em;color:var(--id-destaque,#5fe6ff);opacity:.85}
+  #topo button{-webkit-app-region:no-drag;background:none;border:none;color:inherit;font-size:14px;cursor:pointer;padding:2px 6px;border-radius:6px}
+  #topo button:hover{background:rgba(255,255,255,.08)}
+  #lista{display:flex;flex-direction:column;gap:8px;padding:4px 10px 10px}
+  .av{border:1px solid rgba(var(--id-clara-rgb,120,210,255),.35);border-radius:12px;padding:12px 14px 12px;background:linear-gradient(160deg,rgba(255,255,255,.05),rgba(255,255,255,.015));animation:entra .3s ease}
+  @keyframes entra{from{opacity:0;transform:translateY(-6px)}}
+  .av.urg{border-color:var(--sem-aviso,#ffb547);box-shadow:0 0 18px rgba(255,181,71,.25) inset}
+  .av .q{font-size:10px;letter-spacing:.18em;opacity:.7;margin-bottom:6px}
+  .av .t{font-size:17px;font-weight:700;line-height:1.35;margin-bottom:10px;white-space:pre-wrap}
+  .av .b{display:flex;gap:8px;flex-wrap:wrap}
+  .av .b button{cursor:pointer;padding:8px 14px;border-radius:18px;border:1px solid rgba(var(--id-clara-rgb,120,210,255),.55);background:rgba(var(--id-rgb,56,214,255),.12);color:inherit;font-size:13.5px;font-family:inherit}
+  .av .b button:hover{background:rgba(var(--id-rgb,56,214,255),.32)}
+  .av .b button.pri{border-color:var(--id-destaque,#5fe6ff);background:rgba(var(--id-rgb,56,214,255),.28)}
+</style></head><body>
+<div id="topo"><span>◈ NOVA · AVISO</span><button id="fecharTudo" title="Fechar todos os avisos (Ctrl+Alt+X)">✕</button></div>
+<div id="lista"></div>
+<script>
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function call(name, args) { const r = await fetch('/api/tool', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-nova-token': window.NOVA_TOKEN }, body: JSON.stringify({ name, args: args || {} }) }); return r.json(); }
+const itens = new Map();
+// a janela se ajusta ao tamanho dos avisos e some quando não sobra nenhum (o processo principal lê o título)
+function ajusta() { const h = Math.min(640, document.getElementById('topo').offsetHeight + document.getElementById('lista').offsetHeight + 4); document.title = itens.size ? 'h:' + h + ':' + Date.now() : 'vazio:' + Date.now(); }
+function tira(id) { const x = itens.get(id); if (!x) return; clearTimeout(x.t1); clearTimeout(x.t2); x.el.remove(); itens.delete(id); ajusta(); }
+window.__avisoTira = id => tira(id);
+window.__avisoLimpa = () => { const n = itens.size; for (const id of [...itens.keys()]) tira(id); return n; };
+window.__avisoAdd = it => {
+  if (!it || !it.texto) return;
+  const id = String(it.id || ('a' + Date.now()));
+  if (itens.has(id)) return true;
+  const el = document.createElement('div'); el.className = 'av' + (/zona azul|aten/i.test(it.quando + ' ' + it.texto) ? ' urg' : '');
+  el.innerHTML = `<div class="q">⏰ ${esc(it.quando ? 'LEMBRETE · ' + it.quando : 'LEMBRETE')}</div><div class="t">${esc(it.texto)}</div>
+    <div class="b"><button class="pri" data-a="ok">Ok, entendi</button>${(it.acoes || []).map((a, i) => `<button data-a="x${i}">${esc(a.rotulo)}</button>`).join('')}${it.semAdiar ? '' : '<button data-a="adiar">Lembrar em 10 min</button>'}</div>`;
+  document.getElementById('lista').prepend(el);
+  const x = { el };
+  el.querySelector('[data-a=ok]').onclick = () => tira(id);
+  (it.acoes || []).forEach((a, i) => el.querySelector(`[data-a=x${i}]`).onclick = () => { call('ui_comando', { cmd: a.cmd, dados: a.dados }).catch(() => {}); tira(id); });
+  const ad = el.querySelector('[data-a=adiar]'); if (ad) ad.onclick = () => { call('criar_lembrete', { texto: it.texto, em_minutos: 10 }).catch(() => {}); tira(id); };
+  x.t1 = setTimeout(() => tira(id), 30 * 60000);
+  if (it.ate) { const ms = Date.parse(it.ate) + 5 * 60000 - Date.now(); x.t2 = setTimeout(() => tira(id), Math.max(1000, ms)); }
+  itens.set(id, x); ajusta(); return true;
+};
+document.getElementById('fecharTudo').onclick = () => window.__avisoLimpa();
+window.__avisoPronto = true;
+</script>
+</body></html>
