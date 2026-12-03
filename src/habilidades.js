@@ -39,6 +39,8 @@ function setDir(d) { DIR = d; }
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[?.!,;:"“”]+/g, ' ').replace(/\s+/g, ' ').trim();
 const slug = s => norm(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'habilidade';
 
+// nível de pesquisa do especialista: rápida (uma busca), profunda (investigação) ou exaustiva (investigação maior)
+function nivelDe(v) { const x = norm(v); return /exaust/.test(x) ? 'exaustiva' : /^(profunda|aprofundada|completa|sim)/.test(x) ? 'profunda' : 'rapida'; }
 function ler(arquivo) {
   const txt = fs.readFileSync(path.join(dir(), arquivo), 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
   const [cab, ...resto] = txt.split(/\n-{3,}\s*\n/);
@@ -51,7 +53,8 @@ function ler(arquivo) {
   // ESPECIALISTA: uma habilidade com identidade (função, agenda, ferramentas permitidas, limite por dia)
   if (/^(especialista|agente)$/i.test(campo('tipo'))) Object.assign(h, { tipo: 'especialista', funcao: campo('fun[cç][aã]o').slice(0, 200), agenda: campo('agenda').slice(0, 80),
     ferramentas: campo('ferramentas').split(/[,;]/).map(x => x.trim()).filter(x => /^[a-z0-9_]+$/.test(x)).slice(0, 30), limite_dia: Math.max(1, Math.min(48, +campo('limite(?: por| ao)? dia') || 6)),
-    profundo: /^(profunda|aprofundada|completa|sim)$/i.test(campo('pesquisa')) });
+    nivel: nivelDe(campo('pesquisa')), limite_buscas: Math.max(0, Math.min(40, +campo('limite de buscas') || 0)) || null, fontes: campo('fontes(?: priorit[aá]rias)?').slice(0, 300) });
+  if (h.tipo === 'especialista') h.profundo = h.nivel !== 'rapida';
   return h;
 }
 async function habilidades_listar() {
@@ -90,7 +93,8 @@ async function habilidades_pasta() {
 }
 const TOOLS = { habilidades_listar, habilidade_salvar, habilidade_apagar, habilidades_pasta };
 // especialista: grava o arquivo com os campos extras (nunca sobrescreve; o usuário pode editar à mão depois)
-async function especialista_salvar({ nome, funcao = '', frases, instrucoes, agenda = '', ferramentas = [], limite_dia = 6, profundo = false } = {}) {
+async function especialista_salvar({ nome, funcao = '', frases, instrucoes, agenda = '', ferramentas = [], limite_dia = 6, profundo = false, nivel, limite_buscas, fontes } = {}) {
+  const nv = nivel ? nivelDe(nivel) : profundo ? 'profunda' : 'rapida';
   nome = String(nome || '').replace(/[\r\n#]/g, ' ').trim().slice(0, 60);
   instrucoes = String(instrucoes || '').trim().slice(0, 4000);
   if (!nome) throw new Error('Diga o nome do especialista.');
@@ -107,13 +111,14 @@ async function especialista_salvar({ nome, funcao = '', frases, instrucoes, agen
   while (fs.existsSync(path.join(dir(), arq))) arq = `${base}-${i++}.md`;
   const lim = Math.max(1, Math.min(48, +limite_dia || 6));
   fs.writeFileSync(path.join(dir(), arq), [`# ${nome}`, 'tipo: especialista', `função: ${String(funcao || '').replace(/[\r\n]/g, ' ').slice(0, 200)}`, `quando eu disser: ${fr.join('; ')}`,
-    ...(ag ? [`agenda: ${ag}`] : []), ...(fe.length ? [`ferramentas: ${fe.join(', ')}`] : []), `limite por dia: ${lim}`, ...(profundo ? ['pesquisa: profunda'] : []), '---', instrucoes.replace(/\r?\n/g, '\r\n'), ''].join('\r\n'), { flag: 'wx' });
-  return { salvo: nome, arquivo: arq, frases: fr, agenda: ag || null, ferramentas: fe, limite_dia: lim, profundo: !!profundo };
+    ...(ag ? [`agenda: ${ag}`] : []), ...(fe.length ? [`ferramentas: ${fe.join(', ')}`] : []), `limite por dia: ${lim}`, ...(nv !== 'rapida' ? ['pesquisa: ' + nv] : []), ...(+limite_buscas ? [`limite de buscas: ${Math.max(3, Math.min(40, +limite_buscas))}`] : []), ...(fontes ? [`fontes prioritárias: ${String(fontes).replace(/[\r\n]/g, ' ').slice(0, 300)}`] : []), '---', instrucoes.replace(/\r?\n/g, '\r\n'), ''].join('\r\n'), { flag: 'wx' });
+  return { salvo: nome, arquivo: arq, frases: fr, agenda: ag || null, ferramentas: fe, limite_dia: lim, profundo: nv !== 'rapida', nivel: nv };
 }
 TOOLS.especialista_salvar = especialista_salvar;
 // muda agenda / pesquisa profunda / limite de um especialista já criado. Mexe só nessas linhas do cabeçalho;
 // a versão anterior do arquivo fica guardada ao lado (.anterior) para dar para voltar.
-async function especialista_ajustar({ arquivo, nome, agenda, profundo, limite_dia } = {}) {
+async function especialista_ajustar({ arquivo, nome, agenda, profundo, limite_dia, nivel, limite_buscas, fontes } = {}) {
+  if (nivel === undefined && profundo !== undefined) nivel = profundo ? 'profunda' : 'rapida';
   const l = (await habilidades_listar()).habilidades.filter(h => h.tipo === 'especialista');
   const e = l.find(x => x.arquivo === arquivo) || l.find(x => norm(x.nome) === norm(nome)) || l.find(x => nome && norm(x.nome).includes(norm(nome)));
   if (!e) throw new Error('Especialista não encontrado.');
@@ -129,9 +134,11 @@ async function especialista_ajustar({ arquivo, nome, agenda, profundo, limite_di
     if (ag && !require('./especialistas')._t.proxima(ag, Date.now())) throw new Error(`Não entendi a agenda "${ag}". Exemplos: "todo dia 08:00", "dias úteis 07:30", "toda segunda 09:00", "a cada 3 horas".`);
     troca(/^\s*agenda\s*:/i, ag ? `agenda: ${ag}` : null); mud.agenda = ag || null;
   }
-  if (profundo !== undefined) { troca(/^\s*pesquisa\s*:/i, profundo ? 'pesquisa: profunda' : null); mud.profundo = !!profundo; }
+  if (nivel !== undefined) { const nv = nivelDe(nivel); troca(/^\s*pesquisa\s*:/i, nv !== 'rapida' ? 'pesquisa: ' + nv : null); mud.nivel = nv; mud.profundo = nv !== 'rapida'; }
+  if (limite_buscas !== undefined) { const lb = +limite_buscas ? Math.max(3, Math.min(40, +limite_buscas)) : 0; troca(/^\s*limite de buscas\s*:/i, lb ? `limite de buscas: ${lb}` : null); mud.limite_buscas = lb || null; }
+  if (fontes !== undefined) { const ft = String(fontes || '').replace(/[\r\n]/g, ' ').trim().slice(0, 300); troca(/^\s*fontes(?: priorit[aá]rias)?\s*:/i, ft ? `fontes prioritárias: ${ft}` : null); mud.fontes = ft; }
   if (limite_dia !== undefined) { const lim = Math.max(1, Math.min(48, +limite_dia || 6)); troca(/^\s*limite(?: por| ao)? dia\s*:/i, `limite por dia: ${lim}`); mud.limite_dia = lim; }
-  if (!Object.keys(mud).length) throw new Error('Diga o que mudar: agenda, pesquisa profunda ou limite por dia.');
+  if (!Object.keys(mud).length) throw new Error('Diga o que mudar: agenda, nível da pesquisa, limite de buscas, fontes ou limite por dia.');
   fs.writeFileSync(f + '.anterior', txt.replace(/\n/g, '\r\n'));
   fs.writeFileSync(f, (cab.join('\n') + resto).replace(/\n/g, '\r\n'));
   return { nome: e.nome, arquivo: e.arquivo, ...mud };

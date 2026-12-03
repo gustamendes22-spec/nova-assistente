@@ -45,15 +45,15 @@ async function lista() { return (await H().TOOLS.habilidades_listar()).habilidad
 async function especialistas_listar() {
   const d = ler(), hoje = diaLocal(Date.now());
   // execução que ficou "trabalhando" sem fim (tela recarregada no meio): vira falha depois de 20 min
-  for (const [arq, p] of Object.entries(progresso)) if (Date.now() - Date.parse(p.desde) > 20 * 60000) {
-    delete progresso[arq]; const r = d.execucoes.find(x => x.id === p.run); if (r && r.ok == null) { r.ok = false; r.fim = new Date().toISOString(); r.resultado = 'A execução não terminou (a NOVA foi fechada ou travou no meio).'; gravar(d); }
+  for (const [arq, p] of Object.entries(progresso)) if (Date.now() - Date.parse(p.atualizado || p.desde) > 20 * 60000) {
+    delete progresso[arq]; const r = d.execucoes.find(x => x.id === p.run); if (r && r.ok == null) { r.ok = false; r.fim = new Date().toISOString(); r.resultado = 'A execução não terminou (sem notícia há 20 min: a NOVA foi fechada ou travou no meio).'; gravar(d); }
   }
   return { especialistas: (await lista()).map(e => {
     const ex = d.execucoes.filter(x => x.arquivo === e.arquivo);
     const ult = ex[ex.length - 1];
     const base = d.agendados[e.arquivo] || Date.now();
     const p = e.agenda ? proxima(e.agenda, Math.max(base, Date.now() - 60e3)) : null;
-    return { arquivo: e.arquivo, nome: e.nome, funcao: e.funcao, frases: e.frases, agenda: e.agenda || null, ferramentas: e.ferramentas, limite_dia: e.limite_dia, pausado: !!d.pausados[e.arquivo], profundo: !!e.profundo, trabalhando: progresso[e.arquivo] || null,
+    return { arquivo: e.arquivo, nome: e.nome, funcao: e.funcao, frases: e.frases, agenda: e.agenda || null, ferramentas: e.ferramentas, limite_dia: e.limite_dia, pausado: !!d.pausados[e.arquivo], profundo: !!e.profundo, nivel: e.nivel || 'rapida', limite_buscas: e.limite_buscas || null, fontes: e.fontes || '', trabalhando: progresso[e.arquivo] || null,
       hoje: ex.filter(x => diaLocal(x.quando) === hoje).length, ultima: ult ? { quando: ult.quando, ok: ult.ok, origem: ult.origem, resultado: ult.resultado } : null,
       proxima: p ? (p.em ? new Date(p.em).toISOString() : new Date((d.agendados[e.arquivo] || Date.now()) + p.intervalo).toISOString()) : null, instrucoes: e.instrucoes };
   }) };
@@ -75,22 +75,24 @@ async function especialista_iniciar({ arquivo, nome, origem = 'manual' } = {}) {
   try { require('./ai-activity').iniciar({ id: run.id, titulo: e.nome + (e.funcao ? ' — ' + e.funcao : ''), objetivo: e.instrucoes, origem: 'especialista', especialista: { arquivo: e.arquivo, nome: e.nome },
     dono: 'tela', etapa: run.origem === 'agendado' ? 'execução agendada' : 'execução manual', descricao: `Especialista ${e.nome} iniciado (${run.origem})` }); } catch (_) {}
   progresso[e.arquivo] = { run: run.id, desde: run.quando, etapa: 'começando', passo: 0, total: 0 };
-  return { pode: true, run: run.id, nome: e.nome, funcao: e.funcao, instrucoes: e.instrucoes, ferramentas: e.ferramentas, profundo: !!e.profundo, execucoes_hoje: n + 1, limite_dia: e.limite_dia };
+  return { pode: true, run: run.id, arquivo: e.arquivo, nome: e.nome, funcao: e.funcao, instrucoes: e.instrucoes, ferramentas: e.ferramentas, profundo: !!e.profundo, nivel: e.nivel || 'rapida', limite_buscas: e.limite_buscas || null, fontes: e.fontes || '', execucoes_hoje: n + 1, limite_dia: e.limite_dia };
 }
-async function especialista_concluir({ run, ok = true, resultado = '', fontes } = {}) {
+async function especialista_concluir({ run, ok = true, resultado = '', fontes, relatorio } = {}) {
   const d = ler(), r = d.execucoes.find(x => x.id === run); if (!r) throw new Error('Execução não encontrada.');
   r.ok = !!ok; r.fim = new Date().toISOString(); r.resultado = String(resultado || '').slice(0, 8000);
   if (progresso[r.arquivo] && progresso[r.arquivo].run === run) delete progresso[r.arquivo];
   if (fontes && fontes.length) r.fontes = fontes.map(String).slice(0, 20);
+  if (relatorio && relatorio.id) r.relatorio = { id: String(relatorio.id).slice(0, 40), arquivo: String(relatorio.arquivo || '').slice(0, 500), status: relatorio.status === 'incompleta' ? 'incompleta' : 'concluida' };
   r.nada = /^\s*nada a avisar/i.test(r.resultado) || undefined;
   gravar(d);
   try { require('./ai-activity').concluir(r.id, { ok: r.ok, resultado: r.ok ? r.resultado : undefined, erro: r.ok ? undefined : r.resultado }); } catch (_) {}
   return r;
 }
 // andamento da execução (a tela da Central dos Especialistas mostra "pesquisando 2/5: …")
-async function especialista_progresso({ run, etapa = '', passo = 0, total = 0 } = {}) {
+async function especialista_progresso({ run, etapa = '', passo = 0, total = 0, extra } = {}) {
   const arq = Object.keys(progresso).find(k => progresso[k].run === run); if (!arq) return { ok: false };
-  Object.assign(progresso[arq], { etapa: String(etapa).slice(0, 200), passo: +passo || 0, total: +total || 0 });
+  const ex = require('./investigacao').limpaExtra(extra);
+  Object.assign(progresso[arq], { etapa: String(etapa).slice(0, 200), passo: +passo || (ex ? ex.buscas_feitas : 0), total: +total || (ex ? ex.buscas_planejadas : 0), atualizado: new Date().toISOString(), ...(ex ? { extra: ex } : {}) });
   try { require('./ai-activity').evento(run, 'task_progress', { descricao: String(etapa).slice(0, 200), etapa: String(etapa).slice(0, 80) }); } catch (_) {}
   return { ok: true };
 }

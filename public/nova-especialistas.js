@@ -35,21 +35,27 @@
       'Não invente dados. Ações arriscadas continuam pedindo confirmação. Termine com um resumo de 1-2 frases do resultado.';
     const antes = typeof history !== 'undefined' ? history.length : 0;
     let ok = true, resultado = '', fontes = [];
-    if (ini.profundo) {
+    // PROFUNDA / EXAUSTIVA: investigação de verdade (plano, buscas, lacunas, conferência, análise cruzada, relatório
+    // completo em arquivo). O histórico guarda só o resumo + a referência ao relatório.
+    if (ini.nivel && ini.nivel !== 'rapida' && window.NovaInvestigacao && window.NovaInvestigacao.investigar) {
+      const token = { cancelado: false }; let rel = null;
       try {
         window.__mostrarComo = `🧑‍🔧 ${ini.nome}${origem === 'agendado' ? ' (agendado)' : ''}`;
-        try { addMsg(`🧑‍🔧 ${ini.nome}: pesquisa profunda começou (várias buscas; pode levar alguns minutos). Acompanhe na Central dos Especialistas.`, 'sys'); } catch (_) {}
-        const r = await comLimite(pesquisaProfunda(ini), 15 * 60000, ini.nome);
-        resultado = r.texto; fontes = r.fontes;
-        try { addMsg(`🧑‍🔧 ${ini.nome}\n\n${resultado}${fontes.length ? '\n\nFontes: ' + fontes.join(' · ') : ''}`, 'bot'); } catch (_) {}
-        const resumo = (resultado.match(/RESUMO[^\n]*\n+([^\n]+)/i) || [])[1] || resultado.split('\n').find(l => l.trim().length > 30) || '';
-        if (origem === 'manual' && resumo) fala(resumo.replace(/[*#_]/g, '').slice(0, 400));
-      } catch (e) { ok = false; resultado = e.message; try { addMsg(`⚠ ${ini.nome}: ${e.message}`, 'sys'); } catch (_) {} }
+        try { addMsg(`🧑‍🔧 ${ini.nome}: investigação ${ini.nivel} ${alvo.retomar ? 'retomada' : 'começou'} (plano, várias buscas, conferência e relatório completo; pode levar vários minutos). Acompanhe na Central dos Especialistas.`, 'sys'); } catch (_) {}
+        const p = window.NovaInvestigacao.investigar({ id: alvo.retomar, objetivo: ini.instrucoes, nivel: ini.nivel, titulo: ini.funcao || ini.nome, especialista: { arquivo: ini.arquivo, nome: ini.nome },
+          limite_buscas: ini.limite_buscas, fontes: ini.fontes, token, prog: (etapa, extra) => sys('especialista_progresso', { run: ini.run, etapa, extra }).catch(() => {}) });
+        const pr = comLimite(p, ini.nivel === 'exaustiva' ? 90 * 60000 : 45 * 60000, ini.nome);
+        const c0 = cancelarAtual; cancelarAtual = () => { token.cancelado = true; if (c0) c0(); };
+        rel = await pr;
+        ok = rel.status === 'concluida'; resultado = rel.resumo || rel.motivo || ''; fontes = rel.fontes || [];
+        mostrarRelatorio(ini.nome, rel);
+        if (origem === 'manual') fala(ok ? `${ini.nome} terminou a investigação. O relatório completo está salvo; o resumo está na conversa.` : `${ini.nome} parou no meio: ${rel.motivo || ''} O que já foi pesquisado ficou guardado.`);
+      } catch (e) { token.cancelado = true; ok = false; resultado = e.message; try { addMsg(`⚠ ${ini.nome}: ${e.message}`, 'sys'); } catch (_) {} }
       finally { window.__agenteAtivo = null; rodando = null; rodandoRun = null; cancelarAtual = null; }
-      await sys('especialista_concluir', { run: ini.run, ok, resultado, fontes }).catch(() => {});
-      if (origem === 'agendado' && ok) push({ tipo: 'lista', id: 'especialista-' + ini.run, icone: '🧑‍🔧', rotulo: '◈ ESPECIALISTA · ' + ini.nome.toUpperCase(), titulo: ((resultado.match(/RESUMO[^\n]*\n+([^\n]+)/i) || [])[1] || resultado).slice(0, 160), sub: 'relatório agendado · ' + quando(new Date().toISOString()), itens: [], duracao: 15 * 60000,
-        botoes: [{ rotulo: 'Ver relatório', cmd: 'especialistas_ver', dados: { run: ini.run } }] });
-      return { ok, resultado };
+      await sys('especialista_concluir', { run: ini.run, ok, resultado: (resultado || '').slice(0, 6000), fontes, relatorio: rel && rel.id ? { id: rel.id, arquivo: rel.arquivo || '', status: rel.status } : undefined }).catch(() => {});
+      if (origem === 'agendado' && rel) push({ tipo: 'lista', id: 'especialista-' + ini.run, icone: '🧑‍🔧', rotulo: '◈ ESPECIALISTA · ' + ini.nome.toUpperCase(), titulo: (ok ? 'Relatório pronto: ' : 'Investigação incompleta: ') + (rel.titulo || ''), sub: 'execução agendada · ' + quando(new Date().toISOString()), itens: [], duracao: 15 * 60000,
+        botoes: [{ rotulo: 'Ver relatório', cmd: 'especialistas_ver', dados: { inv: rel.id } }] });
+      return { ok, resultado, relatorio: rel };
     }
     try {
       window.__mostrarComo = `🧑‍🔧 ${ini.nome}${origem === 'agendado' ? ' (agendado)' : ''}`;
@@ -68,40 +74,40 @@
     return { ok, resultado };
   }
 
-  /* ---------- pesquisa profunda: planeja 4-6 buscas, faz uma por uma e escreve um relatório com contexto ---------- */
-  const espera = ms => new Promise(r => setTimeout(r, ms));
-  const txtDe = parts => ((parts || []).filter(p => p && p.text && !p.thought).map(p => p.text).join('') || '').trim();
-  async function pesquisaProfunda(ini) {
-    if (typeof window.novaInternal !== 'function' || !LOCAL_TOOLS.pesquisar_web) throw new Error('A pesquisa profunda precisa das IAs grátis configuradas.');
-    const prog = (etapa, passo, total) => sys('especialista_progresso', { run: ini.run, etapa, passo, total }).catch(() => {});
-    const hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
-    await prog('planejando a pesquisa', 0, 0);
-    let perguntas = [];
+  // resumo na conversa + botões para o relatório completo
+  function mostrarRelatorio(nome, rel) {
     try {
-      const t = txtDe(await window.novaInternal('Você planeja pesquisas na internet. Responda SÓ com uma lista JSON de strings, sem comentários.',
-        [{ role: 'user', parts: [{ text: `Hoje é ${hoje}. Tarefa do especialista "${ini.nome}": ${ini.instrucoes}\n\nDivida em 4 a 6 perguntas de pesquisa diferentes e específicas, cada uma pesquisável no Google, em português: os números atuais; o PORQUÊ (notícias e fatos que explicam o momento); fatores de fora que influenciam; destaques; o que esperar/acompanhar nos próximos dias. Não invente ano. Só o JSON.` }] }]));
-      perguntas = JSON.parse((t.match(/\[[\s\S]*\]/) || ['[]'])[0]).map(x => String(x).trim()).filter(x => x.length > 8).slice(0, 6);
-    } catch (_) { perguntas = []; }
-    if (perguntas.length < 2) { const f = ini.funcao || ini.instrucoes; perguntas = [ini.instrucoes, `Notícias de hoje que explicam: ${f}`, `Fatores externos que influenciam hoje: ${f}`, `O que esperar nos próximos dias: ${f}`]; }
-    const achados = [], fontes = new Set();
-    for (let i = 0; i < perguntas.length; i++) {
-      await prog(`pesquisando ${i + 1}/${perguntas.length}: ${perguntas[i]}`, i + 1, perguntas.length);
-      try { const r = await LOCAL_TOOLS.pesquisar_web({ pergunta: perguntas[i] }); achados.push({ p: perguntas[i], r: String((r && r.resposta) || '').slice(0, 3000) }); ((r && r.fontes) || []).forEach(f => fontes.add(String(f))); }
-      catch (e) { achados.push({ p: perguntas[i], r: '' }); if (/limite|quota|429|exhaust/i.test(e.message || '')) await espera(20000); }
-      await espera(1500);
-    }
-    const bons = achados.filter(a => a.r.length > 40);
-    if (!bons.length) throw new Error('Nenhuma das pesquisas respondeu agora (as IAs grátis podem estar no limite). Tento de novo na próxima.');
-    await prog('escrevendo o relatório', perguntas.length, perguntas.length);
-    const material = bons.map((a, i) => `### Pesquisa ${i + 1}: ${a.p}\n${a.r}`).join('\n\n').slice(0, 16000);
-    let rel = '';
-    try {
-      rel = txtDe(await window.novaInternal(`Você é o especialista "${ini.nome}" da NOVA. Escreva em português do Brasil um relatório para o Gustavo usando SÓ o material das pesquisas abaixo. Não invente números nem datas; se algo pedido não apareceu, diga que não encontrou. Texto simples (sem markdown pesado), com estas seções curtas, nesta ordem e com estes títulos em maiúsculas: RESUMO (2-3 frases), NÚMEROS (lista com "- "), CONTEXTO — POR QUE (o que explica o momento), DESTAQUES (lista), O QUE ACOMPANHAR (lista). No máximo ~35 linhas.`,
-        [{ role: 'user', parts: [{ text: `Hoje é ${hoje}. Tarefa: ${ini.instrucoes}\n\n${material}` }] }]));
-    } catch (e) { rel = ''; }
-    if (rel.length < 80) rel = 'Não consegui escrever o relatório agora; seguem os achados das pesquisas:\n\n' + bons.map(a => `• ${a.p}\n${a.r.slice(0, 700)}`).join('\n\n');
-    return { texto: rel.slice(0, 7800), fontes: [...fontes].slice(0, 12) };
+      const box = document.createElement('div'); box.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:8px';
+      const bt = (t, f) => { const b = document.createElement('button'); b.textContent = t; b.style.cssText = 'cursor:pointer;padding:5px 10px;border-radius:8px;border:1px solid rgba(var(--id-clara-rgb),.35);background:rgba(var(--id-rgb),.12);color:inherit;font-size:12px'; b.onclick = f; box.append(b); };
+      if (rel.arquivo) { bt('📄 Abrir relatório completo', () => sys('investigacao_abrir', { id: rel.id }).catch(e => addMsg('⚠ ' + e.message, 'sys'))); bt('📑 Gerar PDF', () => sys('investigacao_pdf', { id: rel.id }).catch(e => addMsg('⚠ ' + e.message, 'sys'))); }
+      bt('🧑‍🔧 Ver na Central', () => window.novaAgentes && window.novaAgentes.abrir({ inv: rel.id }));
+      if (rel.status !== 'concluida') bt('▶ Retomar', () => Hc.investigacao_retomar({ id: rel.id }));
+      addMsg(`🧑‍🔧 ${nome} — ${rel.status === 'concluida' ? 'relatório concluído' : '⚠ investigação INCOMPLETA'}: ${rel.titulo || ''}\n\n${rel.status === 'concluida' ? 'Resumo executivo:\n' + (rel.resumo || '').slice(0, 2500) : (rel.motivo || '') + (rel.faltou && rel.faltou.length ? '\nFaltou: ' + rel.faltou.slice(0, 6).join('; ') + (rel.faltou.length > 6 ? '…' : '') : '')}${rel.arquivo ? '\n\nRelatório completo: ' + rel.arquivo : ''}`, 'bot', box);
+    } catch (_) {}
   }
+  // investigação avulsa ("NOVA, faça uma análise completa da bolsa") — roda em segundo plano, uma por vez
+  let investigando = null;
+  async function investigarAvulsa({ objetivo, nivel = 'profunda', id } = {}) {
+    if (investigando || rodando) { const m = 'Já tem uma investigação ou especialista trabalhando. Espere terminar (acompanhe na Central dos Especialistas).'; fala(m); return { ocupado: true, motivo: m }; }
+    const token = { cancelado: false }; investigando = token;
+    let invId = id;
+    const p = window.NovaInvestigacao.investigar({ id, objetivo, nivel, token, prog: (etapa, extra, iid) => { invId = iid; return sys('investigacao_progresso', { id: iid, etapa, extra }).catch(() => {}); } });
+    p.then(rel => { mostrarRelatorio('Investigação', rel); fala(rel.status === 'concluida' ? 'Terminei a investigação. O resumo está na conversa e o relatório completo ficou salvo.' : 'A investigação parou no meio: ' + (rel.motivo || '') + ' Dá para retomar.'); })
+      .catch(e => addMsg('⚠ Investigação: ' + e.message, 'sys')).finally(() => { investigando = null; });
+    return { comecou: true };
+  }
+  window.__investigacao = { parar: () => { if (investigando) { investigando.cancelado = true; return true; } return false; }, get ativa() { return !!investigando; } };
+  Hc.investigacao_retomar = async d => {
+    try { const e = await sys('investigacao_ver', { id: d.id });
+      if (e.status === 'concluida') return fala('Essa investigação já está concluída. Para uma nova, use Reexecutar.');
+      if (e.especialista && e.especialista.arquivo) return executar({ arquivo: e.especialista.arquivo, retomar: e.id }, 'manual');
+      return investigarAvulsa({ id: e.id, objetivo: e.objetivo, nivel: e.nivel });
+    } catch (er) { fala(er.message); }
+  };
+  LOCAL_TOOLS.investigacao_iniciar = async a => { const r = await investigarAvulsa({ objetivo: a.objetivo, nivel: /exaust/.test(String(a.nivel || '')) ? 'exaustiva' : 'profunda' }); return r.ocupado ? r : { ...r, instrucao: 'Diga em 1-2 frases que começou a investigação, que leva vários minutos e que dá para acompanhar na Central dos Especialistas; o relatório completo fica salvo em Documentos\\NOVA Relatórios.' }; };
+  CONFIRM.investigacao_iniciar = a => [`Começar uma investigação ${/exaust/.test(String(a.nivel || '')) ? 'EXAUSTIVA' : 'profunda'}?\n\n${a.objetivo}\n\nUsa ${/exaust/.test(String(a.nivel || '')) ? 'até ~31' : 'até ~19'} buscas da cota grátis das IAs (com pausas) e pode levar de vários minutos a meia hora. O relatório completo fica salvo em Documentos\\NOVA Relatórios.`, 'Posso começar?'];
+  LOCAL_TOOLS.investigacao_retomar = async a => { await Hc.investigacao_retomar({ id: a.id }); return { ok: true, instrucao: 'Diga em 1 frase que retomou de onde parou.' }; };
+  LOCAL_TOOLS.investigacao_listar = async () => { const r = await sys('investigacao_listar', { limite: 15 }); return { pasta: r.pasta, investigacoes: r.investigacoes.map(x => ({ id: x.id, titulo: x.titulo, status: x.status, nivel: x.nivel, quando: x.criado, especialista: x.especialista && x.especialista.nome, arquivo: x.arquivo })) }; };
 
   // durante a execução de um especialista com lista de ferramentas, as outras ficam bloqueadas (de verdade, aqui na tela)
   const _ex = executeTool;
@@ -138,7 +144,7 @@
       duracao: 3 * 60000 });
     return r;
   }
-  Hc.especialistas_ver = d => { if (window.novaAgentes) return window.novaAgentes.abrir(d && d.run ? { run: d.run } : undefined); painel().catch(e => fala(e.message)); };
+  Hc.especialistas_ver = d => { if (window.novaAgentes) return window.novaAgentes.abrir(d && (d.run || d.inv) ? { run: d.run, inv: d.inv } : undefined); painel().catch(e => fala(e.message)); };
   Hc.especialista_rodar = d => executar({ arquivo: d.arquivo }, 'manual').catch(e => fala(e.message));
   Hc.especialista_pausa = d => sys('especialista_pausar', d).then(r => { fala(r.pausado ? `${r.nome} pausado.` : `${r.nome} voltou a funcionar.`); painel(); }).catch(e => fala(e.message));
   Hc.especialista_hist = async d => { const r = await sys('especialista_historico', { arquivo: d.arquivo }); push({ tipo: 'lista', id: 'especialista-hist', icone: '🧑‍🔧', rotulo: '◈ HISTÓRICO · ' + String(d.nome || '').toUpperCase(), titulo: `${r.execucoes.length} execução(ões)`, itens: r.execucoes.map(x => ({ n: x.ok === false ? '⚠' : x.nada ? '·' : '✓', titulo: String(x.resultado || '(sem resultado)').slice(0, 160), sub: `${quando(x.quando)} · ${x.origem}` })), duracao: 3 * 60000 }); };
@@ -161,7 +167,9 @@
         else if (/todo dia|todos os dias|diariamente|cada dia|toda manha|toda noite|toda tarde/.test(fonte)) a.agenda = 'todo dia ' + hm;
       }
     }
-    if (a.profundo === undefined) a.profundo = /pesquis|noticia|cotac|mercado|bolsa|preco|tendenc|analis/.test(Nn(`${a.funcao || ''} ${a.instrucoes || ''}`)) || /pesquisar_web/.test(String(a.ferramentas || ''));
+    if (!a.nivel) { const fala2 = Nn(`${window.__ultimoTextoUsuario || ''} ${a.funcao || ''} ${a.instrucoes || ''}`);
+      a.nivel = /exaustiv|o mais completo possivel/.test(fala2) ? 'exaustiva' : a.profundo === false ? 'rapida' : (a.profundo || /pesquis|noticia|cotac|mercado|bolsa|preco|tendenc|analis|investig|relatorio/.test(Nn(`${a.funcao || ''} ${a.instrucoes || ''}`)) || /pesquisar_web/.test(String(a.ferramentas || ''))) ? 'profunda' : 'rapida'; }
+    a.nivel = /exaust/.test(Nn(a.nivel)) ? 'exaustiva' : /profund/.test(Nn(a.nivel)) ? 'profunda' : 'rapida'; a.profundo = a.nivel !== 'rapida';
     return a;
   }
   LOCAL_TOOLS.especialista_criar = async a => {
@@ -170,23 +178,26 @@
     try { await window.__novaHab.carregar(); } catch (_) {}
     return { ...r, instrucao: `Diga em 1-2 frases que o especialista foi criado${r.agenda ? ', quando ele roda' : ''}, e que é só dizer "${(r.frases || [])[0] || r.salvo}" para chamar.` };
   };
-  CONFIRM.especialista_criar = a => (completar(a), [`Criar o especialista “${a.nome}”?\n\nFunção: ${a.funcao || '—'}\nChama com: ${a.frases || a.nome}\nAgenda: ${a.agenda || 'só quando você chamar'}\nFerramentas: ${a.ferramentas || 'as da NOVA (com as confirmações de sempre)'}\nLimite: ${a.limite_dia || 6} execuções por dia\nPesquisa: ${a.profundo ? 'profunda (várias buscas + relatório com contexto; demora alguns minutos)' : 'rápida'}\n\n${a.instrucoes}`, 'Posso criar esse especialista?']);
+  CONFIRM.especialista_criar = a => (completar(a), [`Criar o especialista “${a.nome}”?\n\nFunção: ${a.funcao || '—'}\nChama com: ${a.frases || a.nome}\nAgenda: ${a.agenda || 'só quando você chamar'}\nFerramentas: ${a.ferramentas || 'as da NOVA (com as confirmações de sempre)'}\nLimite: ${a.limite_dia || 6} execuções por dia\nPesquisa: ${a.nivel === 'exaustiva' ? 'EXAUSTIVA (investigação ampla + relatório completo em arquivo; pode levar meia hora)' : a.nivel === 'profunda' ? 'profunda (plano, várias buscas, conferência e relatório completo em arquivo; leva vários minutos)' : 'rápida (uma busca)'}${a.limite_buscas ? '\nLimite de buscas: ' + a.limite_buscas : ''}${a.fontes ? '\nFontes prioritárias: ' + a.fontes : ''}\n\n${a.instrucoes}`, 'Posso criar esse especialista?']);
   LOCAL_TOOLS.especialistas_listar = async () => { const r = await painel(); return { especialistas: r.especialistas.map(e => ({ nome: e.nome, agenda: e.agenda, pausado: e.pausado })), instrucao: 'A lista está na tela. Diga em 1 frase.' }; };
   LOCAL_TOOLS.especialista_executar = async a => { setTimeout(() => executar({ nome: a.nome }, 'manual').catch(e => fala(e.message)), 300); return { iniciando: a.nome, instrucao: 'Diga só "Chamando o especialista." e mais nada.' }; };
   LOCAL_TOOLS.especialista_pausar = a => sys('especialista_pausar', a);
   TOOL_DECLS.push(
     { name: 'especialista_criar', description: 'Cria um ESPECIALISTA (agente da NOVA com função definida) pedido na conversa: "cria um agente/especialista que…". Pode ter agenda ("todo dia 08:00", "dias úteis 07:30", "toda segunda 09:00", "a cada 3 horas") e lista de ferramentas permitidas. Roda nas IAs grátis, com limite por dia; as confirmações continuam valendo.',
       parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' }, funcao: { type: 'STRING', description: 'a função em 1 frase' }, frases: { type: 'STRING', description: 'frases que chamam, separadas por ;' }, instrucoes: { type: 'STRING', description: 'o que ele faz, com as palavras do usuário' },
-        agenda: { type: 'STRING', description: 'opcional, ex.: "todo dia 08:00" (se ele falou um horário, PREENCHA aqui)' }, profundo: { type: 'BOOLEAN', description: 'pesquisa profunda: várias buscas e relatório com contexto (padrão para especialistas que pesquisam)' }, ferramentas: { type: 'STRING', description: 'opcional: nomes de ferramentas permitidas separados por vírgula (ex.: pesquisar_web)' }, limite_dia: { type: 'NUMBER' } }, required: ['nome', 'instrucoes'] } },
-    { name: 'especialista_ajustar', description: 'Muda um especialista já criado: agenda ("todo dia 08:00"), pesquisa profunda (profundo=true/false) ou limite por dia. Ex.: "deixa o especialista de valores mais aprofundado", "muda a agenda dele para dias úteis 9h".', parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' }, agenda: { type: 'STRING' }, profundo: { type: 'BOOLEAN' }, limite_dia: { type: 'NUMBER' } }, required: ['nome'] } },
+        agenda: { type: 'STRING', description: 'opcional, ex.: "todo dia 08:00" (se ele falou um horário, PREENCHA aqui)' }, nivel: { type: 'STRING', description: 'rapida (uma busca), profunda (investigação com relatório completo; padrão para quem pesquisa) ou exaustiva (investigação maior)' }, limite_buscas: { type: 'NUMBER', description: 'opcional: máximo de buscas por execução' }, fontes: { type: 'STRING', description: 'opcional: fontes prioritárias' }, ferramentas: { type: 'STRING', description: 'opcional: nomes de ferramentas permitidas separados por vírgula (ex.: pesquisar_web)' }, limite_dia: { type: 'NUMBER' } }, required: ['nome', 'instrucoes'] } },
+    { name: 'investigacao_iniciar', description: 'Investigação de verdade na internet com relatório completo salvo em arquivo: "faça uma análise completa da bolsa", "investigue o mercado de X", "pesquisa aprofundada sobre…". Planeja frentes, faz várias buscas, confere dados, cruza evidências e escreve o relatório. Para perguntas rápidas use pesquisar_web.', parameters: { type: 'OBJECT', properties: { objetivo: { type: 'STRING', description: 'o pedido completo, com as palavras dele' }, nivel: { type: 'STRING', description: 'profunda (padrão) ou exaustiva (só se ele pedir algo exaustivo/o mais completo possível)' } }, required: ['objetivo'] } },
+    { name: 'investigacao_retomar', description: 'Retoma uma investigação que ficou incompleta (cota acabou, parou no meio).', parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' } }, required: ['id'] } },
+    { name: 'investigacao_listar', description: 'Lista os relatórios de investigação (concluídos, incompletos, em andamento) e onde estão salvos.', parameters: { type: 'OBJECT', properties: {} } },
+    { name: 'especialista_ajustar', description: 'Muda um especialista já criado: agenda ("todo dia 08:00"), nível da pesquisa (rapida, profunda ou exaustiva), limite de buscas por execução, fontes prioritárias ou limite por dia. Ex.: "deixa o especialista de valores exaustivo", "muda a agenda dele para dias úteis 9h".', parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' }, agenda: { type: 'STRING' }, nivel: { type: 'STRING', description: 'rapida, profunda ou exaustiva' }, limite_buscas: { type: 'NUMBER' }, fontes: { type: 'STRING', description: 'fontes prioritárias, ex.: B3, Banco Central, IBGE' }, limite_dia: { type: 'NUMBER' } }, required: ['nome'] } },
     { name: 'abrir_central_especialistas', description: 'Abre a CENTRAL DOS ESPECIALISTAS: tela para acompanhar os especialistas (quem está trabalhando, agenda, últimos relatórios, erros).', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'especialistas_listar', description: 'Mostra os especialistas criados (agenda, execuções de hoje, última resposta).', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'especialista_executar', description: 'Executa um especialista agora pelo nome.', parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' } }, required: ['nome'] } },
     { name: 'especialista_pausar', description: 'Pausa (pausado=true) ou retoma (false) um especialista.', parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING' }, pausado: { type: 'BOOLEAN' } }, required: ['nome'] } });
   LOCAL_TOOLS.especialista_ajustar = async a => { const r = await sys('especialista_ajustar', a); try { await window.__novaHab.carregar(); } catch (_) {} return { ...r, instrucao: 'Diga em 1 frase o que mudou.' }; };
-  CONFIRM.especialista_ajustar = a => [`Mudar o especialista “${a.nome}”?\n\n${a.agenda !== undefined ? 'Agenda: ' + (a.agenda || 'só quando você chamar') + '\n' : ''}${a.profundo !== undefined ? 'Pesquisa: ' + (a.profundo ? 'profunda' : 'rápida') + '\n' : ''}${a.limite_dia ? 'Limite por dia: ' + a.limite_dia : ''}`, 'Posso mudar?'];
+  CONFIRM.especialista_ajustar = a => [`Mudar o especialista “${a.nome}”?\n\n${a.agenda !== undefined ? 'Agenda: ' + (a.agenda || 'só quando você chamar') + '\n' : ''}${a.nivel !== undefined ? 'Pesquisa: ' + a.nivel + '\n' : a.profundo !== undefined ? 'Pesquisa: ' + (a.profundo ? 'profunda' : 'rápida') + '\n' : ''}${a.limite_buscas ? 'Limite de buscas: ' + a.limite_buscas + '\n' : ''}${a.fontes ? 'Fontes prioritárias: ' + a.fontes + '\n' : ''}${a.limite_dia ? 'Limite por dia: ' + a.limite_dia : ''}`, 'Posso mudar?'];
   LOCAL_TOOLS.abrir_central_especialistas = async () => { if (window.novaAgentes) window.novaAgentes.abrir(); return { aberta: true, instrucao: 'Diga em 1 frase que abriu a Central dos Especialistas.' }; };
-  Object.assign(ACTION_LABEL, { especialista_ajustar: 'Ajustando especialista', abrir_central_especialistas: 'Abrindo a Central dos Especialistas' });
+  Object.assign(ACTION_LABEL, { investigacao_iniciar: 'Começando a investigação', investigacao_retomar: 'Retomando a investigação', investigacao_listar: 'Vendo os relatórios', especialista_ajustar: 'Ajustando especialista', abrir_central_especialistas: 'Abrindo a Central dos Especialistas' });
   Object.assign(ACTION_LABEL, { especialista_criar: 'Criando especialista', especialistas_listar: 'Vendo especialistas', especialista_executar: 'Chamando especialista', especialista_pausar: 'Pausando especialista' });
   const _b = buildSystemPrompt;
   buildSystemPrompt = function () { return _b.apply(this, arguments) + (window.__agenteAtivo ? `\nAGINDO COMO O ESPECIALISTA "${window.__agenteAtivo.nome}".` : '\nESPECIALISTAS: "cria um agente/especialista que…" → especialista_criar (agente da NOVA, não do Claude).'); };

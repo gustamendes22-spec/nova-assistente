@@ -11,6 +11,7 @@
   const dia = iso => { if (!iso) return ''; const d = new Date(iso), h = new Date(); const ontem = new Date(Date.now() - 864e5);
     return d.toDateString() === h.toDateString() ? 'hoje ' + hm(iso) : d.toDateString() === ontem.toDateString() ? 'ontem ' + hm(iso) : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + hm(iso); };
   const dur = ms => { ms = Math.max(0, ms | 0); const s = Math.round(ms / 1000); return s < 60 ? s + 's' : Math.floor(s / 60) + 'min ' + String(s % 60).padStart(2, '0') + 's'; };
+const NIVROT = { rapida: 'rápida (uma busca)', profunda: '🔎 profunda (investigação + relatório completo)', exaustiva: '🔎🔎 exaustiva (investigação ampla + relatório completo)' };
   const nomeE = e => (window.__novaApelidos && window.__novaApelidos['esp:' + e.arquivo]) || e.nome;
 
   // estado de cada especialista → cor e rótulo
@@ -85,6 +86,7 @@
   .esc-det h3{margin:0;font-size:15px;padding-right:36px} .esc-det h4{margin:4px 0 0;font-size:10px;letter-spacing:.2em;opacity:.6;font-weight:500;text-transform:uppercase}
   .esc-grade{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12px} .esc-grade span:nth-child(odd){opacity:.55}
   .esc-rel{white-space:pre-wrap;font-size:12.5px;line-height:1.55;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:10px 12px}
+  .esc-md{white-space:normal} .esc-md a{color:var(--id-destaque)} .esc-md table{margin:6px 0}
   .esc-linha{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   .esc-nota{font-size:11.5px;opacity:.7;line-height:1.5}
   @media (max-width:1000px){ #escC{grid-template-rows:auto auto auto;overflow:auto;align-content:start} .esc-meio{grid-template-columns:1fr} .esc-palco{height:56vh} .esc-lado{max-height:50vh} .esc-baixo{min-height:260px} }
@@ -103,16 +105,16 @@
       <div class="esc-palco v" id="escPalco"><svg id="escSvg"></svg><div id="escNos"></div><div class="esc-faixa" id="escFaixa"></div></div>
       <aside class="esc-lado v"><div class="esc-tit">Especialistas</div><div class="esc-lista" id="escLista"></div></aside>
     </div>
-    <div class="esc-baixo v"><nav class="esc-abas" id="escAbas"><button data-a="res" class="on">Relatórios e execuções</button><button data-a="ag">Agenda</button></nav><div class="esc-corpo" id="escCorpo"></div></div>
+    <div class="esc-baixo v"><nav class="esc-abas" id="escAbas"><button data-a="res" class="on">Execuções</button><button data-a="rel">Relatórios</button><button data-a="ag">Agenda</button></nav><div class="esc-corpo" id="escCorpo"></div></div>
     <div class="esc-det v" id="escDet"><button class="cb esc-det-x" id="escDetX">✕</button><div class="esc-det-c" id="escDetC"></div></div>`;
   document.body.append(raiz);
 
-  const S = { aberto: false, l: [], hist: [], aba: 'res', det: null, t: 0, conf: null };
+  const S = { aberto: false, l: [], hist: [], inv: [], sel: [], aba: 'res', det: null, t: 0, conf: null };
 
   async function carregar() {
     try {
-      const [a, b] = await Promise.all([sys('especialistas_listar'), sys('especialista_historico', { limite: 60 })]);
-      S.l = a.especialistas || []; S.hist = b.execucoes || [];
+      const [a, b, c] = await Promise.all([sys('especialistas_listar'), sys('especialista_historico', { limite: 60 }), sys('investigacao_listar', { limite: 80 }).catch(() => ({ investigacoes: [] }))]);
+      S.l = a.especialistas || []; S.hist = b.execucoes || []; S.inv = c.investigacoes || []; S.pastaRel = c.pasta || '';
     } catch (e) { $('escGeral').textContent = '⚠ ' + e.message; return; }
     render();
   }
@@ -121,7 +123,7 @@
     const erros = S.l.filter(e => !e.trabalhando && e.ultima && e.ultima.ok === false).length, pausados = S.l.filter(e => e.pausado).length;
     const prox = S.l.filter(e => e.proxima && !e.pausado).sort((a, b) => Date.parse(a.proxima) - Date.parse(b.proxima))[0];
     $('escGeral').textContent = trab.length ? `${trab.length} trabalhando agora` : prox ? `próximo: ${nomeE(prox)} ${dia(prox.proxima)}` : S.l.length ? 'todos parados' : 'nenhum especialista';
-    $('escKpis').innerHTML = [[S.l.length, 'especialistas'], [trab.length, 'trabalhando'], [hoje, 'execuções hoje'], [S.l.filter(e => e.agenda && !e.pausado).length, 'com agenda'], [erros, 'com erro'], [pausados, 'pausados']]
+    $('escKpis').innerHTML = [[S.l.length, 'especialistas'], [trab.length, 'trabalhando'], [hoje, 'execuções hoje'], [S.l.filter(e => e.agenda && !e.pausado).length, 'com agenda'], [erros, 'com erro'], [pausados, 'pausados'], [(S.inv || []).filter(x => x.tipo !== 'comparacao').length, 'relatórios']]
       .map(([n, r], i) => `<div class="esc-kpi"><b style="${i === 4 && n ? 'color:var(--sem-erro)' : i === 1 && n ? 'color:var(--id-destaque)' : ''}">${n}</b><small>${r}</small></div>`).join('');
     renderPalco(); renderLista(); renderBaixo();
     if (S.det) abrirDet(S.det, true);
@@ -137,13 +139,16 @@
       svg += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" class="${st.k === 'trab' ? 'trab' : ''}"/>`;
       const t = e.trabalhando, pct = t && t.total ? Math.round(100 * t.passo / t.total) : 0;
       nos += `<div class="esc-no ${st.k}" style="left:${x}px;top:${y}px;--c:${st.cor}" data-arq="${esc(e.arquivo)}">
-        <div class="esc-orbe">${e.profundo ? '🔎' : '🧑‍🔧'}</div><b>${esc(nomeE(e))}</b><em>${st.rot}</em>
+        <div class="esc-orbe">${e.nivel === 'exaustiva' ? '🔭' : e.profundo ? '🔎' : '🧑‍🔧'}</div><b>${esc(nomeE(e))}</b><em>${st.rot}</em>
         ${t ? `<div class="esc-barra"><i style="width:${pct || 8}%"></i></div><small>${esc(t.etapa || 'trabalhando')}</small>` : `<small>${e.pausado ? 'pausado' : e.proxima ? 'próx. ' + dia(e.proxima) : 'só quando você chamar'} · hoje ${e.hoje}/${e.limite_dia}</small>`}</div>`;
     });
     $('escSvg').setAttribute('viewBox', `0 0 ${W} ${H}`); $('escSvg').innerHTML = svg; $('escNos').innerHTML = nos;
     const f = $('escFaixa'), t0 = trab[0];
     f.classList.toggle('on', !!t0);
-    if (t0) f.innerHTML = `<i>◉ ${esc(nomeE(t0))}</i> · ${esc(t0.trabalhando.etapa || 'trabalhando')} · há ${dur(Date.now() - Date.parse(t0.trabalhando.desde))}`;
+    const av = (S.inv || []).find(x => x.status === 'em_andamento' && x.progresso && !x.especialista);
+    const numeros = x => x ? ` · ${x.buscas_feitas} de ${x.buscas_planejadas} buscas · ${x.fontes} fontes${x.frentes && x.frentes.length ? ` · frentes ${x.frentes_feitas.length}/${x.frentes.length}` : ''}` : '';
+    if (t0) f.innerHTML = `<i>◉ ${esc(nomeE(t0))}</i> · ${esc(t0.trabalhando.etapa || 'trabalhando')}${esc(numeros(t0.trabalhando.extra))} · há ${dur(Date.now() - Date.parse(t0.trabalhando.desde))}`;
+    else if (av) { f.classList.add('on'); f.innerHTML = `<i>◉ Investigação</i> · ${esc(av.progresso.etapa || '')}${esc(numeros(av.progresso.extra))} · ${esc(av.titulo)}`; }
     $('escNos').querySelectorAll('.esc-no').forEach(el => el.onclick = () => abrirDet({ tipo: 'esp', id: el.dataset.arq }));
   }
   function renderLista() {
@@ -152,7 +157,7 @@
     $('escLista').innerHTML = l.map(e => { const st = estado(e); return `<div class="esc-card" style="--c:${st.cor}" data-arq="${esc(e.arquivo)}">
       <div class="l1"><span class="tt">${esc(nomeE(e))}</span><span class="esc-badge">${st.rot}</span></div>
       <div class="sub">${esc(e.funcao || '')}</div>
-      <div class="sub">${e.agenda ? '🕒 ' + esc(e.agenda) : 'só quando você chamar'}${e.proxima && !e.pausado ? ' · próx. ' + dia(e.proxima) : ''} · hoje ${e.hoje}/${e.limite_dia} · ${e.profundo ? '🔎 pesquisa profunda' : 'pesquisa rápida'}</div>
+      <div class="sub">${e.agenda ? '🕒 ' + esc(e.agenda) : 'só quando você chamar'}${e.proxima && !e.pausado ? ' · próx. ' + dia(e.proxima) : ''} · hoje ${e.hoje}/${e.limite_dia} · pesquisa ${esc((NIVROT[e.nivel] || 'rápida').replace(/ \(.*$/, ''))}</div>
       ${e.ultima && !e.trabalhando ? `<div class="sub">última: ${dia(e.ultima.quando)} ${e.ultima.ok === false ? '⚠ ' : '✓ '}${esc(String(e.ultima.resultado || '').replace(/\s+/g, ' ').slice(0, 110))}</div>` : ''}</div>`; }).join('') || '<div class="esc-nota" style="padding:8px">Nenhum especialista.</div>';
     $('escLista').querySelectorAll('.esc-card').forEach(el => el.onclick = () => abrirDet({ tipo: 'esp', id: el.dataset.arq }));
   }
@@ -164,6 +169,18 @@
         return `<tr data-run="${esc(x.id)}"><td>${dia(x.quando)}</td><td>${esc(x.nome)}${x.origem === 'agendado' ? ' <small style="opacity:.55">agendado</small>' : ''}</td><td style="color:${k[1]}">${k[0]}</td><td>${x.fim ? dur(Date.parse(x.fim) - Date.parse(x.quando)) : '—'}</td><td class="r">${esc(String(x.resultado || '').replace(/\s+/g, ' '))}</td></tr>`; }).join('')}</table>`
         : '<div class="esc-nota">Ainda não há execuções. Elas aparecem aqui com o relatório completo.</div>';
       c.querySelectorAll('tr[data-run]').forEach(tr => tr.onclick = () => abrirDet({ tipo: 'run', id: tr.dataset.run }));
+    } else if (S.aba === 'rel') {
+      const st = x => x.status === 'concluida' ? ['✔ concluída', 'var(--sem-sucesso)'] : x.status === 'em_andamento' ? ['◉ em andamento', 'var(--id-destaque)'] : x.status === 'incompleta' ? ['⚠ incompleta', 'var(--sem-aviso)'] : ['✕ falhou', 'var(--sem-erro)'];
+      c.innerHTML = (S.inv || []).length ? `<div class="esc-linha" style="margin-bottom:6px"><span class="esc-nota">Marque duas pesquisas para comparar.</span>${S.sel.length === 2 ? botao('cmp:x', '⇄ Comparar as 2 marcadas', '⇄ Confirmar: comparar') : ''}<span class="esc-nota" style="margin-left:auto">Pasta: ${esc(S.pastaRel)}</span></div>
+        <table class="esc-tab"><tr><th></th><th>Quando</th><th>Título</th><th>Especialista</th><th>Nível</th><th>Situação</th><th>Buscas</th><th>Fontes</th></tr>${S.inv.map(x => { const k = st(x);
+          return `<tr data-inv="${esc(x.id)}"><td><input type="checkbox" data-sel="${esc(x.id)}" ${S.sel.includes(x.id) ? 'checked' : ''} ${x.arquivo ? '' : 'disabled'}></td><td>${dia(x.criado)}</td><td>${x.tipo === 'comparacao' ? '⇄ ' : ''}${esc(x.titulo)}</td><td>${esc(x.especialista ? x.especialista.nome : 'avulsa')}</td><td>${esc(x.nivel)}</td><td style="color:${k[1]}">${k[0]}</td><td>${x.buscas_ok}/${x.buscas}</td><td>${x.fontes}</td></tr>`; }).join('')}</table>`
+        : '<div class="esc-nota">Nenhum relatório ainda. Especialistas com pesquisa profunda/exaustiva (ou "NOVA, faça uma análise completa de…") salvam o relatório completo aqui e em Documentos\\NOVA Relatórios.</div>';
+      c.querySelectorAll('tr[data-inv]').forEach(tr => tr.onclick = ev => { if (ev.target.matches('input')) return; abrirDet({ tipo: 'inv', id: tr.dataset.inv }); });
+      c.querySelectorAll('input[data-sel]').forEach(i => i.onchange = () => { S.sel = S.sel.filter(x => x !== i.dataset.sel); if (i.checked) S.sel.push(i.dataset.sel); S.sel = S.sel.slice(-2); renderBaixo(); });
+      const bc = c.querySelector('[data-b="cmp:x"]'); if (bc) bc.onclick = () => clicar('cmp:x', async () => {
+        if (!window.NovaInvestigacao || !window.NovaInvestigacao.comparar) throw new Error('Comparação indisponível.');
+        alertaFaixa('⇄ Comparando as duas pesquisas… (usa a IA grátis; leva alguns segundos)');
+        const r = await window.NovaInvestigacao.comparar(S.sel[0], S.sel[1], {}); S.sel = []; await carregar(); abrirDet({ tipo: 'inv', id: r.id }); });
     } else {
       const l = S.l.filter(e => e.agenda).sort((a, b) => String(a.proxima || 'z').localeCompare(String(b.proxima || 'z')));
       c.innerHTML = l.length ? `<table class="esc-tab"><tr><th>Próxima</th><th>Especialista</th><th>Agenda</th><th>Hoje</th></tr>${l.map(e => `<tr data-arq="${esc(e.arquivo)}"><td>${e.pausado ? '⏸ pausado' : e.proxima ? dia(e.proxima) : '—'}</td><td>${esc(nomeE(e))}</td><td>${esc(e.agenda)}</td><td>${e.hoje}/${e.limite_dia}</td></tr>`).join('')}</table>
@@ -171,6 +188,27 @@
         : '<div class="esc-nota">Nenhum especialista com agenda. Diga, por exemplo: "muda a agenda do especialista de valores para todo dia 8h".</div>';
       c.querySelectorAll('tr[data-arq]').forEach(tr => tr.onclick = () => abrirDet({ tipo: 'esp', id: tr.dataset.arq }));
     }
+  }
+  // andamento REAL (números que o motor registra, sem porcentagem inventada)
+  function blocoProg(t) {
+    const x = t.extra;
+    return `<div class="esc-rel" style="border-color:var(--id-destaque)">◉ ${esc(t.etapa || 'trabalhando')}${t.desde ? ' · há ' + dur(Date.now() - Date.parse(t.desde)) : ''}${x ? `
+${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.buscas_feitas} feitas (${x.buscas_ok} com resultado) de ${x.buscas_planejadas} planejadas · Fontes: ${x.fontes}${x.frentes && x.frentes.length ? `\nFrentes investigadas: ${x.frentes_feitas.length} de ${x.frentes.length}${x.frentes_feitas.length ? ' (' + esc(x.frentes_feitas.join(', ')) + ')' : ''}` : ''}${x.lacunas && x.lacunas.length ? '\nLacunas encontradas: ' + esc(x.lacunas.join('; ')) : ''}` : ''}</div>`;
+  }
+  // Markdown simples → HTML (títulos, listas, tabelas, negrito, links como texto) para ler o relatório dentro da Central
+  function mdHtml(md) {
+    const inl = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    const out = []; let tab = null, lista = false;
+    const fecha = () => { if (tab) { out.push('<table class="esc-tab">' + tab.map((r, i) => '<tr>' + r.map(c => i ? `<td>${inl(c)}</td>` : `<th>${inl(c)}</th>`).join('') + '</tr>').join('') + '</table>'); tab = null; } if (lista) { out.push('</ul>'); lista = false; } };
+    for (const l of String(md || '').split('\n')) {
+      if (/^\s*\|/.test(l)) { if (/^\s*\|[\s|:-]+\|\s*$/.test(l)) continue; const cel = l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()); (tab ||= []).push(cel); continue; }
+      if (tab) fecha();
+      const h = l.match(/^(#{1,4})\s+(.*)$/); if (h) { fecha(); out.push(`<h${Math.min(6, h[1].length + 2)} style="margin:10px 0 4px">${inl(h[2])}</h${Math.min(6, h[1].length + 2)}>`); continue; }
+      const li = l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)$/); if (li) { if (!lista) { out.push('<ul style="margin:2px 0;padding-left:18px">'); lista = true; } out.push(`<li>${inl(li[1])}</li>`); continue; }
+      if (lista) { out.push('</ul>'); lista = false; }
+      out.push(l.trim() ? `<div>${inl(l.replace(/^>\s?/, ''))}</div>` : '<div style="height:6px"></div>');
+    }
+    fecha(); return out.join('');
   }
   // botão de duas etapas: o 1º clique pede confirmação, o 2º faz
   function botao(id, rot, rotConf) { const c = S.conf === id; return `<button class="cb ${c ? 'conf' : ''}" data-b="${esc(id)}">${c ? rotConf : rot}</button>`; }
@@ -180,24 +218,33 @@
   }
   function alertaFaixa(t) { const f = $('escFaixa'); f.classList.add('on'); f.textContent = t; setTimeout(() => carregar(), 4000); }
   function abrirDet(d, silencioso) {
+    const sc = silencioso ? $('escDetC').scrollTop : 0;
+    abrirDet0(d, silencioso);
+    if (silencioso) $('escDetC').scrollTop = sc;
+  }
+  function abrirDet0(d, silencioso) {
     S.det = d; const c = $('escDetC');
     if (d.tipo === 'esp') {
       const e = S.l.find(x => x.arquivo === d.id); if (!e) { fecharDet(); return; }
       const st = estado(e), t = e.trabalhando;
       const ult = S.hist.find(x => x.arquivo === e.arquivo && x.ok != null);
       c.innerHTML = `<h3>${esc(nomeE(e))} <span class="esc-badge" style="--c:${st.cor}">${st.rot}</span></h3>
-        ${t ? `<div class="esc-rel" style="border-color:var(--id-destaque)">◉ ${esc(t.etapa || 'trabalhando')} · há ${dur(Date.now() - Date.parse(t.desde))}${t.total ? ` · passo ${t.passo} de ${t.total}` : ''}</div>` : ''}
+        ${t ? blocoProg(t) : ''}
         <div class="esc-grade"><span>Função</span><span>${esc(e.funcao || '—')}</span><span>Chama com</span><span>${esc((e.frases || []).join(' · '))}</span>
           <span>Agenda</span><span>${esc(e.agenda || 'só quando você chamar')}</span><span>Próxima</span><span>${e.pausado ? 'pausado' : e.proxima ? dia(e.proxima) : '—'}</span>
-          <span>Hoje</span><span>${e.hoje} de ${e.limite_dia} execuções</span><span>Pesquisa</span><span>${e.profundo ? '🔎 profunda (várias buscas + relatório)' : 'rápida (uma busca)'}</span>
+          <span>Hoje</span><span>${e.hoje} de ${e.limite_dia} execuções</span><span>Pesquisa</span><span>${NIVROT[e.nivel] || NIVROT.rapida}${e.limite_buscas ? ' · até ' + e.limite_buscas + ' buscas' : ''}</span>${e.fontes ? `<span>Fontes</span><span>${esc(e.fontes)}</span>` : ''}
           <span>Ferramentas</span><span>${esc((e.ferramentas || []).join(', ') || 'as da NOVA')}</span></div>
         <div class="esc-linha">${t ? botao('parar:' + e.arquivo, '■ Parar', '■ Confirmar: parar') : botao('rodar:' + e.arquivo, '▶ Executar agora', '▶ Confirmar: executar')}${botao('pausa:' + e.arquivo, e.pausado ? '▶ Retomar' : '⏸ Pausar', e.pausado ? 'Confirmar: retomar' : 'Confirmar: pausar')}
-          ${botao('prof:' + e.arquivo, e.profundo ? 'Usar pesquisa rápida' : '🔎 Usar pesquisa profunda', 'Confirmar: mudar a pesquisa')}</div>
+</div>
+        <h4>Nível da pesquisa</h4><div class="esc-linha">${['rapida', 'profunda', 'exaustiva'].map(n => (e.nivel || 'rapida') === n ? `<button class="cb conf" disabled>● ${n === 'rapida' ? 'Rápida' : n === 'profunda' ? 'Profunda' : 'Exaustiva'}</button>` : botao('niv:' + n + ':' + e.arquivo, n === 'rapida' ? 'Rápida' : n === 'profunda' ? 'Profunda' : 'Exaustiva', 'Confirmar: ' + n)).join('')}</div>
+        <div class="esc-nota">Rápida: uma busca e resposta curta. Profunda: plano, até ~19 buscas (com conferência) e relatório completo em arquivo. Exaustiva: até ~31 buscas, mais verificação; pode levar meia hora e gasta mais da cota grátis.</div>
+        ${(() => { const rs = (S.inv || []).filter(x => x.especialista && x.especialista.arquivo === e.arquivo).slice(0, 5); return rs.length ? `<h4>Relatórios deste especialista</h4>${rs.map(x => `<div class="esc-linha"><button class="cb" data-vinv="${esc(x.id)}">📄 ${dia(x.criado)} · ${x.status === 'concluida' ? 'concluído' : x.status === 'em_andamento' ? 'em andamento' : '⚠ incompleto'}</button></div>`).join('')}` : ''; })()}
         <h4>Agenda</h4><div class="esc-linha"><input id="escAg" value="${esc(e.agenda || '')}" placeholder="ex.: todo dia 08:00 · dias úteis 9h · a cada 3 horas" style="flex:1;min-width:200px;background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(var(--id-clara-rgb),.22);border-radius:8px;padding:6px 8px;font-size:12px">${botao('ag:' + e.arquivo, 'Salvar agenda', 'Confirmar: salvar')}</div>
         <div class="esc-nota">Deixe vazio para ele rodar só quando você chamar.</div>
         <h4>Instruções</h4><div class="esc-nota">${esc(e.instrucoes || '')}</div>
         <h4>Último relatório</h4>${ult ? `<div class="esc-nota">${dia(ult.quando)} · ${ult.ok === false ? '⚠ falhou' : 'concluído'}${ult.fim ? ' em ' + dur(Date.parse(ult.fim) - Date.parse(ult.quando)) : ''}</div><div class="esc-rel">${esc(ult.resultado || '')}</div>${(ult.fontes || []).length ? `<div class="esc-nota">Fontes: ${esc(ult.fontes.join(' · '))}</div>` : ''}` : '<div class="esc-nota">Ainda não rodou.</div>'}`;
       const ag = $('escAg'); if (ag) { if (S.agenda != null && S.agendaDe === e.arquivo) ag.value = S.agenda; ag.oninput = () => { S.agenda = ag.value; S.agendaDe = e.arquivo; }; if (S.focoAg) { ag.focus(); ag.setSelectionRange(ag.value.length, ag.value.length); } ag.onfocus = () => { S.focoAg = true; }; ag.onblur = () => { S.focoAg = false; }; }
+      c.querySelectorAll('[data-vinv]').forEach(b => b.onclick = () => abrirDet({ tipo: 'inv', id: b.dataset.vinv }));
       c.querySelectorAll('[data-b]').forEach(b => b.onclick = () => {
         const [acao, arq] = b.dataset.b.split(/:(.+)/);
         clicar(b.dataset.b, async () => {
@@ -205,7 +252,43 @@
           else if (acao === 'ag') { await sys('especialista_ajustar', { arquivo: arq, agenda: S.agenda != null ? S.agenda : (e.agenda || '') }); try { await window.__novaHab.carregar(); } catch (_) {} S.agenda = null; }
           else if (acao === 'rodar') { if (!window.__especialistas) throw new Error('Especialistas indisponíveis.'); window.__especialistas.executar({ arquivo: arq }, 'manual'); await new Promise(r => setTimeout(r, 900)); }
           else if (acao === 'pausa') await sys('especialista_pausar', { arquivo: arq, pausado: !e.pausado });
+          else if (acao === 'niv') { const [nv, arq2] = arq.split(/:(.+)/); await sys('especialista_ajustar', { arquivo: arq2, nivel: nv }); try { await window.__novaHab.carregar(); } catch (_) {} }
           else if (acao === 'prof') { await sys('especialista_ajustar', { arquivo: arq, profundo: !e.profundo }); try { await window.__novaHab.carregar(); } catch (_) {} }
+        });
+      });
+    } else if (d.tipo === 'inv') {
+      const x = (S.inv || []).find(r => r.id === d.id); if (!x) { c.innerHTML = '<div class="esc-nota">Carregando…</div>'; $('escDet').classList.add('on'); return; }
+      const st = x.status === 'concluida' ? 'concluída' : x.status === 'em_andamento' ? '◉ em andamento' : x.status === 'incompleta' ? '⚠ INCOMPLETA' : 'falhou';
+      if (!silencioso || S.mdDe !== x.id) { S.md = null; S.mdDe = null; }
+      c.innerHTML = `<h3>${x.tipo === 'comparacao' ? '⇄ ' : '📄 '}${esc(x.titulo)}</h3>
+        ${x.status === 'em_andamento' && x.progresso ? blocoProg(x.progresso) : ''}
+        <div class="esc-grade"><span>Situação</span><span>${st}</span><span>Quando</span><span>${dia(x.criado)}${x.atualizado && x.atualizado !== x.criado ? ' · atualizado ' + dia(x.atualizado) : ''}</span>
+          <span>Especialista</span><span>${esc(x.especialista ? x.especialista.nome : 'investigação avulsa')}</span><span>Nível</span><span>${esc(x.nivel)}</span>
+          ${x.tipo === 'comparacao' ? '' : `<span>Buscas</span><span>${x.buscas_ok} com resultado de ${x.buscas}</span><span>Fontes</span><span>${x.fontes}</span>`}${x.arquivo ? `<span>Arquivo</span><span style="word-break:break-all">${esc(x.arquivo)}</span>` : ''}</div>
+        ${x.motivo && x.status !== 'concluida' ? `<div class="esc-rel" style="border-color:var(--sem-aviso)">${esc(x.motivo)}${x.faltou && x.faltou.length ? '\n\nFaltou:\n' + esc(x.faltou.slice(0, 12).map(f => '• ' + f).join('\n')) : ''}</div>` : ''}
+        <div class="esc-linha">${x.arquivo ? `<button class="cb" data-ia="ver">👁 Ver aqui</button><button class="cb" data-ia="abrir">📄 Abrir arquivo</button><button class="cb" data-ia="pdf">📑 PDF</button><button class="cb" data-ia="pasta">📁 Pasta</button>` : ''}
+          ${x.status === 'em_andamento' ? botao('ipar:' + x.id, '■ Parar', '■ Confirmar: parar') : ''}${x.status === 'incompleta' ? botao('iret:' + x.id, '▶ Retomar de onde parou', '▶ Confirmar: retomar') : ''}
+          ${x.tipo !== 'comparacao' && x.status !== 'em_andamento' ? botao('ire:' + x.id, '↻ Reexecutar (nova pesquisa)', '↻ Confirmar: nova pesquisa') : ''}</div>
+        <h4>Resumo</h4><div class="esc-rel">${esc(x.resumo || '—')}</div>
+        <div id="escMd">${S.md && S.mdDe === x.id ? `<h4>Relatório completo</h4><div class="esc-rel esc-md">${mdHtml(S.md)}</div>` : ''}</div>`;
+      c.querySelectorAll('[data-ia]').forEach(b => b.onclick = async () => {
+        try {
+          if (b.dataset.ia === 'ver') { const r = await sys('investigacao_ler_relatorio', { id: x.id }); S.md = r.markdown; S.mdDe = x.id; abrirDet(d, true); }
+          else if (b.dataset.ia === 'abrir') await sys('investigacao_abrir', { id: x.id });
+          else if (b.dataset.ia === 'pasta') await sys('investigacao_abrir', { id: x.id, pasta: true });
+          else if (b.dataset.ia === 'pdf') { b.disabled = true; b.textContent = '📑 Gerando…'; await sys('investigacao_pdf', { id: x.id }); b.textContent = '📑 PDF aberto'; }
+        } catch (er) { alertaFaixa('⚠ ' + er.message); }
+      });
+      c.querySelectorAll('[data-b]').forEach(b => b.onclick = () => {
+        const [acao, id] = b.dataset.b.split(/:(.+)/);
+        clicar(b.dataset.b, async () => {
+          if (acao === 'ipar') { const ok = (window.__investigacao && window.__investigacao.parar()) || (window.__especialistas && window.__especialistas.parar()); if (!ok) throw new Error('Não achei a investigação rodando nesta janela.'); }
+          else if (acao === 'iret') { const h = (window.__novaCmdHandlers || {}).investigacao_retomar; if (!h) throw new Error('Indisponível.'); h({ id }); await new Promise(r => setTimeout(r, 900)); }
+          else if (acao === 'ire') {
+            if (x.especialista && x.especialista.arquivo) { if (!window.__especialistas) throw new Error('Especialistas indisponíveis.'); window.__especialistas.executar({ arquivo: x.especialista.arquivo }, 'manual'); }
+            else { if (typeof LOCAL_TOOLS === 'undefined' || !LOCAL_TOOLS.investigacao_iniciar) throw new Error('Indisponível.'); await LOCAL_TOOLS.investigacao_iniciar({ objetivo: x.objetivo, nivel: x.nivel }); }
+            await new Promise(r => setTimeout(r, 900));
+          }
         });
       });
     } else {
@@ -214,7 +297,8 @@
         <span>Situação</span><span>${x.ok == null ? '◉ rodando' : x.ok === false ? '✕ falhou' : '✔ concluído'}</span><span>Tempo</span><span>${x.fim ? dur(Date.parse(x.fim) - Date.parse(x.quando)) : '—'}</span></div>
         <h4>${x.ok === false ? 'Erro' : 'Relatório'}</h4><div class="esc-rel">${esc(x.resultado || (x.ok == null ? 'Ainda trabalhando…' : '—'))}</div>
         ${(x.fontes || []).length ? `<div class="esc-nota">Fontes: ${esc(x.fontes.join(' · '))}</div>` : ''}
-        <div class="esc-linha"><button class="cb" data-ve="${esc(x.arquivo)}">🧑‍🔧 Ver especialista</button></div>`;
+        <div class="esc-linha"><button class="cb" data-ve="${esc(x.arquivo)}">🧑‍🔧 Ver especialista</button>${x.relatorio ? `<button class="cb" data-vinv="${esc(x.relatorio.id)}">📄 Ver relatório completo</button>` : ''}</div>`;
+      c.querySelectorAll('[data-vinv]').forEach(b => b.onclick = () => abrirDet({ tipo: 'inv', id: b.dataset.vinv }));
       const b = c.querySelector('[data-ve]'); if (b) b.onclick = () => abrirDet({ tipo: 'esp', id: b.dataset.ve });
     }
     $('escDet').classList.add('on');
@@ -225,7 +309,7 @@
     if (window.novaCentral && window.novaCentral.aberta) try { window.novaCentral.fechar(); } catch (_) {}
     for (const el of document.querySelectorAll('.side.open')) if (el.id !== 'drawer') el.classList.remove('open');
     S.aberto = true; window.__centralAberta = true; raiz.classList.add('on');
-    carregar().then(() => { if (o && o.run) abrirDet({ tipo: 'run', id: o.run }); });
+    carregar().then(() => { if (o && o.inv) { S.aba = 'rel'; $('escAbas').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.a === 'rel')); renderBaixo(); abrirDet({ tipo: 'inv', id: o.inv }); } else if (o && o.run) abrirDet({ tipo: 'run', id: o.run }); });
     clearInterval(S.t); S.t = setInterval(() => { if (S.aberto && !S.conf && !S.focoAg) carregar(); }, 2500);
     return { aberto: true };
   }

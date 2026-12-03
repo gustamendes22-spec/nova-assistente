@@ -2304,3 +2304,134 @@ test('zona azul: aviso novo chama o alerta do robô; o robô só fala quando o c
   await tools.TOOLS.eventos(); assert.equal(tools.cerebroOuvindo(), true);
   const real = Date.now; Date.now = () => real() + 30000; try { assert.equal(tools.cerebroOuvindo(), false); } finally { Date.now = real; }
 });
+
+/* ---------- investigação avançada (motor + servidor) ---------- */
+function motorFalso({ inv, buscarImpl, iaLog = [], secaoTam = 3000 } = {}) {
+  const M = require('../public/nova-investigacao.js');
+  const progs = [];
+  const sys = async (n, a) => inv.TOOLS[n](a);
+  const ia = async (s, t) => {
+    iaLog.push(s.slice(0, 40));
+    if (/planeja investiga/.test(s)) return JSON.stringify({ titulo: 'Análise da bolsa brasileira', escopo: 'B3 e fatores externos', frentes: [
+      { nome: 'Cenário econômico', perguntas: ['Selic atual e próxima reunião do Copom', 'IPCA acumulado em 12 meses', 'Qual a Selic atual e a próxima reunião do Copom?', 'Câmbio dólar real hoje'] },
+      { nome: 'Desempenho da bolsa', perguntas: ['Ibovespa fechamento e variação na semana', 'Volume financeiro médio da B3', 'Volatilidade do Ibovespa'] },
+      { nome: 'Setores', perguntas: ['Desempenho do setor bancário na B3', 'Setor de energia elétrica na bolsa', 'Mineração e Vale'] },
+      { nome: 'Empresas', perguntas: ['Resultados do 3º trimestre de grandes empresas', 'Empresas pequenas com lucro crescente', 'Maiores pagadoras de dividendos'] },
+      { nome: 'Notícias', perguntas: ['Notícias que movem a bolsa nesta semana', 'Fusões e aquisições recentes no Brasil'] },
+      { nome: 'Riscos e oportunidades', perguntas: ['Riscos fiscais para a bolsa', 'Setores com perspectiva positiva'] }],
+      secoes: ['Capa', 'Cenário econômico', 'Visão geral do mercado', 'Análise setorial', 'Análise das principais empresas', 'Análise técnica', 'Riscos identificados', 'Oportunidades que merecem acompanhamento', 'Conclusões'] });
+    if (/revisa uma investiga/.test(s)) return JSON.stringify({ lacunas: ['dívida das empresas'], contradicoes: ['Ibovespa: fonte A 173 mil, fonte B 171 mil'],
+      complementares: [{ pergunta: 'Endividamento das maiores empresas da B3', frente: 'Empresas' }, { pergunta: 'Selic atual e próxima reunião do Copom', frente: 'x' }, { pergunta: 'Fluxo estrangeiro na B3', frente: 'Desempenho da bolsa' }, { pergunta: 'a', frente: 'b' }, { pergunta: 'Projeção do PIB 2026 Focus', frente: 'Cenário' }, { pergunta: 'Inadimplência bancos', frente: 'Setores' }],
+      conferir: [{ dado: 'Ibovespa 173.885 pontos', pergunta: 'Ibovespa fechamento oficial B3' }, { dado: 'Selic 15%', pergunta: 'Selic Banco Central' }, { dado: 'IPCA 4,6%', pergunta: 'IPCA IBGE' }, { dado: 'x', pergunta: 'y' }] });
+    if (/analista sênior/.test(s)) return '### Como os achados se relacionam\nJuros altos + lucro de bancos.';
+    if (/UMA seção/.test(s)) return 'Texto da seção. ' + 'x'.repeat(secaoTam);
+    if (/fecha um relat/.test(s)) return '## Resumo executivo\n- Ibovespa 173.885 (02/12).\n## Conclusões\n- Juros seguem o centro.';
+    if (/compara duas/.test(s)) return '### O que mudou\nIbovespa subiu.';
+    return 'ok';
+  };
+  const buscar = buscarImpl || (async (p, q) => ({ texto: `Resultado: ${q}. Dado 123 em 02/12/2026 (B3).`, links: [{ titulo: 'b3.com.br', url: 'https://vertexaisearch.cloud.google.com/x/' + encodeURIComponent(q).slice(0, 20) }, { titulo: 'infomoney.com.br', url: 'https://infomoney.com.br/a' }], fontes: ['b3.com.br', 'infomoney.com.br'], via: 'google' }));
+  const motor = M.criarMotor({ sys, ia, buscar, espera: async () => {}, pausa: 0, esperasCota: [0, 0], prog: null });
+  return { motor, progs, M };
+}
+function invTemp() {
+  const inv = require('../src/investigacao'); const d = path.join(TMP, 'inv-' + Date.now() + Math.random().toString(36).slice(2, 6));
+  inv._t.setDir(path.join(d, 'estado')); inv._t.setRaiz(path.join(d, 'Relatorios')); return { inv, d };
+}
+
+test('investigação profunda: plano por frentes sem repetição, teto por nível, lacunas + conferência, relatório completo salvo (sem corte)', async () => {
+  const { inv } = invTemp(); const progs = [];
+  const { motor } = motorFalso({ inv });
+  const r = await motor.investigar({ objetivo: 'Analise completamente a bolsa de valores brasileira: mercado, setores, empresas, riscos e oportunidades', nivel: 'profunda', especialista: { arquivo: 'esp-fin.md', nome: 'Especialista Financeiro' }, prog: (etapa, ex) => progs.push([etapa, ex]) });
+  assert.equal(r.status, 'concluida');
+  const e = await inv.TOOLS.investigacao_ver({ id: r.id });
+  const ini = e.achados.filter(a => a.tipo === 'inicial'), comp = e.achados.filter(a => a.tipo === 'complementar'), conf = e.achados.filter(a => a.tipo === 'conferencia');
+  assert.equal(ini.length, 12, 'teto do nível profunda'); assert.ok(comp.length <= 4 && comp.length >= 3); assert.equal(conf.length, 3);
+  assert.equal(new Set(ini.map(a => a.q.toLowerCase().replace(/\W/g, ''))).size, 12); assert.ok(!ini.some(a => /^Qual a Selic/.test(a.q)), 'pergunta repetida com outras palavras sai');
+  assert.ok(new Set(ini.slice(0, 6).map(a => a.frente)).size === 6, 'alterna entre as frentes (o teto não corta uma frente inteira)');
+  assert.ok(!comp.some(a => /^Selic atual/.test(a.q)), 'complementar que já foi pesquisada não repete');
+  assert.ok(conf.every(a => /fonte oficial/.test(a.q)));
+  const md = fs.readFileSync(r.arquivo, 'utf8');
+  assert.ok(md.length > 20000, 'relatório grande inteiro no arquivo: ' + md.length);
+  for (const t of ['## Resumo executivo', '## Metodologia', '## Cenário econômico', '## Análise técnica', '## Análise cruzada das evidências', '## Conclusões', '## Limitações da pesquisa', '## Fontes e referências', '## Apêndice', 'Não é recomendação de investimento'])
+    assert.ok(md.includes(t), 'falta ' + t);
+  assert.ok(!/## Capa/.test(md), 'seções fixas (capa/conclusões) não duplicam');
+  assert.match(md, /\| b3\.com\.br \|.*alta \(fonte oficial\)/); assert.match(md, /infomoney\.com\.br.*média/);
+  const l = (await inv.TOOLS.investigacao_listar({ especialista: 'esp-fin.md' })).investigacoes;
+  assert.equal(l[0].status, 'concluida'); assert.ok(l[0].resumo.length < 3100 && /173\.885/.test(l[0].resumo), 'histórico guarda só o resumo');
+  const etapas = progs.map(p => p[0]).join(' | ');
+  for (const t of ['Planejando', 'busca 1 de', 'lacunas', 'Conferindo', 'Cruzando', 'Escrevendo o relatório', 'Relatório concluído']) assert.ok(etapas.includes(t), 'progresso sem: ' + t);
+  const ult = progs[progs.length - 1][1]; assert.equal(ult.buscas_feitas, e.achados.length); assert.ok(ult.fontes >= 2); assert.ok(ult.frentes_feitas.length >= 6);
+});
+
+test('investigação: 429 no meio vira INCOMPLETA (guarda o que achou, diz o que faltou) e retoma do mesmo ponto', async () => {
+  const { inv } = invTemp(); let n = 0, cota = true;
+  const buscarImpl = async (p, q) => { n++; if (n > 5 && cota) throw Object.assign(new Error('HTTP 429 rate limit'), { status: 429 }); return { texto: 'Achado sobre ' + q + ' com número 42 em 01/12.', links: [], fontes: ['valor.globo.com'], via: 'google' }; };
+  const { motor } = motorFalso({ inv, buscarImpl });
+  const r1 = await motor.investigar({ objetivo: 'Analise o setor de energia elétrica na bolsa', nivel: 'profunda' });
+  assert.equal(r1.status, 'incompleta'); assert.match(r1.motivo, /limite/); assert.ok(r1.faltou.some(x => /^busca:/.test(x)));
+  assert.match(fs.readFileSync(r1.arquivo, 'utf8'), /RELATÓRIO INCOMPLETO[\s\S]*## O que faltou/);
+  const feitas = (await inv.TOOLS.investigacao_ver({ id: r1.id })).achados.length;
+  assert.equal(feitas, 5, 'as 5 buscas que deram certo ficam guardadas');
+  cota = false;
+  const r2 = await motor.investigar({ id: r1.id });
+  assert.equal(r2.status, 'concluida'); assert.equal(r2.id, r1.id);
+  const e = await inv.TOOLS.investigacao_ver({ id: r1.id });
+  assert.equal(new Set(e.achados.map(a => a.q)).size, e.achados.length, 'retomada não repete busca');
+  assert.ok(e.versoes.length === 2 && e.versoes[0].status === 'incompleta', 'o relatório incompleto anterior não é apagado nem sobrescrito');
+});
+
+test('investigação: assunto simples usa poucas buscas; exaustiva tem teto maior; limite de buscas e parar funcionam', async () => {
+  const { inv } = invTemp();
+  const M = require('../public/nova-investigacao.js');
+  const sys = async (n, a) => inv.TOOLS[n](a);
+  const iaSimples = async s => /planeja/.test(s) ? JSON.stringify({ titulo: 'Preço do café', frentes: [{ nome: 'Preço', perguntas: ['Preço da saca de café hoje', 'Previsão de safra de café'] }], secoes: ['Contexto', 'Preços'] })
+    : /revisa/.test(s) ? '{"lacunas":[],"complementares":[],"conferir":[]}' : /fecha/.test(s) ? '## Resumo executivo\nok\n## Conclusões\nok' : 'texto';
+  const buscar = async (p, q) => ({ texto: 'resultado ' + q + ' bem detalhado aqui', links: [], fontes: [] });
+  const m1 = M.criarMotor({ sys, ia: iaSimples, buscar, espera: async () => {}, pausa: 0 });
+  const r = await m1.investigar({ objetivo: 'Quanto está a saca do café', nivel: 'exaustiva' });
+  assert.equal((await inv.TOOLS.investigacao_ver({ id: r.id })).achados.length, 2, 'não força buscas para alcançar um mínimo');
+  assert.equal(M.NIVEIS.exaustiva.inicial, 20); assert.ok(M.NIVEIS.exaustiva.compl > M.NIVEIS.profunda.compl);
+  // limite de buscas por execução
+  const { motor } = motorFalso({ inv });
+  const r2 = await motor.investigar({ objetivo: 'Analise a bolsa brasileira toda', nivel: 'exaustiva', limite_buscas: 7 });
+  const e2 = await inv.TOOLS.investigacao_ver({ id: r2.id }); assert.equal(e2.achados.length, 7);
+  // parar
+  const tok = { cancelado: false }; let k = 0;
+  const m3 = M.criarMotor({ sys, ia: iaSimples, buscar: async (p, q) => { if (++k === 1) tok.cancelado = true; return { texto: 'resultado longo o suficiente para contar', links: [], fontes: [] }; }, espera: async () => {}, pausa: 0 });
+  const r3 = await m3.investigar({ objetivo: 'Quanto está a saca do café', nivel: 'profunda', token: tok });
+  assert.equal(r3.status, 'incompleta'); assert.equal(r3.motivo, 'Parado por você.');
+});
+
+test('investigação: segunda pesquisa do mesmo especialista traz "o que mudou"; comparar duas pesquisas gera arquivo', async () => {
+  const { inv } = invTemp(); const { motor } = motorFalso({ inv, secaoTam: 50 });
+  const esp = { arquivo: 'esp-x.md', nome: 'Especialista X' };
+  const a = await motor.investigar({ objetivo: 'Analise a bolsa brasileira', especialista: esp });
+  assert.doesNotMatch(fs.readFileSync(a.arquivo, 'utf8'), /O que mudou desde/);
+  const b = await motor.investigar({ objetivo: 'Analise a bolsa brasileira', especialista: esp });
+  assert.match(fs.readFileSync(b.arquivo, 'utf8'), /## O que mudou desde a pesquisa de[\s\S]*Ibovespa subiu/);
+  const c = await motor.comparar(a.id, b.id);
+  assert.match(fs.readFileSync(c.arquivo, 'utf8'), /# Comparação de pesquisas[\s\S]*Pesquisa A[\s\S]*O que mudou/);
+  const l = (await inv.TOOLS.investigacao_listar({})).investigacoes; assert.ok(l.some(x => x.tipo === 'comparacao'));
+  assert.ok(fs.readdirSync(path.dirname(a.arquivo)).length >= 2, 'cada execução gera um arquivo novo');
+  // relatório lido de volta sem corte
+  const lido = await inv.TOOLS.investigacao_ler_relatorio({ id: b.id }); assert.equal(lido.tamanho, fs.readFileSync(b.arquivo, 'utf8').replace(/\r\n/g, '\n').length);
+});
+
+test('especialista: nível rápida/profunda/exaustiva, limite de buscas e fontes no arquivo; progresso com números reais', async () => {
+  const Hb = require('../src/habilidades'), E = require('../src/especialistas');
+  const d = path.join(TMP, 'hab-niv-' + Date.now()); Hb.setDir(d); E._t.setArquivo(path.join(d, 'esp.json'));
+  const s = await Hb.TOOLS.especialista_salvar({ nome: 'Especialista Financeiro', frases: 'especialista financeiro', instrucoes: 'Pesquisa profunda da bolsa brasileira toda segunda', nivel: 'exaustiva', limite_buscas: 25, fontes: 'B3, Banco Central', agenda: 'toda segunda 08:00' });
+  assert.equal(s.nivel, 'exaustiva');
+  let e = (await E.TOOLS.especialistas_listar()).especialistas[0];
+  assert.equal(e.nivel, 'exaustiva'); assert.equal(e.limite_buscas, 25); assert.equal(e.fontes, 'B3, Banco Central'); assert.equal(e.profundo, true);
+  await Hb.TOOLS.especialista_ajustar({ nome: 'financeiro', nivel: 'rápida', limite_buscas: 0 });
+  e = (await E.TOOLS.especialistas_listar()).especialistas[0]; assert.equal(e.nivel, 'rapida'); assert.equal(e.limite_buscas, null); assert.equal(e.profundo, false);
+  await Hb.TOOLS.especialista_ajustar({ nome: 'financeiro', profundo: true });   // compatível com o pedido antigo
+  e = (await E.TOOLS.especialistas_listar()).especialistas[0]; assert.equal(e.nivel, 'profunda');
+  const ini = await E.TOOLS.especialista_iniciar({ arquivo: s.arquivo }); assert.equal(ini.nivel, 'profunda'); assert.equal(ini.arquivo, s.arquivo);
+  await E.TOOLS.especialista_progresso({ run: ini.run, etapa: 'Pesquisando: Setores — busca 4 de 12', extra: { buscas_feitas: 3, buscas_planejadas: 12, fontes: 7, frentes: ['A', 'B'], frentes_feitas: ['A'], lacunas: ['x'], busca_atual: 'bancos', lixo: 'ignorado' } });
+  e = (await E.TOOLS.especialistas_listar()).especialistas[0];
+  assert.equal(e.trabalhando.extra.buscas_feitas, 3); assert.equal(e.trabalhando.total, 12); assert.equal(e.trabalhando.extra.lixo, undefined);
+  const c = await E.TOOLS.especialista_concluir({ run: ini.run, ok: true, resultado: 'resumo', relatorio: { id: 'Iabc12345678', arquivo: 'C:\\x.md', status: 'concluida' } });
+  assert.equal(c.relatorio.id, 'Iabc12345678');
+});
