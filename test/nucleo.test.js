@@ -2600,6 +2600,7 @@ test('comunicações: filtro pelo código separa pessoas, promoções, automáti
 test('comunicações: sincronização incremental sem duplicar, análise sem ferramentas vira ações preparadas, aprovação e correção', async () => {
   const C = require('../src/comunicacoes'); C._t.setArquivo(path.join(TMP, 'com-' + Date.now() + '.json'));
   const cfg = tools.getConfig(); delete cfg.comunicacoes;
+  cfg.comunicacoes = { ligado: true, minutos: 10, retencao_dias: 30, silencio: null, avisar: ['urgente', 'suspeito'] };   // o teste não pode depender da hora (das 22h às 7h os avisos ficam quietos)
   const hud = []; let pedidos = [];
   const emails = [
     { uid: 10, de: 'João <joao@gmail.com>', de_email: 'joao@gmail.com', de_nome: 'João', assunto: 'Orçamento notebook', data: new Date().toISOString(), lido: false, texto: 'Meu notebook está desligando sozinho. Podem fazer um orçamento até amanhã às 10h?', links: [], anexos: [], cab: {} },
@@ -2668,11 +2669,13 @@ test('comunicações: silêncio à noite e e-mail incremental pelo IMAP falso (s
 
 test('projeto_testar: quando não passa, diz o motivo de verdade; modelo .env.<algo>.example não é "arquivo sensível"', async () => {
   const d = path.join(ROOT, 'proj-motivo-' + Date.now()); fs.mkdirSync(d, { recursive: true });
-  const r1 = await dev.TOOLS.projeto_testar({ pasta: d, comando: `node -e "console.log('520 passed, 1 skipped'); console.error('PytestUnraisableExceptionWarning'); process.exit(1)"` });
+  // scripts em arquivo: "node -e" com aspas quebra no PowerShell do Windows
+  const js = (n, c) => { fs.writeFileSync(path.join(d, n), c); return 'node ' + n; };
+  const r1 = await dev.TOOLS.projeto_testar({ pasta: d, comando: js('t1.js', "console.log('520 passed, 1 skipped'); console.error('PytestUnraisableExceptionWarning'); process.exit(1)") });
   assert.equal(r1.ok, false); assert.match(r1.resumo, /520 passaram, mas o comando terminou com erro \(código 1\)/); assert.match(r1.resumo, /Unraisable/);
-  const r2 = await dev.TOOLS.projeto_testar({ pasta: d, comando: `node -e "console.log('2 failed, 10 passed'); process.exit(1)"` });
+  const r2 = await dev.TOOLS.projeto_testar({ pasta: d, comando: js('t2.js', "console.log('2 failed, 10 passed'); process.exit(1)") });
   assert.equal(r2.resumo, '2 teste(s) falharam e 10 passaram');
-  const r3 = await dev.TOOLS.projeto_testar({ pasta: d, comando: `node -e "console.log('12 passed')"` });
+  const r3 = await dev.TOOLS.projeto_testar({ pasta: d, comando: js('t3.js', "console.log('12 passed')") });
   assert.equal(r3.resumo, 'Testes passaram (12)');
   const diff = 'diff --git a/.env.producao.example b/.env.producao.example\n--- a/.env.producao.example\n+++ b/.env.producao.example\n@@ -0,0 +1 @@\n+SECRET_KEY=troque-isto\n';
   const a = dev._t.analisarDiff(diff);
