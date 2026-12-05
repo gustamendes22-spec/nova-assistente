@@ -4,6 +4,7 @@
    Parada: quase imóvel (só gira devagar e respira). Ouvindo/pensando/falando: as folhas ondulam e abrem; falando, uma
    onda passa pelos pontos no ritmo da fala. A cor de destaque segue o modo da NOVA (__orbHueAtual).
    Usa o mesmo controle de quadros do núcleo clássico (novaOrbFps / novaAnimar): parada e com outro programa na frente, congela.
+   Os anéis do Jarvis ficam escondidos e o fundo atrás do núcleo fica mais escuro, para dar contraste aos pontos.
    Escolha em Configurar → "Desenho do núcleo" (nova.motorOrb = nuvem | gl | 2d). Sem WebGL, volta sozinho para o clássico. */
 (function () {
   if (!window.__nucleoNuvem) return;
@@ -12,8 +13,12 @@
   const cv = document.createElement('canvas'); cv.id = 'nuvem'; cv.setAttribute('aria-hidden', 'true');
   box.insertBefore(cv, orb.nextSibling);
   const css = document.createElement('style');
-  css.textContent = `canvas#nuvem{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(66vh,620px);height:min(66vh,620px);pointer-events:none;transition:opacity .3s,filter .3s}
-    .orbbox.spotlit canvas#nuvem{opacity:.25;filter:blur(2px)} html.nucleo-nuvem canvas#orb{opacity:0}`;
+  // núcleo maior, sem os anéis do Jarvis e com o fundo mais escuro (contraste para os pontos)
+  css.textContent = `canvas#nuvem{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vh,880px);height:min(86vh,880px);pointer-events:none;transition:opacity .3s,filter .3s}
+    .orbbox.spotlit canvas#nuvem{opacity:.25;filter:blur(2px)} html.nucleo-nuvem canvas#orb{opacity:0}
+    html.nucleo-nuvem #jvRings{display:none !important}
+    html.ouro.nucleo-nuvem body{background:radial-gradient(ellipse 70% 65% at 50% 46%, color-mix(in srgb, var(--fundo-1,#2a1704) 42%, #000) 0%, color-mix(in srgb, var(--fundo-2,#120a02) 45%, #000) 38%, #020100 70%, #000 100%) !important}
+    html.nucleo-nuvem:not(.ouro) body{box-shadow:inset 0 0 0 100vmax rgba(0,0,0,.35)}`;
   document.head.appendChild(css);
   const gl = cv.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false, powerPreference: 'low-power' });
   const desistir = () => { window.__nucleoNuvem = false; document.documentElement.classList.remove('nucleo-nuvem'); cv.remove(); };
@@ -67,7 +72,7 @@
       `precision mediump float; varying float br; varying float cr; uniform vec3 c1, c2, c3; uniform float luz;
       void main(){ vec2 d = gl_PointCoord - .5; if (dot(d, d) > .25) discard;
         vec3 col = cr < .7 ? mix(c1, c2, cr / .7) : (cr < .88 ? c2 : c3);
-        vec3 c = col * br * luz * .2; gl_FragColor = vec4(c, max(c.r, max(c.g, c.b))); }`);   // alfa = brilho: soma luz ao fundo, nunca escurece
+        vec3 c = col * br * luz * .27; gl_FragColor = vec4(c, max(c.r, max(c.g, c.b))); }`);   // alfa = brilho: soma luz ao fundo, nunca escurece
     buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, dados, gl.STATIC_DRAW);
     const cache = {}; U = n => cache[n] || (cache[n] = gl.getUniformLocation(P, n)); la = gl.getAttribLocation(P, 'a');
   }
@@ -85,7 +90,7 @@
 
   /* ---------- quadro ---------- */
   let ult = 0, tt = 0, giro = 0, amp = .05, luz = .9, vozS = 0;
-  function tamanho() { const r = cv.getBoundingClientRect(); if (!r.width) return false; const alvo = Math.min(1240, Math.round(r.width * Math.min(2, window.devicePixelRatio || 1)));
+  function tamanho() { const r = cv.getBoundingClientRect(); if (!r.width) return false; const alvo = Math.min(1400, Math.round(r.width * Math.min(2, window.devicePixelRatio || 1)));
     if (cv.width !== alvo) { cv.width = alvo; cv.height = alvo; } return true; }
   function quadro(agora) {
     requestAnimationFrame(quadro);
@@ -94,7 +99,6 @@
     if (!fps) { ult = agora; return; }
     if ((window.novaAnimar && !window.novaAnimar()) || agora - ult < 1000 / fps - 2 || !tamanho()) return;
     const dt = Math.min(.5, Math.max(0, (agora - ult) / 1000)); ult = agora; tt += dt;
-    if (window.__jvGirar) window.__jvGirar(dt, estadoAgora() !== 'idle');   // os anéis do Jarvis giram junto, como no clássico
     const st = estadoAgora(), fx = window.orbFx || { charge: 0, boost: 0 };
     const alvoAmp = ({ idle: .05, listening: .75, thinking: .6, speaking: 1.3 }[st] ?? .05) + fx.boost * .6 + fx.charge * .8;
     const k = 1 - Math.pow(.05, dt); amp += (alvoAmp - amp) * k; luz += ((st === 'idle' ? .9 : 1.05) - luz) * k;
@@ -102,11 +106,11 @@
     const vozAlvo = st === 'speaking' ? Math.max(0, .55 + .45 * Math.sin(tt * 9.1) * Math.sin(tt * 2.3) + .25 * Math.sin(tt * 17.7)) : 0;
     vozS += (vozAlvo - vozS) * Math.min(1, dt * 12);
     giro += dt * (st === 'idle' ? .035 : .12 + amp * .05);
-    const W = cv.width, esc = W * .7, hue = window.__orbHueAtual ?? 30, ouro = document.documentElement.classList.contains('ouro');
+    const W = cv.width, esc = W * .78, hue = window.__orbHueAtual ?? 30, ouro = document.documentElement.classList.contains('ouro');
     gl.viewport(0, 0, W, W); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(P);
     gl.uniform1f(U('t'), tt); gl.uniform1f(U('amp'), amp); gl.uniform1f(U('voz'), vozS); gl.uniform1f(U('giro'), giro); gl.uniform1f(U('incl'), .35 + Math.sin(tt * .05) * .08);
-    gl.uniform1f(U('tam'), 1.5 * Math.min(2, window.devicePixelRatio || 1)); gl.uniform1f(U('esc'), esc); gl.uniform2f(U('res'), W, W);
+    gl.uniform1f(U('tam'), 1.7 * Math.min(2, window.devicePixelRatio || 1)); gl.uniform1f(U('esc'), esc); gl.uniform2f(U('res'), W, W);
     const s = W / (cv.getBoundingClientRect().width || W); gl.uniform2f(U('mouse'), mouse.x * s, mouse.y * s); gl.uniform1f(U('mouseOn'), mouse.on ? 1 : 0); gl.uniform1f(U('luz'), luz);
     // prata com um toque da cor do modo; pensando, o destaque fica ciano
     const base = ouro ? [.72, .7, .66] : [.62, .68, .78], claro = ouro ? [.97, .93, .86] : [.86, .92, 1];
