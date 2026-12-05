@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   const DEF = { ouvirSempre: true, liveChamado: true, liveSilencio: 25, popups: true, imagensPesquisa: true, personalidade: 'padrao', soExecutar: false, despertar: true, despertarMusica: 'curtidas', despertarPlaylist: '', aguaLembrete: true, aguaMeta: 8, visual: 'orbe', corRobo: '#38d6ff' };
   for (const k in DEF) if (cfg[k] === undefined) cfg[k] = DEF[k];
-  // tema: preto e dourado (padrão) ou azul; vale para esta janela, os painéis flutuantes e a barrinha do topo
+  // tema: preto (padrão; a classe se chama 'ouro') ou azul; vale para esta janela, os painéis flutuantes e a barrinha do topo
   window.novaAplicarTema = () => { const t = cfg.tema || 'ouro'; document.documentElement.classList.toggle('ouro', t === 'ouro'); document.documentElement.classList.toggle('leve', cfg.desempenho === 'leve'); try { localStorage.setItem('nova.tema', t); } catch (_) {} };
   window.novaAplicarTema();
   const store = { get: k => { try { return JSON.parse(localStorage.getItem('nova.' + k)); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem('nova.' + k, JSON.stringify(v)); } catch (_) {} } };
@@ -496,7 +496,7 @@
     <div class="check"><input type="checkbox" id="cfgImgPesq"><span>Mostrar imagens quando ela pesquisar algo</span></div>
     <div class="check"><input type="checkbox" id="cfgAbertura"><span>Resumo ao abrir: popups nos cantos com clima, novidades da cidade, notícias do mundo e seu dia; ela lê um por um e fecha</span></div>
     <label>Tema</label>
-    <select id="cfgTema"><option value="ouro">Preto e dourado (Jarvis)</option><option value="azul">Azul</option></select>
+    <select id="cfgTema"><option value="ouro">Preto</option><option value="azul">Azul</option></select>
     <label>Desempenho da animação</label>
     <select id="cfgDesempenho"><option value="auto">Automático (economiza quando parada ou na bateria)</option><option value="leve">Leve (notebook mais fresco)</option><option value="maximo">Máximo (sempre fluido)</option></select>
     <label>Desenho do núcleo</label>

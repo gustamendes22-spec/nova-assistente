@@ -1720,11 +1720,11 @@ test('cérebro neural: neurônio, sinapses com tipo, memória associativa, saúd
   } finally { if (cofreAntes) cfgC.cofre = cofreAntes; else delete cfgC.cofre; MM.setFile(path.join(TMP, 'memoria.json')); C._t.setDir(path.join(TMP, 'cerebro-fim')); }
 });
 
-test('identidade dinâmica: registro dos modos, cores geradas a partir do dourado e semânticas separadas', () => {
+test('identidade dinâmica: registro dos modos, cores geradas a partir do tema preto e semânticas separadas', () => {
   const I = require('../public/nova-identidade.js');
   assert.deepStrictEqual(I.lista().map(m => m.id), ['central', 'estudo', 'trabalho', 'autopilot', 'pesquisa', 'criativo']);
   assert.deepStrictEqual(I.disponiveis().map(m => m.id), ['central', 'estudo', 'trabalho', 'autopilot', 'pesquisa']);   // Criativo só preparado
-  assert.strictEqual(I.MODOS.central.cor, '#D6A83B'); assert.strictEqual(I.MODOS.trabalho.cor, '#C94455'); assert.strictEqual(I.MODOS.criativo.cor, '#D47732');
+  assert.strictEqual(I.MODOS.central.cor, '#B9C3D0'); assert.strictEqual(I.MODOS.trabalho.cor, '#C94455'); assert.strictEqual(I.MODOS.criativo.cor, '#D47732');
   // rematizar: fundo continua escuro, texto continua claro, destaque ganha o matiz do modo
   const [h] = I.rgbHsl(I.rematizar([255, 184, 62], '#249D61')); assert.ok(Math.abs(h - I.rgbHsl(I.hex('#249D61'))[0]) < 6);
   assert.ok(I.rgbHsl(I.rematizar([6, 4, 2], '#C94455'))[2] < .05);
@@ -2848,4 +2848,32 @@ test('tela do dia a dia: declara as 11 ferramentas, abre painéis e o modo press
   assert.match(ctx.buildSystemPrompt(), /MODO PRESSA LIGADO/);
   await ctx.LOCAL_TOOLS.modo_pressa({ ligado: false });
   assert.equal(ctx.buildSystemPrompt(), 'BASE');
+});
+
+test('tema preto: canais do tema quase sem cor, Central sem dourado e halo discreto', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'tema.css'), 'utf8');
+  const bloco = (css.match(/html\.ouro\{([\s\S]*?)\n\}/) || [])[1];
+  const canais = [...bloco.matchAll(/--c[\d-]+:(\d+),(\d+),(\d+);/g)].map(m => [+m[1], +m[2], +m[3]]);
+  assert.ok(canais.length > 60, 'achou os canais do tema');
+  for (const c of canais) assert.ok(Math.max(...c) - Math.min(...c) <= 28, 'canal quase neutro: ' + c);   // antes era dourado (diferença > 100)
+  assert.ok(!/255,170,40/.test(css), 'sem o brilho dourado do texto');
+  const I = require('../public/nova-identidade.js'), id = I.identidade('central');
+  assert.ok(Math.max(...id['--id-rgb'].split(',').map(Number)) - Math.min(...id['--id-rgb'].split(',').map(Number)) < 40, 'identidade da Central é prata, não dourada');
+  assert.strictEqual(id['--id-halo-forca'], '.12'); assert.strictEqual(I.identidade('estudo')['--id-halo-forca'], '.8');
+  for (const f of ['index.html', 'nova-nucleo.js', 'nova-central.js']) assert.ok(!/#2a1704|214,168,59/i.test(fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')), f + ' sem dourado fixo');
+});
+
+test('núcleo de filamentos: forma calculada uma vez, pontos válidos dentro da esfera, sem girar em volta e leve parado', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-nucleo.js'), 'utf8');
+  const a = src.indexOf('/* ---------- a forma (uma vez) ---------- */'), b = src.indexOf('/* ---------- placa de vídeo ---------- */');
+  assert.ok(a > 0 && b > a);
+  const t0 = Date.now();
+  const r = new Function(src.slice(a, b) + '; return { NV, dados };')();
+  assert.ok(Date.now() - t0 < 1500, 'a forma é calculada rápido (uma vez)');
+  assert.strictEqual(r.NV, 34000); assert.ok(r.NV < 42000, 'menos pontos que o núcleo antigo (mais leve)');
+  let raio = 0, dist = 0; for (let i = 0; i < r.NV; i++) { const x = r.dados[i * 4], y = r.dados[i * 4 + 1], z = r.dados[i * 4 + 2], w = r.dados[i * 4 + 3];
+    assert.ok(isFinite(x + y + z + w), 'ponto ' + i); raio = Math.max(raio, Math.hypot(x, y, z)); if (w >= 2) dist++; }
+  assert.ok(raio < 1.25, 'cabe na esfera: ' + raio); assert.ok(dist > 1500 && dist < 4000, 'poeira solta presente');
+  assert.ok(!/giro \+=/.test(src), 'o giro não acumula: só balança para os dois lados');
+  assert.match(src, /Math\.min\(fps, 24\)/);   // parada, no máximo 24 quadros por segundo
 });

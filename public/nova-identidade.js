@@ -1,12 +1,12 @@
 /* NOVA DYNAMIC IDENTITY — o registro central dos modos e das suas cores.
-   Uma inteligência, várias especialidades: cada modo tem cor própria; o fundo continua escuro e o núcleo continua dourado
+   Uma inteligência, várias especialidades: cada modo tem cor própria; o fundo continua escuro e o núcleo continua branco-azulado
    (o modo só põe um halo da sua cor em volta). Para criar um modo novo basta registrar aqui e rodar
-   `node scripts/gerar-tema-modos.js` (gera public/tema-modos.css a partir do tema dourado de public/tema.css).
+   `node scripts/gerar-tema-modos.js` (gera public/tema-modos.css a partir do tema preto de public/tema.css).
    As cores semânticas (sucesso, aviso, erro, perigo, informação, neutro) NÃO mudam com o modo.
    Funciona no navegador (window.NOVA_IDENTIDADE) e no Node (require) — o gerador e os testes usam o mesmo registro. */
 (function (raiz) {
   const MODOS = {
-    central: { nome: 'Central', icone: '◈', cor: '#D6A83B', disponivel: true, ordem: 1,
+    central: { nome: 'Central', icone: '◈', cor: '#B9C3D0', disponivel: true, ordem: 1,
       descricao: 'O núcleo da NOVA: conversa, voz, assistência pessoal, memória e acesso a tudo.' },
     estudo: { nome: 'Estudo', icone: '📚', cor: '#249D61', disponivel: true, ordem: 2,
       descricao: 'Planos de estudo, aulas, provas, revisões, flashcards e documentos.' },
@@ -34,11 +34,11 @@
     const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
     return [f(h + 1 / 3), f(h), f(h - 1 / 3)].map(x => Math.round(x * 255));
   }
-  // leva uma cor do tema dourado para o matiz do modo, sem mudar o "papel" dela (fundo continua escuro, texto continua claro)
+  // leva uma cor do tema preto para o matiz do modo, sem mudar o "papel" dela (fundo continua escuro, texto continua claro)
   function rematizar(rgb, corModo) {
     const [, s, l] = rgbHsl(rgb), [hm, sm, lm] = rgbHsl(hex(corModo));
     let s2, l2 = l;
-    if (l < .16) s2 = Math.min(s, .55) * .8;                 // fundos: só um leve tom do modo
+    if (l < .16) s2 = Math.min(Math.max(s, .45), .55) * .8;   // fundos: só um leve tom do modo (o tema preto é neutro, então há um mínimo de cor)
     else if (l > .8) { s2 = Math.min(.55, s * .55); }       // textos claros: quase neutros, com um toque do modo
     else { s2 = Math.min(1, Math.max(.45, sm * 1.05)); l2 = Math.min(.72, Math.max(l * .92, lm + .12)); }   // destaques: a cor do modo, clara o bastante para ler no escuro
     return hslRgb(hm, s2, l2);
@@ -52,7 +52,7 @@
     return {
       '--id-rgb': ch(principal), '--id-clara-rgb': ch(clara), '--id-principal': css(principal), '--id-secundaria': css(escura), '--id-destaque': css(clara),
       '--id-brilho': css(brilho), '--id-borda': `rgba(${ch(clara)},.38)`, '--id-fundo-ativo': `rgba(${ch(principal)},.16)`, '--id-progresso': css(clara),
-      '--id-gradiente': `linear-gradient(135deg, rgb(${ch(clara)}), rgb(${ch(escura)}))`, '--id-halo': `rgba(${ch(brilho)},.42)`, '--id-halo-forca': id === 'central' ? '.55' : '.8',
+      '--id-gradiente': `linear-gradient(135deg, rgb(${ch(clara)}), rgb(${ch(escura)}))`, '--id-halo': `rgba(${ch(brilho)},.42)`, '--id-halo-forca': id === 'central' ? '.12' : '.8',
     };
   }
   const API = { MODOS, SEMANTICAS, rematizar, identidade, hex, rgbHsl, hslRgb,

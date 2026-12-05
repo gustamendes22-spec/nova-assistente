@@ -4,7 +4,7 @@
 const T = await import('/vendor/three-nova.js');
 
 const OURO = document.documentElement.classList.contains('ouro');
-const COR = new T.Color(OURO ? '#ffb22e' : '#5fe6ff');   // cor do tema (dourado ou azul)
+const COR = new T.Color(OURO ? '#dfe6ee' : '#5fe6ff');   // cor do tema (preto ou azul)
 let ctx = null;   // { el, renderer, scene, camera, controls, obj, base, clock, giro, arame, raf, info }
 
 /* ---------- material de holograma (fresnel + linhas de varredura) ---------- */
@@ -60,7 +60,7 @@ function ajustar(o, raio = 1) {
 const PRONTOS = {
   terra() {
     const g = new T.Group();
-    const oceano = new T.Mesh(new T.SphereGeometry(0.995, 64, 48), new T.MeshBasicMaterial({ color: OURO ? '#140c03' : '#06265e', transparent: true, opacity: .72, depthWrite: true }));
+    const oceano = new T.Mesh(new T.SphereGeometry(0.995, 64, 48), new T.MeshBasicMaterial({ color: OURO ? '#07090c' : '#06265e', transparent: true, opacity: .72, depthWrite: true }));
     oceano.renderOrder = 0; g.add(oceano);
     const borda = new T.Mesh(new T.SphereGeometry(1.0, 64, 48), matHolo(COR, .7)); borda.renderOrder = 2; g.add(borda);
     const atm = new T.Mesh(new T.SphereGeometry(1.12, 64, 48), new T.ShaderMaterial({
@@ -85,7 +85,7 @@ const PRONTOS = {
         if (d[(py * W + px) * 4] < 60) pos.push(x * 1.004, y * 1.004, z * 1.004);
       }
       const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-      const pts = new T.Points(geo, matPontos(.022, .95, new T.Color(OURO ? '#ffd27a' : '#9ff3ff'))); pts.renderOrder = 1; g.add(pts);
+      const pts = new T.Points(geo, matPontos(.022, .95, new T.Color(OURO ? '#f2f6fb' : '#9ff3ff'))); pts.renderOrder = 1; g.add(pts);
     };
     img.src = 'https://raw.githubusercontent.com/mrdoob/three.js/r170/examples/textures/planets/earth_specular_2048.jpg';
     g.rotation.z = 0.41;   // inclinação do eixo

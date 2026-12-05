@@ -19,7 +19,7 @@
     for (const c of [...html.classList]) if (c.startsWith('modo-')) html.classList.remove(c);
     html.classList.add('modo-' + id);
     const antes = modo; modo = id; window.__novaModo = id;
-    // o núcleo da Central também muda: dourado na Central, a cor do modo nos outros (a troca é suave, no desenho do núcleo)
+    // o núcleo da Central também muda: branco-azulado na Central, a cor do modo nos outros (a troca é suave, no desenho do núcleo)
     window.__orbHueAlvo = id === 'central' ? 30 : Math.round(I.rgbHsl(I.hex(I.MODOS[id].cor))[0]);
     if (!anim) window.__orbHueAtual = window.__orbHueAlvo;
     try { localStorage.setItem('nova.modo', id); } catch (_) {}
@@ -101,7 +101,7 @@
 
   // para a IA
   LOCAL_TOOLS.trocar_modo = async a => { const r = await entrar(String(a.modo || '').toLowerCase(), { consulta: a.pesquisa, silencioso: true }); return { ...(r || {}), modo, instrucao: r && r.indisponivel ? 'Diga que esse modo ainda está em preparação.' : 'Diga em uma frase que entrou no modo.' }; };
-  TOOL_DECLS.push({ name: 'trocar_modo', description: 'Troca o MODO da NOVA (muda a cor da interface e abre o painel do modo): central (dourado, padrão), estudo (verde), trabalho (vermelho, escolher Claude ou ChatGPT), autopilot (ciano, operações/tarefas autônomas/rotinas), pesquisa (roxo, investigações com fontes).',
+  TOOL_DECLS.push({ name: 'trocar_modo', description: 'Troca o MODO da NOVA (muda a cor da interface e abre o painel do modo): central (preto e prata, padrão), estudo (verde), trabalho (vermelho, escolher Claude ou ChatGPT), autopilot (ciano, operações/tarefas autônomas/rotinas), pesquisa (roxo, investigações com fontes).',
     parameters: { type: 'OBJECT', properties: { modo: { type: 'STRING', enum: I.lista().map(m => m.id) }, pesquisa: { type: 'STRING', description: 'no modo pesquisa: o que pesquisar (opcional)' } }, required: ['modo'] } });
   ACTION_LABEL.trocar_modo = 'Trocando de modo';
   const _b = buildSystemPrompt;

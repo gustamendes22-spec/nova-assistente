@@ -16,8 +16,8 @@
 <script>try{var m=localStorage.getItem("nova.modo");if(m&&/^[a-z]+$/.test(m))document.documentElement.classList.add("modo-"+m)}catch(_){}</script>
 <script>try{if((localStorage.getItem("nova.tema")||"ouro")==="ouro")document.documentElement.classList.add("ouro")}catch(_){document.documentElement.classList.add("ouro")}</script>
 <style>
-  /* tema dourado: fundo preto só nesta janela (a camada dos painéis e a barrinha do topo são transparentes) */
-  html.ouro body{background:radial-gradient(ellipse 70% 65% at 50% 46%, var(--fundo-1,#2a1704) 0%, var(--fundo-2,#120a02) 38%, var(--fundo-3,#050301) 70%, #000 100%) !important}
+  /* tema preto: fundo preto só nesta janela (a camada dos painéis e a barrinha do topo são transparentes) */
+  html.ouro body{background:radial-gradient(ellipse 70% 65% at 50% 46%, var(--fundo-1,#101114) 0%, var(--fundo-2,#07080a) 38%, var(--fundo-3,#020203) 70%, #000 100%) !important}
   :root{
     --bg:rgb(var(--c2-8-20)); --panel:rgba(var(--c10-24-48),.72); --line:rgba(var(--c80-180-255),.18);
     --cyan:rgb(var(--c56-214-255)); --cyan2:rgb(var(--c123-231-255)); --violet:rgb(var(--c139-123-255)); --warn:#ffb547; --ok:#4dffb0;
@@ -458,7 +458,7 @@ const FIL = Array.from({length: 30}, (_, i) => {
   return { e1, e2, k: 2 + Math.floor(Math.random()*4), w: .6 + Math.random()*1.6, ph: Math.random()*6.28, amp: .04 + Math.random()*.08, hueOff: Math.random()*30 - 15 };
 });
 const SEG = 60;
-// tema preto e dourado: esfera holográfica de anéis segmentados e painéis de dados (estilo Jarvis)
+// tema preto: esfera holográfica de anéis segmentados e painéis de dados (estilo Jarvis)
 const OURO = () => document.documentElement.classList.contains('ouro');
 const rnd = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(91);
 const ANEIS = Array.from({length: 13}, (_, i) => ({

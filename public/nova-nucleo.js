@@ -1,10 +1,11 @@
-/* NOVA — NÚCLEO "NUVEM DE PONTOS" (padrão desde a v2.59).
-   Folhas "amassadas" feitas de ~42 mil pontinhos prateados. A forma é calculada UMA vez ao abrir; todo o movimento
-   (respirar, ondular, girar, afastar do mouse) é feito na placa de vídeo, num único desenho por quadro.
-   Parada: quase imóvel (só gira devagar e respira). Ouvindo/pensando/falando: as folhas ondulam e abrem; falando, uma
-   onda passa pelos pontos no ritmo da fala. A cor de destaque segue o modo da NOVA (__orbHueAtual).
-   Usa o mesmo controle de quadros do núcleo clássico (novaOrbFps / novaAnimar): parada e com outro programa na frente, congela.
-   Os anéis do Jarvis ficam escondidos e o fundo atrás do núcleo fica mais escuro, para dar contraste aos pontos.
+/* NOVA — NÚCLEO "NUVEM DE PONTOS" (padrão desde a v2.59; refeito na v2.60 no estilo "fumaça de filamentos").
+   Fitas finas e curvas feitas de ~34 mil pontinhos branco-azulados: cada fita é uma folha carregada por um campo de fluxo
+   (sem divergência, por isso ela se dobra e se enrola sem se desfazer) e as dobras viram filamentos mais brilhantes.
+   A forma é calculada UMA vez ao abrir; o movimento é feito na placa de vídeo, num único desenho por quadro.
+   Parada: só balança devagar (vai e volta, nunca gira em volta) e respira. Ouvindo/pensando/falando: as fitas ondulam mais;
+   falando, uma onda passa pelos pontos no ritmo da fala. Em modo diferente da Central, o destaque ganha a cor do modo.
+   Parada, o desenho roda a no máximo 24 quadros por segundo (o movimento é lento) e usa os mesmos controles de quadros do
+   núcleo clássico (novaOrbFps / novaAnimar): com outro programa na frente, congela.
    Escolha em Configurar → "Desenho do núcleo" (nova.motorOrb = nuvem | gl | 2d). Sem WebGL, volta sozinho para o clássico. */
 (function () {
   if (!window.__nucleoNuvem) return;
@@ -17,7 +18,7 @@
   css.textContent = `canvas#nuvem{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vh,880px);height:min(86vh,880px);pointer-events:none;transition:opacity .3s,filter .3s}
     .orbbox.spotlit canvas#nuvem{opacity:.25;filter:blur(2px)} html.nucleo-nuvem canvas#orb{opacity:0}
     html.nucleo-nuvem #jvRings{display:none !important}
-    html.ouro.nucleo-nuvem body{background:radial-gradient(ellipse 70% 65% at 50% 46%, color-mix(in srgb, var(--fundo-1,#2a1704) 42%, #000) 0%, color-mix(in srgb, var(--fundo-2,#120a02) 45%, #000) 38%, #020100 70%, #000 100%) !important}
+    html.ouro.nucleo-nuvem body{background:radial-gradient(ellipse 70% 65% at 50% 46%, color-mix(in srgb, var(--fundo-1,#101114) 42%, #000) 0%, color-mix(in srgb, var(--fundo-2,#07080a) 45%, #000) 38%, #010102 70%, #000 100%) !important}
     html.nucleo-nuvem:not(.ouro) body{box-shadow:inset 0 0 0 100vmax rgba(0,0,0,.35)}`;
   document.head.appendChild(css);
   const gl = cv.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false, powerPreference: 'low-power' });
@@ -26,26 +27,37 @@
   document.documentElement.classList.add('nucleo-nuvem');
 
   /* ---------- a forma (uma vez) ---------- */
-  const NV = 42000, dados = new Float32Array(NV * 4);
-  let semente = 20251205; const rnd = (a, b) => { semente = (semente * 16807) % 2147483647; return a + (semente / 2147483647) * (b - a); };
-  const folhas = Array.from({ length: 9 }, () => {
-    const c = [rnd(-.55, .55), rnd(-.45, .45), rnd(-.45, .45)], th = rnd(0, 6.283), ph = rnd(-1.2, 1.2), ps = rnd(0, 6.283);
-    const e1 = [Math.cos(th), Math.sin(ph) * Math.sin(th), Math.cos(ph) * Math.sin(th)], n0 = [Math.sin(ps) * .3, Math.cos(ps), rnd(-1, 1)];
-    let e2 = [e1[1] * n0[2] - e1[2] * n0[1], e1[2] * n0[0] - e1[0] * n0[2], e1[0] * n0[1] - e1[1] * n0[0]]; const l2 = Math.hypot(...e2) || 1; e2 = e2.map(x => x / l2);
-    const nn = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-    return { c, e1, e2, nn, s: rnd(.32, .62), f: [rnd(2, 5), rnd(2, 5), rnd(4, 9), rnd(4, 9)], g: [rnd(0, 6), rnd(0, 6), rnd(0, 6)], h: rnd(.12, .26) };
+  // Campo de fluxo sem divergência: v = soma de (m̂ × e)·cos(m·p + fase). Fitas = linhas de corrente de uma semente em linha.
+  const NV = 34000, dados = new Float32Array(NV * 4);
+  let semente = 20261205; const rnd = (a, b) => { semente = (semente * 16807) % 2147483647; return a + (semente / 2147483647) * (b - a); };
+  const unit = () => { let x, y, z, l; do { x = rnd(-1, 1); y = rnd(-1, 1); z = rnd(-1, 1); l = x * x + y * y + z * z; } while (l > 1 || l < .05); l = Math.sqrt(l); return [x / l, y / l, z / l]; };
+  const cruz = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const ondas = Array.from({ length: 13 }, (_, k) => { const f = k < 9 ? 1.3 + k * .42 + rnd(0, .5) : 5.5 + (k - 9) * 1.4 + rnd(0, .6), m = unit(), c = cruz(m, unit()), n = Math.hypot(...c) || 1; const am = 1.15 / Math.pow(f, .85);
+    return { m: m.map(x => x * f), w: c.map(x => x / n * am), ph: rnd(0, 6.283) }; });
+  function fluxo(p) { let x = 0, y = 0, z = 0;
+    for (const o of ondas) { const c = Math.cos(o.m[0] * p[0] + o.m[1] * p[1] + o.m[2] * p[2] + o.ph); x += o.w[0] * c; y += o.w[1] * c; z += o.w[2] * c; }
+    const r = Math.hypot(p[0], p[1], p[2]), pull = Math.max(0, r - .8) * 2.2; return [x - p[0] * pull, y - p[1] * pull, z - p[2] * pull]; }
+  const FITAS = 28, LINHAS = 24, PASSOS = 84, H = .02;
+  const fitas = Array.from({ length: FITAS }, () => {
+    const c = unit().map(x => x * rnd(.1, .8)), d = unit(), hl = rnd(.05, .2), curv = unit().map(x => x * rnd(0, .1));
+    return { peso: rnd(.6, 1.4), linhas: Array.from({ length: LINHAS }, (_, i) => { const t = i / (LINHAS - 1) * 2 - 1;
+      let p = [c[0] + d[0] * t * hl + curv[0] * t * t, c[1] + d[1] * t * hl + curv[1] * t * t, c[2] + d[2] * t * hl + curv[2] * t * t]; const pts = [p];
+      for (let s = 1; s < PASSOS; s++) { const v1 = fluxo(p), mid = [p[0] + v1[0] * H * .5, p[1] + v1[1] * H * .5, p[2] + v1[2] * H * .5], v2 = fluxo(mid);
+        p = [p[0] + v2[0] * H, p[1] + v2[1] * H, p[2] + v2[2] * H]; if (Math.hypot(p[0], p[1], p[2]) > 1.12) break; pts.push(p); }
+      return pts; }) };
   });
-  folhas[0].c = [0, 0, 0]; folhas[1].c = [.08, -.06, .05];   // duas folhas no meio: o centro não fica vazio
+  const soma = fitas.reduce((s, f) => s + f.peso, 0);
   for (let i = 0; i < NV; i++) {
     const o = i * 4;
-    if (i % 9 === 0) { let x, y, z; do { x = rnd(-1, 1); y = rnd(-1, 1); z = rnd(-1, 1); } while (x * x + y * y + z * z > 1);
-      dados[o] = x * .85; dados[o + 1] = y * .8; dados[o + 2] = z * .85; dados[o + 3] = 2 + rnd(0, 1); continue; }   // poeira solta
-    const F = folhas[i % folhas.length];
-    let u, v; do { u = rnd(-1, 1); v = rnd(-1, 1); } while (rnd(0, 1) < (u * u + v * v) * .55);   // bordas irregulares
-    const amass = (Math.sin(u * F.f[0] + F.g[0]) * Math.cos(v * F.f[1] + F.g[1]) + .35 * Math.sin((u + v) * F.f[2] + F.g[2]) + .2 * Math.sin((u - v) * F.f[3])) * F.h;
-    const dob = Math.sin(u * 1.6 + F.g[1]) * .25;
-    for (let k = 0; k < 3; k++) dados[o + k] = F.c[k] + (u * F.e1[k] + v * F.e2[k]) * F.s + F.nn[k] * (amass + dob * F.s);
-    dados[o + 3] = rnd(0, 1);
+    if (i % 12 === 0) { const p = unit().map(x => x * Math.cbrt(rnd(0, 1)) * .95); dados[o] = p[0]; dados[o + 1] = p[1] * .9; dados[o + 2] = p[2]; dados[o + 3] = 2 + rnd(0, 1); continue; }   // poeira solta
+    let alvo = rnd(0, soma), F = fitas[0]; for (const f of fitas) { if ((alvo -= f.peso) <= 0) { F = f; break; } }
+    // 60% dos pontos ficam colados numa linha (fibra); o resto preenche entre duas linhas (véu)
+    let u = rnd(0, LINHAS - 1); if (rnd(0, 1) < .88) u = Math.round(u) + rnd(-.06, .06); u = Math.max(0, Math.min(LINHAS - 1, u));
+    const u0 = Math.floor(u), u1 = Math.min(LINHAS - 1, u0 + 1), fu = u - u0, L0 = F.linhas[u0], L1 = F.linhas[u1], Lm = Math.min(L0.length, L1.length);
+    if (Lm < 2) { i--; continue; }
+    const sp = rnd(0, Lm - 1.001), s0 = Math.floor(sp), fs = sp - s0, q = new Array(3);
+    for (let k = 0; k < 3; k++) { const a0 = L0[s0][k] + (L0[s0 + 1][k] - L0[s0][k]) * fs, a1 = L1[s0][k] + (L1[s0 + 1][k] - L1[s0][k]) * fs; q[k] = a0 + (a1 - a0) * fu + (rnd(-1, 1) + rnd(-1, 1)) * .0026; }
+    dados[o] = q[0]; dados[o + 1] = q[1]; dados[o + 2] = q[2]; dados[o + 3] = rnd(0, 1);
   }
 
   /* ---------- placa de vídeo ---------- */
@@ -56,23 +68,25 @@
     P = prog(`attribute vec4 a; uniform float t, amp, voz, giro, incl, tam, esc; uniform vec2 res, mouse; uniform float mouseOn;
       varying float br; varying float cr;
       void main(){
-        vec3 q = a.xyz; float r = fract(a.w);
-        q += vec3(sin(q.y * 3.1 + t * .7 + r * 6.), sin(q.z * 2.7 + t * .6 + r * 3.), sin(q.x * 2.9 - t * .8)) * (.004 + amp * .02);
-        float L = length(q); q *= 1. + voz * .035 * sin(L * 14. - t * 9.) + amp * .012 * sin(t * 1.3);
+        vec3 q = a.xyz; float r = fract(a.w); float poeira = a.w >= 2. ? 1. : 0.;
+        q += vec3(sin(q.y * 2.3 + t * .35 + r * 6.), sin(q.z * 2.1 + t * .30 + r * 3.), sin(q.x * 2.2 - t * .40)) * (.005 + amp * .018);
+        float L = length(q); q *= 1. + voz * .03 * sin(L * 12. - t * 8.) + amp * .01 * sin(t * .9);
         float cg = cos(giro), sg = sin(giro); q = vec3(q.x * cg - q.z * sg, q.y, q.x * sg + q.z * cg);
         float ci = cos(incl), si = sin(incl); q = vec3(q.x, q.y * ci - q.z * si, q.y * si + q.z * ci);
         float k = 1. / (1.9 - q.z * .6);
         vec2 sp = res * .5 + q.xy * k * esc * vec2(1., -1.);
-        vec2 d = sp - mouse; float dd = length(d); float rr = esc * .28;
-        if (mouseOn > .5 && dd < rr) sp += d / (dd + 1.) * (1. - dd / rr) * rr * .35;
+        vec2 d = sp - mouse; float dd = length(d); float rr = esc * .26;
+        if (mouseOn > .5 && dd < rr) sp += d / (dd + 1.) * (1. - dd / rr) * rr * .3;
         gl_Position = vec4(sp / res * 2. - 1., 0., 1.); gl_Position.y *= -1.;
-        br = (.35 + (q.z + 1.) * .35) * (a.w >= 2. ? .55 : 1.); cr = r;
-        gl_PointSize = tam * (a.w >= 2. ? .9 : (.8 + (q.z + 1.) * .35));
+        br = (.42 + (q.z + 1.) * .3) * (1. - poeira * .5) * (.45 + 1.1 * pow(fract(r * 7.3), 2.));
+        cr = r;
+        gl_PointSize = tam * (poeira > .5 ? .8 : (.85 + (q.z + 1.) * .3 + step(.93, r) * .5));
       }`,
       `precision mediump float; varying float br; varying float cr; uniform vec3 c1, c2, c3; uniform float luz;
-      void main(){ vec2 d = gl_PointCoord - .5; if (dot(d, d) > .25) discard;
-        vec3 col = cr < .7 ? mix(c1, c2, cr / .7) : (cr < .88 ? c2 : c3);
-        vec3 c = col * br * luz * .27; gl_FragColor = vec4(c, max(c.r, max(c.g, c.b))); }`);   // alfa = brilho: soma luz ao fundo, nunca escurece
+      void main(){ vec2 d = gl_PointCoord - .5; float e = dot(d, d) * 4.; if (e > 1.) discard;
+        float f = (1. - e); f *= f;
+        vec3 col = cr < .64 ? mix(c1, c2, cr / .64) : (cr < .9 ? c2 : c3);
+        vec3 c = col * br * f * luz * .5; gl_FragColor = vec4(c, max(c.r, max(c.g, c.b))); }`);   // alfa = brilho: soma luz ao fundo, nunca escurece
     buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, dados, gl.STATIC_DRAW);
     const cache = {}; U = n => cache[n] || (cache[n] = gl.getUniformLocation(P, n)); la = gl.getAttribLocation(P, 'a');
   }
@@ -89,13 +103,13 @@
   const estadoAgora = () => { try { return state; } catch (_) { return 'idle'; } };   // "state" é a variável global do index.html
 
   /* ---------- quadro ---------- */
-  let ult = 0, tt = 0, giro = 0, amp = .05, luz = .9, vozS = 0;
+  let ult = 0, tt = 0, giro = 0, amp = .05, luz = .9, vozS = 0, cent = 1;
   function tamanho() { const r = cv.getBoundingClientRect(); if (!r.width) return false; const alvo = Math.min(1400, Math.round(r.width * Math.min(2, window.devicePixelRatio || 1)));
     if (cv.width !== alvo) { cv.width = alvo; cv.height = alvo; } return true; }
   function quadro(agora) {
     requestAnimationFrame(quadro);
     if (!window.__nucleoNuvem || !P) return;
-    const fps = window.novaOrbFps ? window.novaOrbFps() : 30;
+    let fps = window.novaOrbFps ? window.novaOrbFps() : 30; if (fps && estadoAgora() === 'idle') fps = Math.min(fps, 24);   // parada: movimento lento, 24 quadros bastam
     if (!fps) { ult = agora; return; }
     if ((window.novaAnimar && !window.novaAnimar()) || agora - ult < 1000 / fps - 2 || !tamanho()) return;
     const dt = Math.min(.5, Math.max(0, (agora - ult) / 1000)); ult = agora; tt += dt;
@@ -105,16 +119,18 @@
     // voz: a NOVA ainda não mede o volume da fala; uma pulsação parecida com fala dá o ritmo
     const vozAlvo = st === 'speaking' ? Math.max(0, .55 + .45 * Math.sin(tt * 9.1) * Math.sin(tt * 2.3) + .25 * Math.sin(tt * 17.7)) : 0;
     vozS += (vozAlvo - vozS) * Math.min(1, dt * 12);
-    giro += dt * (st === 'idle' ? .035 : .12 + amp * .05);
-    const W = cv.width, esc = W * .78, hue = window.__orbHueAtual ?? 30, ouro = document.documentElement.classList.contains('ouro');
+    // sem rodar em volta: balança devagar para um lado e para o outro (mais, só quando está ativa)
+    giro = (.2 + amp * .06) * Math.sin(tt * .07) + .06 * Math.sin(tt * .031 + 1.3);
+    cent += (((window.__novaModo || 'central') === 'central' ? 1 : 0) - cent) * Math.min(1, dt * 2.5);
+    const W = cv.width, esc = W * .64, hue = window.__orbHueAtual ?? 30;
     gl.viewport(0, 0, W, W); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(P);
-    gl.uniform1f(U('t'), tt); gl.uniform1f(U('amp'), amp); gl.uniform1f(U('voz'), vozS); gl.uniform1f(U('giro'), giro); gl.uniform1f(U('incl'), .35 + Math.sin(tt * .05) * .08);
-    gl.uniform1f(U('tam'), 1.7 * Math.min(2, window.devicePixelRatio || 1)); gl.uniform1f(U('esc'), esc); gl.uniform2f(U('res'), W, W);
+    gl.uniform1f(U('t'), tt); gl.uniform1f(U('amp'), amp); gl.uniform1f(U('voz'), vozS); gl.uniform1f(U('giro'), giro); gl.uniform1f(U('incl'), .3 + Math.sin(tt * .05) * .05);
+    gl.uniform1f(U('tam'), 1.75 * Math.min(2, window.devicePixelRatio || 1)); gl.uniform1f(U('esc'), esc); gl.uniform2f(U('res'), W, W);
     const s = W / (cv.getBoundingClientRect().width || W); gl.uniform2f(U('mouse'), mouse.x * s, mouse.y * s); gl.uniform1f(U('mouseOn'), mouse.on ? 1 : 0); gl.uniform1f(U('luz'), luz);
-    // prata com um toque da cor do modo; pensando, o destaque fica ciano
-    const base = ouro ? [.72, .7, .66] : [.62, .68, .78], claro = ouro ? [.97, .93, .86] : [.86, .92, 1];
-    gl.uniform3fv(U('c1'), base); gl.uniform3fv(U('c2'), claro); gl.uniform3fv(U('c3'), st === 'thinking' ? [.45, .9, 1] : hsl(hue, .9, .62));
+    // branco-azulado (como fumaça fria); o destaque é verde-água na Central e vira a cor do modo nos outros; pensando, fica mais ciano
+    const acModo = hsl(hue, .85, .64), acCentral = st === 'thinking' ? [.4, .92, 1] : [.62, .9, 1], ac = acCentral.map((v, i) => v * cent + acModo[i] * (1 - cent));
+    gl.uniform3fv(U('c1'), [.44, .57, .78]); gl.uniform3fv(U('c2'), [.9, .95, 1]); gl.uniform3fv(U('c3'), ac);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(la); gl.vertexAttribPointer(la, 4, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.POINTS, 0, NV); gl.disableVertexAttribArray(la);
   }

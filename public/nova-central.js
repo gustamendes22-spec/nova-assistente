@@ -588,7 +588,7 @@
   const parts = [], pulsos = [], sats = [];
   const esfera = Array.from({ length: 42 }, (_, i) => { const y = 1 - (i / 41) * 2, r = Math.sqrt(1 - y * y), th = i * 2.399963; return [Math.cos(th) * r, y, Math.sin(th) * r]; });
   function rgbVar(n, padrao) { const v = getComputedStyle(document.documentElement).getPropertyValue(n).trim(); return v || padrao; }
-  let ID = '214,168,59', IDC = '232,200,123';
+  let ID = '185,195,208', IDC = '216,224,234';
   function dimensionar() {
     const p = $('ctlPalco'); DPR = Math.min(window.devicePixelRatio || 1, S.anim === 'normal' ? 1.5 : 1);
     cv.width = Math.max(1, p.clientWidth * DPR); cv.height = Math.max(1, p.clientHeight * DPR);
