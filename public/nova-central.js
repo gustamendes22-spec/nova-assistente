@@ -554,11 +554,10 @@
             ${t.arquivos && t.arquivos.length ? `<div class="sub" style="font-size:10.5px;opacity:.6">✎ ${t.arquivos.slice(0, 8).map(esc).join(', ')}${t.arquivos.length > 8 ? '…' : ''}</div>` : ''}</div></div>`; }).join('')}</div>
           ${m.resultado ? `<h4>Resultado</h4><div class="ctl-nota">${esc(m.resultado.status)}${m.resultado.resumo ? ' — ' + esc(m.resultado.resumo) : ''}</div>` : ''}
           <h4>Histórico</h4><div class="ctl-tl">${m.historico.slice().reverse().map(h => `<div><small>${dataHora(h.quando)}</small>${esc(h.de || 'início')} → ${esc(h.para)}${h.nota ? ' · ' + esc(h.nota) : ''}</div>`).join('')}</div>
-          <div class="ctl-linha">${m.controles.includes('cancelar_missao') ? '<button class="cb perigo" data-ma="cancelar_missao">✕ Cancelar missão</button>' : ''}<button class="cb" data-ma="abrir_projeto">📁 Abrir projeto</button><button class="cb" data-ma="painel">🛠 Painel de desenvolvimento</button></div>
+          <div class="ctl-linha">${m.controles.includes('cancelar_missao') ? '<button class="cb perigo" data-ma="cancelar_missao">✕ Cancelar missão</button>' : ''}<button class="cb" data-ma="abrir_projeto">📁 Abrir projeto</button></div>
           ${!m.controles.includes('cancelar_missao') && m.ativa ? '<div class="ctl-nota">Para cancelar enquanto o Claude Code trabalha, cancele a execução dele primeiro (aba Execuções).</div>' : ''}`;
         c.querySelectorAll('[data-ma]').forEach(b => b.onclick = async () => {
           const a = b.dataset.ma;
-          if (a === 'painel') { fechar(); const f = window.novaFluxo || window.__novaFluxo; if (f && f.abrir) f.abrir(); else processInput('abre o painel de desenvolvimento'); return; }
           if (a === 'cancelar_missao' && !(await confirmar(`Cancelar a missão "${m.titulo}"?\nEla fica registrada como cancelada; nada no projeto é desfeito.`, 'Sim, cancelar'))) return;
           await acao(m.id, a, {}, a === 'cancelar_missao' ? 'Missão cancelada.' : 'Abrindo a pasta.'); setTimeout(() => abrirDet('mis', m.id, true), 800);
         });

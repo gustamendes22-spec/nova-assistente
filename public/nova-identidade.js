@@ -11,7 +11,7 @@
     estudo: { nome: 'Estudo', icone: '📚', cor: '#249D61', disponivel: true, ordem: 2,
       descricao: 'Planos de estudo, aulas, provas, revisões, flashcards e documentos.' },
     trabalho: { nome: 'Trabalho', icone: '🛠', cor: '#C94455', disponivel: true, ordem: 3,
-      descricao: 'Projetos e desenvolvimento: ChatGPT planeja e audita, Claude Code executa.' },
+      descricao: 'Escolha com quem trabalhar: Claude ou ChatGPT, abertos aqui na NOVA.' },
     autopilot: { nome: 'Autopilot', icone: '🛰', cor: '#168FA7', disponivel: true, ordem: 4,
       descricao: 'Operações: tarefas autônomas, rotinas, vigias, projetos, incidentes e permissões.' },
     pesquisa: { nome: 'Pesquisa', icone: '🔭', cor: '#8055C7', disponivel: true, ordem: 5,

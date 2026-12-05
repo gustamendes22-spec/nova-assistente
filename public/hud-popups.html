@@ -271,6 +271,12 @@
   .lista.grade .it { flex-direction:column; text-align:center; gap:8px; padding:14px 10px 12px; }
   .lista.grade .it .lg { width:64px; height:64px; border-radius:16px; } .lista.grade .it .lg img { max-width:50px; max-height:50px; }
   .lista.grade .it .tx b { white-space:normal; } .lista.grade .it .ex { text-align:center; }
+  /* escolha grande (modo trabalho: Claude ou ChatGPT) */
+  .lista.grande { width:min(820px,62vw); top:14vh; }
+  .lista.grande .lb { grid-template-columns:1fr 1fr; gap:18px; padding:18px; }
+  .lista.grande .it { padding:34px 16px 26px; gap:14px; }
+  .lista.grande .it .lg { width:132px; height:132px; border-radius:30px; } .lista.grande .it .lg.sg { font-size:64px; }
+  .lista.grande .it .tx b { font-size:24px; } .lista.grande .it .tx small { font-size:13px; }
   .lista .vazio { padding:18px; text-align:center; opacity:.8; font-size:14px; }
   /* holograma 3D */
   .holo3d { position:fixed; left:0; right:0; margin:auto; top:7vh; width:min(760px,52vw); height:80vh; padding:0 !important; pointer-events:auto; overflow:hidden;
@@ -762,7 +768,7 @@ function renderLista(it) {
   if (it.tipo === 'lista_fechar') { if (!it.id || (listaAtual && listaAtual.id === it.id) || it.todas) listaFechar(); return; }
   if (it.tipo === 'lista_aviso') { if (listaAtual && listaAtual.id === it.id) { const s = listaAtual.el.querySelector('.lh small'); if (s) { s.textContent = it.texto || ''; s.classList.toggle('erro', !it.ok); } } return; }
   if (!listaAtual || listaAtual.id !== it.id) { if (listaAtual) { clearTimeout(listaAtual.timer); listaAtual.el.remove(); } const el = document.createElement('div'); el.className = 'card lista'; document.body.appendChild(el); listaAtual = { id: it.id, el }; }
-  listaAtual.el.classList.toggle('grade', !!it.grade);
+  listaAtual.el.classList.toggle('grade', !!it.grade); listaAtual.el.classList.toggle('grande', !!it.grande);
   const el = listaAtual.el, cmd = (c, d) => c && call('ui_comando', { cmd: c, dados: d || null }).catch(() => {});
   const itens = it.itens || [];
   el.innerHTML = `${corners}<div class="lh"><div class="ic">${esc(it.icone || '◈')}</div><div class="tt"><div class="lbl">${esc(it.rotulo || '◈ NOVA')}</div><b>${esc(it.titulo || '')}</b><small>${esc(it.sub || '')}</small></div><span class="fechar" title="Fechar">✕</span></div>

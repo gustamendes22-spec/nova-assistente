@@ -2665,3 +2665,28 @@ test('comunicações: silêncio à noite e e-mail incremental pelo IMAP falso (s
     const r2 = await em.emailNovos({ desde_uid: 30, uid_validity: '12' }); assert.equal(r2.recomecou, true, 'mudou a validade dos UIDs: recomeça pelos últimos dias');
   } finally { em._t.setConectar(null); if (antes) cfg.gmail = antes; else delete cfg.gmail; }
 });
+
+test('projeto_testar: quando não passa, diz o motivo de verdade; modelo .env.<algo>.example não é "arquivo sensível"', async () => {
+  const d = path.join(ROOT, 'proj-motivo-' + Date.now()); fs.mkdirSync(d, { recursive: true });
+  const r1 = await dev.TOOLS.projeto_testar({ pasta: d, comando: `node -e "console.log('520 passed, 1 skipped'); console.error('PytestUnraisableExceptionWarning'); process.exit(1)"` });
+  assert.equal(r1.ok, false); assert.match(r1.resumo, /520 passaram, mas o comando terminou com erro \(código 1\)/); assert.match(r1.resumo, /Unraisable/);
+  const r2 = await dev.TOOLS.projeto_testar({ pasta: d, comando: `node -e "console.log('2 failed, 10 passed'); process.exit(1)"` });
+  assert.equal(r2.resumo, '2 teste(s) falharam e 10 passaram');
+  const r3 = await dev.TOOLS.projeto_testar({ pasta: d, comando: `node -e "console.log('12 passed')"` });
+  assert.equal(r3.resumo, 'Testes passaram (12)');
+  const diff = 'diff --git a/.env.producao.example b/.env.producao.example\n--- a/.env.producao.example\n+++ b/.env.producao.example\n@@ -0,0 +1 @@\n+SECRET_KEY=troque-isto\n';
+  const a = dev._t.analisarDiff(diff);
+  assert.equal(a.riscos.length, 1); assert.equal(a.riscos[0].nivel, 'info', 'modelo .env.*.example vira só informação'); assert.doesNotMatch(a.riscos[0].texto, /sensível/);
+});
+
+test('janelas do Claude e do ChatGPT: cada uma só aceita o próprio site e os logins conhecidos', () => {
+  const J = require('../src/claudejanela');
+  assert.deepEqual(Object.keys(J.TOOLS).sort(), ['claude_contexto', 'claude_janela', 'gpt_janela']);
+  const t = J._t;
+  assert.ok(t.hostOk('https://claude.ai/new') && !t.hostOk('https://chatgpt.com/'));
+  assert.ok(t.gptHostOk('https://chatgpt.com/c/1') && t.gptHostOk('https://cdn.oaistatic.com/x.js') && !t.gptHostOk('https://claude.ai/'));
+  assert.ok(t.gptLoginOk('https://auth.openai.com/log-in') && t.gptLoginOk('https://accounts.google.com/o') && t.gptLoginOk('https://login.live.com/'));
+  assert.ok(t.gptLoginOk('https://github.com/login/oauth/authorize?x=1') && t.loginOk('https://github.com/apps/claude/installations/new'));
+  assert.ok(!t.gptLoginOk('https://github.com.golpe.io/') && !t.loginOk('https://gist.github.com.evil.io/'));
+  assert.ok(!t.gptLoginOk('https://chatgpt.com.golpe.io/') && !t.gptHostOk('https://evilchatgpt.com/') && !t.loginOk('https://claude.ai.golpe.io/'));
+});

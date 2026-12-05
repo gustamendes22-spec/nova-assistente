@@ -32,7 +32,7 @@
 <body>
   <div id="painel"><span class="canto c1"></span><span class="canto c2"></span><span class="canto c3"></span><span class="canto c4"></span>
     <div class="barra" id="barra">
-      <div class="tit"><b>◈ CLAUDE</b><span id="sub">claude.ai · sua conta</span></div>
+      <div class="tit"><b id="nome">◈ CLAUDE</b><span id="sub">claude.ai · sua conta</span></div>
       <div class="bts">
         <button id="bVoltar" title="Voltar" data-a="voltar">←</button>
         <button title="Nova conversa" data-a="nova">＋ Nova</button>
@@ -43,6 +43,7 @@
         <button title="Metade direita da tela" data-a="direita">◨</button>
         <button id="bTema" title="Tema da NOVA no Claude (escuro e dourado) — liga/desliga" data-a="tema">🎨</button>
         <button id="bFixar" title="Manter por cima das outras janelas" data-a="fixar">📌</button>
+        <button id="bTrocar" title="Trocar para o ChatGPT" data-a="trocar">⇄ ChatGPT</button>
         <span class="sep"></span>
         <button title="Minimizar" data-a="minimizar">—</button>
         <button id="bMax" title="Ocupar a tela toda / voltar" data-a="max">□</button>
@@ -54,6 +55,14 @@
     <div class="alca ne" data-r="ne"></div><div class="alca nw" data-r="nw"></div><div class="alca se" data-r="se"></div><div class="alca sw" data-r="sw"></div>
   </div>
 <script>
+  // a mesma camada serve para o Claude e para o ChatGPT (?site=claude | gpt)
+  const SITE = new URLSearchParams(location.search).get('site') === 'gpt' ? 'gpt' : 'claude';
+  const INFO = SITE === 'gpt' ? { nome: '◈ CHATGPT', sub: 'chatgpt.com · sua conta', so: /^chatgpt$/i, outro: '⇄ Claude', tituloOutro: 'Trocar para o Claude', tema: 'Modo escuro no ChatGPT — liga/desliga' }
+                              : { nome: '◈ CLAUDE', sub: 'claude.ai · sua conta', so: /^claude$/i, outro: '⇄ ChatGPT', tituloOutro: 'Trocar para o ChatGPT', tema: 'Tema da NOVA no Claude (escuro e dourado) — liga/desliga' };
+  document.title = SITE === 'gpt' ? 'NOVA · ChatGPT' : 'NOVA · Claude';
+  document.getElementById('nome').textContent = INFO.nome; document.getElementById('sub').textContent = INFO.sub;
+  document.getElementById('bTrocar').textContent = INFO.outro; document.getElementById('bTrocar').title = INFO.tituloOutro;
+  document.getElementById('bTema').title = INFO.tema;
   const P = document.getElementById('painel');
   let pn = null, arrasto = null, dentro = null;
   const desenhar = p => { if (!p) return; Object.assign(P.style, { left: p.x + 'px', top: p.y + 'px', width: p.width + 'px', height: p.height + 'px' }); P.classList.add('on'); };
@@ -63,7 +72,7 @@
     document.getElementById('bFixar').classList.toggle('on', !!s.fixado); document.getElementById('bTema').classList.toggle('on', !!s.tema);
     document.getElementById('bMax').textContent = s.max ? '❐' : '□';
     const bv = document.getElementById('bVoltar'); bv.disabled = !s.podeVoltar; bv.style.opacity = s.podeVoltar ? 1 : .35;
-    document.getElementById('sub').textContent = s.titulo && !/^claude$/i.test(s.titulo) ? s.titulo : 'claude.ai · sua conta';
+    document.getElementById('sub').textContent = s.titulo && !INFO.so.test(s.titulo) ? s.titulo : INFO.sub;
     document.getElementById('carr').classList.toggle('on', !!s.carregando);
   });
   P.querySelectorAll('button[data-a]').forEach(b => b.addEventListener('click', () => janela.acao(b.dataset.a)));

@@ -624,7 +624,13 @@ async function projeto_testar({ pasta, comando }) {
   // "falhou" porque falta instalar biblioteca não é defeito do código: diz qual falta
   const falta = !r.ok && [...all.matchAll(/(?:ModuleNotFoundError: No module named|Cannot find module|ImportError: No module named|python(?:\.exe)?: No module named) ['"]?([\w.@/-]+)/g)].map(x => x[1].split('.')[0]);
   const faltando = falta && falta.length ? [...new Set(falta)].slice(0, 6) : undefined;
-  return { ...r, resumo: r.ok ? 'Testes passaram' : faltando ? 'Testes não rodaram: falta instalar ' + faltando.join(', ') : 'Há testes falhando ou erro ao rodar', faltam_bibliotecas: faltando, passaram: m ? +m[1] : undefined, falharam: f ? +f[1] : undefined };
+  // o motivo de verdade quando não passou (antes era só "Há testes falhando ou erro ao rodar")
+  const ult = all.split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(-4).join(' | ').slice(0, 300);
+  const motivo = r.tempo_esgotado ? 'Os testes passaram de 10 minutos e foram interrompidos (pode ser teste travado esperando algo)'
+    : f ? `${f[1]} teste(s) falharam${m ? ' e ' + m[1] + ' passaram' : ''}`
+    : m ? `${m[1]} passaram, mas o comando terminou com erro (código ${r.codigo_saida}): ${ult}`
+    : `Os testes não chegaram a rodar (código ${r.codigo_saida}): ${ult}`;
+  return { ...r, resumo: r.ok ? 'Testes passaram' + (m ? ` (${m[1]})` : '') : faltando ? 'Testes não rodaram: falta instalar ' + faltando.join(', ') : motivo, ultimas_linhas: r.ok ? undefined : ult, faltam_bibliotecas: faltando, passaram: m ? +m[1] : undefined, falharam: f ? +f[1] : undefined };
 }
 
 /* ---------------- agentes de programação disponíveis ---------------- */
@@ -971,7 +977,7 @@ function analisarDiff(diff) {
     if (/@unittest\.skip\b(?!If|Unless)|pytest\.mark\.skip\b(?!if)|\b(xit|xdescribe)\s*\(|\.(skip|only)\s*\(/.test(mais)) add('medio', `desativou/limitou testes em ${nome}`);
     else if (/pytest\.mark\.skipif|@unittest\.skip(If|Unless)/.test(mais)) add('info', `tem teste que só roda em certas condições (skipif) em ${nome}: confira o motivo`);
     if (/(api[_-]?key|secret|token|senha|password|passwd)\s*[:=]\s*['"][^'"\s]{6,}['"]|\b(gsk_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,})/i.test(mais)) add('alto', `parece ter escrito uma senha/chave direto no código em ${nome}`);
-    if (/(^|\/)\.env\.(example|sample|exemplo)$/i.test(nome) && (f.mais.length || f.menos.length)) add('info', `mexeu no modelo de configuração ${nome}: confira se só tem valores de exemplo`);
+    if (/(^|\/)\.env(\.[\w-]+)*\.(example|sample|exemplo|modelo|template|dist)$/i.test(nome) && (f.mais.length || f.menos.length)) add('info', `mexeu no modelo de configuração ${nome}: confira se só tem valores de exemplo`);
     else if (SENS.test(nome) && (f.mais.length || f.menos.length)) add('medio', `mexeu num arquivo sensível (login/senha/segurança): ${nome}`);
     if (/\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\s+\w+\s*;/i.test(mais)) add('alto', `tem comando que apaga dados do banco em ${nome}`);
     else if (/\b(CREATE|ALTER)\s+TABLE\b|(^|\/)migrations?\//i.test(mais + '\n' + nome)) add('medio', `muda a estrutura do banco de dados (${nome})`);

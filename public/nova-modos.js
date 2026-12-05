@@ -76,14 +76,14 @@
     if (!m.disponivel) { fala(`O modo ${m.nome} ainda está em preparação: as ferramentas dele não existem ainda.`); return { indisponivel: true }; }
     if (id === 'central') {
       fecharGavetas();
-      if (typeof cfg !== 'undefined' && cfg.projetoAtual && LOCAL_TOOLS.sair_modo_trabalho) await LOCAL_TOOLS.sair_modo_trabalho();
+      if (LOCAL_TOOLS.sair_modo_trabalho) await LOCAL_TOOLS.sair_modo_trabalho();
       aplicar('central'); if (!op.silencioso) fala('Central.'); return { modo: 'central' };
     }
     aplicar(id);
     if (id !== 'trabalho') for (const pid of ['painel-projeto', 'trabalho']) sysCall('hud_popup', { tipo: 'lista_fechar', id: pid }).catch(() => {});
     if (!op.silencioso && id !== 'pesquisa') fala(`Modo ${m.nome}.`);
     if (id === 'estudo') return LOCAL_TOOLS.modo_estudo ? LOCAL_TOOLS.modo_estudo() : {};
-    if (id === 'trabalho') { if (typeof cfg !== 'undefined' && cfg.projetoAtual && window.novaFluxo) { await window.novaFluxo.abrir(); return { modo: 'trabalho', projeto: cfg.projetoAtual.nome }; } return LOCAL_TOOLS.modo_trabalho ? LOCAL_TOOLS.modo_trabalho() : {}; }
+    if (id === 'trabalho') return LOCAL_TOOLS.modo_trabalho ? LOCAL_TOOLS.modo_trabalho() : {};
     if (id === 'pesquisa' && window.novaPesquisa) return window.novaPesquisa.abrir(op.consulta);
     if (id === 'autopilot' && window.novaAutopilot) return window.novaAutopilot.abrir();
     return { modo: id };
@@ -94,15 +94,14 @@
   const embrulha = (nome, id, quando) => { const f = LOCAL_TOOLS[nome]; if (!f) return; LOCAL_TOOLS[nome] = async (...a) => { const r = await f(...a); if (!quando || quando(r)) aplicar(id); return r; }; };
   embrulha('modo_estudo', 'estudo');
   embrulha('modo_trabalho', 'trabalho');
-  embrulha('trabalhar_no_projeto', 'trabalho', r => !r || !r.erro);
-  embrulha('projeto_criar', 'trabalho', r => r && r.criado);
+  embrulha('trabalhar_com', 'trabalho', r => r && r.aberto);
   const _sair = LOCAL_TOOLS.sair_modo_trabalho;
   if (_sair) LOCAL_TOOLS.sair_modo_trabalho = async (...a) => { const r = await _sair(...a); if (modo === 'trabalho') aplicar('central'); return r; };
   const _st = H.trabalhar; if (_st) H.trabalhar = d => { aplicar('trabalho'); return _st(d); };
 
   // para a IA
   LOCAL_TOOLS.trocar_modo = async a => { const r = await entrar(String(a.modo || '').toLowerCase(), { consulta: a.pesquisa, silencioso: true }); return { ...(r || {}), modo, instrucao: r && r.indisponivel ? 'Diga que esse modo ainda está em preparação.' : 'Diga em uma frase que entrou no modo.' }; };
-  TOOL_DECLS.push({ name: 'trocar_modo', description: 'Troca o MODO da NOVA (muda a cor da interface e abre o painel do modo): central (dourado, padrão), estudo (verde), trabalho (vermelho, projetos), autopilot (ciano, operações/tarefas autônomas/rotinas), pesquisa (roxo, investigações com fontes).',
+  TOOL_DECLS.push({ name: 'trocar_modo', description: 'Troca o MODO da NOVA (muda a cor da interface e abre o painel do modo): central (dourado, padrão), estudo (verde), trabalho (vermelho, escolher Claude ou ChatGPT), autopilot (ciano, operações/tarefas autônomas/rotinas), pesquisa (roxo, investigações com fontes).',
     parameters: { type: 'OBJECT', properties: { modo: { type: 'STRING', enum: I.lista().map(m => m.id) }, pesquisa: { type: 'STRING', description: 'no modo pesquisa: o que pesquisar (opcional)' } }, required: ['modo'] } });
   ACTION_LABEL.trocar_modo = 'Trocando de modo';
   const _b = buildSystemPrompt;
@@ -130,7 +129,7 @@
   setTimeout(() => {
     let m = 'central';
     try { if (typeof cfg !== 'undefined' && cfg.lembrarModo !== false && cfg.modoAtual) m = cfg.modoAtual; } catch (_) {}
-    if (m === 'trabalho' && !(cfg && cfg.projetoAtual)) m = 'central';
+    if (m === 'trabalho') m = 'central';   // o modo trabalho abre a escolha: não reabre sozinho
     if (!I.MODOS[m] || !I.MODOS[m].disponivel) m = 'central';
     aplicar(m, false);
   }, 400);
