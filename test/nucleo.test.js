@@ -2693,3 +2693,16 @@ test('janelas do Claude e do ChatGPT: cada uma só aceita o próprio site e os l
   assert.ok(!t.gptLoginOk('https://github.com.golpe.io/') && !t.loginOk('https://gist.github.com.evil.io/'));
   assert.ok(!t.gptLoginOk('https://chatgpt.com.golpe.io/') && !t.gptHostOk('https://evilchatgpt.com/') && !t.loginOk('https://claude.ai.golpe.io/'));
 });
+
+test('núcleo nuvem de pontos: carregado no cérebro, é o padrão e o clássico continua como opção', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /<script src="nova-nucleo\.js"><\/script>/);
+  assert.match(html, /localStorage\.getItem\('nova\.motorOrb'\) \|\| 'nuvem'/);
+  assert.match(html, /if \(window\.__nucleoNuvem\) \{ orbLast = now; return; \}/, 'o desenho clássico para quando a nuvem está ativa');
+  const kobi = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-kobi.js'), 'utf8');
+  for (const v of ['nuvem', 'gl', '2d']) assert.match(kobi, new RegExp(`<option value="${v}">`));
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-nucleo.js'), 'utf8');
+  assert.match(js, /novaOrbFps/, 'usa o mesmo controle de quadros (congela parada e em segundo plano)');
+  assert.match(js, /desistir\(\)/, 'sem WebGL volta para o clássico');
+  new Function(js);   // sintaxe
+});

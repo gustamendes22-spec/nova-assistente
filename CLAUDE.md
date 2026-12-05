@@ -53,6 +53,7 @@ um resumo honesto do que foi validado e do que não foi.
 - Investigação (pesquisa profunda/exaustiva): `public/nova-investigacao.js` (motor: plano → buscas → lacunas/conferência → análise cruzada → relatório por seções; roda também no Node com dependências falsas) + `src/investigacao.js` (estado e trava contra execução dupla, cache de buscas com validade por tipo, refazer etapa, relatório .md completo em Documentos\NOVA Relatórios, PDF, comparação). Estados: em_andamento, aguardando_cota, pausada, incompleta, concluida, cancelada.
 - Central de Comunicações: `src/comunicacoes.js` (filtro de e-mails/WhatsApp pelo código — caixas pessoas/promoções/automáticos/suspeito com motivos —, sincronização incremental pelo IMAP somente leitura de `src/email.js` `emailNovos`, ações preparadas que aguardam aprovação) + `public/nova-comunicacoes.js` (tela e análise pela IA grátis SEM ferramentas; conteúdo de mensagem é dado não confiável).
 - Codex CLI como auditor automático do modo trabalho: `src/codex.js` (só leitura, conta do ChatGPT; recusa login por chave de API).
+- Núcleo: `public/nova-nucleo.js` (nuvem de pontos em WebGL, padrão; `nova.motorOrb` = nuvem | gl | 2d) — o desenho clássico fica em `drawOrb` do index.html + `orb-gl.js`.
 - Modos: `public/nova-modos.js` (seletor e voz), `nova-pesquisa.js` + `src/pesquisa.js`, `nova-autopilot.js` + `src/autopilot.js`.
 
 ## Publicar (só com autorização)
