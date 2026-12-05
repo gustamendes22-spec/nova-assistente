@@ -1,8 +1,8 @@
 /* NOVA v1.6/1.7 — proteções (repetição e textos maliciosos), memória automática, saúde e relatório,
-   diário de atividade + rotinas + sugestões, Telegram (controle remoto) e IA local (Ollama) como reserva. */
+   diário de atividade + rotinas + sugestões e Telegram (controle remoto). */
 (function () {
   const $ = id => document.getElementById(id);
-  const DEF = { memoriaAuto: true, iaLocal: 'auto', telegramAvisos: true, sugestoesRotina: true };
+  const DEF = { memoriaAuto: true, telegramAvisos: true, sugestoesRotina: true };
   for (const k in DEF) if (cfg[k] === undefined) cfg[k] = DEF[k];
   const isQuota = e => e && (e.status === 429 || /quota|exceeded|rate.?limit|resource.?exhausted/i.test(e.message || ''));
   const once = (k) => { const key = 'nova.once.' + k, d = new Date().toLocaleDateString('sv'); try { if (localStorage.getItem(key) === d) return false; localStorage.setItem(key, d); } catch (_) {} return true; };
@@ -65,36 +65,12 @@
   };
   window.novaLoopReset = lgReset;
 
-  /* =============== 3) IA local (Ollama) como reserva do Gemini =============== */
-  let localInfo = { t: 0, v: null }, localWarned = 0;
-  async function local() {
-    if (!DESK || cfg.iaLocal === 'nunca') return null;
-    if (Date.now() - localInfo.t < 60000) return localInfo.v;
-    let v = null; try { const r = await _sys('ia_local', { acao: 'status' }); v = r.instalado && r.modelo_escolhido ? r : null; } catch (_) {}
-    localInfo = { t: Date.now(), v }; return v;
-  }
-  const partsText = parts => (parts || []).map(p => p.text ? p.text : p.functionCall ? `[chamou ${p.functionCall.name}]` : p.functionResponse ? `[resultado ${p.functionResponse.name}: ${JSON.stringify(p.functionResponse.response).slice(0, 1500)}]` : '').filter(Boolean).join('\n');
-  async function localGenerate(sys, contents, json) {
-    const msgs = (contents || []).map(c => ({ role: c.role, content: partsText(c.parts) })).filter(m => m.content);
-    const r = await _sys('ia_local', { acao: 'gerar', sistema: sys, mensagens: msgs, json: !!json });
-    return r;
-  }
   const _gwf = geminiWithFallback;
-  geminiWithFallback = async function (sys, contents, withTools) {
-    try { return await _gwf(sys, contents, withTools); }
-    catch (e) {
-      if (/api key|invalid|permission|chave/i.test(e.message) && !isQuota(e)) throw e;
-      const L = await local(); if (!L) throw e;
-      if (Date.now() - localWarned > 10 * 60e3) { localWarned = Date.now(); addMsg(`💻 O Gemini está ${isQuota(e) ? 'sem cota' : 'indisponível'}; usando a IA local (${L.modelo_escolhido}). Nesse modo eu converso, mas não mexo no computador.`, 'sys'); }
-      const r = await localGenerate(sys + (withTools ? '\n(Modo reserva local: você NÃO tem ferramentas agora. Se o pedido exigir ação no computador, diga que o Gemini está sem cota e que dá para tentar mais tarde.)' : ''), contents, false);
-      return [{ text: r.texto }];
-    }
-  };
 
   /* =============== 4) memória automática =============== */
   const memQ = []; let memT = null, memBusy = false;
   function queueMemory(u, b) {
-    if (!DESK || cfg.memoriaAuto === false || !cfg.key && !cfg.groqKey && !localInfo.v) return;
+    if (!DESK || cfg.memoriaAuto === false || !cfg.key && !cfg.groqKey) return;
     const nu = norm(u || '');
     if (nu.length < 18 || /^(que horas|que dia|pausa|proxima|para|sim|nao|ok|obrigad)/.test(nu)) return;
     memQ.push({ u: String(u).slice(0, 1500), b: String(b || '').slice(0, 1200) });
@@ -109,9 +85,7 @@
         (window.NOVA_MEM ? '\nJÁ SABEMOS (não repita):\n' + String(window.NOVA_MEM).slice(0, 3000) : '');
       const conv = batch.map((x, i) => `#${i + 1} Usuário: ${x.u}\nNOVA: ${x.b}`).join('\n\n');
       let txt = '';
-      const L = cfg.iaLocal === 'auto' ? await local() : null;
-      if (L) { try { txt = (await localGenerate(sys, [{ role: 'user', parts: [{ text: conv }] }], true)).texto; } catch (_) {} }
-      if (!txt && (cfg.key || cfg.groqKey)) txt = (await (window.novaInternal || _gwf)(sys, [{ role: 'user', parts: [{ text: conv }] }], false)).filter(p => p.text && !p.thought).map(p => p.text).join('');
+      if (cfg.key || cfg.groqKey) txt = (await (window.novaInternal || _gwf)(sys, [{ role: 'user', parts: [{ text: conv }] }], false)).filter(p => p.text && !p.thought).map(p => p.text).join('');
       const m = String(txt).match(/\{[\s\S]*\}/); if (!m) return;
       let fatos = []; try { fatos = JSON.parse(m[0]).fatos || []; } catch (_) { return; }
       const learned = [];
@@ -290,7 +264,7 @@
     { name: 'rotina_apagar', description: 'Apaga uma rotina.', parameters: O({ id: { type: 'STRING' }, nome: { type: 'STRING' } }) },
     { name: 'rotina_ativar', description: 'Liga ou desliga uma rotina.', parameters: O({ id: { type: 'STRING' }, nome: { type: 'STRING' }, ativa: { type: 'BOOLEAN' } }) },
     { name: 'rotina_executar', description: 'Executa uma rotina agora.', parameters: O({ id: { type: 'STRING' }, nome: { type: 'STRING' } }) },
-    { name: 'saude', description: 'Diagnóstico da NOVA: Claude Code, Spotify, Telegram, IA local, internet, erros recentes.', parameters: O({}) },
+    { name: 'saude', description: 'Diagnóstico da NOVA: Claude Code, Spotify, Telegram, internet, erros recentes.', parameters: O({}) },
     { name: 'gerar_relatorio', description: 'Gera um relatório de erros (sem senhas) na área de trabalho para mandar ao suporte.', parameters: O({}) },
     { name: 'telegram_enviar', description: 'Manda uma mensagem de texto para o Telegram do usuário.', parameters: O({ texto: { type: 'STRING' } }, ['texto']) },
     { name: 'telegram_enviar_arquivo', description: 'Manda um arquivo do PC para o Telegram do usuário.', parameters: O({ caminho: { type: 'STRING' }, legenda: { type: 'STRING' } }, ['caminho']) },
@@ -334,7 +308,6 @@
       add(s.claude?.instalado ? true : null, 'Claude Code (programação)', s.claude?.instalado ? s.claude.caminho : 'não instalado');
       add(s.spotify?.conectado ? true : null, 'Spotify', s.spotify?.conectado ? 'conta conectada' : 'controle pelo aplicativo (sem conta conectada)');
       add(s.telegram?.conectado ? true : s.telegram?.configurado ? null : null, 'Telegram', s.telegram?.conectado ? 'ligado a ' + (s.telegram.conta || 'você') : s.telegram?.configurado ? 'aguardando o código ' + (s.telegram.codigo || '') : 'não configurado');
-      add(s.ia_local?.instalado ? true : null, 'IA local (Ollama)', s.ia_local?.instalado ? (s.ia_local.modelo_escolhido || 'sem modelo baixado') : 'não instalada (opcional)');
       add(s.atividade?.ligado ? true : null, 'Diário de atividade', s.atividade?.ligado ? (s.atividade.pausado ? 'pausado' : 'ligado') + ` · ${s.atividade.rotinas} rotina(s)` : 'desligado');
       add(true, 'Versão', `${s.versao} · ${s.sistema} · RAM livre ${s.memoria_livre_gb}/${s.memoria_total_gb} GB`);
       if ((s.erros_recentes || []).length) rows.push(`<div style="margin-top:8px;font-size:12px;color:var(--muted)">Erros recentes:<br>${s.erros_recentes.map(escapeHtml).join('<br>')}</div>`);
@@ -351,8 +324,6 @@
     ${DESK ? `<div class="check"><input type="checkbox" id="cfgAtiv"><span>Diário de atividade: aprender minha rotina (só programa e título da janela, fica no PC; bancos e senhas nunca)</span></div>
     <div class="check"><input type="checkbox" id="cfgSugest"><span>Sugerir automações quando perceber padrões</span></div>
     <div class="row" style="margin-top:6px"><button type="button" id="cfgAtivPause">⏸ Pausar 1 h</button><button type="button" id="cfgAtivDel">🗑 Apagar histórico</button><button type="button" id="cfgHealth">🩺 Saúde e relatório</button></div>
-    <label>IA local (Ollama) quando o Gemini estiver sem cota</label>
-    <select id="cfgIaLocal"><option value="auto">Usar automaticamente se estiver instalada</option><option value="nunca">Nunca usar</option></select>
     <div id="tgBox" style="margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:12px">
       <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-family:Orbitron;font-size:12px;letter-spacing:.15em;color:rgb(var(--c42-171-238))">TELEGRAM</b><span id="tgStatus" style="font-size:12px;color:var(--muted)"></span></div>
       <p class="sub" style="margin:8px 0 0;font-size:12px">Para falar com a NOVA pelo celular: no Telegram, abra o <b>@BotFather</b>, mande <code>/newbot</code>, escolha um nome e copie o <b>token</b>. Cole aqui e clique em Conectar; depois mande para o seu bot o código que vai aparecer.</p>
@@ -373,7 +344,7 @@
   async function fill() {
     $('cfgMemAuto').checked = cfg.memoriaAuto !== false;
     if (!DESK) return;
-    $('cfgSugest').checked = cfg.sugestoesRotina !== false; $('cfgIaLocal').value = cfg.iaLocal || 'auto'; $('cfgTgAvisos').checked = cfg.telegramAvisos !== false; $('cfgTgToken').value = '';
+    $('cfgSugest').checked = cfg.sugestoesRotina !== false; $('cfgTgAvisos').checked = cfg.telegramAvisos !== false; $('cfgTgToken').value = '';
     try { const a = await _sys('atividade_config', {}); $('cfgAtiv').checked = a.ligado !== false; } catch (_) {}
     refreshTg();
   }
@@ -399,7 +370,7 @@
   $('btnSettings').addEventListener('click', fill);
   $('cfgSave').addEventListener('click', () => {
     cfg.memoriaAuto = $('cfgMemAuto').checked;
-    if (DESK) { cfg.sugestoesRotina = $('cfgSugest').checked; cfg.iaLocal = $('cfgIaLocal').value; cfg.telegramAvisos = $('cfgTgAvisos').checked; _sys('atividade_config', { ligado: $('cfgAtiv').checked }).catch(() => {}); localInfo.t = 0; }
+    if (DESK) { cfg.sugestoesRotina = $('cfgSugest').checked; cfg.telegramAvisos = $('cfgTgAvisos').checked; _sys('atividade_config', { ligado: $('cfgAtiv').checked }).catch(() => {}); }
     saveCfg();
   });
 })();

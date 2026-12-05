@@ -1,5 +1,5 @@
 /* NOVA — Groq como segunda IA (grátis, muito rápida, com ferramentas).
-   Ordem: IA principal (Gemini, ou Groq se escolhido) → a outra → IA local (Ollama, se houver).
+   Ordem: IA principal (Gemini, ou Groq se escolhido) → a outra.
    A chave do Groq fica só neste navegador (localStorage), igual à do Gemini. */
 (function () {
   if (typeof geminiWithFallback !== 'function') return;

@@ -34,7 +34,7 @@ Electron (main.js) ── bandeja, janelas, CDP/F11, atualização automática
 
 **Programação segura:** antes de editar, a NOVA cria um ponto de recuperação no Git (`git stash create` + `refs/nova/pontos/…`) sem mexer nos arquivos. Só edita dentro de repositórios Git, com troca exata de trecho, nunca sobrescreve arquivos e mostra o diff. Comandos de publicação (`git push`, `npm publish`) e destrutivos ficam bloqueados. O Claude Code também ganha ponto de recuperação e um resumo das alterações.
 
-**Escolha de IA:** Gemini (chave do usuário), Groq gratuito e Ollama local, nesta ordem de fallback. Nenhum serviço pago novo foi adicionado. O modelo em uso aparece no HUD.
+**Escolha de IA:** Gemini (chave do usuário) e Groq gratuito, nesta ordem de fallback (a IA local foi removida). Nenhum serviço pago novo foi adicionado. O modelo em uso aparece no HUD.
 
 ## 3. Roteiro (o que falta da especificação, em ordem combinada)
 

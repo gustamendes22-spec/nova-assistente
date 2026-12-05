@@ -642,7 +642,7 @@ async function dev_agentes() {
   return {
     agentes: [
       { id: 'claude', nome: 'Claude Code', instalado: !!claude, uso: 'claude_programar (edita, testa e resume; integração completa)' },
-      { id: 'nativo', nome: 'NOVA (ferramentas próprias)', instalado: true, uso: 'projeto_analisar, codigo_buscar, codigo_ler, codigo_editar, git_*, projeto_testar — funciona com Gemini, Groq ou Ollama' },
+      { id: 'nativo', nome: 'NOVA (ferramentas próprias)', instalado: true, uso: 'projeto_analisar, codigo_buscar, codigo_ler, codigo_editar, git_*, projeto_testar — funciona com Gemini ou Groq' },
       { id: 'gemini', nome: 'Gemini CLI', instalado: !!gemini, uso: gemini ? 'detectado; integração direta ainda não ativada' : 'não instalado' },
       { id: 'codex', nome: 'Codex CLI', instalado: !!codex, uso: codex ? 'detectado; integração direta ainda não ativada' : 'não instalado' },
       { id: 'aider', nome: 'Aider', instalado: !!aider, uso: aider ? 'detectado; integração direta ainda não ativada' : 'não instalado' },

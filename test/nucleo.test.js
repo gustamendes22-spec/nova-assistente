@@ -2706,3 +2706,146 @@ test('núcleo nuvem de pontos: carregado no cérebro, é o padrão e o clássico
   assert.match(js, /desistir\(\)/, 'sem WebGL volta para o clássico');
   new Function(js);   // sintaxe
 });
+
+/* ======================= dia a dia (revisão semanal, rotinas de modo, papéis, assinaturas, pressa, nova_hoje) ======================= */
+test('revisão semanal: junta gastos, hábitos, tarefas e foco da semana (seg–dom) e sugere uma meta', async () => {
+  const vida = require('../src/vida'); vida.setBase(path.join(TMP, 'vida-rev'));
+  const D = require('../src/dia-a-dia');
+  const agora = new Date(2026, 11, 9, 12);   // quarta, 09/12/2026 → semana 07 a 13/12
+  assert.deepEqual(D._t.limitesSemana(agora, 0).dias.slice(0, 1).concat(D._t.limitesSemana(agora, 0).ate), ['2026-12-07', '2026-12-13']);
+  assert.equal(D._t.limitesSemana(agora, 1).de, '2026-11-30');
+  await vida.TOOLS.financa_lancar({ valor: 100, descricao: 'mercado', data: '2026-12-08' });
+  await vida.TOOLS.financa_lancar({ valor: 50, descricao: 'gasolina', data: '2026-12-07' });
+  await vida.TOOLS.financa_lancar({ valor: 100, descricao: 'mercado', data: '2026-12-02' });
+  await vida.TOOLS.financa_lancar({ valor: 999, descricao: 'mercado', data: '2026-12-20' });   // fora da semana
+  const c = tools.getConfig();
+  c.habitos = [{ id: 'h1', nome: 'Academia', frequencia: 'semanal', vezes_por_semana: 3, registro: { '2026-12-07': 1, '2026-12-08': 1, '2026-12-09': 1 } },
+               { id: 'h2', nome: 'Ler', frequencia: 'diaria', registro: { '2026-12-07': 1 } }];
+  c.tarefas = [{ id: 't1', texto: 'Pagar luz', data: '2026-12-08', feita: true, feita_em: new Date(2026, 11, 8, 10).toISOString() },
+               { id: 't2', texto: 'Ligar para o banco', data: '2026-12-05', feita: false }];
+  c.foco = { dias: { '2026-12-08': 50, '2026-12-09': 25, '2026-12-01': 90 } };
+  const r = await D.TOOLS.revisao_semanal({}, agora);
+  assert.equal(r.gastos.total, 150); assert.equal(r.gastos.semana_anterior, 100); assert.equal(r.gastos.variacao_pct, 50);
+  assert.equal(r.gastos.categorias[0].categoria, 'Mercado');
+  assert.equal(r.habitos.find(h => h.nome === 'Academia').bateu, true);
+  assert.equal(r.habitos.find(h => h.nome === 'Ler').bateu, false);
+  assert.equal(r.tarefas.concluidas, 1); assert.deepEqual(r.tarefas.atrasadas, ['Ligar para o banco']);
+  assert.equal(r.foco_minutos, 75);
+  assert.match(r.meta_sugerida, /Ler/);
+  assert.ok(r.escorregou.some(x => /gastos subiram 50%/.test(x)));
+  assert.ok(r.foi_bem.some(x => /Academia: 3\/3/.test(x)));
+  delete c.habitos; delete c.tarefas; delete c.foco;
+});
+
+test('rotinas de modo: "vou dormir" e "cheguei em casa" usam só ações seguras das rotinas', async () => {
+  Object.assign(tools.TOOLS, require('../src/activity').TOOLS);
+  const D = require('../src/dia-a-dia'); const c = tools.getConfig(); delete c.rotinas;
+  const r = await D.TOOLS.rotina_modo_criar({ modo: 'dormir' });
+  assert.equal(r.criada.quando.tipo, 'comando'); assert.match(r.criada.quando.frase, /vou dormir/);
+  assert.deepEqual(r.criada.acoes.map(a => a.tool), ['listar_tarefas', 'controlar_midia']);
+  const r2 = await D.TOOLS.rotina_modo_criar({ modo: 'dormir', frase: 'boa noite nova' });
+  assert.equal(r2.substituiu, true); assert.equal(c.rotinas.length, 1);   // não duplica
+  const r3 = await D.TOOLS.rotina_modo_criar({ modo: 'cheguei' });
+  assert.equal(r3.criada.nome, 'Cheguei em casa'); assert.equal(c.rotinas.length, 2);
+  delete c.rotinas;
+});
+
+test('papéis pessoais: copia sem sobrescrever, acha depois, avisa vencimento e respeita as pastas liberadas', async () => {
+  const D = require('../src/dia-a-dia'); const c = tools.getConfig(); delete c.papeis;
+  D.setRaizPapeis(path.join(ROOT, 'NOVA Papéis'));
+  const orig = path.join(ROOT, 'iptu.pdf'); fs.writeFileSync(orig, 'conteudo-iptu');
+  const lembretes = []; const _l = tools.TOOLS.criar_lembrete; tools.TOOLS.criar_lembrete = async a => { lembretes.push(a); return { ok: true }; };
+  try {
+    const venc = new Date(); venc.setDate(venc.getDate() + 20); const v = `${venc.getFullYear()}-${String(venc.getMonth() + 1).padStart(2, '0')}-${String(venc.getDate()).padStart(2, '0')}`;
+    const a = await D.TOOLS.papeis_guardar({ caminho: orig, tipo: 'IPTU', titulo: 'IPTU da casa', vencimento: v, lembrar_dias_antes: 7 });
+    assert.ok(fs.existsSync(orig), 'original continua no lugar'); assert.equal(fs.readFileSync(a.guardado.arquivo, 'utf8'), 'conteudo-iptu');
+    assert.match(a.guardado.arquivo, /NOVA Papéis/); assert.ok(a.guardado.arquivo.includes(path.join(v.slice(0, 4), 'IPTU')));
+    assert.equal(lembretes.length, 1); assert.match(lembretes[0].texto, /IPTU da casa/); assert.ok(a.lembrete_em);
+    const b = await D.TOOLS.papeis_guardar({ caminho: orig, tipo: 'IPTU' });
+    assert.notEqual(b.guardado.arquivo, a.guardado.arquivo); assert.match(b.guardado.arquivo, /\(2\)/);
+    assert.equal(fs.readFileSync(a.guardado.arquivo, 'utf8'), 'conteudo-iptu', 'o primeiro não foi sobrescrito');
+    const f = await D.TOOLS.papeis_buscar({ texto: 'iptu casa' });
+    assert.equal(f.total, 1); assert.equal(f.papeis[0].existe, true);
+    assert.equal((await D.TOOLS.papeis_buscar({ texto: 'xyz' })).total, 0);
+    const vc = await D.TOOLS.papeis_vencimentos({ dias: 30 });
+    assert.equal(vc.proximos.length, 1); assert.equal(vc.proximos[0].falta_dias, 20);
+    await assert.rejects(D.TOOLS.papeis_guardar({ caminho: path.join(FORA, 'segredo.txt') }));   // fora das pastas liberadas
+    await assert.rejects(D.TOOLS.papeis_guardar({ caminho: ROOT }), /arquivos/);
+    await assert.rejects(D.TOOLS.papeis_guardar({ caminho: orig, vencimento: '10/12/2026' }), /AAAA-MM-DD/);
+  } finally { tools.TOOLS.criar_lembrete = _l; D.setRaizPapeis(null); delete c.papeis; }
+});
+
+test('assinaturas: acha gasto mensal repetido, ignora o avulso, acompanha e avisa de aumento e cobrança próxima', async () => {
+  const vida = require('../src/vida'); vida.setBase(path.join(TMP, 'vida-ass'));
+  const D = require('../src/dia-a-dia'); const c = tools.getConfig(); delete c.assinaturas;
+  for (const d of ['2026-09-05', '2026-10-05', '2026-11-05']) await vida.TOOLS.financa_lancar({ valor: 39.9, descricao: 'Netflix', data: d });
+  await vida.TOOLS.financa_lancar({ valor: 300, descricao: 'conserto do carro', data: '2026-10-12' });
+  await vida.TOOLS.financa_lancar({ valor: 20, descricao: 'padaria', data: '2026-10-20' });
+  await vida.TOOLS.financa_lancar({ valor: 25, descricao: 'padaria', data: '2026-10-21' });   // mesmo mês, sem ritmo mensal
+  const det = await D.TOOLS.assinaturas_detectar();
+  assert.deepEqual(det.candidatas.map(x => x.nome), ['Netflix']);
+  assert.equal(det.candidatas[0].valor, 39.9); assert.equal(det.candidatas[0].dia_do_mes, 5);
+  await assert.rejects(D.TOOLS.assinatura_confirmar({ nome: 'Spotify' }), /valor/);
+  const ok = await D.TOOLS.assinatura_confirmar({ nome: 'Netflix' });
+  assert.equal(ok.acompanhando.valor, 39.9);
+  assert.equal((await D.TOOLS.assinaturas_detectar()).candidatas.length, 0, 'já acompanhada some da lista de candidatas');
+  const agora = new Date(2026, 11, 2, 12);   // 02/12: cobrança do dia 5 está a 3 dias
+  assert.equal(D._t.proximaData(ok.acompanhando, agora), '2026-12-05');
+  assert.equal(D._t.proximaData({ dia_do_mes: 31 }, new Date(2026, 1, 10, 12)), '2026-02-28');   // mês curto cai no último dia
+  let v = await D.TOOLS.assinaturas_ver({ dias: 7 }, agora);
+  assert.equal(v.total_mensal, 39.9); assert.equal(v.proximas.length, 1); assert.equal(v.com_aumento.length, 0);
+  await vida.TOOLS.financa_lancar({ valor: 55.9, descricao: 'Netflix', data: '2026-12-05' });   // o preço subiu
+  v = await D.TOOLS.assinaturas_ver({ dias: 7 }, agora);
+  assert.deepEqual(v.com_aumento, ['Netflix']); assert.deepEqual(v.assinaturas[0].aumento, { de: 39.9, para: 55.9 });
+  await D.TOOLS.assinatura_remover({ nome: 'netflix' }); assert.equal((await D.TOOLS.assinaturas_ver({})).assinaturas.length, 0);
+  delete c.assinaturas;
+});
+
+test('modo pressa liga, desliga e fica guardado na configuração', async () => {
+  const D = require('../src/dia-a-dia'); const c = tools.getConfig(); delete c.pressa;
+  assert.equal((await D.TOOLS.modo_pressa({})).ligado, false);
+  const on = await D.TOOLS.modo_pressa({ ligado: true }); assert.equal(on.ligado, true); assert.ok(on.desde);
+  assert.equal((await D.TOOLS.modo_pressa({})).ligado, true, 'consultar não muda');
+  assert.equal((await D.TOOLS.modo_pressa({ ligado: false })).ligado, false);
+  delete c.pressa;
+});
+
+test('o que a NOVA fez hoje: agrupa o registro do dia, conta falhas e ignora outros dias', async () => {
+  const D = require('../src/dia-a-dia');
+  audit.registrar('teste_dia_a', { x: 1 }, true); audit.registrar('teste_dia_a', { x: 2 }, true); audit.registrar('teste_dia_b', {}, false, 'deu ruim');
+  const r = await D.TOOLS.nova_hoje({});
+  const a = r.por_acao.find(x => x.acao === 'teste_dia_a'), b = r.por_acao.find(x => x.acao === 'teste_dia_b');
+  assert.equal(a.vezes, 2); assert.equal(a.falhas, 0); assert.equal(b.falhas, 1);
+  assert.ok(r.total >= 3 && r.falhas >= 1); assert.ok(Array.isArray(r.desfazer));
+  assert.equal((await D.TOOLS.nova_hoje({ dia: '2001-01-01' })).total, 0);
+});
+
+test('regressão: a IA local (Ollama) não pode voltar e as ferramentas novas estão registradas no servidor', () => {
+  const rx = new RegExp('olla' + 'ma|ia_' + 'local|11' + '434', 'i');
+  const varre = d => { const out = []; for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (!/^(vendor|node_modules|\.git)$/.test(e.name)) out.push(...varre(p)); } else if (/\.(js|html|css)$/.test(e.name) && rx.test(fs.readFileSync(p, 'utf8').replace(/dia_?local|diaLocal/gi, ''))) out.push(p); } return out; };
+  assert.deepEqual(varre(path.join(__dirname, '..', 'src')).concat(varre(path.join(__dirname, '..', 'public'))), [], 'nenhuma referência a IA local em src/ nem public/');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'server.js'), 'utf8');
+  assert.match(src, /require\('\.\/dia-a-dia'\)\.TOOLS/);
+  for (const n of Object.keys(require('../src/dia-a-dia').TOOLS)) assert.equal(typeof require('../src/dia-a-dia').TOOLS[n], 'function', n);
+  assert.equal(require('../src/health').TOOLS.ia_local, undefined);
+});
+
+test('tela do dia a dia: declara as 11 ferramentas, abre painéis e o modo pressa muda a instrução da IA', async () => {
+  const vm = require('vm');
+  const chamadas = [], pops = [];
+  const ctx = { window: {}, TOOL_DECLS: [], LOCAL_TOOLS: {}, ACTION_LABEL: {}, addMsg() {}, console,
+    sysCall: async (n, a) => { chamadas.push(n); if (n === 'hud_popup') { pops.push(a); return {}; } if (n === 'modo_pressa') return { ligado: !!(a && a.ligado) }; if (n === 'nova_hoje') return { dia: '2026-12-05', total: 3, falhas: 1, por_acao: [{ acao: 'abrir_site', vezes: 3, falhas: 1, ultima: '10:00' }], desfazer: [{ id: 'x', o_que: 'criar hábito', quando: '10:00' }] }; return {}; } };
+  ctx.buildSystemPrompt = () => 'BASE';
+  ctx.window.__novaCmdHandlers = {};
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-dia.js'), 'utf8'), ctx);
+  assert.deepEqual(ctx.TOOL_DECLS.map(d => d.name).sort(), Object.keys(require('../src/dia-a-dia').TOOLS).sort());
+  for (const d of ctx.TOOL_DECLS) assert.equal(typeof ctx.LOCAL_TOOLS[d.name], 'function', d.name);
+  const r = await ctx.LOCAL_TOOLS.nova_hoje({});
+  assert.equal(r.total, 3); assert.equal(pops.length, 1); assert.match(pops[0].botoes[0].rotulo, /criar hábito/); assert.equal(pops[0].itens[0].n, '3×');
+  assert.equal(ctx.buildSystemPrompt(), 'BASE');
+  await ctx.LOCAL_TOOLS.modo_pressa({ ligado: true });
+  assert.match(ctx.buildSystemPrompt(), /MODO PRESSA LIGADO/);
+  await ctx.LOCAL_TOOLS.modo_pressa({ ligado: false });
+  assert.equal(ctx.buildSystemPrompt(), 'BASE');
+});

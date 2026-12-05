@@ -1,4 +1,4 @@
-// Saúde da NOVA (diagnóstico), relatório de erros e IA local (Ollama) opcional.
+// Saúde da NOVA (diagnóstico) e relatório de erros. (A IA local foi removida: o projeto não usa IA local.)
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -8,41 +8,11 @@ let electron = null;
 try { electron = require('electron'); if (typeof electron === 'string') electron = null; } catch (_) { electron = null; }
 const app = electron && electron.app;
 const userData = () => app ? app.getPath('userData') : os.tmpdir();
-const OLLAMA = 'http://127.0.0.1:11434';
 
 async function getJson(url, opts = {}, ms = 4000) {
   const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), ms);
   try { const r = await fetch(url, { ...opts, signal: ctrl.signal }); const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), { status: r.status }); return j; }
   finally { clearTimeout(to); }
-}
-
-/* ---------------- IA local (Ollama) ---------------- */
-let ollamaCache = { t: 0, v: null };
-async function ollamaInfo() {
-  if (Date.now() - ollamaCache.t < 60000) return ollamaCache.v;
-  let v = { instalado: false, modelos: [] };
-  try { const j = await getJson(OLLAMA + '/api/tags', {}, 2500); v = { instalado: true, modelos: (j.models || []).map(m => ({ nome: m.name, tamanho_gb: +(m.size / 1e9).toFixed(1) })) }; } catch (_) {}
-  ollamaCache = { t: Date.now(), v }; return v;
-}
-function pickModel(list, pref) {
-  const names = list.map(m => m.nome);
-  if (pref && names.includes(pref)) return pref;
-  const order = [/qwen3/i, /qwen2\.5/i, /gemma3/i, /llama3\.[12]/i, /mistral/i, /phi/i];
-  for (const rx of order) { const n = names.find(x => rx.test(x) && !/embed/i.test(x)); if (n) return n; }
-  return names.find(n => !/embed/i.test(n)) || null;
-}
-async function ia_local({ acao = 'status', prompt, sistema, mensagens, json = false, modelo } = {}) {
-  const info = await ollamaInfo();
-  if (acao === 'status') return { ...info, modelo_escolhido: pickModel(info.modelos, modelo || tools.getConfig().ollamaModelo) };
-  if (!info.instalado) throw new Error('A IA local (Ollama) não está instalada ou não está aberta.');
-  const m = pickModel(info.modelos, modelo || tools.getConfig().ollamaModelo);
-  if (!m) throw new Error('O Ollama está aberto, mas sem nenhum modelo baixado. Ex.: ollama pull qwen3:8b');
-  const msgs = [];
-  if (sistema) msgs.push({ role: 'system', content: String(sistema) });
-  if (Array.isArray(mensagens)) for (const x of mensagens.slice(-16)) msgs.push({ role: x.role === 'model' || x.role === 'assistant' ? 'assistant' : 'user', content: String(x.content || x.texto || '').slice(0, 12000) });
-  if (prompt) msgs.push({ role: 'user', content: String(prompt) });
-  const j = await getJson(OLLAMA + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: m, messages: msgs, stream: false, think: false, ...(json ? { format: 'json' } : {}), options: { temperature: .3, num_ctx: 8192 } }) }, 180000);
-  return { modelo: m, texto: String(j.message && j.message.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim() };
 }
 
 /* ---------------- diagnóstico ---------------- */
@@ -52,7 +22,6 @@ async function saude() {
   try { const p = await require('./claude').findClaude(); out.claude = p ? { instalado: true, caminho: p } : { instalado: false }; } catch (_) { out.claude = { instalado: false }; }
   try { out.spotify = await tools.TOOLS.spotify_status({}); } catch (e) { out.spotify = { erro: e.message }; }
   try { out.telegram = await tools.TOOLS.telegram_status({}); } catch (_) {}
-  const ol = await ollamaInfo(); out.ia_local = { instalado: ol.instalado, modelos: ol.modelos.map(m => m.nome), modelo_escolhido: pickModel(ol.modelos, c.ollamaModelo) };
   out.atividade = { ligado: (c.atividade || {}).ligado !== false, pausado: Date.now() < ((c.atividade || {}).pausado_ate || 0), rotinas: (c.rotinas || []).length };
   out.entalhe = c.entalhe !== false;
   out.pastas_permitidas = (c.allowedRoots || []).length;
@@ -110,5 +79,5 @@ async function groq_chat({ chave, corpo, listar } = {}) {
   if (!r.ok) throw new Error(`Groq HTTP ${r.status}: ${String((j.error && j.error.message) || '').replace(/gsk_\w+/g, 'gsk_…').slice(0, 300)}${ra && /^\d+(\.\d+)?$/.test(ra) ? ` [retry-after=${ra}s]` : ''}`);
   return j;
 }
-const TOOLS = { saude, gerar_relatorio, ia_local, groq_chat };
-module.exports = { TOOLS, ollamaInfo };
+const TOOLS = { saude, gerar_relatorio, groq_chat };
+module.exports = { TOOLS };
