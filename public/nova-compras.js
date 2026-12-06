@@ -1,0 +1,25 @@
+/* NOVA — listas de compras, orçamento e comparação (ver src/compras.js). A NOVA não compra nada: só organiza. */
+(function () {
+  const P = window.novaPessoal; if (!P) return;
+  const { O, S, N, B, I, push, brl } = P;
+  LOCAL_TOOLS.compras_ver = async a => {
+    const r = await sysCall('compras_ver', a || {});
+    if (r.listas) push({ tipo: 'lista', id: 'compras', icone: '◈', rotulo: '◈ COMPRAS', titulo: r.total ? `${r.total} lista(s)` : 'Nenhuma lista', sub: '', itens: r.listas.slice(0, 12).map(l => ({ n: '·', titulo: l.nome, sub: `${l.pendentes} pendente(s)` + (l.orcamento != null ? ` · orçamento ${brl(l.orcamento)}` : '') })) });
+    else push({ tipo: 'lista', id: 'compras', icone: '◈', rotulo: '◈ COMPRAS', titulo: r.lista.nome, sub: `${brl(r.totais.previsto_total)} previsto` + (r.totais.orcamento != null ? ` · sobra ${brl(r.totais.disponivel)}` : ''), itens: [...r.pendentes.map(i => ({ n: i.prioridade === 'alta' ? '!' : '·', titulo: i.nome + (i.quantidade > 1 ? ' ×' + i.quantidade : ''), sub: i.preco_estimado != null ? brl(i.preco_estimado) : 'sem preço' })), ...r.comprados.slice(0, 4).map(i => ({ n: '✓', titulo: i.nome, sub: i.preco_pago != null ? 'pago ' + brl(i.preco_pago) : 'comprado' }))].slice(0, 14) });
+    return { ...r, instrucao: 'A lista está na tela. Resuma em 1-2 frases (pendentes, total, quanto sobra do orçamento).' };
+  };
+  const lista = S('nome da lista'), item = S('nome do item');
+  P.registrar([
+    { name: 'compras_lista_criar', description: 'COMPRAS: cria uma lista de compras, com orçamento opcional ("crie uma lista para o escritório com orçamento de 3000").', parameters: O({ nome: S(), orcamento: N() }, ['nome']) },
+    { name: 'compras_item_adicionar', description: 'COMPRAS: põe um item na lista (cria a lista se não existir). acompanhar_preco=true + url passa a vigiar o preço (módulo de preços). Nunca compra.', parameters: O({ lista, nome: S(), quantidade: I(), preco_estimado: N(), loja: S(), url: S(), prioridade: S('alta, media ou baixa'), notas: S(), acompanhar_preco: B(), preco_desejado: N() }, ['lista', 'nome']) },
+    { name: 'compras_item_comprado', description: 'COMPRAS: marca um item como comprado com o preço pago ("comprei o monitor por 890"). Depois oferece cadastrar a garantia — só cadastra se o usuário pedir e informar o prazo.', parameters: O({ lista, item, preco_pago: N(), loja: S(), data: S('AAAA-MM-DD'), garantia_meses: I(), cadastrar_garantia: B('true só se o usuário pediu'), corrigir: B() }, ['item']) },
+    { name: 'compras_item_editar', description: 'COMPRAS: muda quantidade, preço estimado, prioridade, loja ou nome de um item.', parameters: O({ lista, item, novo_nome: S(), quantidade: I(), preco_estimado: N(), prioridade: S(), loja: S(), notas: S() }, ['lista', 'item']) },
+    { name: 'compras_item_remover', description: 'COMPRAS: tira um item da lista. Sem confirmado=true só pede confirmação.', parameters: O({ lista, item, confirmado: B() }, ['lista', 'item']) },
+    { name: 'compras_lista_apagar', description: 'COMPRAS: apaga uma lista inteira. Sem confirmado=true só pede confirmação.', parameters: O({ lista, confirmado: B() }, ['lista']) },
+    { name: 'compras_orcamento', description: 'COMPRAS: define ou muda o orçamento de uma lista.', parameters: O({ lista, orcamento: N() }, ['lista']) },
+    { name: 'compras_ver', description: 'COMPRAS: mostra uma lista de compras (pendentes, comprados, total, quanto sobra do orçamento) ou todas as listas.', parameters: O({ lista, atualizar_precos: B() }) },
+    { name: 'compras_comparar', description: 'COMPRAS: compara 2 a 8 produtos com critérios e pesos explicados ("compare esses dois notebooks"). Notas de critérios (0-10) são do usuário; o preço vira nota por regra. Dado faltando aparece como faltando — nunca invente especificações.', parameters: O({ produtos: { type: 'ARRAY', description: 'cada um: {nome, preco (opcional), criterios: {bateria: 8, tela: 7}}', items: { type: 'OBJECT', properties: { nome: S(), preco: N(), criterios: { type: 'OBJECT', description: 'critério → nota 0-10' } }, required: ['nome'] } }, pesos: { type: 'OBJECT', description: 'critério → peso (padrão 1)' }, peso_preco: N('peso do preço; padrão 1') }, ['produtos']) },
+    { name: 'compras_dentro_do_orcamento', description: 'COMPRAS: diz o que cabe no orçamento da lista, por prioridade ("o que dá para comprar com o que tenho?").', parameters: O({ lista }, ['lista']) },
+  ], { compras_lista_criar: 'Criando lista de compras', compras_item_adicionar: 'Adicionando à lista', compras_item_comprado: 'Marcando como comprado', compras_item_editar: 'Editando item', compras_item_remover: 'Tirando da lista', compras_lista_apagar: 'Apagando lista', compras_orcamento: 'Ajustando orçamento', compras_ver: 'Vendo lista de compras', compras_comparar: 'Comparando produtos', compras_dentro_do_orcamento: 'Calculando o que cabe' },
+  ['compras_lista_criar', 'compras_item_adicionar', 'compras_item_comprado', 'compras_item_editar', 'compras_item_remover', 'compras_lista_apagar', 'compras_orcamento', 'compras_comparar', 'compras_dentro_do_orcamento']);
+})();

@@ -35,6 +35,13 @@ As atualizações chegam sozinhas: quando sair uma versão nova, o app baixa e p
 | "me lembra amanhã às 9h de pagar a conta" | lembrete com notificação, mesmo com a janela fechada |
 | "resumo do dia" | saudação, clima e lembretes de hoje |
 | "bloquear" | bloqueia a NOVA (rosto ou senha mestre para voltar) |
+| "cadastra a garantia do meu notebook", "quais garantias estão vencendo?" | **Garantias**: prazo, nota fiscal, defeitos/assistência e lembretes (30/15/7/1 dias antes). O prazo é o que você ou o vendedor informou; direitos legais não são calculados |
+| "anota no diário que…", "resumo da minha semana" | **Diário** só neste PC; não vai para a IA nem para a memória sem você pedir |
+| "acompanha o preço desse fone", "avisa se baixar de 300" | **Preços**: lê página pública (ou API do Mercado Livre), guarda histórico com fonte e hora; se a loja bloquear, você informa o preço na mão. Nunca compra |
+| "cria uma lista de compras com orçamento", "compare esses dois notebooks" | **Compras**: listas, orçamento, comprado + oferta de garantia, comparação com critérios e pesos explicados |
+| "liga o histórico da área de transferência" | **Área de transferência**: desligada por padrão, só texto, filtra senhas/chaves/códigos/cartões, retenção configurável, pausa e aviso na tela |
+| "planeja minha viagem para Lisboa" | **Viagens**: roteiro (com fonte e data), checklist, gastos e orçamento, lembretes e lista de compras da viagem |
+| "abrir utilidades pessoais" | painel único dos seis módulos acima |
 
 ### Modo Live
 

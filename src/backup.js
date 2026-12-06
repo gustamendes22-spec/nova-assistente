@@ -12,7 +12,7 @@ let DESTINO = null;
 const destino = () => DESTINO || path.join(tools.knownFolders().documentos || path.join(os.homedir(), 'Documents'), 'NOVA Backups');
 function setDestino(d) { DESTINO = d; }
 // o que NÃO vai: cache e sessões de navegador (com logins), e lixo
-const FORA = /^(Cache|Code Cache|GPUCache|DawnCache|DawnGraphiteCache|DawnWebGPUCache|blob_storage|Partitions|Session Storage|Local Storage|IndexedDB|Service Worker|Shared Dictionary|Crashpad|logs?|Network|WebStorage|shared_proto_db|VideoDecodeStats|Trust Tokens|Cookies.*|Preferences|TransportSecurity|Local State|SingletonLock|SingletonCookie|SingletonSocket|lockfile|.*\.tmp|.*\.log)$/i;
+const FORA = /^(Cache|Code Cache|GPUCache|DawnCache|DawnGraphiteCache|DawnWebGPUCache|blob_storage|Partitions|Session Storage|Local Storage|IndexedDB|Service Worker|Shared Dictionary|Crashpad|logs?|Network|WebStorage|shared_proto_db|VideoDecodeStats|Trust Tokens|Cookies.*|Preferences|TransportSecurity|Local State|clipboard\.json.*|SingletonLock|SingletonCookie|SingletonSocket|lockfile|.*\.tmp|.*\.log)$/i;
 const MAX_ARQ = 30 * 1024 * 1024;
 
 function listar(base, rel = '', out = [], prof = 0) {

@@ -4,7 +4,8 @@
 //   (Alarmes, lembretes e zona azul continuam tocando: esses não podem esperar.)
 // • ÁREA DE TRANSFERÊNCIA INTELIGENTE: copiou um endereço → "abrir no Maps?"; um texto em inglês → "traduzir?";
 //   um código de rastreio → "rastrear?". Só olha o padrão do texto, aqui no PC; nada é guardado nem enviado
-//   para a IA, a não ser que você clique em Traduzir.
+//   para a IA, a não ser que você clique em Traduzir. (O histórico opcional de src/clipboard.js, desligado por padrão,
+//   usa esta mesma leitura.)
 // • PAUSA E POSTURA: depois de muito tempo seguido no PC (padrão 50 min), o robô sugere uma pausa.
 //   Não aparece em tela cheia (filme, jogo, apresentação), no modo foco nem durante uma tarefa da NOVA.
 const tools = require('./tools');
@@ -84,16 +85,23 @@ function detectar(t) {
   return null;
 }
 let ultimoClip = null, sugestao = null, ignorar = '', clipT = null;
+// o histórico da área de transferência (src/clipboard.js, desligado por padrão) aproveita ESTA leitura: não existe um segundo relógio
+function histOn() { try { return require('./clipboard').monitorando(); } catch (_) { return false; } }
 function lerClip() {
-  if (!electron || cfg().prancheta === false || travada() || emFoco()) return;
+  if (!electron || travada() || emFoco()) return;
+  const hist = histOn(); if (cfg().prancheta === false && !hist) return;
   let t = ''; try { t = electron.clipboard.readText(); } catch (_) { return; }
   if (ultimoClip === null) { ultimoClip = t; return; }   // o que já estava copiado ao abrir não conta
   if (t === ultimoClip) return; ultimoClip = t;
   if (!t || t === ignorar) return;
-  const u = tools.ultimaFerramenta; if (u && Date.now() - u.t < 5000 && /^(copiar|gerar_senha|tela_|tarefa_|prancheta_)/.test(u.name)) return;   // foi a NOVA que copiou
+  const u = tools.ultimaFerramenta; if (u && Date.now() - u.t < 5000 && /^(copiar|gerar_senha|tela_|tarefa_|prancheta_|clip_)/.test(u.name)) return;   // foi a NOVA que copiou
+  if (hist) { try { let fm = []; try { fm = electron.clipboard.availableFormats(); } catch (_) {} require('./clipboard').observar(t, { formatos: fm }); } catch (_) {} }
+  if (cfg().prancheta === false) return;
   const s = detectar(t); if (!s) return;
   sugestao = { ...s, t: Date.now() }; mudou();
 }
+// quando a NOVA coloca algo na área de transferência (ex.: clip_copiar), isso não é "copiado pelo usuário"
+function marcarCopiaNova(t) { ignorar = String(t); ultimoClip = ignorar; }
 async function traduzir(texto) {
   const k = (() => { try { return require('./cofre').chave('groq'); } catch (_) { return ''; } })();
   const g = (() => { try { return require('./cofre').chave('gemini'); } catch (_) { return ''; } })();
@@ -141,7 +149,7 @@ function estado() {
   if (sugestao && agora - sugestao.t > 25000) sugestao = null;
   return { foco: foco ? { fase: foco.fase, pausado: !!foco.pausado, restante_s: Math.max(0, Math.round((foco.pausado ? foco.restante : foco.fim - agora) / 1000)), ciclo: foco.ciclo, ciclos: foco.ciclos, tarefa: foco.tarefa } : null,
     foco_hoje_min: F().dias[dia()] || 0, sugestao: sugestao ? { tipo: sugestao.tipo, texto: sugestao.texto, acoes: sugestao.acoes } : null,
-    pausa: avisoPausa, evento: evento && agora - evento.t < 20000 ? evento : null, prancheta: cfg().prancheta !== false };
+    pausa: avisoPausa, evento: evento && agora - evento.t < 20000 ? evento : null, prancheta: cfg().prancheta !== false, historico_area: histOn() };
 }
 function start() { stop(); clipT = setInterval(lerClip, 1500); pausaT = setInterval(() => checarPausa(), 60000); }
 function stop() { clearInterval(clipT); clearInterval(pausaT); clearInterval(focoT); clipT = pausaT = null; }
@@ -207,4 +215,4 @@ async function clima_http({ url } = {}) {
 }
 
 const TOOLS = { clima_http, modo_foco: a => foco_iniciar({ ciclos: 1, ...a }), parar_foco: () => foco_parar(), foco_iniciar, foco_parar, foco_pular, foco_pausar, foco_status, prancheta_acao, prancheta_config, pausa_ok, pausa_adiar, pausa_config };
-module.exports = { TOOLS, start, stop, setHooks, estado, emFoco, adiavel, _t: { detectar, checarPausa, tickFoco, get foco() { return foco; }, set ativoMin(v) { ativoMin = v; }, lerClip, setSugestao: s => { sugestao = s && { ...s, t: Date.now() }; } } };
+module.exports = { TOOLS, start, stop, setHooks, estado, emFoco, adiavel, marcarCopiaNova, _t: { detectar, checarPausa, tickFoco, get foco() { return foco; }, set ativoMin(v) { ativoMin = v; }, lerClip, setSugestao: s => { sugestao = s && { ...s, t: Date.now() }; } } };

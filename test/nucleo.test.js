@@ -2877,3 +2877,382 @@ test('núcleo de filamentos: forma calculada uma vez, pontos válidos dentro da 
   assert.ok(!/giro \+=/.test(src), 'o giro não acumula: só balança para os dois lados');
   assert.match(src, /Math\.min\(fps, 24\)/);   // parada, no máximo 24 quadros por segundo
 });
+
+/* ======================= módulos pessoais: base, garantias ======================= */
+const PB = require('../src/pessoal-base'); PB.setBase(path.join(TMP, 'pessoal'));
+Object.assign(tools.TOOLS, require('../src/dia-a-dia').TOOLS, require('../src/garantias').TOOLS);
+require('../src/dia-a-dia').setRaizPapeis(path.join(ROOT, 'NOVA Papéis'));
+const lembretesFalsos = () => { const lista = [], canc = []; const o = { c: tools.TOOLS.criar_lembrete, x: tools.TOOLS.cancelar_lembrete };
+  tools.TOOLS.criar_lembrete = async a => { const r = { id: 'L' + lista.length, ...a }; lista.push(r); return { criado: true, id: r.id }; }; tools.TOOLS.cancelar_lembrete = async a => { canc.push(a.id); return {}; };
+  return { lista, canc, restaurar() { tools.TOOLS.criar_lembrete = o.c; tools.TOOLS.cancelar_lembrete = o.x; } }; };
+
+test('base pessoal: gravação segura, recuperação do .bak se corromper, datas e dinheiro', () => {
+  PB.gravar('teste-base', { v: 1 }); PB.gravar('teste-base', { v: 2 });
+  fs.writeFileSync(path.join(PB.base(), 'teste-base.json'), '{ lixo');
+  assert.deepEqual(PB.ler('teste-base', { v: 0 }), { v: 1 }, 'volta para a cópia anterior');
+  assert.ok(fs.readdirSync(PB.base()).some(f => /^teste-base\.json\.corrompido-/.test(f)), 'guarda o arquivo ruim ao lado');
+  assert.deepEqual(PB.ler('nao-existe', { v: 0 }), { v: 0 });
+  assert.equal(PB.somaMeses('2026-01-31', 1), '2026-02-28'); assert.equal(PB.somaMeses('2026-03-15', 12), '2027-03-15'); assert.equal(PB.somaDias('2026-12-31', 1), '2027-01-01');
+  assert.equal(PB.diasEntre('2026-12-01', '2026-12-31'), 30); assert.ok(PB.ehData('2026-02-28')); assert.ok(!PB.ehData('2026-02-30')); assert.ok(!PB.ehData('10/12/2026'));
+  assert.equal(PB.dinheiro('R$ 1.234,50'), 1234.5); assert.equal(PB.dinheiro('abc'), 0); assert.equal(PB.dinheiro(''), null);
+  assert.ok(PB.casa('Notebook Dell Inspiron', 'dell notebook')); assert.ok(!PB.casa('Notebook Dell', 'lenovo'));
+});
+
+test('garantias: cadastro, prazo, lembretes 30/15/7/1, situação, painel, duplicado e dados incompletos', async () => {
+  const G = tools.TOOLS, L = lembretesFalsos(); const hoje = PB.dia();
+  try {
+    const inc = await G.garantia_cadastrar({ nome: 'Notebook Dell' });
+    assert.equal(inc.salvo, false); assert.deepEqual(inc.faltam, ['data da compra', 'prazo da garantia (em meses ou a data final)']);
+    assert.equal((await G.garantias_painel({})).total_produtos, 0, 'não guardou sem confirmar');
+    const fim20 = PB.somaDias(hoje, 20);
+    const a = await G.garantia_cadastrar({ nome: 'Notebook Dell', marca: 'Dell', modelo: 'Inspiron', serie: 'ABC123', data_compra: PB.somaDias(hoje, -345), valor: '4.500,00', loja: 'Loja X', garantia_fim: fim20, fonte_prazo: 'vendedor' });
+    assert.equal(a.salvo, true); assert.equal(a.produto.garantia_fim, fim20); assert.equal(a.produto.situacao, 'vencendo'); assert.equal(a.produto.dias_restantes, 20);   // até 30 dias já conta como vencendo
+    assert.deepEqual(a.lembretes_criados.sort(), [PB.somaDias(fim20, -15), PB.somaDias(fim20, -7), PB.somaDias(fim20, -1)].sort(), '30 dias antes já passou: só 15, 7 e 1');
+    assert.match(L.lista[0].data_hora, /T09:00:00$/); assert.match(a.observacao, /não os calculo/);
+    assert.equal((await G.garantia_ver({ produto: 'dell' })).prazo_informado_por, 'vendedor');
+    const dup = await G.garantia_cadastrar({ nome: 'notebook dell', serie: 'abc123', data_compra: hoje, garantia_meses: 12 }); assert.equal(dup.duplicado, true);
+    // meses a partir da compra (fim de mês não estoura) e sem prazo guardado só com confirmação
+    assert.equal(tools.TOOLS.garantia_cadastrar && require('../src/garantias')._t.calcularFim({ data_compra: '2026-01-31', garantia_meses: 1 }), '2026-02-28');
+    await G.garantia_cadastrar({ nome: 'Fone', data_compra: PB.somaDias(hoje, -400), garantia_meses: 12, valor: 200 });   // venceu há ~35 dias
+    await G.garantia_cadastrar({ nome: 'Caixa de som', salvar_incompleto: true });
+    const pn = await G.garantias_painel({});
+    assert.equal(pn.total_produtos, 3); assert.equal(pn.vencendo.length, 1); assert.equal(pn.expiradas[0].nome, 'Fone'); assert.deepEqual(pn.sem_prazo, ['Caixa de som']); assert.equal(pn.valor_total, 4700);
+    assert.equal(require('../src/garantias')._t.situacao({ garantia_fim: PB.somaDias(hoje, 10) }).situacao, 'vencendo');
+    assert.equal((await G.garantia_buscar({ texto: 'inspiron' })).total, 1);
+    await assert.rejects(G.garantia_ver({ produto: 'geladeira' }), /Não achei/);
+    await assert.rejects(G.garantia_cadastrar({ nome: 'X', data_compra: '10/12/2026' }), /AAAA-MM-DD/);
+  } finally { L.restaurar(); }
+});
+
+test('garantias: mudar o prazo refaz os lembretes; apagar pede confirmação, cancela lembretes e mantém os arquivos', async () => {
+  require('../src/dia-a-dia').setRaizPapeis(path.join(ROOT, 'NOVA Papéis'));
+  const G = tools.TOOLS, L = lembretesFalsos(); const hoje = PB.dia();
+  try {
+    await G.garantia_cadastrar({ nome: 'TV', data_compra: PB.somaDias(hoje, -100), garantia_fim: PB.somaDias(hoje, 40), lembrete_dias: [30, 7] });
+    assert.equal(L.lista.length, 2);
+    const u = await G.garantia_atualizar({ produto: 'TV', garantia_fim: PB.somaDias(hoje, 400), lembrete_dias: [60, 30] });
+    assert.deepEqual(L.canc.sort(), ['L0', 'L1'], 'cancelou os antigos'); assert.equal(u.atualizado.dias_restantes, 400); assert.equal(u.lembretes.length, 2);
+    const arq = path.join(ROOT, 'nf-tv.pdf'); fs.writeFileSync(arq, 'nota');
+    const doc = await G.garantia_documento_associar({ produto: 'TV', caminho: arq, tipo: 'Nota fiscal' });
+    assert.ok(fs.existsSync(doc.documento.arquivo) && fs.existsSync(arq), 'copiou e o original ficou');
+    const nf = await G.garantia_nota_buscar({ produto: 'TV' }); assert.equal(nf.documentos.length, 1); assert.equal(nf.documentos[0].existe, true);
+    await assert.rejects(G.garantia_documento_associar({ produto: 'TV', caminho: path.join(FORA, 'segredo.txt') }));   // fora das pastas liberadas
+    const pre = await G.garantia_apagar({ produto: 'TV' }); assert.equal(pre.precisa_confirmar, true);
+    assert.equal((await G.garantia_buscar({ texto: 'tv' })).total, 1, 'sem confirmar não apagou');
+    const ok = await G.garantia_apagar({ produto: 'TV', confirmado: true }); assert.equal(ok.arquivos_mantidos, 1);
+    assert.equal((await G.garantia_buscar({ texto: 'tv' })).total, 0); assert.ok(fs.existsSync(doc.documento.arquivo), 'o arquivo guardado continua');
+    assert.ok(L.canc.length >= 4, 'cancelou também os lembretes novos ao apagar');
+  } finally { L.restaurar(); }
+});
+
+test('garantias: histórico de manutenção, produto na assistência no painel e dados que persistem em disco', async () => {
+  const G = tools.TOOLS, L = lembretesFalsos(); const hoje = PB.dia();
+  try {
+    await G.garantia_cadastrar({ nome: 'Geladeira', data_compra: PB.somaDias(hoje, -500), garantia_meses: 12 });   // garantia informada já acabou
+    const m = await G.garantia_manutencao_registrar({ produto: 'geladeira', descricao: 'Não gela', assistencia: 'Assistência Z', data_envio: hoje });
+    assert.equal(m.registrado.situacao, 'enviado'); assert.match(m.aviso, /direitos legais/);
+    assert.equal((await G.garantias_painel({})).em_manutencao.length, 1);
+    await assert.rejects(G.garantia_manutencao_registrar({ produto: 'geladeira', descricao: '' }), /defeito/);
+    await assert.rejects(G.garantia_manutencao_atualizar({ produto: 'geladeira', situacao: 'quebrou' }), /Situação/);
+    await G.garantia_manutencao_atualizar({ produto: 'geladeira', situacao: 'concluido' });
+    const v = await G.garantia_manutencao_ver({ produto: 'geladeira' }); assert.equal(v.total, 1); assert.equal(v.em_aberto, 0); assert.deepEqual(v.manutencoes[0].historico.map(h => h.situacao), ['enviado', 'concluido']);
+    assert.equal((await G.garantias_painel({})).em_manutencao.length, 0);
+    const emDisco = JSON.parse(fs.readFileSync(path.join(PB.base(), 'garantias.json'), 'utf8')); assert.ok(emDisco.produtos.some(p => p.nome === 'Geladeira'), 'persistiu em arquivo');
+    assert.deepEqual((await G.garantia_config({ lembrete_dias: '60, 30; 7' })).lembrete_dias, [60, 30, 7]); await assert.rejects(G.garantia_config({ lembrete_dias: ['x'] }), /dias antes/);
+  } finally { L.restaurar(); }
+});
+
+test('diário: anotar, categorias, buscar, linha do tempo, editar, favoritar e excluir só com confirmação', async () => {
+  const T = tools.TOOLS; Object.assign(T, require('../src/diario').TOOLS); const hoje = PB.dia();
+  const a = await T.diario_anotar({ texto: 'Hoje decidi usar SQLite no GSM. Preciso revisar o orçamento do AutoLoja.', categoria: 'ideias', etiquetas: ['#GSM', 'projeto-autoloja'] });
+  assert.equal(a.anotado.categoria, 'Ideias'); assert.match(a.anotado.titulo, /^Hoje decidi/);
+  await assert.rejects(T.diario_anotar({ texto: 'x', categoria: 'Inexistente' }), /não existe/); await assert.rejects(T.diario_anotar({ texto: '  ' }), /anotar/); await assert.rejects(T.diario_anotar({ texto: 'x', data: '10/12' }), /AAAA-MM-DD/);
+  assert.deepEqual((await T.diario_categoria_criar({ nome: 'Viagens' })).criada, 'Viagens'); assert.equal((await T.diario_categoria_criar({ nome: 'viagens' })).ja_existia, true);
+  const b = await T.diario_anotar({ texto: 'Conquistei a certificação', categoria: 'Conquistas', data: PB.somaDias(hoje, -1), favorito: true });
+  await T.diario_anotar({ texto: 'Ir ao mercado', categoria: 'Viagens' });
+  const f = await T.diario_buscar({ texto: 'gsm' }); assert.equal(f.total, 1); assert.equal(f.anotacoes[0].categoria, 'Ideias'); assert.ok(!('texto' in f.anotacoes[0]), 'por padrão só prévia'); assert.match(f.aviso_privacidade, /IA/);
+  assert.equal((await T.diario_buscar({ texto: 'gsm', completo: true })).anotacoes[0].texto.includes('SQLite'), true);
+  assert.equal((await T.diario_buscar({ periodo: 'ontem' })).total, 1); assert.equal((await T.diario_buscar({ favorito: true })).total, 1); assert.equal((await T.diario_buscar({ etiqueta: '#gsm' })).total, 1); assert.equal((await T.diario_buscar({ texto: 'inexistente' })).total, 0);
+  const lt = await T.diario_linha_do_tempo({ periodo: 'semana' }); assert.ok(lt.total >= 2); assert.ok(lt.dias.every(d => d.itens.every(i => !('texto' in i))));
+  await T.diario_editar({ id: b.anotado.id, titulo: 'Certificação concluída', etiquetas: 'estudo, orgulho' });
+  assert.equal((await T.diario_buscar({ etiqueta: 'orgulho' })).anotacoes[0].titulo, 'Certificação concluída');
+  const pre = await T.diario_excluir({ ids: [a.anotado.id] }); assert.equal(pre.precisa_confirmar, true); assert.equal((await T.diario_buscar({ texto: 'gsm' })).total, 1, 'sem confirmar não apagou');
+  assert.equal((await T.diario_excluir({ ids: [a.anotado.id], confirmado: true })).apagadas, 1); assert.equal((await T.diario_buscar({ texto: 'gsm' })).total, 0);
+  assert.ok(fs.existsSync(path.join(PB.base(), 'diario.json')), 'guardado em arquivo local');
+});
+
+test('diário: resumo por regras locais (sem inventar), IA só quando pedida, exportar sem sobrescrever e memória só por ação separada', async () => {
+  const T = tools.TOOLS, D = require('../src/diario'); const hoje = PB.dia();
+  await T.diario_anotar({ texto: 'Decidi começar pelo módulo de garantias. Preciso testar tudo no Windows. Estou ansioso com o prazo.', categoria: 'Projetos', etiquetas: ['projeto-nova'] });
+  await T.diario_anotar({ texto: 'Ideia: um painel só para as utilidades pessoais', categoria: 'Ideias' });
+  const r = await T.diario_resumo({ periodo: 'dia' });
+  assert.ok(r.total >= 2); assert.ok(r.decisoes.some(x => /Decidi começar/.test(x.trecho))); assert.ok(r.pendencias.some(x => /Preciso testar/.test(x.trecho))); assert.ok(r.projetos.includes('nova')); assert.ok(r.ideias.length >= 1);
+  assert.ok(!('textos' in r), 'padrão: nada de texto para a IA'); assert.ok(!/ansio|emoç|sentiment/i.test(JSON.stringify(r.decisoes.concat(r.pendencias).map(x => x.trecho).filter(t => /ansio/i.test(t)))), 'não interpreta sentimentos');
+  const comIA = await T.diario_resumo({ periodo: 'dia', enviar_para_ia: true }); assert.ok(comIA.textos.length >= 2); assert.match(comIA.aviso, /diagnóstico/);
+  assert.equal((await T.diario_resumo({ periodo: 'semana' })).periodo, 'semana'); assert.equal((await T.diario_resumo({ periodo: 'mes' })).periodo, 'mes');
+  assert.deepEqual(D._t.intervalo('mes', '2026-12-15'), { de: '2026-12-01', ate: '2026-12-31' }); assert.deepEqual(D._t.intervalo('semana passada', '2026-12-09'), { de: '2026-11-30', ate: '2026-12-06' }); assert.deepEqual(D._t.intervalo('mes_passado', '2026-01-10'), { de: '2025-12-01', ate: '2025-12-31' });
+  assert.throws(() => D._t.intervalo('ano passado'), /Período/);
+  // exportar: não sobrescreve
+  D.setRaizExport(path.join(ROOT, 'NOVA Diário'));
+  const e1 = await T.diario_exportar({ periodo: 'hoje' }), e2 = await T.diario_exportar({ periodo: 'hoje', formato: 'json' });
+  assert.ok(fs.existsSync(e1.exportado) && fs.existsSync(e2.exportado)); assert.match(fs.readFileSync(e1.exportado, 'utf8'), /garantias/); assert.ok(Array.isArray(JSON.parse(fs.readFileSync(e2.exportado, 'utf8'))));
+  await assert.rejects(T.diario_exportar({ periodo: '2001-01-01' }), /Não há anotações/);
+  // memória: nada acontece sozinho
+  const mem = []; const _m = T.memoria_salvar; T.memoria_salvar = async a => { mem.push(a); return { salvo: true }; };
+  try {
+    const id = (await T.diario_buscar({ texto: 'painel' })).anotacoes[0].id; assert.equal(mem.length, 0, 'anotar/buscar não mexem na memória');
+    const m = await T.diario_para_memoria({ id }); assert.equal(mem.length, 1); assert.equal(mem[0].origem.tipo, 'manual'); assert.ok(m.enviado_para_memoria);
+    assert.equal((await T.diario_buscar({ texto: 'painel' })).anotacoes[0].memoria, true); await assert.rejects(T.diario_para_memoria({ id: 'nao' }), /Não achei/);
+  } finally { T.memoria_salvar = _m; }
+});
+
+test('privacidade: texto do diário e da área de transferência não vai para a auditoria nem para o registro de atividade', async () => {
+  audit.registrar('diario_anotar', { texto: 'SEGREDO-DO-DIARIO' }, true, null, { via: 'ia', pedido: 'anote SEGREDO-DO-DIARIO' });
+  audit.registrar('clip_copiar', { texto: 'SEGREDO-DA-AREA' }, true, null, { via: 'ia', pedido: 'copie SEGREDO-DA-AREA' });
+  const r = await audit.TOOLS.auditoria_listar({ limite: 200 });
+  const linhas = JSON.stringify(r.acoes); assert.ok(!/SEGREDO-DO-DIARIO|SEGREDO-DA-AREA/.test(linhas), 'texto pessoal fora da auditoria');
+  assert.ok(r.acoes.some(x => x.acao === 'diario_anotar') && r.acoes.some(x => x.acao === 'clip_copiar'), 'a ação em si continua registrada');
+  const act = fs.readFileSync(path.join(__dirname, '..', 'src', 'activity.js'), 'utf8'); assert.match(act, /pesquisas_status\|diario_\|clip_\)/);
+});
+
+/* ---------- preços e compras (loja e DNS simulados: aqui não há internet de verdade) ---------- */
+function lojaFalsa(rotas) {
+  const chamadas = [];
+  const fetchF = async (url, opt) => {
+    chamadas.push(url); const u = new URL(url); const r = rotas[u.hostname + u.pathname] || rotas[u.hostname] || { status: 404, corpo: '' };
+    const f = typeof r === 'function' ? r(url, opt) : r;
+    return { status: f.status || 200, headers: { get: k => (f.headers || {})[k.toLowerCase()] }, arrayBuffer: async () => Buffer.from(f.corpo || '') };
+  };
+  return { fetchF, chamadas };
+}
+const htmlProduto = (preco, disp = 'InStock', moeda = 'BRL') => `<html><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'Product', name: 'Fone XYZ', offers: { '@type': 'Offer', price: preco, priceCurrency: moeda, availability: 'https://schema.org/' + disp } })}</script></html>`;
+function prepararPrecos(rotas, dnsMap = {}) {
+  const PR = require('../src/precos'); const L = lojaFalsa(rotas); const alertas = []; let agora = Date.parse('2026-12-05T10:00:00Z');
+  PR.setHooks({ fetch: L.fetchF, resolver: async h => [{ address: dnsMap[h] || '93.184.216.34' }], hud: it => alertas.push(it), falar: null, espera: async () => {}, agora: () => agora });
+  PR.setLimites({ minGlobalMs: 0 }); PR._t.robotsCache.clear(); PB.gravar('precos', { config: { automatico: true, intervalo_horas: 6, queda_percentual: 5, alta_percentual: 10 }, produtos: [] });
+  return { PR, L, alertas, avancar: ms => { agora += ms; } };
+}
+
+test('preços: bloqueia endereços internos (inclusive pelo DNS e por redirecionamento) e respeita o robots.txt', async () => {
+  const { PR, L } = prepararPrecos({ 'loja.com.br/robots.txt': { corpo: 'User-agent: *\nDisallow: /privado\nAllow: /privado/ok' }, 'loja.com.br/produto': { corpo: htmlProduto(100) }, 'loja.com.br/privado/x': { corpo: htmlProduto(100) },
+    'redir.com.br/a': { status: 302, headers: { location: 'http://192.168.0.1/admin' } } }, { 'interno.com': '10.0.0.5', 'v6.com': '::1' });
+  const T = PR.TOOLS, U = PR._t;
+  for (const u of ['http://localhost/x', 'http://127.0.0.1/x', 'http://192.168.1.10/x', 'http://10.1.2.3/x', 'http://169.254.169.254/latest', 'http://[::1]/x', 'file:///etc/passwd', 'ftp://a.com/x', 'http://user:pw@loja.com.br/x', 'http://servidor/x', 'http://impressora.local/x', 'http://interno.com/x', 'http://v6.com/x', 'http://[::ffff:127.0.0.1]/x'])
+    await assert.rejects(U.urlSegura(u), /./, 'deveria recusar ' + u);
+  assert.ok((await U.urlSegura('https://loja.com.br/produto')).href);
+  await assert.rejects(T.preco_acompanhar({ nome: 'X', url: 'http://localhost:47811/api' }), /rede local|própria máquina/);
+  // redirecionamento para a rede de casa é revalidado
+  const r = await T.preco_acompanhar({ nome: 'Redir', url: 'https://redir.com.br/a' }); assert.ok(r.aviso && /rede local/.test(r.aviso)); assert.ok(!L.chamadas.some(c => c.includes('192.168')), 'nunca chegou a pedir o endereço interno');
+  // robots
+  const ok = await T.preco_acompanhar({ nome: 'Fone', url: 'https://loja.com.br/produto' }); assert.equal(ok.produto.preco_atual, 100);
+  const bl = await T.preco_acompanhar({ nome: 'Privado', url: 'https://loja.com.br/privado/x' }); assert.match(bl.aviso, /robots/); assert.equal(bl.produto.precisa_manual, true); assert.equal(bl.produto.preco_atual, null);
+  assert.equal(U.lerRobots('User-agent: bot\nDisallow: /\n\nUser-agent: *\nDisallow: /a').length, 1);
+});
+
+test('preços: JSON-LD, meta, Mercado Livre, bloqueio sem contornar, dados ausentes e moeda estrangeira', async () => {
+  const { PR } = prepararPrecos({
+    'a.com.br/p': { corpo: htmlProduto('1.299,90') }, 'b.com.br/p': { corpo: '<meta property="product:price:amount" content="249.50"><meta property="product:price:currency" content="BRL">' },
+    'api.mercadolibre.com/items/MLB123456789': { corpo: JSON.stringify({ price: 399.9, currency_id: 'BRL', status: 'active', available_quantity: 3, title: 'Mouse' }) },
+    'cap.com.br/p': { status: 200, corpo: '<html>Please solve this captcha</html>' }, 'forb.com.br/p': { status: 403, corpo: 'no' }, 'vazio.com.br/p': { corpo: '<html>sem dados</html>' }, 'us.com/p': { corpo: htmlProduto(50, 'InStock', 'USD') } });
+  const T = PR.TOOLS;
+  assert.equal((await T.preco_acompanhar({ nome: 'A', url: 'https://a.com.br/p' })).produto.preco_atual, 1299.9);
+  assert.equal((await T.preco_acompanhar({ nome: 'B', url: 'https://b.com.br/p' })).produto.preco_atual, 249.5);
+  const ml = await T.preco_acompanhar({ nome: 'Mouse', url: 'https://produto.mercadolivre.com.br/MLB-123456789-mouse-sem-fio' }); assert.equal(ml.produto.preco_atual, 399.9); assert.match(ml.produto.fonte, /Mercado Livre/);
+  for (const [n, rx] of [['Cap', /bloqueio|captcha/], ['Forb', /bloqueio/], ['Vazio', /Não achei o preço/], ['US', /USD/]]) {
+    const r = await T.preco_acompanhar({ nome: n, url: `https://${n.toLowerCase().replace('forb', 'forb').replace('cap', 'cap')}.com${n === 'US' ? '' : '.br'}/p` });
+    assert.match(r.aviso, rx, n); assert.equal(r.produto.preco_atual, null, 'nunca inventa preço');
+  }
+  assert.equal(PR._t.numPreco('R$ 1.299,90'), 1299.9); assert.equal(PR._t.numPreco('1,299.90'), 1299.9); assert.equal(PR._t.numPreco('1.299'), 1299); assert.equal(PR._t.numPreco('12.5'), 12.5); assert.equal(PR._t.numPreco('abc'), null); assert.equal(PR._t.numPreco(0), null);
+  // informar na mão quando a loja bloqueia
+  const m = await T.preco_atualizar_manual({ produto: 'Cap', preco: '89,90' }); assert.equal(m.produto.preco_atual, 89.9); assert.equal(m.produto.fonte, 'informado por você'); assert.equal(m.produto.precisa_manual, undefined);
+});
+
+test('preços: histórico, alertas só com dados reais, duplicados, limites de frequência, pausa e apagar com confirmação', async () => {
+  let preco = 1000, disp = 'InStock';
+  const { PR, L, alertas, avancar } = prepararPrecos({ 'l.com.br/robots.txt': { status: 404 }, 'l.com.br/p': () => ({ corpo: htmlProduto(preco, disp) }) });
+  const T = PR.TOOLS; const url = 'https://l.com.br/p?utm_source=x';
+  const a = await T.preco_acompanhar({ nome: 'Fone', url, preco_desejado: 800 }); assert.equal(a.produto.preco_atual, 1000); assert.equal(a.alertas.length, 0, 'primeira leitura não gera alerta de queda');
+  assert.equal((await T.preco_acompanhar({ nome: 'Outro nome', url: 'https://l.com.br/p?utm_campaign=y' })).duplicado, true, 'mesma URL sem rastreadores = duplicado');
+  assert.ok(!(await T.preco_acompanhar({ nome: 'fone', url: 'https://l.com.br/q' })).duplicado);   // nome igual mas outra URL não é duplicado
+  // frequência: nova conferência logo depois é recusada; a forçada espera 1 min
+  const r0 = await T.preco_conferir({ produto: 'Fone' }); assert.match(r0.resultados[0].falha, /há pouco|agora há pouco/);
+  const n0 = L.chamadas.length; await T.preco_conferir({}); assert.equal(L.chamadas.length, n0, 'conferir todos respeita o intervalo mínimo por produto');
+  avancar(2 * 60000); preco = 900; const q = await T.preco_conferir({ produto: 'Fone' }); assert.ok(q.resultados[0].alertas.some(x => /caiu 10,0%/.test(x)), 'queda de 10%'); assert.ok(!q.resultados[0].alertas.some(x => /menor preço/.test(x)), 'com só uma leitura antes, "menor preço" seria repetir a queda');
+  avancar(2 * 60000); preco = 790; const m = await T.preco_conferir({ produto: 'Fone' }); assert.ok(m.resultados[0].alertas.some(x => /chegou no preço que você queria/.test(x))); assert.ok(m.resultados[0].alertas.some(x => /menor preço/.test(x)));
+  avancar(2 * 60000); preco = 785; const m2 = await T.preco_conferir({ produto: 'Fone' }); assert.ok(!m2.resultados[0].alertas.some(x => /chegou no preço/.test(x)), 'não repete o aviso de meta');
+  avancar(2 * 60000); preco = 1200; assert.ok((await T.preco_conferir({ produto: 'Fone' })).resultados[0].alertas.some(x => /subiu/.test(x)));
+  avancar(2 * 60000); disp = 'OutOfStock'; preco = 1200; await T.preco_conferir({ produto: 'Fone' }); avancar(2 * 60000); disp = 'InStock'; assert.ok((await T.preco_conferir({ produto: 'Fone' })).resultados[0].alertas.some(x => /voltou ao estoque/.test(x)));
+  assert.ok(alertas.length >= 4, 'avisos na tela');
+  const h = await T.preco_historico({ produto: 'Fone' }); assert.equal(h.menor, 785); assert.equal(h.maior, 1200); assert.ok(h.leituras.every(x => x.fonte && x.quando), 'toda leitura tem fonte e hora');
+  assert.equal((await PR._t.dados()).produtos.length, 2);
+  // pausa: o ciclo automático ignora; retomar volta
+  const nF = () => L.chamadas.filter(c => /l\.com\.br\/p\?/.test(c)).length;
+  await T.preco_configurar({ produto: 'Fone', ativo: false }); avancar(7 * 36e5); const antes = nF(); await PR.ciclo(); assert.equal(nF(), antes, 'pausado não consulta');
+  await T.preco_configurar({ produto: 'Fone', ativo: true }); await PR.ciclo(); assert.ok(nF() > antes, 'o ciclo consulta o que venceu');
+  await T.preco_configurar({ automatico: false }); avancar(7 * 36e5); const dep = L.chamadas.length; await PR.ciclo(); assert.equal(L.chamadas.length, dep, 'automático desligado');
+  // apagar
+  assert.equal((await T.preco_apagar({ produto: 'Fone' })).precisa_confirmar, true); assert.equal((await T.precos_listar({})).total, 2);
+  assert.equal((await T.preco_apagar({ produto: 'Fone', confirmado: true })).apagado, true); assert.equal((await T.precos_listar({})).total, 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(TMP, 'pessoal', 'precos.json'), 'utf8')).produtos.length, 1, 'persistiu em disco');
+});
+
+test('compras: listas, orçamento, comprado + oferta de garantia (sem cadastrar sozinha), comparação explicada e dados faltando', async () => {
+  const { PR } = prepararPrecos({ 'l.com.br/robots.txt': { status: 404 }, 'l.com.br/p': { corpo: htmlProduto(450) } });
+  const C = require('../src/compras').TOOLS; Object.assign(tools.TOOLS, PR.TOOLS, C); PB.gravar('compras', { listas: [] });
+  const g0 = tools.TOOLS.garantia_cadastrar; let garantias = 0; tools.TOOLS.garantia_cadastrar = async a => { garantias++; return g0(a); };
+  try {
+    assert.equal((await C.compras_lista_criar({ nome: 'Escritório', orcamento: 3000 })).criada, true); assert.equal((await C.compras_lista_criar({ nome: 'escritorio' })).duplicada, true);
+    await C.compras_item_adicionar({ lista: 'Escritório', nome: 'Monitor', preco_estimado: 900, prioridade: 'alta' });
+    const cad = await C.compras_item_adicionar({ lista: 'Escritório', nome: 'Cadeira', url: 'https://l.com.br/p', acompanhar_preco: true, preco_desejado: 400, quantidade: 2 }); assert.equal(cad.item.preco_estimado, 450, 'preço real do acompanhamento'); assert.equal(cad.item.acompanhando_preco, true);
+    await C.compras_item_adicionar({ lista: 'Escritório', nome: 'Luminária' });
+    assert.equal((await C.compras_item_adicionar({ lista: 'Escritório', nome: 'monitor' })).duplicado, true);
+    let v = await C.compras_ver({ lista: 'Escritório' }); assert.equal(v.totais.estimado_pendente, 1800); assert.deepEqual(v.totais.pendentes_sem_preco, ['Luminária']); assert.match(v.totais.aviso, /sem preço/); assert.equal(v.totais.disponivel, 1200);
+    const cab = await C.compras_dentro_do_orcamento({ lista: 'Escritório' }); assert.equal(cab.cabem.length, 2); assert.deepEqual(cab.sem_preco, ['Luminária']);
+    const co = await C.compras_item_comprado({ lista: 'Escritório', item: 'Monitor', preco_pago: 850.5, garantia_meses: 12 });
+    assert.equal(co.item.preco_pago, 850.5); assert.equal(co.totais.pago, 850.5); assert.equal(co.sugestao_garantia.cadastrado, false); assert.equal(garantias, 0, 'não cadastra garantia sozinha'); assert.equal(co.sugestao_garantia.dados_para_cadastro.valor, 850.5);
+    assert.equal((await C.compras_item_comprado({ lista: 'Escritório', item: 'Monitor' })).marcado, false, 'já comprado');
+    const co2 = await C.compras_item_comprado({ lista: 'Escritório', item: 'Cadeira', preco_pago: 430, garantia_meses: 6, cadastrar_garantia: true, data: PB.dia() }); assert.equal(garantias, 1); assert.equal(co2.sugestao_garantia.cadastrado, true); assert.equal(co2.preco_pausado, true, 'compra feita = pára de vigiar preço');
+    assert.equal((await tools.TOOLS.garantia_buscar({ texto: 'Cadeira' })).produtos.length, 1);
+    // remover/apagar com confirmação
+    assert.equal((await C.compras_item_remover({ lista: 'Escritório', item: 'Luminária' })).precisa_confirmar, true); assert.equal((await C.compras_item_remover({ lista: 'Escritório', item: 'Luminária', confirmado: true })).removido, true);
+    assert.equal((await C.compras_lista_apagar({ lista: 'Escritório' })).precisa_confirmar, true);
+    // comparação explicável
+    const cmp = await C.compras_comparar({ produtos: [{ nome: 'Note A', preco: 3000, criterios: { bateria: 8, tela: 6 } }, { nome: 'Note B', preco: 4000, criterios: { bateria: 9, tela: 9 } }, { nome: 'Note C', preco: 2500, criterios: { bateria: 7 } }], pesos: { bateria: 3, tela: 1 } });
+    const a = cmp.detalhes.find(x => x.produto === 'Note A'), c = cmp.detalhes.find(x => x.produto === 'Note C');
+    assert.equal(a.parcial, false); assert.equal(c.parcial, true); assert.deepEqual(c.faltando, ['tela']); assert.ok(a.detalhe.every(x => x.origem && x.peso != null)); assert.ok(cmp.aviso); assert.match(cmp.como_calculei, /ponderada/);
+    const manual = (10 * 1 + 8 * 3 + 6 * 1) / 5; assert.equal(Math.round((3000 > 0 ? (2500 / 3000 * 10) : 0) * 100) / 100, 8.33); assert.equal(a.pontuacao, Math.round(((2500 / 3000 * 10) + 8 * 3 + 6) / 5 * 100) / 100); assert.ok(manual > 0);
+    assert.ok(cmp.ranking.length === 3); await assert.rejects(C.compras_comparar({ produtos: [{ nome: 'x' }] }), /pelo menos 2/);
+    const semDado = await C.compras_comparar({ produtos: [{ nome: 'P1' }, { nome: 'P2' }] }); assert.equal(semDado.recomendacao, null); assert.equal(semDado.detalhes[0].pontuacao, null, 'sem nenhum dado = sem nota inventada');
+  } finally { tools.TOOLS.garantia_cadastrar = g0; }
+});
+
+/* ---------- área de transferência ---------- */
+test('área de transferência: nasce desligada; filtro de sensíveis descarta senha, chave, JWT, OTP, cartão e CPF sem gravar o conteúdo', async () => {
+  const CB = require('../src/clipboard'); const T = CB.TOOLS; let agora = Date.parse('2026-12-05T10:00:00Z'); const escritos = [];
+  CB.setHooks({ agora: () => agora, escrever: t => escritos.push(t), marcarCopia: null, lerClipboard: () => ({ texto: 'texto manual', formatos: [] }), hud: null }); PB.gravar('clipboard', { config: {}, itens: [], bloqueados: {} });
+  assert.equal((await T.clip_status()).ativo, false); assert.equal(CB.observar('olá mundo, isto não deve ser guardado').guardado, false); assert.equal((await T.clip_historico()).total, 0);
+  await T.clip_ativar({ ligado: true }); assert.equal((await T.clip_status()).monitorando, true);
+  const proibidos = { chave_de_api: 'sk-abcdefghijklmnop1234567890', token_jwt: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.abcDEF123xyz', chave_privada: '-----BEGIN RSA PRIVATE KEY-----\nMIIE', senha_ou_segredo: 'minha senha: Abc12345!x', codigo_de_verificacao: '482915', cartao: '4111 1111 1111 1111', documento_cpf: '529.982.247-25', possivel_senha: 'Xk9#mQ2$vLp7', url_com_senha: 'https://user:segredo@host.com/x', token_de_acesso: 'Bearer abcdefghijklmnopqrstuvwxyz123456' };
+  for (const [motivo, texto] of Object.entries(proibidos)) { const r = CB.observar(texto); assert.equal(r.guardado, false, motivo); assert.equal(r.motivo, motivo, texto); }
+  assert.equal(CB.observar('seu código de verificação é 123456').motivo, 'codigo_de_verificacao');
+  const arq = fs.readFileSync(path.join(TMP, 'pessoal', 'clipboard.json'), 'utf8'); for (const t of Object.values(proibidos)) assert.ok(!arq.includes(t.slice(0, 14)), 'o conteúdo sensível nunca vai para o disco'); const st = await T.clip_status(); assert.ok(st.descartados_por_motivo.cartao >= 1);
+  // o que PODE ser guardado, mesmo parecido
+  for (const ok of ['Reunião às 15h na sala 3', 'https://exemplo.com.br/produto?id=123', 'ana@exemplo.com', 'git commit -m "ajuste"', 'Rua das Flores, 120 - São Roque', '1234567890123', 'Total: 1.299,90']) assert.equal(CB.observar(ok).guardado, true, ok);
+  assert.equal(CB._t.luhn('4111111111111111'), true); assert.equal(CB._t.luhn('4111111111111112'), false); assert.equal(CB._t.cpfValido('52998224725'), true); assert.equal(CB._t.cpfValido('11111111111'), false); assert.equal(CB._t.cnpjValido('11222333000181'), true);
+  // CPF configurável
+  await T.clip_ativar({ bloquear_documentos: false }); assert.equal(CB.observar('CPF 529.982.247-25 do cliente').guardado, true); await T.clip_ativar({ bloquear_documentos: true });
+  // formato "não registre" marcado pelo programa de senhas
+  assert.equal(CB.observar('texto qualquer longo', { formatos: ['text/plain', 'ExcludeClipboardContentFromMonitorProcessing'] }).motivo, 'marcado_como_privado_pelo_programa');
+  assert.equal(CB.observar('x'.repeat(6000)).motivo, 'texto_muito_grande');
+});
+
+test('área de transferência: categorias por regra, dedupe, favoritos, retenção, pausa, copiar de novo e excluir com confirmação', async () => {
+  const CB = require('../src/clipboard'); const T = CB.TOOLS; let agora = Date.parse('2026-12-05T10:00:00Z'); const escritos = [], marcados = [];
+  CB.setHooks({ agora: () => agora, escrever: t => escritos.push(t), marcarCopia: t => marcados.push(t), lerClipboard: () => ({ texto: 'copiado na mão', formatos: [] }) }); PB.gravar('clipboard', { config: {}, itens: [], bloqueados: {} });
+  const C = CB._t.classificar; assert.equal(C('https://a.com/x'), 'links'); assert.equal(C('ana@x.com'), 'emails'); assert.equal(C('Av. Paulista 1000'), 'endereços'); assert.equal(C('npm install jszip'), 'comandos'); assert.equal(C('const a = (x) => x + 1;'), 'código'); assert.equal(C('AB123456789BR'), 'códigos'); assert.equal(C('apenas uma frase qualquer'), 'texto');
+  // captura manual funciona com o histórico DESLIGADO, mas só quando o usuário pede
+  assert.equal((await T.clip_capturar_agora()).guardado, true); assert.equal((await T.clip_status()).ativo, false);
+  await T.clip_ativar({ ligado: true, retencao_dias: 2, max_itens: 10 });
+  const a = CB.observar('primeira frase'); const b = CB.observar('primeira frase'); assert.equal(b.repetido, true); assert.equal(b.id, a.id);
+  const fav = CB.observar('item favorito para guardar'); await T.clip_favoritar({ id: fav.id, favorito: true, rotulo: 'importante' });
+  agora += 3 * 864e5; CB.observar('texto novo depois de 3 dias');   // retenção de 2 dias: some o que não é favorito
+  let h = await T.clip_historico({}); assert.ok(!h.itens.some(i => i.previa === 'primeira frase'), 'expirou'); assert.ok(h.itens.some(i => i.rotulo === 'importante'), 'favorito não expira');
+  assert.ok(h.itens.every(i => i.previa.length <= 71), 'só prévias'); assert.ok(h.aviso);
+  // limite de itens
+  for (let i = 0; i < 15; i++) CB.observar('item número ' + i + ' do teste'); assert.ok((await T.clip_status()).itens <= 10, 'respeita o máximo');
+  assert.ok((await T.clip_historico({})).itens.some(i => i.favorito), 'favorito sobrevive ao limite');
+  // pausa
+  await T.clip_pausar({}); assert.equal(CB.observar('durante a pausa').guardado, false); assert.equal((await T.clip_status()).monitorando, false); await T.clip_pausar({ retomar: true }); assert.equal(CB.observar('depois da pausa').guardado, true);
+  await T.clip_pausar({ minutos: 5 }); assert.equal(CB.monitorando(), false); agora += 6 * 60000; assert.equal(CB.monitorando(), true, 'pausa temporária termina sozinha');
+  // copiar de novo: usa o gancho e marca como cópia da NOVA (não vira "copiado pelo usuário")
+  const it = (await T.clip_historico({ texto: 'depois da pausa' })).itens[0]; const c = await T.clip_copiar({ id: it.id }); assert.equal(c.copiado, true); assert.equal(escritos[0], 'depois da pausa'); assert.deepEqual(marcados, ['depois da pausa']); assert.ok(!JSON.stringify(c).includes('depois da pausa'), 'o retorno não repete o conteúdo');
+  // excluir: confirmação
+  const ex = await T.clip_excluir({ id: it.id }); assert.equal(ex.precisa_confirmar, true); assert.equal((await T.clip_historico({ texto: 'depois da pausa' })).total, 1);
+  assert.equal((await T.clip_excluir({ id: it.id, confirmado: true })).excluido, true); assert.equal((await T.clip_historico({ texto: 'depois da pausa' })).total, 0);
+  const todos = await T.clip_excluir({ todos: true, manter_favoritos: true }); assert.equal(todos.precisa_confirmar, true); const rr = await T.clip_excluir({ todos: true, manter_favoritos: true, confirmado: true }); assert.ok(rr.apagados > 0); assert.equal((await T.clip_status()).itens, 1, 'só o favorito ficou');
+  // modelo e diário só a pedido; nada vai sozinho
+  const sv = []; const _s = tools.TOOLS.salvar_texto_rapido, _d = tools.TOOLS.diario_anotar; tools.TOOLS.salvar_texto_rapido = async a => { sv.push(a); return { salvo: a.nome }; }; let notas = 0; tools.TOOLS.diario_anotar = async a => { notas++; return { id: 'n1' }; };
+  try { const f = (await T.clip_historico({ favoritos: true })).itens[0]; assert.equal(notas, 0); await T.clip_modelo_salvar({ id: f.id, nome: 'Meu modelo' }); assert.equal(sv[0].texto, 'item favorito para guardar'); await T.clip_para_diario({ id: f.id }); assert.equal(notas, 1); } finally { tools.TOOLS.salvar_texto_rapido = _s; tools.TOOLS.diario_anotar = _d; }
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'backup.js'), 'utf8'), /clipboard\\\.json/, 'o histórico fica fora do backup');
+  assert.ok(require('../src/backup')._t.FORA.test('clipboard.json') && require('../src/backup')._t.FORA.test('clipboard.json.bak'));
+});
+
+test('área de transferência: o robô só entrega o texto ao histórico quando ele está ligado (leitura única, sem relógio novo)', async () => {
+  const { spawnSync } = require('child_process');
+  const script = `
+    const Module = require('module'); const orig = Module._load; let clip = 'texto inicial'; let formatos = ['text/plain'];
+    const fake = { app: { getPath: () => ${JSON.stringify(path.join(TMP, 'robo-clip'))}, on(){} }, clipboard: { readText: () => clip, availableFormats: () => formatos, writeText: t => { clip = t; } }, powerMonitor: { getSystemIdleTime: () => 0 } };
+    Module._load = function (r, ...a) { return r === 'electron' ? fake : orig.call(this, r, ...a); };
+    const PB = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'pessoal-base.js'))}); PB.setBase(${JSON.stringify(path.join(TMP, 'robo-clip', 'pessoal'))});
+    const tools = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'tools.js'))}); const RE = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'robo-extras.js'))}); const CB = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'clipboard.js'))});
+    (async () => {
+      const out = {}; const ler = () => PB.ler('clipboard', { itens: [] }).itens.map(i => i.texto);
+      RE._t.lerClip();                                                     // primeira leitura só memoriza
+      clip = 'copiado com histórico desligado'; RE._t.lerClip(); out.desligado = ler();
+      await CB.TOOLS.clip_ativar({ ligado: true });
+      clip = 'copiado com histórico ligado'; RE._t.lerClip(); clip = 'sk-abcdefghijklmnop1234567890'; RE._t.lerClip(); out.ligado = ler();
+      formatos = ['text/plain', 'ExcludeClipboardContentFromMonitorProcessing']; clip = 'de gerenciador de senhas'; RE._t.lerClip(); formatos = ['text/plain']; out.formato = ler();
+      await CB.TOOLS.clip_pausar({}); clip = 'durante pausa'; RE._t.lerClip(); out.pausa = ler();
+      await CB.TOOLS.clip_pausar({ retomar: true }); tools.getConfig().prancheta = false; clip = 'prancheta inteligente desligada, histórico ligado'; RE._t.lerClip(); out.semPrancheta = ler();
+      CB.setHooks({ marcarCopia: t => RE.marcarCopiaNova(t) }); const it = PB.ler('clipboard', {}).itens[0]; CB.setHooks({ escrever: t => { clip = t; }, marcarCopia: t => RE.marcarCopiaNova(t) });
+      await CB.TOOLS.clip_copiar({ id: it.id }); RE._t.lerClip(); out.final = ler().length;
+      console.log('RESULT' + JSON.stringify(out)); process.exit(0);
+    })().catch(e => { console.error(e); process.exit(1); });`;
+  const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 20000 }); assert.equal(r.status, 0, r.stderr);
+  const o = JSON.parse(r.stdout.split('RESULT')[1]);
+  assert.deepEqual(o.desligado, [], 'desligado: nada gravado'); assert.deepEqual(o.ligado, ['copiado com histórico ligado'], 'chave de API barrada'); assert.deepEqual(o.formato, o.ligado); assert.deepEqual(o.pausa, o.ligado);
+  assert.deepEqual(o.semPrancheta, ['copiado com histórico ligado', 'prancheta inteligente desligada, histórico ligado'], 'funciona mesmo com as sugestões desligadas'); assert.equal(o.final, 2, 'cópia feita pela NOVA não vira item novo');
+});
+
+/* ---------- viagens ---------- */
+test('viagens: criação, roteiro com/sem fonte, checklist, medicamentos só do usuário, orçamento, fontes, lembretes, compras e diário só a pedido', async () => {
+  const V = require('../src/viagens').TOOLS; PB.gravar('viagens', { viagens: [] }); const L = lembretesFalsos(); const hoje = PB.dia(); const ida = PB.somaDias(hoje, 20), volta = PB.somaDias(hoje, 25);
+  Object.assign(tools.TOOLS, V); PB.gravar('compras', { listas: [] }); Object.assign(tools.TOOLS, require('../src/compras').TOOLS);
+  const _d = tools.TOOLS.diario_anotar; const notas = []; tools.TOOLS.diario_anotar = async a => { notas.push(a); return { id: 'x1' }; };
+  try {
+    await assert.rejects(V.viagem_criar({ destino: 'Lisboa', inicio: volta, fim: ida }), /antes da ida|não pode ser antes/); await assert.rejects(V.viagem_criar({ destino: 'Lisboa', inicio: 'amanhã', fim: volta }), /datas/);
+    const c = await V.viagem_criar({ destino: 'Lisboa', inicio: ida, fim: volta, orcamento: 8000 }); assert.equal(c.criada, true); assert.equal(c.viagem.dias, 6); assert.equal(c.viagem.faltam_dias, 20); assert.match(c.aviso, /fonte oficial/); assert.equal((await V.viagem_criar({ destino: 'Lisboa', inicio: ida, fim: volta })).duplicada, true);
+    // roteiro: fonte e data
+    const sem = await V.viagem_roteiro_adicionar({ viagem: 'Lisboa', dia: ida, hora: '10:00', titulo: 'Torre de Belém' }); assert.equal(sem.atividade.verificado, false); assert.match(sem.aviso, /NÃO foram confirmados/);
+    const com = await V.viagem_roteiro_adicionar({ viagem: 'Lisboa', dia: ida, hora: '09:00', titulo: 'Café da manhã', fonte_url: 'https://exemplo.pt/cafe', custo_estimado: 40 }); assert.equal(com.atividade.verificado, true); assert.equal(com.atividade.consultado_em, hoje);
+    await assert.rejects(V.viagem_roteiro_adicionar({ viagem: 'Lisboa', dia: PB.somaDias(volta, 1), titulo: 'x' }), /entre/); await assert.rejects(V.viagem_roteiro_adicionar({ viagem: 'Lisboa', dia: ida, titulo: 'x', fonte_url: 'javascript:alert(1)' }), /http/); await assert.rejects(V.viagem_roteiro_adicionar({ viagem: 'Lisboa', dia: ida, titulo: 'x', hora: '25:00' }), /HH:MM/);
+    const rv = await V.viagem_roteiro_ver({ viagem: 'Lisboa' }); assert.equal(rv.roteiro[0].atividades[0].titulo, 'Café da manhã', 'ordenado por hora'); assert.deepEqual(rv.sem_fonte, ['Torre de Belém']); assert.equal(rv.dias_sem_atividade.length, 5); assert.equal(rv.custo_estimado_das_atividades, 40);
+    assert.equal((await V.viagem_roteiro_remover({ viagem: 'Lisboa', titulo: 'Torre' })).precisa_confirmar, true);
+    // checklist e medicamentos
+    const ck = await V.viagem_checklist({ viagem: 'Lisboa' }); assert.ok(ck.total >= 8); assert.ok(!ck.categorias.Medicamentos, 'a NOVA não sugere medicamentos');
+    await V.viagem_checklist({ viagem: 'Lisboa', acao: 'marcar', item: 'passaporte' }); assert.equal((await V.viagem_checklist({ viagem: 'Lisboa' })).feitos, 1);
+    await V.viagem_checklist({ viagem: 'Lisboa', acao: 'adicionar', categoria: 'Documentos', item: 'Cópia do seguro' });
+    const med = await V.viagem_medicamento_registrar({ viagem: 'Lisboa', nome: 'Losartana', observacao: 'uso contínuo' }); assert.equal(med.adicionado.origem, 'usuario'); assert.equal((await V.viagem_medicamento_registrar({ viagem: 'Lisboa', nome: 'losartana' })).duplicado, true);
+    // gastos e orçamento
+    await V.viagem_gasto_registrar({ viagem: 'Lisboa', descricao: 'Passagem', valor: 'R$ 5.200,00', categoria: 'Transporte' }); const g = await V.viagem_gasto_registrar({ viagem: 'Lisboa', descricao: 'Hotel', valor: 1500, categoria: 'Hospedagem' });
+    assert.equal(g.orcamento.gasto, 6700); assert.equal(g.orcamento.disponivel, 1300); assert.equal(g.orcamento.situacao, 'dentro'); const ob = await V.viagem_orcamento({ viagem: 'Lisboa' }); assert.equal(ob.por_categoria.Transporte, 5200); assert.ok(ob.por_dia_restante > 0);
+    assert.equal((await V.viagem_gasto_registrar({ viagem: 'Lisboa', valor: 2000 })).orcamento.situacao, 'estourado'); await assert.rejects(V.viagem_gasto_registrar({ viagem: 'Lisboa' }), /valor/);
+    // fontes
+    const f = await V.viagem_fonte_registrar({ viagem: 'Lisboa', titulo: 'Site oficial de turismo', url: 'https://visitlisboa.com', consultado_em: hoje }); assert.equal(f.registrada.consultado_em, hoje); assert.equal((await V.viagem_fontes({ viagem: 'Lisboa' })).fontes.length, 1);
+    // lembretes (7 e 1 dias antes; refaz sem duplicar)
+    const lem = await V.viagem_lembrar({ viagem: 'Lisboa' }); assert.deepEqual(lem.lembretes.map(l => l.dias_antes), [7, 1]); const n1 = L.lista.length; await V.viagem_lembrar({ viagem: 'Lisboa', dias_antes: [3] }); assert.equal(L.canc.length, 2, 'cancelou os anteriores'); assert.equal(L.lista.length, n1 + 1);
+    // compras dentro do orçamento disponível (1300 - 2000 = estourado → sem orçamento herdado)
+    const comp = await V.viagem_compras({ viagem: 'Lisboa', orcamento: 500, itens: [{ nome: 'Adaptador', preco_estimado: 60, prioridade: 'alta' }, { nome: 'Mala', preco_estimado: 700 }, { nome: 'Protetor solar' }] }); assert.equal(comp.cabem.length, 1); assert.equal(comp.ficam_de_fora.length, 1); assert.deepEqual(comp.sem_preco, ['Protetor solar']);
+    // diário: só a pedido
+    assert.equal(notas.length, 0); await V.viagem_diario_anotar({ viagem: 'Lisboa', texto: 'Começando a planejar' }); assert.match(notas[0].texto, /^\[Viagem · Lisboa\]/);
+    const ver = await V.viagem_ver({ viagem: 'Lisboa' }); assert.equal(ver.roteiro.sem_fonte, 1); assert.match(ver.aviso, /sem fonte/);
+    // apagar
+    assert.equal((await V.viagem_apagar({ viagem: 'Lisboa' })).precisa_confirmar, true); assert.equal((await V.viagem_apagar({ viagem: 'Lisboa', confirmado: true })).apagada, true); assert.equal((await V.viagem_listar()).total, 0);
+  } finally { tools.TOOLS.diario_anotar = _d; }
+});
+
+test('integração dos módulos pessoais: toda ferramenta declarada na tela existe no servidor, e as de risco pedem confirmação no cérebro', () => {
+  const mods = { garantias: 'garantias', diario: 'diario', precos: 'precos', compras: 'compras', clipboard: 'clipboard', viagens: 'viagens' };
+  const servidor = new Set(); for (const m of Object.values(mods)) Object.keys(require('../src/' + m).TOOLS).forEach(n => servidor.add(n));
+  const front = new Set(); const pub = path.join(__dirname, '..', 'public');
+  for (const f of Object.keys(mods).map(m => 'nova-' + m + '.js')) for (const m of fs.readFileSync(path.join(pub, f), 'utf8').matchAll(/\{ name: '([a-z_]+)', description:/g)) front.add(m[1]);
+  assert.ok(front.size >= 60, 'declarações lidas: ' + front.size);
+  for (const n of front) assert.ok(servidor.has(n), 'declarada na tela mas sem ferramenta no servidor: ' + n);
+  for (const n of servidor) assert.ok(front.has(n), 'ferramenta do servidor sem declaração para a IA: ' + n);
+  // registradas no servidor e fora do robô remoto do Telegram
+  const srv = fs.readFileSync(path.join(__dirname, '..', 'src', 'server.js'), 'utf8'); for (const m of Object.values(mods)) assert.match(srv, new RegExp("require\\('\\./" + m + "'\\)\\.TOOLS"), m + ' registrado no server.js');
+  const robo = fs.readFileSync(path.join(__dirname, '..', 'src', 'robo.js'), 'utf8'); assert.ok(!/(garantia_|diario_|clip_|preco_|compras_|viagem_)/.test(robo.slice(robo.indexOf('PERMITIDAS'), robo.indexOf('PERMITIDAS') + 2500)), 'o robô do Telegram não expõe dados pessoais');
+  const seg = fs.readFileSync(path.join(pub, 'nova-seguranca.js'), 'utf8'); for (const n of ['diario_excluir', 'diario_para_memoria', 'clip_ativar', 'clip_excluir', 'garantia_apagar', 'preco_apagar', 'compras_lista_apagar', 'viagem_apagar']) assert.ok(seg.includes("'" + n + "'"), n + ' na lista de ações que pedem cuidado');
+  // todas as ferramentas que apagam exigem confirmado:true
+  for (const n of [...servidor].filter(n => /(_excluir|_apagar|_remover)$/.test(n))) assert.ok(new RegExp('confirmado').test(fs.readFileSync(path.join(pub, 'nova-' + (n.startsWith('clip') ? 'clipboard' : n.startsWith('compras') ? 'compras' : n.startsWith('viagem') ? 'viagens' : n.startsWith('preco') ? 'precos' : n.startsWith('garantia') ? 'garantias' : 'diario') + '.js'), 'utf8')), n);
+});

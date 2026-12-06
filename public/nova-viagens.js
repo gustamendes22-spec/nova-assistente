@@ -1,0 +1,31 @@
+/* NOVA — planejamento de viagens (ver src/viagens.js). Só organiza: não reserva nem paga. Horário/preço só com fonte e data. */
+(function () {
+  const P = window.novaPessoal; if (!P) return;
+  const { O, S, N, B, I, push, br, brl } = P;
+  LOCAL_TOOLS.viagem_ver = async a => {
+    const r = await sysCall('viagem_ver', a || {}); const o = r.orcamento;
+    push({ tipo: 'lista', id: 'viagem', icone: '✈', rotulo: '◈ VIAGEM', titulo: `${r.viagem.destino} · ${br(r.viagem.inicio)} a ${br(r.viagem.fim)}`, sub: r.viagem.faltam_dias > 0 ? `faltam ${r.viagem.faltam_dias} dia(s)` : 'em andamento ou já passou',
+      itens: [{ n: '✓', titulo: `Checklist: ${r.checklist.feitos}/${r.checklist.total}`, sub: r.checklist.pendentes + ' pendente(s)' }, { n: '▤', titulo: `Roteiro: ${r.roteiro.atividades} atividade(s)`, sub: r.roteiro.sem_fonte ? r.roteiro.sem_fonte + ' sem fonte confirmada' : 'todas com fonte' }, { n: '$', titulo: o.orcamento != null ? `Orçamento ${brl(o.orcamento)} · sobra ${brl(o.disponivel)}` : 'Sem orçamento definido', sub: o.orcamento != null ? 'gasto ' + brl(o.gasto) : '' }] });
+    return { ...r, instrucao: 'O painel está na tela. Resuma em 1-2 frases. Horários e preços só valem se tiverem fonte; não invente.' };
+  };
+  const v = S('destino da viagem (ou id)');
+  P.registrar([
+    { name: 'viagem_criar', description: 'VIAGENS: cria uma viagem (destino, datas de ida e volta, orçamento opcional) com checklist-modelo geral. Não reserva nem compra nada.', parameters: O({ destino: S(), inicio: S('AAAA-MM-DD'), fim: S('AAAA-MM-DD'), orcamento: N(), viajantes: I(), observacoes: S(), checklist_padrao: B('false = sem modelo') }, ['destino', 'inicio', 'fim']) },
+    { name: 'viagem_listar', description: 'VIAGENS: lista as viagens cadastradas.', parameters: O({}) },
+    { name: 'viagem_ver', description: 'VIAGENS: painel de uma viagem (dias que faltam, checklist, roteiro, orçamento, fontes).', parameters: O({ viagem: v }) },
+    { name: 'viagem_roteiro_adicionar', description: 'VIAGENS: põe uma atividade no roteiro de um dia. Se a informação veio de pesquisa, passe fonte_titulo/fonte_url e consultado_em; sem fonte a atividade fica marcada como NÃO verificada. Nunca invente horários, preços ou funcionamento — pesquise antes.', parameters: O({ viagem: v, dia: S('AAAA-MM-DD'), hora: S('HH:MM'), titulo: S(), local: S(), tipo: S('passeio, refeição, transporte, hospedagem…'), custo_estimado: N(), notas: S(), fonte_titulo: S(), fonte_url: S(), consultado_em: S('AAAA-MM-DD') }, ['dia', 'titulo']) },
+    { name: 'viagem_roteiro_ver', description: 'VIAGENS: mostra o roteiro dia a dia, dias sem atividade e atividades sem fonte.', parameters: O({ viagem: v, dia: S() }) },
+    { name: 'viagem_roteiro_remover', description: 'VIAGENS: tira uma atividade do roteiro. Sem confirmado=true só pede confirmação.', parameters: O({ viagem: v, id: S(), titulo: S(), confirmado: B() }) },
+    { name: 'viagem_checklist', description: 'VIAGENS: checklist de preparação. acao: ver, adicionar (categoria+item), marcar, desmarcar, remover.', parameters: O({ viagem: v, acao: S('ver, adicionar, marcar, desmarcar ou remover'), item: S(), id: S(), categoria: S(), somente_pendentes: B(), confirmado: B() }) },
+    { name: 'viagem_medicamento_registrar', description: 'VIAGENS: guarda na checklist um medicamento que O USUÁRIO precisa levar. Nunca sugira medicamentos por conta própria.', parameters: O({ viagem: v, nome: S(), observacao: S() }, ['nome']) },
+    { name: 'viagem_gasto_registrar', description: 'VIAGENS: registra um gasto da viagem e mostra quanto ainda tem disponível do orçamento.', parameters: O({ viagem: v, descricao: S(), valor: N(), categoria: S(), data: S('AAAA-MM-DD') }, ['valor']) },
+    { name: 'viagem_orcamento', description: 'VIAGENS: orçamento, gasto, quanto ainda está disponível ("quanto eu ainda tenho disponível na viagem?") ou define o orçamento.', parameters: O({ viagem: v, orcamento: N() }) },
+    { name: 'viagem_fonte_registrar', description: 'VIAGENS: guarda de onde veio uma informação pesquisada (título, link, data da consulta).', parameters: O({ viagem: v, titulo: S(), url: S(), nota: S(), consultado_em: S('AAAA-MM-DD') }) },
+    { name: 'viagem_fontes', description: 'VIAGENS: lista as fontes registradas com a data da consulta.', parameters: O({ viagem: v }) },
+    { name: 'viagem_lembrar', description: 'VIAGENS: cria lembretes antes da ida (padrão 7 e 1 dia antes).', parameters: O({ viagem: v, dias_antes: { type: 'ARRAY', items: { type: 'INTEGER' } } }) },
+    { name: 'viagem_compras', description: 'VIAGENS: monta uma lista de compras da viagem dentro do orçamento disponível (usa o módulo de compras). Não compra nada.', parameters: O({ viagem: v, itens: { type: 'ARRAY', items: { type: 'OBJECT', properties: { nome: S(), preco_estimado: N(), quantidade: I(), prioridade: S() }, required: ['nome'] } }, orcamento: N() }, ['itens']) },
+    { name: 'viagem_diario_anotar', description: 'VIAGENS: anota no diário um registro da viagem (só a pedido do usuário).', parameters: O({ viagem: v, texto: S() }, ['texto']) },
+    { name: 'viagem_apagar', description: 'VIAGENS: apaga uma viagem e seus lembretes. Sem confirmado=true só pede confirmação.', parameters: O({ viagem: v, confirmado: B() }, ['viagem']) },
+  ], { viagem_criar: 'Criando viagem', viagem_listar: 'Vendo viagens', viagem_ver: 'Vendo viagem', viagem_roteiro_adicionar: 'Montando roteiro', viagem_roteiro_ver: 'Vendo roteiro', viagem_roteiro_remover: 'Ajustando roteiro', viagem_checklist: 'Vendo checklist da viagem', viagem_medicamento_registrar: 'Anotando medicamento', viagem_gasto_registrar: 'Registrando gasto da viagem', viagem_orcamento: 'Vendo orçamento da viagem', viagem_fonte_registrar: 'Guardando fonte', viagem_fontes: 'Vendo fontes', viagem_lembrar: 'Criando lembretes da viagem', viagem_compras: 'Montando lista de compras da viagem', viagem_diario_anotar: 'Anotando no diário', viagem_apagar: 'Apagando viagem' },
+  ['viagem_criar', 'viagem_listar', 'viagem_roteiro_adicionar', 'viagem_roteiro_ver', 'viagem_roteiro_remover', 'viagem_checklist', 'viagem_medicamento_registrar', 'viagem_gasto_registrar', 'viagem_orcamento', 'viagem_fonte_registrar', 'viagem_fontes', 'viagem_lembrar', 'viagem_compras', 'viagem_diario_anotar', 'viagem_apagar']);
+})();

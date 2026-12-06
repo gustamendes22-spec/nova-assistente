@@ -28,14 +28,14 @@ function clean(v, d = 0) {
 // ctx (opcional): de onde veio o pedido — { via: 'atalho' | 'ia', pedido: frase dele } — para o relatório de melhorias
 function registrar(nome, args, ok, erro, ctx) {
   if (!nome || QUIET.test(nome)) return;
-  if (/^seg_pin_/.test(nome)) args = {};
+  if (/^seg_pin_/.test(nome) || /^(diario_|clip_)/.test(nome)) args = {};   // senha e texto pessoal (diário, área de transferência) nunca vão para o registro
   if (nome === 'agenda_configurar') args = { url: args && args.url ? '[endereço secreto omitido]' : '' };
   try {
     const d = dir(); fs.mkdirSync(d, { recursive: true });
     const now = new Date();
     const f = path.join(d, `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}.jsonl`);
     const row = { t: now.toISOString(), acao: nome, args: clean(args || {}), ok: !!ok, ...(erro ? { erro: String(erro).replace(SECRET_VAL, '[segredo]').slice(0, 200) } : {}),
-      ...(ctx && typeof ctx === 'object' && !/^seg_/.test(nome) ? { via: String(ctx.via || '').slice(0, 10), pedido: clean(String(ctx.pedido || '')).slice(0, 200) } : {}) };
+      ...(ctx && typeof ctx === 'object' && !/^(seg_|diario_|clip_)/.test(nome) ? { via: String(ctx.via || '').slice(0, 10), pedido: clean(String(ctx.pedido || '')).slice(0, 200) } : {}) };
     fs.appendFileSync(f, JSON.stringify(row) + '\n');
   } catch (_) {}
 }

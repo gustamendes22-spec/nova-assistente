@@ -558,6 +558,8 @@ app.whenReady().then(async () => {
   const vigias = require('./vigias');
   vigias.setHooks({ hud: it => extras.TOOLS.hud_popup(it), emailListar: a => require('./email').TOOLS.email_listar(a) });
   vigias.start();
+  try { const cb = require('./clipboard'), el = require('electron'); cb.setHooks({ hud: it => extras.TOOLS.hud_popup(it), lerClipboard: () => ({ texto: el.clipboard.readText(), formatos: el.clipboard.availableFormats() }), escrever: t => el.clipboard.writeText(String(t)), marcarCopia: t => require('./robo-extras').marcarCopiaNova(t) }); } catch (_) {}
+  try { const pr = require('./precos'); pr.setHooks({ hud: it => extras.TOOLS.hud_popup(it) }); pr.start(); } catch (_) {}
   // zona azul (eFácil): só enquanto ele está estacionado; login feito por ele numa janela própria
   const zona = require('./zonaazul'), portal = require('./zonaportal');
   zona.setHooks({ alertaRobo, lerPortal: portal.lerPortal, abrirPortal: portal.abrirPortal, prepararEmissao: portal.prepararEmissao, emitir: portal.emitir, hud: it => extras.TOOLS.hud_popup(it), notify, telegram: t => telegram.send(t), telegramFoto: (png, cap) => telegram.sendPhoto(png, cap) });
@@ -601,7 +603,7 @@ app.whenReady().then(async () => {
   // ao fechar o Claude, a frente volta para quem estava antes (a NOVA em tela cheia, por exemplo): a barra de tarefas não aparece
   require('./claudejanela').setHooks({ primeiroPlano: () => fgHwnd, focar: alvo => alvo === 'nova' ? winctlOut('focus') : (/^\d+$/.test(String(alvo)) ? winctlOut('focushwnd', { NOVA_HW: String(alvo) }) : null) });   // janela do Claude (claude.ai com o visual da NOVA)
   globalShortcut.register('Control+Alt+P', () => { if (autonomia.pausarAtalho()) notify('NOVA', 'Tarefa pausada.'); });   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
-  app.on('will-quit', () => { activity.stop(); vigias.stop(); zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); require('./robo-extras').stop(); require('./contexto').stop(); } catch (_) {} });
+  app.on('will-quit', () => { activity.stop(); vigias.stop(); try { require('./precos').stop(); } catch (_) {} zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); require('./robo-extras').stop(); require('./contexto').stop(); } catch (_) {} });
   createNotch(); createHud();
   watchFullscreen();
 
