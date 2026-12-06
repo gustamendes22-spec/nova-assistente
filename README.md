@@ -49,7 +49,7 @@ O botão **⚡ Live** liga uma conversa de voz ao vivo com o Gemini Live: respos
 
 ### Segurança e perfil
 
-Em **⚙ Configurar → Segurança e perfil**: crie a senha mestre, cadastre seu rosto (e de outras pessoas) e preencha nome, apelido, cidade e notas sobre você. Ao abrir, a NOVA pede o rosto com uma piscada (prova de vida) ou a senha mestre. Bloqueada, ela não executa nada no computador. O reconhecimento facial roda 100% no seu PC; é prático, mas não tem o nível do Windows Hello — a proteção forte é a senha mestre.
+Em **⚙ Configurar → Segurança e perfil**: crie a senha mestre, cadastre seu rosto (e de outras pessoas) e preencha nome, apelido, cidade e notas sobre você. Ao abrir, a NOVA pede o rosto (sem precisar piscar) ou a senha mestre. Bloqueada, ela não executa nada no computador. O reconhecimento facial roda 100% no seu PC; é prático, mas não tem o nível do Windows Hello — a proteção forte é a senha mestre.
 
 ## Segurança
 

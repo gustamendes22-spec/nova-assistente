@@ -39,10 +39,11 @@ function draw(canvas, video, det, color) {
 }
 
 /**
- * Lê o rosto até conseguir um descritor "vivo" (depois de uma piscada).
+ * Lê o rosto e devolve um descritor (média de algumas leituras com os olhos abertos).
+ * A piscada (prova de vida) é OPCIONAL e vem desligada: requireBlink = true volta a exigir.
  * onStatus(texto) mostra o andamento. Resolve com Float32Array ou null (cancelado/tempo esgotado).
  */
-async function scan({ video, canvas, onStatus, requireBlink = true, timeoutMs = 25000, signal }) {
+async function scan({ video, canvas, onStatus, requireBlink = false, timeoutMs = 25000, signal }) {
   onStatus && onStatus('Carregando reconhecimento facial…');
   await load();
   await openCam(video);
@@ -55,7 +56,7 @@ async function scan({ video, canvas, onStatus, requireBlink = true, timeoutMs = 
       if (!det) { draw(canvas, video, null); onStatus && onStatus('Procurando seu rosto…'); await new Promise(r => setTimeout(r, 120)); continue; }
       const e = (ear(det.landmarks.getLeftEye()) + ear(det.landmarks.getRightEye())) / 2;
       baseline = Math.max(baseline * 0.995, e);
-      if (!blinked) {
+      if (!blinked) {   // só roda com requireBlink = true
         if (e < baseline * 0.72) closed = true;
         else if (closed && e > baseline * 0.85) blinked = true;
       }
@@ -78,7 +79,7 @@ async function scan({ video, canvas, onStatus, requireBlink = true, timeoutMs = 
         last = mean; last.amostras = amostras;
         break;
       }
-      onStatus && onStatus('Rosto encontrado. Agora pisque devagar.');
+      onStatus && onStatus(requireBlink ? 'Rosto encontrado. Agora pisque devagar.' : 'Rosto encontrado. Olhe para a câmera, de olhos abertos.');
     }
   } finally { closeCam(); }
   return last;

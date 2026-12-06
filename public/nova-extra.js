@@ -209,7 +209,7 @@
     $('secSetup').style.display = st.configurado ? 'none' : '';
     $('secMain').style.display = st.configurado ? '' : 'none';
     $('secIntro').textContent = st.configurado
-      ? 'Ao abrir, a NOVA pede seu rosto (com uma piscada) ou a senha mestre. Bloqueada, ela não mexe no computador.'
+      ? 'Ao abrir, a NOVA pede seu rosto ou a senha mestre. Bloqueada, ela não mexe no computador.'
       : 'Ative o bloqueio: a NOVA vai reconhecer seu rosto e carregar seu perfil. O reconhecimento facial é prático, mas a proteção forte é a senha mestre.';
     if (st.configurado) {
       const p = st.perfil || {};

@@ -7,9 +7,12 @@
   const css = `
   body.limpa #pFeed, body.limpa #deckwrap { display:none !important; }
   body.limpa .heard:has(kbd) { visibility:hidden; }
+  /* o mais limpo possível: sem a frase que ela entendeu e sem o aviso de repouso ("Aperte Espaço…"); "Ouvindo/Processando" continuam aparecendo */
+  body.limpa #heard { display:none; }
+  body.limpa #status.repouso { visibility:hidden; }
   body.limpa .caption { min-height:40px; }
 
-  /* barra de botões escondida: aparece ao levar o mouse até embaixo */
+  /* barra de botões escondida: só abre ao CLICAR na linha de baixo (não abre mais ao levar o mouse até lá) */
   body.limpa .controls.dock { position:fixed; left:50%; bottom:16px; z-index:30; margin:0; max-width:94vw; padding:9px 12px;
     background:rgba(var(--c3-14-52),.78); border:1px solid var(--hudline); border-radius:16px; backdrop-filter:blur(10px);
     box-shadow:0 0 26px rgba(var(--c111-227-255),.28), inset 0 0 22px rgba(var(--c111-227-255),.08);
@@ -17,7 +20,7 @@
   body.limpa.dock-on .controls.dock { transform:translate(-50%, 0); opacity:1; pointer-events:auto; }
   #jvHandle { display:none; }
   body.limpa #jvHandle { display:flex; position:fixed; left:50%; bottom:10px; transform:translateX(-50%); z-index:29; flex-direction:column; align-items:center; gap:4px;
-    font-family:Orbitron, sans-serif; font-size:8px; letter-spacing:.45em; color:var(--hud); opacity:.4; cursor:pointer; transition:opacity .3s; padding:6px 22px; }
+    font-family:Orbitron, sans-serif; font-size:0; letter-spacing:.45em; color:var(--hud); opacity:.4; cursor:pointer; transition:opacity .3s; padding:6px 22px; }
   body.limpa #jvHandle::before { content:""; width:120px; height:2px; border-radius:2px; background:linear-gradient(90deg, transparent, var(--hud), transparent);
     box-shadow:0 0 10px var(--hud); animation:jvPulse 2.6s ease-in-out infinite; }
   body.limpa #jvHandle:hover { opacity:.9; }
@@ -101,7 +104,7 @@
     box.appendChild(d);
     // gira mais rápido enquanto ela ouve, pensa ou fala
     const s = $('status');
-    const upd = () => { const t = (s && s.textContent || '').toLowerCase(); d.classList.toggle('ativo', /ouvindo|falando|pensando|executando|processando|live/.test(t) && !/aguardando/.test(t)); };
+    const upd = () => { const t = (s && s.textContent || '').toLowerCase(); d.classList.toggle('ativo', /ouvindo|falando|pensando|executando|processando|live/.test(t) && !/aguardando/.test(t)); if (s) s.classList.toggle('repouso', /aperte|pronto|aguardando/.test(t)); };
     if (s) new MutationObserver(upd).observe(s, { childList: true, characterData: true, subtree: true });
     upd();
   }
@@ -117,16 +120,17 @@
     if ($('jvHandle')) return;
     const h = document.createElement('div'); h.id = 'jvHandle'; h.textContent = 'MENU'; h.title = 'Mostrar os botões';
     h.addEventListener('click', () => dock(!document.body.classList.contains('dock-on')));
-    h.addEventListener('mouseenter', () => dock(true));
     document.body.appendChild(h);
     const d = document.querySelector('.controls.dock');
+    // aberta só por clique; fecha quando o mouse sai da barra (ou com Esc / clique fora). Levar o mouse para baixo NÃO abre.
     window.addEventListener('mousemove', e => {
-      if (!document.body.classList.contains('limpa')) return;
-      const perto = e.clientY > window.innerHeight - 90;
-      const sobre = d && d.contains(e.target);
-      if (perto || sobre) dock(true); else if (document.body.classList.contains('dock-on')) dock(false);
+      if (!document.body.classList.contains('limpa') || !document.body.classList.contains('dock-on')) return;
+      const sobre = (d && d.contains(e.target)) || h.contains(e.target);
+      if (sobre) dock(true); else dock(false);
     }, { passive: true });
-    document.addEventListener('focusin', e => { if (d && d.contains(e.target)) dock(true); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('dock-on')) { clearTimeout(dockT); document.body.classList.remove('dock-on'); } });
+    document.addEventListener('mousedown', e => { if (document.body.classList.contains('dock-on') && !(d && d.contains(e.target)) && !h.contains(e.target)) { clearTimeout(dockT); document.body.classList.remove('dock-on'); } });
+    document.addEventListener('focusin', e => { if (d && d.contains(e.target) && document.body.classList.contains('dock-on')) dock(true); });
     ['a', 'b', 'c', 'd'].forEach(k => { const c = document.createElement('i'); c.className = 'jvCorner ' + k; document.body.appendChild(c); });
   }
 
