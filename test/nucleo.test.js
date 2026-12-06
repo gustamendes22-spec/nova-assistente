@@ -3269,7 +3269,7 @@ fs.writeFileSync(a[a.indexOf('-o')+1],process.env.FAKE_VAZIO?'':'## Resumo\\nPro
   const espera = async id => { for (let i = 0; i < 100 && (await C.TOOLS.codex_auditoria_status({ id })).job.status === 'rodando'; i++) await new Promise(r => setTimeout(r, 100)); return (await C.TOOLS.codex_auditoria_status({ id })).job; };
   try {
     const d = path.join(ROOT, 'repo-analise'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'app.py'), 'x=1\n');
-    await assert.rejects(C.TOOLS.codex_analisar({}), /Qual projeto ou pasta/); await assert.rejects(C.TOOLS.codex_analisar({ pasta: path.join(os.tmpdir(), 'fora-das-permitidas-xyz') }), /permiss/i);
+    await assert.rejects(C.TOOLS.codex_analisar({}), /Qual projeto ou pasta/); await assert.rejects(C.TOOLS.codex_analisar({ pasta: path.join(os.tmpdir(), 'fora-das-permitidas-xyz') }), /permiss|protegida/i);
     const r = await C.TOOLS.codex_analisar({ pasta: d, pedido: 'procure bugs e riscos de segurança' }); assert.ok(r.iniciado);
     await assert.rejects(C.TOOLS.codex_analisar({ pasta: d }), /já está analisando/);
     const j = await espera(r.job); assert.equal(j.status, 'concluido', j.erro); assert.ok(fs.existsSync(j.relatorio)); assert.match(fs.readFileSync(j.relatorio, 'utf8'), /Achados/); assert.match(j.resumo, /Resumo/);
