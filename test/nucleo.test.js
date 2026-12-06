@@ -3256,3 +3256,43 @@ test('integração dos módulos pessoais: toda ferramenta declarada na tela exis
   // todas as ferramentas que apagam exigem confirmado:true
   for (const n of [...servidor].filter(n => /(_excluir|_apagar|_remover)$/.test(n))) assert.ok(new RegExp('confirmado').test(fs.readFileSync(path.join(pub, 'nova-' + (n.startsWith('clip') ? 'clipboard' : n.startsWith('compras') ? 'compras' : n.startsWith('viagem') ? 'viagens' : n.startsWith('preco') ? 'precos' : n.startsWith('garantia') ? 'garantias' : 'diario') + '.js'), 'utf8')), n);
 });
+
+test('codex: análise livre do repositório (só leitura), relatório salvo sem sobrescrever, recusa chave de API e pasta fora das permitidas', async () => {
+  const C = require('../src/codex'); const bin = path.join(TMP, 'codex-bin2'); fs.mkdirSync(bin, { recursive: true }); const log = path.join(TMP, 'codex-args2.json');
+  fs.writeFileSync(path.join(bin, 'fake.js'), `const fs=require('fs');const a=process.argv.slice(2);
+if(a[0]==='--version'){console.log('codex-cli 0.173.0');process.exit(0)}
+if(a[0]==='login'){console.log(process.env.FAKE_LOGIN||'Logged in using ChatGPT');process.exit(0)}
+let inp='';process.stdin.on('data',d=>inp+=d);process.stdin.on('end',()=>setTimeout(()=>{fs.writeFileSync(${JSON.stringify(log)},JSON.stringify({a,env:!!process.env.OPENAI_API_KEY,inp,cwd:process.cwd()}));
+fs.writeFileSync(a[a.indexOf('-o')+1],process.env.FAKE_VAZIO?'':'## Resumo\\nProjeto pequeno.\\n## Achados\\n- MÉDIO app.py: falta tratar erro');process.exit(0)},1500));`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), '@node "%~dp0fake.js" %*\r\n'); else { fs.writeFileSync(path.join(bin, 'codex'), '#!/usr/bin/env node\nrequire("./fake.js")\n'); fs.chmodSync(path.join(bin, 'codex'), 0o755); }
+  const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0; process.env.OPENAI_API_KEY = 'sk-teste-nao-usar'; C.setRaizRelatorios(path.join(ROOT, 'NOVA Relatórios'));
+  const espera = async id => { for (let i = 0; i < 100 && (await C.TOOLS.codex_auditoria_status({ id })).job.status === 'rodando'; i++) await new Promise(r => setTimeout(r, 100)); return (await C.TOOLS.codex_auditoria_status({ id })).job; };
+  try {
+    const d = path.join(ROOT, 'repo-analise'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'app.py'), 'x=1\n');
+    await assert.rejects(C.TOOLS.codex_analisar({}), /Qual projeto ou pasta/); await assert.rejects(C.TOOLS.codex_analisar({ pasta: path.join(os.tmpdir(), 'fora-das-permitidas-xyz') }), /permiss/i);
+    const r = await C.TOOLS.codex_analisar({ pasta: d, pedido: 'procure bugs e riscos de segurança' }); assert.ok(r.iniciado);
+    await assert.rejects(C.TOOLS.codex_analisar({ pasta: d }), /já está analisando/);
+    const j = await espera(r.job); assert.equal(j.status, 'concluido', j.erro); assert.ok(fs.existsSync(j.relatorio)); assert.match(fs.readFileSync(j.relatorio, 'utf8'), /Achados/); assert.match(j.resumo, /Resumo/);
+    const c = JSON.parse(fs.readFileSync(log, 'utf8')); assert.deepEqual(c.a.slice(0, 3), ['exec', '--sandbox', 'read-only']); assert.equal(c.env, false, 'sem chave de API no ambiente'); assert.ok(c.a.includes('-C')); assert.match(c.inp, /SOMENTE LENDO/); assert.match(c.inp, /procure bugs e riscos/);
+    const r2 = await C.TOOLS.codex_analisar({ pasta: d }); const j2 = await espera(r2.job); assert.notEqual(j2.relatorio, j.relatorio, 'não sobrescreve relatório anterior'); assert.ok(fs.existsSync(j.relatorio));
+    process.env.FAKE_VAZIO = '1'; const r3 = await C.TOOLS.codex_analisar({ pasta: d }); const j3 = await espera(r3.job); assert.equal(j3.status, 'erro'); delete process.env.FAKE_VAZIO;
+    process.env.FAKE_LOGIN = 'Logged in using an API key'; await assert.rejects(C.TOOLS.codex_analisar({ pasta: d }), /CHAVE DE API/); delete process.env.FAKE_LOGIN;
+  } finally { process.env.PATH = PATH0; delete process.env.OPENAI_API_KEY; delete process.env.FAKE_LOGIN; delete process.env.FAKE_VAZIO; }
+});
+
+test('codex: repositório do GitHub é baixado pela NOVA (git_clonar) e o Codex lê a cópia; cópia existente só é atualizada se pedido', async () => {
+  const C = require('../src/codex'), Dev = require('../src/dev').TOOLS; const bin = path.join(TMP, 'codex-bin3'); fs.mkdirSync(bin, { recursive: true }); const log = path.join(TMP, 'codex-args3.json');
+  fs.writeFileSync(path.join(bin, 'fake.js'), `const fs=require('fs');const a=process.argv.slice(2);if(a[0]==='--version'){console.log('codex-cli 1');process.exit(0)}if(a[0]==='login'){console.log('Logged in using ChatGPT');process.exit(0)}
+let i='';process.stdin.on('data',d=>i+=d);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(log)},JSON.stringify({a}));fs.writeFileSync(a[a.indexOf('-o')+1],'## Resumo\\nok');process.exit(0)});`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), '@node "%~dp0fake.js" %*\r\n'); else { fs.writeFileSync(path.join(bin, 'codex'), '#!/usr/bin/env node\nrequire("./fake.js")\n'); fs.chmodSync(path.join(bin, 'codex'), 0o755); }
+  const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0; C.setRaizRelatorios(path.join(ROOT, 'NOVA Relatórios'));
+  const clone = path.join(ROOT, 'clone-github'); fs.mkdirSync(clone, { recursive: true }); const orig = Dev.git_clonar; const chamadas = []; let existia = false;
+  Dev.git_clonar = async a => { chamadas.push(a.url); return existia ? { ja_existia: true, pasta: clone } : { baixado: true, pasta: clone }; };
+  const espera = async id => { for (let i = 0; i < 100 && (await C.TOOLS.codex_auditoria_status({ id })).job.status === 'rodando'; i++) await new Promise(r => setTimeout(r, 100)); return (await C.TOOLS.codex_auditoria_status({ id })).job; };
+  try {
+    const r = await C.TOOLS.codex_analisar({ repositorio: 'gustamendes22-spec/nova-assistente' }); assert.deepEqual(chamadas, ['gustamendes22-spec/nova-assistente']); assert.equal(r.repositorio.baixado_agora, true); assert.equal(r.pasta, clone);
+    assert.equal((await espera(r.job)).status, 'concluido'); assert.ok(JSON.parse(fs.readFileSync(log, 'utf8')).a.includes(clone));
+    existia = true; const r2 = await C.TOOLS.codex_analisar({ repositorio: 'a/b' }); assert.equal(r2.repositorio.copia_ja_existia, true); assert.equal(r2.repositorio.atualizada, null); assert.match(r2.repositorio.aviso, /desatualizada/); await espera(r2.job);
+    Dev.git_clonar = async () => { throw new Error('O GitHub não liberou o acesso.'); }; await assert.rejects(C.TOOLS.codex_analisar({ repositorio: 'a/privado' }), /não liberou/);
+  } finally { Dev.git_clonar = orig; process.env.PATH = PATH0; }
+});

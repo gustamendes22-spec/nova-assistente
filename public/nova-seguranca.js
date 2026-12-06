@@ -68,7 +68,7 @@
     'enviar_para_lixeira', 'organizar_pasta', 'organizar_pasta_confirmar', 'escrever_no_programa', 'copiar_para_area_de_transferencia', 'claude_programar', 'enviar_para_claude', 'abrir_programa', 'abrir', 'fechar_programa',
     'agendar_desligamento', 'memoria_salvar', 'memoria_editar', 'habilidade_criar', 'rotina_criar', 'rotina_executar', 'vigia_criar', 'git_commit_local', 'git_publicar', 'git_voltar_ponto', 'git_clonar', 'projeto_criar',
     'projeto_github_criar', 'codigo_editar', 'codigo_criar_arquivo', 'clicar_tela', 'salvar_imagens_mostradas', 'baixar_imagens', 'salvar_texto_rapido', 'criar_lembrete', 'agenda_configurar', 'zona_azul_estacionei', 'financa_lancar', 'habito_criar', 'imagem_chatgpt',
-    'diario_anotar', 'diario_excluir', 'diario_para_memoria', 'diario_exportar', 'clip_ativar', 'clip_copiar', 'clip_excluir', 'clip_para_diario', 'clip_modelo_salvar', 'clip_capturar_agora', 'garantia_apagar', 'garantia_documento_associar', 'preco_acompanhar', 'preco_apagar', 'compras_lista_apagar', 'compras_item_remover', 'viagem_apagar', 'viagem_diario_anotar']);
+    'diario_anotar', 'diario_excluir', 'diario_para_memoria', 'diario_exportar', 'clip_ativar', 'clip_copiar', 'clip_excluir', 'clip_para_diario', 'clip_modelo_salvar', 'clip_capturar_agora', 'garantia_apagar', 'garantia_documento_associar', 'preco_acompanhar', 'preco_apagar', 'compras_lista_apagar', 'compras_item_remover', 'viagem_apagar', 'viagem_diario_anotar', 'codex_analisar']);
   window.__lidoDeFora = null;
   const leuDeFora = (nome) => { window.__lidoDeFora = { nome, t: Date.now() }; };
   const novaFala = () => { window.__lidoDeFora = null; };

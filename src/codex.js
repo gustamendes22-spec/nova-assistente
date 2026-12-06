@@ -62,7 +62,7 @@ async function codex_status() {
 }
 
 /* ---------- auditoria ---------- */
-const pubJob = j => ({ id: j.id, tarefa: j.tarefa, projeto: j.projeto, status: j.status, inicio: j.inicio, fim: j.fim, erro: j.erro, agora: j.agora, importado: j.importado, conclusao: j.conclusao });
+const pubJob = j => ({ id: j.id, tipo: j.tipo, relatorio: j.relatorio, resumo: j.resumo, pasta: j.pasta, tarefa: j.tarefa, projeto: j.projeto, status: j.status, inicio: j.inicio, fim: j.fim, erro: j.erro, agora: j.agora, importado: j.importado, conclusao: j.conclusao });
 async function codex_auditar({ id } = {}) {
   const F = require('./trabalho-fluxo').TOOLS;
   if (jobs.some(j => j.status === 'rodando' && j.tarefa === id)) throw new Error('O Codex já está auditando essa tarefa.');
@@ -124,17 +124,89 @@ function amigavel(m) {
   if (/not logged|login|auth|401|unauthori/i.test(m)) return 'O Codex não está logado. Abra o PowerShell, rode "codex" e entre com a sua conta do ChatGPT.';
   return m.slice(0, 300);
 }
+
+/* ---------- análise livre do projeto (pedido do usuário, sem tarefa/auditoria) ---------- */
+// O Codex lê a PASTA do projeto no PC (clone do repositório) em modo só leitura e devolve um relatório .md.
+// Não precisa colar código: é a vantagem sobre o chat do ChatGPT. Nada é alterado, nada é enviado para nenhum site pela NOVA.
+let RAIZ_REL = null;
+const setRaizRelatorios = d => { RAIZ_REL = d; };
+const raizRel = () => RAIZ_REL || path.join(tools.knownFolders().documentos || path.join(os.homedir(), 'Documents'), 'NOVA Relatórios');
+// repositório do GitHub (link ou "dono/repo"): a NOVA baixa uma cópia no PC (git_clonar: pede o login do GitHub se for privado, nunca sobrescreve)
+// e o Codex lê essa pasta. O Codex em si não acessa a internet nem o GitHub. Só atualiza uma cópia que já existe se o usuário pedir (atualizar).
+async function baixarRepo(a) {
+  const dev = require('./dev').TOOLS; const c = await dev.git_clonar({ url: a.repositorio });
+  if (!c || !c.pasta) throw new Error('Não consegui baixar o repositório.');
+  let atualizado = null;
+  if (c.ja_existia && a.atualizar === true) {
+    atualizado = await new Promise(res => execFile('git', ['pull', '--ff-only'], { cwd: c.pasta, windowsHide: true, timeout: 120000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, e => res(!e)));
+  }
+  return { pasta: tools.checkAllowed(c.pasta), baixado: !!c.baixado, ja_existia: !!c.ja_existia, atualizado };
+}
+async function resolverPasta(a) {
+  if (a.pasta) return tools.checkAllowed(a.pasta);
+  const nome = String(a.projeto || a.repositorio || '').trim();
+  let lista = []; try { lista = (await require('./dev').TOOLS.projeto_listar()).projetos || []; } catch (_) {}
+  const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const ach = nome && lista.find(p => p.pasta && p.existe !== false && (norm(p.nome) === norm(nome) || norm(p.nome).includes(norm(nome)) || norm(nome).includes(norm(p.nome))));
+  if (ach) return tools.checkAllowed(ach.pasta);
+  throw new Error(nome ? `Não achei o projeto "${nome}" com pasta no PC. Diga a pasta do repositório (clonado) ou cadastre o projeto.` : 'Qual projeto ou pasta devo analisar? Diga o nome do projeto cadastrado ou o caminho da pasta do repositório.');
+}
+async function codex_analisar(a = {}) {
+  const pedido = String(a.pedido || '').trim().slice(0, 4000) || 'Analise o projeto: estrutura, qualidade do código, bugs prováveis, riscos de segurança e o que eu deveria melhorar primeiro.';
+  const st = await codex_status();
+  if (!st.instalado) throw new Error(NAO_INSTALADO);
+  if (st.login === 'api' || st.login === 'nenhum') throw new Error(st.aviso);
+  let origem = null; let dir;
+  if (a.repositorio && !a.pasta) { origem = await baixarRepo(a); dir = origem.pasta; } else dir = await resolverPasta(a);
+  if (jobs.some(j => j.status === 'rodando' && j.pasta === dir)) throw new Error('O Codex já está analisando essa pasta.');
+  const nome = path.basename(dir) || 'projeto';
+  const prompt = `Você é um analista de código. Trabalhe SOMENTE LENDO a pasta atual (é o repositório do usuário); não altere nem crie arquivos do projeto.
+Responda em português do Brasil, em Markdown, com: 1) resumo do que o sistema faz; 2) achados por gravidade (alto/médio/baixo), cada um com arquivo e linha aproximada e como corrigir; 3) o que está bom; 4) próximos passos em ordem de prioridade. Se rodar testes, diga quais e o resultado. Não invente: se não conseguiu verificar algo, diga.
+Nunca mostre senhas, chaves ou tokens que encontrar: só diga em que arquivo estão.
+
+PEDIDO DO USUÁRIO:
+${pedido}`;
+  const saida = path.join(os.tmpdir(), `nova-codex-${crypto.randomBytes(4).toString('hex')}.md`);
+  const args = ['exec', '--sandbox', 'read-only', ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', '-C', dir, '-o', saida, '-'];
+  const job = { id: 'A' + Date.now().toString(36), tipo: 'analise', tarefa: null, projeto: nome, pasta: dir, status: 'rodando', inicio: new Date().toISOString(), agora: 'lendo o projeto' };
+  jobs.unshift(job); if (jobs.length > 10) jobs.pop();
+  let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: 'Análise do Codex: ' + nome, origem: 'trabalho', provedor: 'codex', modelo: 'Codex CLI (conta do ChatGPT)', projeto: nome, pasta: dir, etapa: 'analise', controles: [], ref: { tipo: 'codex', id: job.id } }); } catch (_) {}
+  const filho = spawnCodex(st.caminho, args, { cwd: dir }); job.filho = filho; let err = '';
+  filho.stderr.on('data', d => { err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); });
+  filho.stdout.on('data', () => {}); filho.stdin.on('error', () => {}); filho.stdin.end(prompt);
+  const limite = setTimeout(() => { job.timeout = true; matar(filho); }, 40 * 60e3);
+  filho.on('error', e => fimAnalise(job, '', e.message));
+  filho.on('close', code => { clearTimeout(limite); let txt = ''; try { txt = fs.readFileSync(saida, 'utf8'); fs.unlinkSync(saida); } catch (_) {} fimAnalise(job, txt, code ? (err.trim().split('\n').slice(-3).join(' ') || `código ${code}`) : null); });
+  return { iniciado: true, job: job.id, pasta: dir, repositorio: origem ? { baixado_agora: origem.baixado, copia_ja_existia: origem.ja_existia, atualizada: origem.atualizado, aviso: origem.ja_existia && origem.atualizado !== true ? 'Usei a cópia que já estava no PC; ela pode estar desatualizada em relação ao GitHub (peça para atualizar).' : undefined } : undefined, aviso: 'O Codex está analisando em segundo plano (só leitura). Leva alguns minutos; quando terminar o relatório fica em Documentos\\NOVA Relatórios e eu aviso.' };
+}
+async function fimAnalise(job, texto, erro) {
+  if (job.status !== 'rodando') return;
+  delete job.filho; job.fim = new Date().toISOString();
+  let A = null; try { A = require('./ai-activity'); } catch (_) {}
+  if (job.cancelado) { job.status = 'cancelado'; try { A && A.concluir('codex:' + job.id, { cancelado: true }); } catch (_) {} return; }
+  const t = String(texto || '').trim();
+  if (!t) { job.status = 'erro'; job.erro = job.timeout ? 'Passou de 40 minutos e foi interrompido.' : amigavel(erro || 'O Codex terminou sem resposta.'); try { A && A.concluir('codex:' + job.id, { ok: false, erro: job.erro }); } catch (_) {} tools.pushEvent('codex', `A análise do Codex no projeto ${job.projeto} não deu certo: ${job.erro.slice(0, 200)}`, { id: job.id, ok: false }); return; }
+  try {
+    const d = raizRel(); fs.mkdirSync(d, { recursive: true });
+    const base = `Codex - ${job.projeto} - ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', 'h')}`.replace(/[^\p{L}\p{N} ._-]/gu, '');
+    let arq = path.join(d, base + '.md'), n = 1; while (fs.existsSync(arq)) arq = path.join(d, `${base} (${++n}).md`);
+    fs.writeFileSync(arq, `# Análise do Codex — ${job.projeto}\n\n_Gerada em ${new Date().toLocaleString('pt-BR')} · só leitura · conta do ChatGPT_\n\n${t}\n`, { flag: 'wx' });
+    job.status = 'concluido'; job.relatorio = arq; job.resumo = t.slice(0, 600);
+    try { A && A.concluir('codex:' + job.id, { ok: true, resultado: 'Relatório: ' + arq }); } catch (_) {}
+    tools.pushEvent('codex', `O Codex terminou de analisar o projeto ${job.projeto}. O relatório está em ${arq}.`, { id: job.id, ok: true, arquivo: arq });
+  } catch (e) { job.status = 'erro'; job.erro = 'Não consegui salvar o relatório: ' + e.message; job.resposta = t.slice(0, 20000); tools.pushEvent('codex', job.erro, { id: job.id, ok: false }); }
+}
 async function codex_auditoria_status({ id, tarefa } = {}) {
-  const j = id ? jobs.find(x => x.id === id) : jobs.find(x => x.tarefa === tarefa);
+  const j = id ? jobs.find(x => x.id === id) : tarefa ? jobs.find(x => x.tarefa === tarefa) : jobs[0];
   if (!j) return { job: null };
   return { job: { ...pubJob(j), resposta: j.status === 'erro' ? j.resposta : undefined } };
 }
 async function codex_cancelar({ id, tarefa } = {}) {
-  const j = jobs.find(x => x.status === 'rodando' && (x.id === id || x.tarefa === tarefa));
+  const j = jobs.find(x => x.status === 'rodando' && (id || tarefa ? (x.id === id || x.tarefa === tarefa) : true));
   if (!j) throw new Error('Nenhuma auditoria do Codex rodando.');
   j.cancelado = true; if (j.filho) matar(j.filho);
   return { cancelado: true };
 }
 const rodando = () => jobs.filter(j => j.status === 'rodando').length;
 
-module.exports = { TOOLS: { codex_status, codex_auditar, codex_auditoria_status, codex_cancelar }, findCodex, rodando, statusCache, _t: { jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };
+module.exports = { TOOLS: { codex_status, codex_auditar, codex_analisar, codex_auditoria_status, codex_cancelar }, setRaizRelatorios, findCodex, rodando, statusCache, _t: { jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };

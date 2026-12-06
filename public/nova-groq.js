@@ -80,6 +80,8 @@
     if (/\b(especialistas?|agentes?)\b/.test(t)) for (const n of ['especialista_apagar', 'especialista_criar', 'especialista_ajustar', 'abrir_central_especialistas', 'especialista_executar', 'especialista_pausar']) names.add(n);
     if (/\b(me liga\w*|ligac\w*|liga(r)? (no|pro|para o) (meu )?celular|callmebot)\b/.test(t)) for (const n of ['ligacao_configurar', 'ligacao_testar', 'ligacao_status']) names.add(n);
     if (/\b(central de controle|apelid\w*|chamar o (groq|gemini|claude|chatgpt|openrouter) de)\b/.test(t)) for (const n of ['abrir_central_controle', 'central_apelido']) names.add(n);   // Central de Controle / apelidos dos agentes
+    if (/\bcodex\b/.test(t)) for (const n of ['codex_status', 'codex_analisar', 'codex_auditoria_status', 'codex_cancelar']) names.add(n);   // Codex
+    if (/\b(modo trabalho|vamos trabalhar|vamo trabalhar|bora trabalhar)\b/.test(t)) names.add('modo_trabalho');
     if (/\b(viag(em|ens|ar)|roteiro de viagem|checklist de viagem|mala)\b/.test(t)) for (const n of ['viagem_criar', 'viagem_ver', 'viagem_roteiro_adicionar', 'viagem_checklist', 'viagem_orcamento', 'viagem_gasto_registrar']) names.add(n);   // Viagens
     if (window.__agenteAtivo && (window.__agenteAtivo.ferramentas || []).length) for (const f of window.__agenteAtivo.ferramentas) names.add(f);   // especialista: as ferramentas dele sempre vão   // estudo é estudo_criar, não o plano genérico
     return TOOL_DECLS.filter(d => names.has(d.name)).map(d => ({ type: 'function', function: {
