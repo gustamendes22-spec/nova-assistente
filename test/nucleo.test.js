@@ -3296,3 +3296,12 @@ let i='';process.stdin.on('data',d=>i+=d);process.stdin.on('end',()=>{fs.writeFi
     Dev.git_clonar = async () => { throw new Error('O GitHub não liberou o acesso.'); }; await assert.rejects(C.TOOLS.codex_analisar({ repositorio: 'a/privado' }), /não liberou/);
   } finally { Dev.git_clonar = orig; process.env.PATH = PATH0; }
 });
+
+test('tela cheia: janela maximizada com barra de tarefas oculta não esconde o robô (exige estar sem barra de título)', () => {
+  const fs = require('fs'), path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
+  const ps = src.slice(src.indexOf('function watchFullscreen'), src.indexOf('Só uma NOVA por vez'));
+  assert.match(ps, /GetWindowLongW/, 'lê o estilo da janela');
+  assert.match(ps, /\$cap=\(\(\[NovaFs\]::GetWindowLong\(\$h,-16\) -band 0xC00000\) -eq 0xC00000\)/, 'detecta WS_CAPTION');
+  assert.match(ps, /-not \$nv -and -not \$cap -and \$r\.L -le 0/, 'só é tela cheia se não tiver barra de título');
+});

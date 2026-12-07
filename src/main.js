@@ -217,7 +217,8 @@ function notchShow(show) {
   else if (notchWin) notchWin.hide();
   if (tray) buildMenu();
 }
-// some sozinho quando um jogo ou vídeo está em tela cheia
+// some sozinho quando um jogo ou vídeo está em tela cheia. Janela maximizada NÃO conta: com a barra de tarefas oculta ela cobre
+// a tela inteira, mas tem barra de título (WS_CAPTION); tela cheia de verdade (jogo, vídeo, F11) não tem
 function watchFullscreen() {
   if (process.platform !== 'win32') return;
   const ps = `Add-Type @'
@@ -229,6 +230,7 @@ public class NovaFs { [StructLayout(LayoutKind.Sequential)] public struct R { pu
  [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();
  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+ [DllImport("user32.dll", EntryPoint="GetWindowLongW")] public static extern int GetWindowLong(IntPtr h, int i);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); }
 '@
 $ultPid=0; $ultNome=''
@@ -237,7 +239,7 @@ while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$f
   $tt=New-Object System.Text.StringBuilder 256; [void][NovaFs]::GetWindowText($h,$tt,256); $nv=$tt.ToString().Contains('Assistente de voz')
   [uint32]$fp=0; [void][NovaFs]::GetWindowThreadProcessId($h,[ref]$fp); if($fp -ne $ultPid){ $ultPid=$fp; $ultNome=''; try{ $ultNome=(Get-Process -Id $fp -ErrorAction Stop).ProcessName }catch{} }
   $br = (-not $nv) -and ($ultNome -match '^(chrome|msedge|firefox|brave|opera|opera_gx|vivaldi|arc|zen|librewolf|waterfox)$')
-  $w=[NovaFs]::GetSystemMetrics(0); $hh=[NovaFs]::GetSystemMetrics(1); if(-not $nv -and $r.L -le 0 -and $r.T -le 0 -and $r.Ri -ge $w -and $r.B -ge $hh){ $fs=$true } }
+  $w=[NovaFs]::GetSystemMetrics(0); $hh=[NovaFs]::GetSystemMetrics(1); $cap=(([NovaFs]::GetWindowLong($h,-16) -band 0xC00000) -eq 0xC00000); if(-not $nv -and -not $cap -and $r.L -le 0 -and $r.T -le 0 -and $r.Ri -ge $w -and $r.B -ge $hh){ $fs=$true } }
  $st= if($fs){'FS'}elseif($nv){'NV'}elseif($br){'BR'}else{'NO'}; [uint32]$fp2=0; if($h -ne [IntPtr]::Zero){ [void][NovaFs]::GetWindowThreadProcessId($h,[ref]$fp2) }
  "$st|$([int64]$h)|$fp2"; Start-Sleep -Milliseconds 700 }`;
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
