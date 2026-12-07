@@ -3297,11 +3297,12 @@ let i='';process.stdin.on('data',d=>i+=d);process.stdin.on('end',()=>{fs.writeFi
   } finally { Dev.git_clonar = orig; process.env.PATH = PATH0; }
 });
 
-test('tela cheia: janela maximizada com barra de tarefas oculta não esconde o robô (exige estar sem barra de título)', () => {
+test('tela cheia: janela maximizada (barra de tarefas oculta) não esconde o robô; só tela cheia de verdade', () => {
   const fs = require('fs'), path = require('path');
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
   const ps = src.slice(src.indexOf('function watchFullscreen'), src.indexOf('Só uma NOVA por vez'));
-  assert.match(ps, /GetWindowLongW/, 'lê o estilo da janela');
-  assert.match(ps, /\$cap=\(\(\[NovaFs\]::GetWindowLong\(\$h,-16\) -band 0xC00000\) -eq 0xC00000\)/, 'detecta WS_CAPTION');
-  assert.match(ps, /-not \$nv -and -not \$cap -and \$r\.L -le 0/, 'só é tela cheia se não tiver barra de título');
+  assert.match(ps, /extern bool IsZoomed\(IntPtr h\)/, 'importa IsZoomed');
+  assert.match(ps, /\$mx=\[NovaFs\]::IsZoomed\(\$h\)/, 'lê se a janela está maximizada');
+  assert.match(ps, /-not \$nv -and -not \$mx -and \$r\.L -le 0/, 'só é tela cheia se NÃO estiver maximizada');
+  assert.doesNotMatch(ps, /GetWindowLong/, 'não depende mais de barra de título');
 });
