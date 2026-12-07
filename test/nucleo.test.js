@@ -3303,6 +3303,9 @@ test('tela cheia: janela maximizada (barra de tarefas oculta) não esconde o rob
   const ps = src.slice(src.indexOf('function watchFullscreen'), src.indexOf('Só uma NOVA por vez'));
   assert.match(ps, /extern bool IsZoomed\(IntPtr h\)/, 'importa IsZoomed');
   assert.match(ps, /\$mx=\[NovaFs\]::IsZoomed\(\$h\)/, 'lê se a janela está maximizada');
-  assert.match(ps, /-not \$nv -and -not \$mx -and \$r\.L -le 0/, 'só é tela cheia se NÃO estiver maximizada');
+  assert.match(ps, /-not \$nv -and -not \$mx -and -not \$sh -and \$r\.L -le 0/, 'só é tela cheia se NÃO estiver maximizada');
   assert.doesNotMatch(ps, /GetWindowLong/, 'não depende mais de barra de título');
+  assert.match(ps, /Progman\|WorkerW\|Shell_TrayWnd/, 'área de trabalho e barra de tarefas não são tela cheia');
+  assert.match(ps, /-not \$sh -and \$r\.L -le 0/, 'usa a exclusão na decisão');
+  assert.match(src, /hudDiag\.janela_da_frente/, 'diagnóstico mostra a janela da frente');
 });
