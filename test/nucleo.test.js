@@ -3545,7 +3545,7 @@ test('agenda: intervalo para a tela e resumo de hoje', async () => {
 test('agenda (tela): comandos de abrir por voz/texto, botão, script e ligação com o resumo', () => {
   const fs = require('fs'), path = require('path'); const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const js = R('public/nova-agenda.js');
-  const m = js.match(/function atalho\(raw\) \{[\s\S]*?\n    return null;\n  \}/); assert.ok(m, 'função atalho existe');
+  const m = js.match(/function atalho\(raw\) \{[\s\S]*?\r?\n    return null;\r?\n  \}/); assert.ok(m, 'função atalho existe');
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[?.!,]+/g, ' ').replace(/\s+/g, ' ').trim();
   const atalho = new Function('norm', 'soma', 'hojeIso', m[0] + '; return atalho;')(norm, (s, n) => 'D+' + n, () => 'HOJE');
   assert.deepEqual(atalho('agenda'), { vista: 'semana', data: 'HOJE' }); assert.deepEqual(atalho('Abrir minha agenda!'), { vista: 'semana', data: 'HOJE' });
