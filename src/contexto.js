@@ -179,6 +179,7 @@ async function contexto_vivo({ pedido = '' } = {}) {
   } catch (_) {}
   try { const t = await tools.TOOLS.listar_tarefas({ quando: 'hoje' }); if (t.total) L.push(`Tarefas de hoje (${t.total}): ` + t.tarefas.slice(0, 5).map(x => x.texto + (x.hora ? ' ' + x.hora : '')).join('; ') + '.'); } catch (_) {}
   try { if (ctxAgenda.dia === dia() && ctxAgenda.txt) L.push(ctxAgenda.txt); else if (cfg().agendaIcal) atualizarAgenda(); } catch (_) {}
+  try { const a = await tools.TOOLS.agenda_resumo_hoje(); if (a.compromissos.length) L.push('Compromissos de hoje (agenda da NOVA): ' + a.compromissos.slice(0, 6).map(c => (c.hora ? c.hora + ' ' : '') + c.titulo).join('; ') + '.'); if (a.prazos.length) L.push('Prazos: ' + a.prazos.slice(0, 4).map(p => `${p.titulo} (${p.situacao === 'atrasado' ? 'ATRASADO' : p.dias_restantes === 0 ? 'vence hoje' : 'em ' + p.dias_restantes + ' d'})`).join('; ') + '.'); } catch (_) {}
   try { const x = require('./robo-extras').estado(); if (x.foco) L.push(`Modo foco ligado (${x.foco.fase}${x.foco.tarefa ? ': ' + x.foco.tarefa : ''}).`); } catch (_) {}
   try { const z = require('./zonaazul').resumo(); if (z && !z.soTiquete) L.push(`Zona azul vigiando ${z.placa}.`); } catch (_) {}
   try { const o = hojeObjetivos(); if (o.length) L.push('Objetivos em andamento: ' + o.map(x => `${x.nome} (${x.feitos}/${x.total}; próximo: ${x.proximo}${x.atrasados.length ? '; ATRASADO: ' + x.atrasados[0] : ''})`).join('; ') + '.'); } catch (_) {}

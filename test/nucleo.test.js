@@ -3354,3 +3354,209 @@ test('resumo: clima aparece grande no centro e volta para o canto', () => {
   const h = fs.readFileSync(path.join(__dirname, '..', 'public', 'hud-popups.html'), 'utf8');
   assert.ok(/\.brief\.cen \{/.test(h) && /it\.canto !== c\.canto/.test(h));
 });
+
+/* ======================= AGENDA (compromissos, prazos e avisos) ======================= */
+function agendaNova(nome) {
+  const PBx = require('../src/pessoal-base'); PBx.setBase(path.join(TMP, 'agenda-' + nome));
+  return { AG: require('../src/agenda'), PBx, volta: () => PBx.setBase(path.join(TMP, 'pessoal')) };
+}
+test('agenda: entende datas e horas em português', () => {
+  const { AG, volta } = agendaNova('datas'); const { lerData, lerHora } = AG._t;
+  const seg = new Date(2026, 11, 7, 10, 0);   // segunda-feira, 7/12/2026
+  const caso = (t, esp) => assert.equal(lerData(t, seg), esp, t);
+  caso('hoje', '2026-12-07'); caso('amanhã', '2026-12-08'); caso('depois de amanhã', '2026-12-09'); caso('sexta', '2026-12-11'); caso('segunda', '2026-12-14');
+  caso('quarta-feira', '2026-12-09'); caso('dia 15', '2026-12-15'); caso('dia 5', '2027-01-05'); caso('15/03', '2027-03-15'); caso('15/12', '2026-12-15'); caso('15/03/2028', '2028-03-15');
+  caso('10 de janeiro', '2027-01-10'); caso('em 3 dias', '2026-12-10'); caso('daqui a 2 semanas', '2026-12-21'); caso('2027-03-15', '2027-03-15'); caso('31/02', null); caso('blá', null); caso('', null);
+  const h = (t, esp) => assert.equal(lerHora(t), esp, t);
+  h('15:30', '15:30'); h('15h', '15:00'); h('15h30', '15:30'); h('9', '09:00'); h('3 da tarde', '15:00'); h('8 da manhã', '08:00'); h('meio-dia', '12:00'); h('meia noite', '00:00'); h('às 7h', '07:00');
+  h('25:00', null); h('10:75', null); h('abc', null);
+  volta();
+});
+
+test('agenda: repetição (semanal, dias úteis, mensal no fim do mês, até uma data) e cancelar um dia só', () => {
+  const { AG, volta } = agendaNova('repete'); const { ocorrencias } = AG._t;
+  const base = { id: 'x', titulo: 'Reunião', data: '2026-12-07', hora: '10:00', hora_fim: '11:00' };
+  assert.deepEqual(ocorrencias({ ...base, repetir: 'semanal' }, '2026-12-07', '2026-12-28').map(o => o.data), ['2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28']);
+  assert.deepEqual(ocorrencias({ ...base, repetir: 'semanal', dias_semana: [1, 3] }, '2026-12-07', '2026-12-13').map(o => o.data), ['2026-12-07', '2026-12-09']);
+  assert.equal(ocorrencias({ ...base, repetir: 'dias_uteis' }, '2026-12-07', '2026-12-13').length, 5);
+  assert.deepEqual(ocorrencias({ ...base, data: '2027-01-31', repetir: 'mensal' }, '2027-01-01', '2027-03-31').map(o => o.data), ['2027-01-31', '2027-02-28', '2027-03-31']);
+  assert.equal(ocorrencias({ ...base, repetir: 'diario', repetir_ate: '2026-12-10' }, '2026-12-01', '2026-12-31').length, 4);
+  assert.equal(ocorrencias({ ...base, repetir: 'anual' }, '2026-01-01', '2028-12-31').length, 3);   // 2026, 2027 e 2028
+  assert.deepEqual(ocorrencias({ ...base, repetir: 'semanal', excecoes: { '2026-12-14': 'cancelado', '2026-12-21': 'feito' } }, '2026-12-07', '2026-12-21').map(o => [o.data, o.feito]), [['2026-12-07', false], ['2026-12-21', true]]);
+  assert.equal(ocorrencias({ ...base }, '2026-12-08', '2026-12-31').length, 0);   // sem repetir: só no dia
+  volta();
+});
+
+test('agenda: criar compromisso, conflito de horário, duplicado, ver, livre, atualizar e apagar', async () => {
+  const { AG, volta } = agendaNova('crud'); const T = AG.TOOLS;
+  const a = await T.agenda_criar({ titulo: 'Dentista', data: '2030-01-02', hora: '9h', duracao_min: 60, local: 'Centro', categoria: 'saude' });
+  assert.equal(a.salvo, true); assert.equal(a.compromisso.hora, '09:00'); assert.equal(a.compromisso.hora_fim, '10:00'); assert.equal(a.dia_da_semana, 'quarta-feira'); assert.deepEqual(a.conflitos, []);
+  assert.deepEqual(a.avisos_em_minutos, [30, 10, 0]);
+  const b = await T.agenda_criar({ titulo: 'Reunião com cliente', data: '2030-01-02', hora: '09:30', hora_fim: '10:30' });
+  assert.equal(b.conflitos.length, 1); assert.equal(b.conflitos[0].titulo, 'Dentista');
+  const c = await T.agenda_criar({ titulo: 'Almoço', data: '2030-01-02', hora: '12:00' });
+  assert.equal(c.conflitos.length, 0);
+  assert.equal((await T.agenda_criar({ titulo: 'Dentista', data: '2030-01-02', hora: '09:00' })).duplicado, true);
+  await assert.rejects(T.agenda_criar({ titulo: 'X', data: 'nunca', hora: '10:00' }), /Não entendi a data/);
+  await assert.rejects(T.agenda_criar({ titulo: 'X', data: '2030-01-02', hora: '10:00', hora_fim: '09:00' }), /depois do início/);
+  await assert.rejects(T.agenda_criar({ data: '2030-01-02' }), /título/);
+  const sem = await T.agenda_criar({ titulo: 'Aniversário da Ana', data: '2030-01-02' });   // sem hora = dia todo
+  assert.equal(sem.compromisso.dia_todo, true);
+  const ver = await T.agenda_ver({ data: '2030-01-02' });
+  assert.equal(ver.total_compromissos, 4); assert.equal(ver.compromissos[0].horario, 'dia todo'); assert.equal(ver.compromissos[1].titulo, 'Dentista');
+  const livre = await T.agenda_livre({ data: '2030-01-02', duracao_min: 60 });
+  assert.deepEqual(livre.livres, ['08:00–09:00', '10:30–12:00', '13:00–18:00']);
+  // muda só a hora: mantém a duração
+  const at = await T.agenda_atualizar({ compromisso: 'Almoço', hora: '13:00' });
+  assert.equal(at.atualizado.hora, '13:00'); assert.equal(at.atualizado.hora_fim, '14:00');
+  await assert.rejects(T.agenda_apagar({ compromisso: 'zzz' }), /Não achei/);
+  assert.equal((await T.agenda_apagar({ compromisso: 'Almoço' })).precisa_confirmar, true);
+  assert.equal((await T.agenda_apagar({ compromisso: 'Almoço', confirmado: true })).apagado, 'Almoço');
+  assert.equal((await T.agenda_ver({ data: '2030-01-02' })).total_compromissos, 3);
+  // repetição: tirar só um dia
+  await T.agenda_criar({ titulo: 'Academia', data: '2030-01-07', hora: '18:00', repetir: 'semanal' });
+  const so = await T.agenda_apagar({ compromisso: 'Academia', so_este_dia: true, data: '2030-01-14' });
+  assert.equal(so.cancelado_somente, '2030-01-14');
+  assert.deepEqual((await T.agenda_ver({ data: '2030-01-07', dias: 21 })).compromissos.map(x => x.dia), ['07/01/2030', '21/01/2030']);
+  volta();
+});
+
+test('agenda: o monitor avisa 30 min, 10 min e na hora, sem repetir, e não fala se o PC dormiu demais', async () => {
+  const { AG, PBx, volta } = agendaNova('avisos'); const T = AG.TOOLS;
+  await T.agenda_criar({ titulo: 'Reunião', data: '2030-01-02', hora: '10:00', local: 'Sala 2' });
+  const hh = (h, m, s = 0) => new Date(2030, 0, 2, h, m, s);
+  let d = AG._t.dados(); const A = (h, m) => AG._t.avisosDevidos(d, hh(h, m));
+  assert.equal(A(9, 29).length, 0);
+  const a30 = A(9, 30); assert.equal(a30.length, 1); assert.match(a30[0].texto, /^Em 30 minutos: Reunião \(Sala 2\), às 10:00\.$/);
+  assert.equal(A(9, 31).length, 0, 'não repete');
+  const a10 = A(9, 50); assert.equal(a10.length, 1); assert.match(a10[0].texto, /Em 10 minutos/);
+  const a0 = A(10, 0); assert.equal(a0.length, 1); assert.match(a0[0].texto, /^Começou: Reunião/);
+  assert.equal(A(10, 1).length, 0);
+  // PC acordou às 09:56: um aviso só, "em 4 minutos"
+  d = AG._t.dados(); const dorm = A(9, 56); assert.equal(dorm.length, 1); assert.match(dorm[0].texto, /Em 4 minutos/);
+  // PC acordou às 10:20 (20 min depois): não vale falar
+  d = AG._t.dados(); assert.equal(A(10, 20).length, 0);
+  // avisos próprios do compromisso
+  await T.agenda_atualizar({ compromisso: 'Reunião', avisar_min: [60] }); d = AG._t.dados();
+  assert.match(A(9, 0)[0].texto, /^Em 60 minutos: Reunião/); assert.equal(A(9, 30).length, 0);
+  // dia todo: avisa às 09:00 do dia
+  await T.agenda_criar({ titulo: 'Aniversário da Ana', data: '2030-01-03' }); d = AG._t.dados();
+  assert.equal(AG._t.avisosDevidos(d, new Date(2030, 0, 3, 8, 59)).length, 0); assert.match(AG._t.avisosDevidos(d, new Date(2030, 0, 3, 9, 0))[0].texto, /^Hoje: Aniversário da Ana/);
+  // feito não avisa
+  await T.agenda_concluir({ compromisso: 'Reunião', data: '2030-01-02' }); d = AG._t.dados(); assert.equal(A(9, 0).length, 0);
+  volta();
+});
+
+test('agenda: tick dispara voz, popup e Telegram uma vez só e guarda no disco', async () => {
+  const { AG, volta } = agendaNova('tick'); const T = AG.TOOLS;
+  const hud = [], tg = []; AG.setHooks({ hud: it => hud.push(it), telegram: t => tg.push(t) });
+  await T.agenda_criar({ titulo: 'Consulta', data: '2030-02-04', hora: '15:00' });
+  const ev0 = (await tools.TOOLS.eventos()).eventos.length;   // esvazia a fila
+  const r1 = await AG.tick(new Date(2030, 1, 4, 14, 30)); assert.equal(r1.length, 1);
+  assert.equal(hud.length, 1); assert.equal(hud[0].tipo, 'lembrete'); assert.match(hud[0].texto, /Em 30 minutos: Consulta/); assert.equal(hud[0].semAdiar, true); assert.equal(tg.length, 1);
+  assert.ok((await tools.TOOLS.eventos()).eventos.some(e => e.tipo === 'agenda' && /Consulta/.test(e.texto)), 'o cérebro recebe o evento para falar');
+  assert.equal((await AG.tick(new Date(2030, 1, 4, 14, 31))).length, 0); assert.equal(hud.length, 1);
+  await T.agenda_config({ telegram: false }); await T.agenda_criar({ titulo: 'Outra', data: '2030-02-04', hora: '16:00' });
+  await AG.tick(new Date(2030, 1, 4, 15, 30)); assert.equal(tg.length, 1, 'telegram desligado');
+  AG.setHooks({ hud: null, telegram: null }); void ev0;
+  volta();
+});
+
+test('agenda: prazos com etapas, progresso, atraso e conclusão', async () => {
+  const { AG, volta } = agendaNova('prazos'); const T = AG.TOOLS; const B2 = require('../src/pessoal-base');
+  const em = n => B2.somaDias(B2.dia(), n);
+  const p = await T.prazo_criar({ titulo: 'Entregar o sistema multiempresa', data: em(10), hora: '18h', etapas: ['Modelagem', 'API', 'Tela de login', 'Dockerfile'], prioridade: 'alta', categoria: 'trabalho' });
+  assert.equal(p.salvo, true); assert.equal(p.prazo.situacao, 'folga'); assert.equal(p.prazo.progresso.total, 4); assert.equal(p.prazo.hora, '18:00'); assert.equal(p.prazo.prioridade, 'alta');
+  assert.equal((await T.prazo_criar({ titulo: 'Entregar o sistema multiempresa', data: em(10) })).duplicado, true);
+  await assert.rejects(T.prazo_criar({ titulo: 'X' }), /até quando/); await assert.rejects(T.prazo_criar({ titulo: 'X', data: 'um dia' }), /Não entendi a data/);
+  let r = await T.prazo_etapas({ prazo: 'multiempresa', acao: 'marcar', etapa: 'API' }); assert.deepEqual([r.prazo.progresso.feitas, r.prazo.progresso.pct], [1, 25]);
+  r = await T.prazo_etapas({ prazo: 'multiempresa', acao: 'marcar', etapa: '1' }); assert.equal(r.prazo.progresso.feitas, 2);
+  r = await T.prazo_etapas({ prazo: 'multiempresa', acao: 'adicionar', texto: 'Testes' }); assert.equal(r.prazo.progresso.total, 5);
+  r = await T.prazo_etapas({ prazo: 'multiempresa', acao: 'desmarcar', etapa: 'API' }); assert.equal(r.prazo.progresso.feitas, 1);
+  r = await T.prazo_etapas({ prazo: 'multiempresa', acao: 'remover', etapa: 'Testes' }); assert.equal(r.prazo.progresso.total, 4);
+  await assert.rejects(T.prazo_etapas({ prazo: 'multiempresa', acao: 'marcar', etapa: 'nada disso' }), /Não achei a etapa/);
+  // atrasado e ordem: o atrasado vem primeiro
+  await T.prazo_criar({ titulo: 'Pagar o imposto', data: em(-2) });
+  const l = await T.prazo_listar({}); assert.equal(l.total, 2); assert.equal(l.prazos[0].titulo, 'Pagar o imposto'); assert.equal(l.prazos[0].situacao, 'atrasado'); assert.equal(l.prazos[0].dias_restantes, -2);
+  assert.equal((await T.prazo_listar({ situacao: 'atrasados' })).total, 1);
+  const c = await T.prazo_concluir({ prazo: 'imposto' }); assert.equal(c.prazo.status, 'concluido'); assert.equal(c.prazo.situacao, 'concluido');
+  assert.equal((await T.prazo_listar({})).total, 1); assert.equal((await T.prazo_listar({ situacao: 'concluidos' })).total, 1);
+  const f = await T.prazo_concluir({ prazo: 'multiempresa' }); assert.equal(f.prazo.progresso.pct, 100); assert.equal(f.noPrazo, true);
+  assert.equal((await T.prazo_concluir({ prazo: 'multiempresa', reabrir: true })).prazo.status, 'aberto');
+  assert.equal((await T.prazo_atualizar({ prazo: 'multiempresa', data: em(20), prioridade: 'baixa' })).atualizado.prioridade, 'baixa');
+  assert.equal((await T.prazo_apagar({ prazo: 'multiempresa' })).precisa_confirmar, true);
+  assert.equal((await T.prazo_apagar({ prazo: 'multiempresa', confirmado: true })).apagado, 'Entregar o sistema multiempresa');
+  const pn = await T.agenda_painel(); assert.equal(pn.prazos_abertos, 0);
+  volta();
+});
+
+test('agenda: avisos de prazo (7, 3, 1 dia e no dia), 2 h antes, atraso diário e recuperação sem rajada', async () => {
+  const { AG, volta } = agendaNova('prazoavisos'); const T = AG.TOOLS; const base = AG._t.dados();
+  void base;
+  // cria direto no arquivo para controlar o relógio: prazo em 20/12/2030 às 17:00
+  const PBx = require('../src/pessoal-base'); const dd = AG._t.dados();
+  dd.prazos.push({ id: 'p1', titulo: 'Entrega do projeto', data: '2030-12-20', hora: '17:00', status: 'aberto', categoria: 'trabalho', prioridade: 'normal', etapas: [{ id: 'e1', texto: 'a', feito: true }, { id: 'e2', texto: 'b', feito: false }] });
+  PBx.gravar('agenda', dd);
+  let d = AG._t.dados(); const A = (m, di, h, mi) => AG._t.avisosDevidos(d, new Date(2030, m - 1, di, h, mi));
+  assert.equal(A(12, 13, 8, 59).length, 0);
+  let r = A(12, 13, 9, 0); assert.equal(r.length, 1); assert.match(r[0].texto, /^Faltam 7 dias para o prazo: Entrega do projeto, em 20\/12\/2030\. 1 de 2 etapas feitas\.$/);
+  assert.equal(A(12, 13, 9, 5).length, 0);
+  assert.match(A(12, 17, 9, 0)[0].texto, /Faltam 3 dias/);
+  r = A(12, 19, 9, 0); assert.match(r[0].texto, /^O prazo vence amanhã: Entrega do projeto\./); assert.equal(r[0].urgente, true);
+  assert.match(A(12, 20, 9, 0)[0].texto, /^O prazo vence hoje às 17:00: Entrega/);
+  r = A(12, 20, 15, 0); assert.equal(r.length, 1); assert.match(r[0].texto, /vence hoje às 17:00 \(em 2 horas\)/);
+  // atrasado: depois das 17:00 do dia 20 já conta como atrasado; avisa uma vez por dia às 09:00 do dia seguinte
+  assert.equal(A(12, 20, 18, 0).length, 1, 'no dia do prazo, depois da hora, avisa o atraso (a partir das 09:00)');
+  assert.equal(A(12, 20, 19, 0).length, 0);
+  assert.match(A(12, 22, 9, 0)[0].texto, /^Prazo vencido há 2 dias: Entrega do projeto/);
+  assert.equal(A(12, 22, 10, 0).length, 0);
+  assert.equal(A(1 + 11, 20 + 0, 0, 0).length, 0);
+  d = AG._t.dados(); assert.equal(A(1, 20, 9, 0).length, 0, 'depois de 14 dias de atraso para de insistir');
+  // PC ligou só no dia 18 às 10:00 (faltam 2 dias): um aviso só; o de 7 e o de 3 dias ficam marcados
+  d = AG._t.dados(); r = A(12, 18, 10, 0); assert.equal(r.length, 1); assert.match(r[0].texto, /Faltam 2 dias/);
+  assert.equal(A(12, 18, 10, 5).length, 0); assert.equal(Object.keys(d.alertados).filter(k => /^p:p1:d(7|3)$/.test(k)).length, 2);
+  // concluído não avisa
+  d = AG._t.dados(); d.prazos[0].status = 'concluido'; assert.equal(A(12, 19, 9, 0).length, 0);
+  void T; volta();
+});
+
+test('agenda: prazo novo não avisa na hora (os avisos já vencidos ficam marcados) e mudar o prazo recomeça', async () => {
+  const { AG, volta } = agendaNova('premarca'); const T = AG.TOOLS; const B2 = require('../src/pessoal-base');
+  await T.prazo_criar({ titulo: 'Relatório', data: B2.somaDias(B2.dia(), 2) });
+  assert.equal(AG._t.avisosDevidos(AG._t.dados(), new Date()).filter(a => a.tipo === 'prazo').length, 0);
+  const r = await T.prazo_criar({ titulo: 'Passado', data: B2.somaDias(B2.dia(), -1) }); assert.match(r.aviso_passado, /atrasado/);
+  volta();
+});
+
+test('agenda: intervalo para a tela e resumo de hoje', async () => {
+  const { AG, volta } = agendaNova('tela'); const T = AG.TOOLS; const B2 = require('../src/pessoal-base'); const hoje = B2.dia();
+  await T.agenda_criar({ titulo: 'Almoço com a Ana', data: hoje });   // sem hora = dia todo (não depende da hora em que o teste roda)
+  await T.prazo_criar({ titulo: 'Fechar a proposta', data: hoje });
+  const r = await T.agenda_intervalo({ de: hoje, ate: B2.somaDias(hoje, 6), google: false });
+  assert.equal(r.compromissos.length, 1); assert.equal(r.prazos.length, 1); assert.equal(r.prazos[0].situacao, 'hoje'); assert.ok(r.config.avisos_min.length);
+  await assert.rejects(T.agenda_intervalo({ de: '2030-01-10', ate: '2030-01-01' }), /final vem antes/);
+  const h = await T.agenda_resumo_hoje(); assert.equal(h.prazos.length, 1); assert.equal(h.compromissos[0].titulo, 'Almoço com a Ana');
+  const cfg = await T.agenda_config({ avisos_min: '60, 15', prazo_dias: [5, 1], hora_aviso: '8h' });
+  assert.deepEqual(cfg.config.avisos_min, [60, 15]); assert.deepEqual(cfg.config.prazo_dias, [5, 1]); assert.equal(cfg.config.hora_aviso, '08:00');
+  await assert.rejects(T.agenda_config({ avisos_min: 'xx' }), /minutos/);
+  volta();
+});
+
+test('agenda (tela): comandos de abrir por voz/texto, botão, script e ligação com o resumo', () => {
+  const fs = require('fs'), path = require('path'); const R = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const js = R('public/nova-agenda.js');
+  const m = js.match(/function atalho\(raw\) \{[\s\S]*?\n    return null;\n  \}/); assert.ok(m, 'função atalho existe');
+  const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[?.!,]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const atalho = new Function('norm', 'soma', 'hojeIso', m[0] + '; return atalho;')(norm, (s, n) => 'D+' + n, () => 'HOJE');
+  assert.deepEqual(atalho('agenda'), { vista: 'semana', data: 'HOJE' }); assert.deepEqual(atalho('Abrir minha agenda!'), { vista: 'semana', data: 'HOJE' });
+  assert.equal(atalho('agenda de hoje').vista, 'dia'); assert.equal(atalho('agenda do mês').vista, 'mes'); assert.equal(atalho('agenda da semana').vista, 'semana'); assert.equal(atalho('agenda de amanhã').data, 'D+1');
+  assert.deepEqual(atalho('meus prazos'), { vista: 'prazos', filtro: 'abertos' }); assert.equal(atalho('abre os prazos').vista, 'prazos'); assert.equal(atalho('mostrar compromissos').vista, 'semana');
+  // frases que NÃO podem ser engolidas (precisam ir para a IA)
+  for (const f of ['marca dentista amanhã às 15h', 'o que tenho na agenda amanhã', 'agenda do Google', 'prazo do sistema é sexta', 'anota um prazo', 'não abre a agenda de ninguém por favor']) assert.equal(atalho(f), null, f);
+  const html = R('public/index.html'); assert.ok(html.includes('id="btnAgenda"') && html.includes('<script src="nova-agenda.js">'));
+  assert.ok(/agenda\|agendar[^\n]*'agenda_criar'[^\n]*'prazo_criar'/.test(R('public/nova-groq.js')), 'o Groq recebe as ferramentas da agenda');
+  assert.ok(/agenda_resumo_hoje/.test(R('public/nova-briefing.js')) && /agenda_resumo_hoje/.test(R('src/contexto.js')), 'resumo do dia e contexto usam a agenda');
+  for (const n of ['agenda_criar', 'agenda_ver', 'agenda_livre', 'prazo_criar', 'prazo_etapas', 'abrir_agenda']) assert.ok(js.includes(`name: '${n}'`), n + ' declarada para a IA');
+  const srv = tools.TOOLS; for (const n of ['agenda_criar', 'agenda_intervalo', 'agenda_resumo_hoje', 'prazo_criar', 'prazo_etapas']) assert.equal(typeof require('../src/agenda').TOOLS[n], 'function', n);
+  void srv;
+});

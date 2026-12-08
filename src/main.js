@@ -575,6 +575,7 @@ app.whenReady().then(async () => {
   const vida = require('./vida');
   vida.setHooks({ hud: it => extras.TOOLS.hud_popup(it), telegram: t => telegram.send(t) });
   vida.start();
+  try { const ag = require('./agenda'); ag.setHooks({ hud: it => extras.TOOLS.hud_popup(it), telegram: t => telegram.send(t) }); ag.start(); } catch (e) { console.error('agenda', e.message); }
   require('./backup').start();
   // relatório diário de melhorias (ela só recomenda; o prompt vai pronto para colar no Claude)
   const melhorias = require('./melhorias');

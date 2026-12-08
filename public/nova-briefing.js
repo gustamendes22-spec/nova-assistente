@@ -70,6 +70,16 @@
       (t.tarefas || []).slice(0, 2).forEach(x => linhas.push({ t: x.texto, s: x.hora ? 'Tarefa · ' + x.hora : 'Tarefa de hoje' }));
       if (t.total) falas.push(`Você tem ${t.total} tarefa${t.total > 1 ? 's' : ''} hoje${t.tarefas && t.tarefas[0] ? ', começando por ' + semPonto(t.tarefas[0].texto) : ''}.`);
     } catch (_) {}
+    try {   // agenda da NOVA: compromissos de hoje e prazos que vencem ou já venceram
+      const a = await sysCall('agenda_resumo_hoje', {}), ev = a.compromissos || [], pz = a.prazos || [];
+      ev.slice(0, 3).forEach(x => linhas.push({ t: x.titulo, s: 'Compromisso · ' + (x.hora || 'dia todo') + (x.local ? ' · ' + x.local : '') }));
+      if (ev.length) falas.push(`Na agenda, ${ev.length === 1 ? 'um compromisso' : ev.length + ' compromissos'}: ${semPonto(ev[0].titulo)}${ev[0].hora ? ' às ' + ev[0].hora : ''}${ev.length > 1 ? ', e mais ' + (ev.length - 1) : ''}.`);
+      pz.slice(0, 2).forEach(p => linhas.push({ t: p.titulo, s: 'Prazo · ' + (p.situacao === 'atrasado' ? 'ATRASADO' : p.dias_restantes === 0 ? 'vence hoje' : p.dias_restantes === 1 ? 'vence amanhã' : 'em ' + p.dias_restantes + ' dias') }));
+      const atr = pz.filter(p => p.situacao === 'atrasado'), hj = pz.filter(p => p.situacao === 'hoje'), ur = pz.filter(p => p.situacao === 'urgente');
+      if (atr.length) falas.push(`Atenção: ${atr.length === 1 ? 'um prazo atrasado' : atr.length + ' prazos atrasados'}, ${semPonto(atr[0].titulo)}.`);
+      if (hj.length) falas.push(`Vence hoje: ${semPonto(hj[0].titulo)}.`);
+      else if (ur.length) falas.push(`O prazo mais próximo é ${semPonto(ur[0].titulo)}, ${ur[0].dias_restantes === 1 ? 'amanhã' : 'em ' + ur[0].dias_restantes + ' dias'}.`);
+    } catch (_) {}
     try {
       const hoje = new Date().toLocaleDateString('pt-BR');
       const l = ((await sysCall('listar_lembretes', {})).lembretes || []).filter(x => String(x.quando).startsWith(hoje));
