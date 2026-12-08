@@ -1,7 +1,7 @@
-/* NOVA — resumo de abertura.
-   Ao abrir a NOVA, aparecem 4 popups (um em cada canto): clima, novidades da cidade, notícias do mundo e "seu dia"
-   (tarefas, lembretes, dólar/euro). Ela lê um por um, resumido, e fecha cada popup depois de ler.
-   Liga/desliga em Configurar (cfg.aberturaResumo, padrão: ligado). Também por voz: "resumo do dia", "briefing". */
+/* NOVA — resumo do dia: clima, novidades da cidade, notícias do mundo e "seu dia" (tarefas, lembretes, mensagens, dólar/euro).
+   Ela lê um por um, resumido, e fecha cada popup depois de ler.
+   Quando aparece: só quando você chama — fala ou escreve uma palavra-chave (cfg.resumoPalavras; padrão: bom dia, boa tarde,
+   boa noite; ver nova-resumo-gatilhos.js) ou "resumo do dia", "briefing". Sozinho ao abrir a NOVA só se ligar cfg.aberturaAuto. */
 (function () {
   if (typeof sysCall !== 'function') return;
   const C = () => (typeof cfg !== 'undefined' ? cfg : {});
@@ -44,9 +44,10 @@
     const { nome, estado } = cidadeCfg();
     const r = await sysCall('noticias_cidade', { cidade: nome, estado: uf(estado), quantidade: 3, dias: 7 });
     const n = (r.noticias || []).slice(0, 3);
-    if (!n.length) return { sub: nome, conteudo: { vazio: `Nenhuma novidade de ${nome} nos últimos 7 dias.` }, fala: `De ${nome}, nenhuma novidade nos últimos dias.` };
+    if (!n.length) return { sub: nome, conteudo: { vazio: `Nenhuma novidade de ${nome} nos últimos 7 dias.` }, vazio: `Nenhuma novidade de ${nome} nos últimos 7 dias.`, fala: `De ${nome}, nenhuma novidade nos últimos dias.` };
     return {
-      sub: `${nome} · últimos 7 dias`,
+      sub: `${nome} · últimos 7 dias`, intro: `Novidades de ${nome}.`,
+      itens: n.map(x => ({ titulo: semPonto(curto(x.titulo, 150)), rodape: [x.fonte, haQuanto(x.data)].filter(Boolean).join(' · ') })),
       conteudo: { linhas: n.map(x => ({ t: curto(x.titulo, 110), s: [x.fonte, haQuanto(x.data)].filter(Boolean).join(' · ') })) },
       fala: `Novidades de ${nome}: ${semPonto(curto(n[0].titulo, 140))}.` + (n[1] ? ` Também: ${semPonto(curto(n[1].titulo, 140))}.` : '')
     };
@@ -56,7 +57,8 @@
     const n = (r.noticias || []).slice(0, 3);
     if (!n.length) throw new Error('sem notícias');
     return {
-      sub: 'g1 · Mundo',
+      sub: 'g1 · Mundo', intro: 'No mundo.',
+      itens: n.map(x => ({ titulo: semPonto(curto(x.titulo, 150)), rodape: [x.fonte || 'g1', haQuanto(x.data)].filter(Boolean).join(' · ') })),
       conteudo: { linhas: n.map(x => ({ t: curto(x.titulo, 110) })) },
       fala: `No mundo: ${semPonto(curto(n[0].titulo, 140))}.` + (n[1] ? ` E ainda: ${semPonto(curto(n[1].titulo, 140))}.` : '')
     };
@@ -108,10 +110,12 @@
   }
 
   const BLOCOS = [
-    { id: 'bClima', canto: 'tl', icone: '🌦️', titulo: 'CLIMA', fn: blocoClima },
-    { id: 'bCidade', canto: 'tr', icone: '📍', titulo: 'NOVIDADES DA CIDADE', fn: blocoCidade },
-    { id: 'bMundo', canto: 'bl', icone: '🌎', titulo: 'MUNDO', fn: blocoMundo },
-    { id: 'bDia', canto: 'br', icone: '📅', titulo: 'SEU DIA', fn: blocoDia },
+    // clima e "seu dia" ficam nos cantos (clima com a varredura, seu dia com a fila de carregamento); as notícias não têm canto:
+    // aparecem uma por vez no painel grande do centro
+    { id: 'bClima', canto: 'tl', modo: 'scan', icone: '🌦️', titulo: 'CLIMA', fn: blocoClima },
+    { id: 'bCidade', icone: '📍', titulo: 'NOVIDADES DA CIDADE', fn: blocoCidade },
+    { id: 'bMundo', icone: '🌎', titulo: 'MUNDO', fn: blocoMundo },
+    { id: 'bDia', canto: 'br', modo: 'sync', icone: '📅', titulo: 'SEU DIA', fn: blocoDia },
   ];
 
   /* ---------- fala: espera terminar (voz normal) ou estima o tempo (modo Live) ---------- */
@@ -124,22 +128,40 @@
   }
 
   let rodando = false, abortar = false;
-  async function fecharTudo() { for (const b of BLOCOS) push({ tipo: 'brief', id: b.id, estado: 'fechar' }); }
+  async function fecharTudo() { for (const b of BLOCOS) if (b.canto) push({ tipo: 'brief', id: b.id, estado: 'fechar' }); push({ tipo: 'noticia', id: 'nz', estado: 'fechar' }); }
+  // notícias: uma por vez no painel do centro; cada uma é lida em voz alta
+  async function lerNoticias(b, r) {
+    if (!r) return;   // sem conexão: pula quieto
+    const itens = r.itens || [];
+    if (!itens.length) {
+      if (!r.vazio) return;
+      push({ tipo: 'noticia', id: 'nz', icone: b.icone, categoria: b.titulo, sub: r.sub, vazio: r.vazio, duracao: duracao(r.fala || r.vazio) });
+      await falar(r.fala || r.vazio); return;
+    }
+    for (let k = 0; k < itens.length && !abortar; k++) {
+      const it = itens[k], txt = (k === 0 && r.intro ? r.intro + ' ' : '') + it.titulo + '.';
+      push({ tipo: 'noticia', id: 'nz', icone: b.icone, categoria: b.titulo, sub: r.sub, titulo: it.titulo, rodape: it.rodape, n: k + 1, total: itens.length, duracao: duracao(txt) });
+      await falar(txt);
+      if (!abortar) await sleep(250);
+    }
+  }
   async function abertura(manual) {
     if (rodando) return false;
     rodando = true; abortar = false; document.body.classList.add('briefing');
     ls.set('nova.abertura.ultima', String(Date.now()));
-    if (new Date().getHours() < 13) ls.set('nova.bomdia', new Date().toDateString());   // já deu o resumo hoje: "bom dia" vira só cumprimento
     window.__aberturaFeita = true;
     try {
-      // os 4 popups aparecem já, carregando
-      for (const b of BLOCOS) { push({ tipo: 'brief', id: b.id, canto: b.canto, icone: b.icone, titulo: b.titulo, carregando: true, conteudo: {} }); await sleep(140); }
-      const res = await Promise.all(BLOCOS.map(b => comTempo(b.fn(), 16000).catch(() => null)));
-      BLOCOS.forEach((b, i) => {
-        const r = res[i];
-        push({ tipo: 'brief', id: b.id, canto: b.canto, icone: b.icone, titulo: b.titulo, sub: r ? r.sub : 'sem conexão', estado: 'espera',
+      // clima (varredura) e "seu dia" (fila de carregamento) aparecem já; as notícias buscam por trás e só aparecem na vez delas
+      for (const b of BLOCOS) if (b.canto) { push({ tipo: 'brief', id: b.id, canto: b.canto, modo: b.modo, icone: b.icone, titulo: b.titulo, sub: b.modo === 'scan' ? cidadeCfg().nome : 'lendo suas coisas', carregando: true, conteudo: {} }); await sleep(140); }
+      const t0 = Date.now();
+      const prom = BLOCOS.map(b => comTempo(b.fn(), 16000).catch(() => null));
+      const reveladas = BLOCOS.map((b, i) => !b.canto ? null : prom[i].then(async r => {
+        if (b.modo === 'scan') await sleep(Math.max(0, 2600 - (Date.now() - t0)));   // a varredura aparece por pelo menos 2,6 s
+        else await sleep(Math.max(0, 1800 - (Date.now() - t0)));
+        push({ tipo: 'brief', id: b.id, canto: b.canto, modo: b.modo, icone: b.icone, titulo: b.titulo, sub: r ? r.sub : 'sem conexão', estado: 'espera',
           conteudo: r ? r.conteudo : { vazio: 'Não consegui carregar agora.' } });
-      });
+      }));
+      const res = await Promise.all(prom); await Promise.all(reveladas.filter(Boolean));
       await sleep(900);
       const h = new Date().getHours(), P = window.currentProfile;
       const nome = C().user || (P && (P.apelido || P.nome)) || '';
@@ -147,6 +169,8 @@
       for (let i = 0; i < BLOCOS.length; i++) {
         const b = BLOCOS[i], r = res[i];
         if (abortar) break;
+        if (!b.canto) { await lerNoticias(b, r); continue; }
+        push({ tipo: 'noticia', id: 'nz', estado: 'fechar' });   // acabaram as notícias do centro
         if (!r || !r.fala) { push({ tipo: 'brief', id: b.id, estado: 'fechar' }); continue; }
         push({ tipo: 'brief', id: b.id, estado: 'lendo', duracao: duracao(r.fala) });
         await falar(r.fala);
@@ -176,9 +200,9 @@
     const _pi = processInput;
     processInput = async function (raw) {
       const n = String(raw || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[?.!,]+/g, '').trim();
-      const hojeK = new Date().toDateString();
-      if (!window.NovaLocked && !rodando && /^(\S+\s+)?bom dia(\s+\S+)?$/.test(n) && new Date().getHours() < 13 && ls.get('nova.bomdia') !== hojeK) {
-        ls.set('nova.bomdia', hojeK);
+      // palavras-chave configuráveis (padrão: bom dia, boa tarde, boa noite): falou ou escreveu, ela dá o resumo — toda vez
+      const G = window.NovaGatilhos;
+      if (!window.NovaLocked && !rodando && G && G.casa(raw, G.palavrasDe(C()))) {
         try { addMsg(raw, 'user'); } catch (_) {}
         return abertura(true);
       }
@@ -196,7 +220,7 @@
   const presente = () => window.__novaVisivel !== false && document.visibilityState !== 'hidden';
   let jaTentou = false;
   async function talvez() {
-    if (jaTentou || C().aberturaResumo === false) return;
+    if (jaTentou || C().aberturaAuto !== true) return;   // sozinho ao abrir: só se você ligar em Configurar (padrão: desligado)
     const ult = +ls.get('nova.abertura.ultima') || 0;
     if (Date.now() - ult < 60 * 60e3) { jaTentou = true; return; }
     if (!presente()) return;

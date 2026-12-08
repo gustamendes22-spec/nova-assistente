@@ -3309,3 +3309,21 @@ test('tela cheia: janela maximizada (barra de tarefas oculta) não esconde o rob
   assert.match(ps, /-not \$sh -and \$r\.L -le 0/, 'usa a exclusão na decisão');
   assert.match(src, /hudDiag\.janela_da_frente/, 'diagnóstico mostra a janela da frente');
 });
+
+test('resumo: palavras-chave configuráveis (bom dia/boa tarde/boa noite) chamam o resumo só em frases curtas', () => {
+  const G = require('../public/nova-resumo-gatilhos.js');
+  const pad = G.palavrasDe({});
+  assert.deepStrictEqual(pad, ['bom dia', 'boa tarde', 'boa noite']);
+  assert.deepStrictEqual(G.palavrasDe({ resumoPalavras: null }), pad, 'nunca configurado = padrão');
+  assert.deepStrictEqual(G.palavrasDe({ resumoPalavras: '' }), [], 'vazio = desligado de propósito');
+  for (const f of ['Bom dia', 'bom dia!', 'BOM DIA, NOVA', 'nova, boa tarde', 'Boa noite Nova', 'oi nova bom dia']) assert.ok(G.casa(f, pad), f);
+  assert.strictEqual(G.casa('boa tarde', pad), 'boa tarde');
+  assert.strictEqual(G.casa('bom dia', G.lerLista('bom dia, boa tarde')), 'bom dia');
+  for (const f of ['eu disse bom dia pra ele ontem', 'qual o bom dia mais bonito do mundo hoje', 'bomdia', 'dia bom', '', '   ', 'abrir o chrome']) assert.strictEqual(G.casa(f, pad), null, f);
+  // lista do usuário: acentos, ponto e vírgula, repetidas, curtas demais e longas demais
+  assert.deepStrictEqual(G.lerLista('Olá, Nova; ola nova\n  bom dia ,, a, um dois três quatro cinco, BOM DIA'), ['ola', 'nova', 'ola nova', 'bom dia']);
+  assert.strictEqual(G.casa('ola nova', G.lerLista('Olá Nova')), 'ola nova');
+  assert.strictEqual(G.casa('acorda nova', G.lerLista('acorda')), 'acorda');
+  assert.strictEqual(G.casa('bom dia', []), null);
+  assert.strictEqual(G.casa('bom dia', null), null);
+});
