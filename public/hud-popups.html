@@ -139,6 +139,15 @@
   .brief.bl { left:18px; bottom:96px; --ox:-60px; --oy:40px; } .brief.br { right:18px; bottom:96px; --ox:60px; --oy:40px; }
   .brief { animation:briefIn .7s cubic-bezier(.2,.9,.3,1.15) both; }
   @keyframes briefIn { from { opacity:0; transform:translate(var(--ox),var(--oy)) scale(.85); filter:blur(8px) brightness(2); } to { opacity:1; transform:none; filter:none; } }
+  .brief { transition:left .85s cubic-bezier(.5,0,.2,1), top .85s cubic-bezier(.5,0,.2,1), width .85s cubic-bezier(.5,0,.2,1), max-height .85s ease, padding .85s ease, border-color .3s, box-shadow .3s, opacity .3s; }
+  .brief.cen { width:min(640px,54vw); max-height:none; padding:22px 30px 24px; font-size:15px; z-index:8; --ox:0px; --oy:40px; }
+  .brief.cen .bi { width:40px; height:40px; font-size:20px !important; } .brief.cen .bt .lbl { font-size:13px; letter-spacing:.3em; } .brief.cen .bt .sub { font-size:13px; }
+  .brief.cen .big b { font-size:64px; } .brief.cen .big span { font-size:18px; }
+  .brief.cen .ln { font-size:16px; padding:8px 0; } .brief.cen .ln i { margin-top:9px; } .brief.cen .chips span { font-size:13px; padding:4px 12px; }
+  .brief.cen .scanbox { gap:26px; padding:14px 0 18px; } .brief.cen .radar { width:150px; height:150px; }
+  .brief.cen .stx .s1 { font-size:15px; } .brief.cen .stx .s2 { font-size:13px; } .brief.cen .sbar { height:4px; margin-top:14px; } .brief.cen .spct { font-size:13px; }
+  .brief.cen .fala { top:24px; right:28px; }
+  .brief.troca > *:not(.bh) { animation:trocaFade .5s ease both; } @keyframes trocaFade { from { opacity:.1; } to { opacity:1; } }
   .brief.sai { animation:briefOut .55s cubic-bezier(.6,0,.8,.4) forwards; }
   @keyframes briefOut { to { opacity:0; transform:translate(var(--ox),var(--oy)) scale(.8); filter:blur(10px) brightness(2.2); } }
   .brief .bh { display:flex; align-items:center; gap:9px; margin-bottom:6px; }
@@ -589,7 +598,8 @@ function syncHTML() {
 function renderBrief(it) {
   let c = cards.get(it.id), el;
   if (it.estado === 'fechar') { if (!c) return; clearTimeout(c.timer); clearInterval(c.scanT); cards.delete(it.id); c.el.classList.add('sai'); setTimeout(() => { c.el.remove(); recheca(); }, 560); return; }
-  if (!c) { el = document.createElement('div'); el.className = 'card brief ' + (it.canto || 'tl'); document.body.appendChild(el); cards.set(it.id, { el }); c = cards.get(it.id); } else el = c.el;
+  if (!c) { el = document.createElement('div'); el.className = 'card brief ' + (it.canto || 'tl'); document.body.appendChild(el); cards.set(it.id, { el, canto: it.canto || 'tl' }); c = cards.get(it.id); } else el = c.el;
+  if (it.canto && it.canto !== c.canto) { el.classList.remove(c.canto); el.classList.add(it.canto); c.canto = it.canto; el.style.left = el.style.top = ''; el.classList.remove('troca'); void el.offsetWidth; el.classList.add('troca'); }
   if (it.conteudo !== undefined || !el.innerHTML) {
     const k = it.conteudo || {};
     const corpo = it.carregando ? (it.modo === 'scan' ? scanHTML(it) : it.modo === 'sync' ? syncHTML() : `<div class="loading"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;carregando…</div>`)
@@ -606,6 +616,7 @@ function renderBrief(it) {
   el.classList.toggle('lendo', it.estado === 'lendo');
   el.classList.toggle('espera', it.estado === 'espera');
   if (it.estado === 'lendo') { el.style.setProperty('--dur', (it.duracao || 8000) + 'ms'); const p = el.querySelector('.bprog'); if (p) { p.style.animation = 'none'; void p.offsetWidth; p.style.animation = ''; } }
+  if (c.canto === 'cen') { el.style.left = Math.max(10, (innerWidth - el.offsetWidth) / 2) + 'px'; el.style.top = Math.max(40, innerHeight * .44 - el.offsetHeight / 2) + 'px'; }
   clearTimeout(c.timer); c.timer = setTimeout(() => renderBrief({ id: it.id, estado: 'fechar' }), 120000);   // segurança: some sozinho
 }
 

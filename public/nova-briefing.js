@@ -112,7 +112,7 @@
   const BLOCOS = [
     // clima e "seu dia" ficam nos cantos (clima com a varredura, seu dia com a fila de carregamento); as notícias não têm canto:
     // aparecem uma por vez no painel grande do centro
-    { id: 'bClima', canto: 'tl', modo: 'scan', icone: '🌦️', titulo: 'CLIMA', fn: blocoClima },
+    { id: 'bClima', canto: 'tl', centro: true, modo: 'scan', icone: '🌦️', titulo: 'CLIMA', fn: blocoClima },
     { id: 'bCidade', icone: '📍', titulo: 'NOVIDADES DA CIDADE', fn: blocoCidade },
     { id: 'bMundo', icone: '🌎', titulo: 'MUNDO', fn: blocoMundo },
     { id: 'bDia', canto: 'br', modo: 'sync', icone: '📅', titulo: 'SEU DIA', fn: blocoDia },
@@ -152,13 +152,13 @@
     window.__aberturaFeita = true;
     try {
       // clima (varredura) e "seu dia" (fila de carregamento) aparecem já; as notícias buscam por trás e só aparecem na vez delas
-      for (const b of BLOCOS) if (b.canto) { push({ tipo: 'brief', id: b.id, canto: b.canto, modo: b.modo, icone: b.icone, titulo: b.titulo, sub: b.modo === 'scan' ? cidadeCfg().nome : 'lendo suas coisas', carregando: true, conteudo: {} }); await sleep(140); }
+      for (const b of BLOCOS) if (b.canto) { push({ tipo: 'brief', id: b.id, canto: b.centro ? 'cen' : b.canto, modo: b.modo, icone: b.icone, titulo: b.titulo, sub: b.modo === 'scan' ? cidadeCfg().nome : 'lendo suas coisas', carregando: true, conteudo: {} }); await sleep(140); }
       const t0 = Date.now();
       const prom = BLOCOS.map(b => comTempo(b.fn(), 16000).catch(() => null));
       const reveladas = BLOCOS.map((b, i) => !b.canto ? null : prom[i].then(async r => {
         if (b.modo === 'scan') await sleep(Math.max(0, 2600 - (Date.now() - t0)));   // a varredura aparece por pelo menos 2,6 s
         else await sleep(Math.max(0, 1800 - (Date.now() - t0)));
-        push({ tipo: 'brief', id: b.id, canto: b.canto, modo: b.modo, icone: b.icone, titulo: b.titulo, sub: r ? r.sub : 'sem conexão', estado: 'espera',
+        push({ tipo: 'brief', id: b.id, canto: b.centro ? 'cen' : b.canto, modo: b.modo, icone: b.icone, titulo: b.titulo, sub: r ? r.sub : 'sem conexão', estado: 'espera',
           conteudo: r ? r.conteudo : { vazio: 'Não consegui carregar agora.' } });
       }));
       const res = await Promise.all(prom); await Promise.all(reveladas.filter(Boolean));
@@ -172,10 +172,11 @@
         if (!b.canto) { await lerNoticias(b, r); continue; }
         push({ tipo: 'noticia', id: 'nz', estado: 'fechar' });   // acabaram as notícias do centro
         if (!r || !r.fala) { push({ tipo: 'brief', id: b.id, estado: 'fechar' }); continue; }
-        push({ tipo: 'brief', id: b.id, estado: 'lendo', duracao: duracao(r.fala) });
+        push({ tipo: 'brief', id: b.id, canto: b.centro ? 'cen' : b.canto, estado: 'lendo', duracao: duracao(r.fala) });
         await falar(r.fala);
-        push({ tipo: 'brief', id: b.id, estado: 'fechar' });
-        await sleep(450);
+        // o clima (grande no centro) volta para o canto e fica lá até o fim do resumo; os outros somem depois de falar
+        if (b.centro) { push({ tipo: 'brief', id: b.id, canto: b.canto, estado: 'espera' }); await sleep(1100); }
+        else { push({ tipo: 'brief', id: b.id, estado: 'fechar' }); await sleep(450); }
       }
       if (!abortar) {
         // de manhã, com o Protocolo Despertar ligado: música depois do resumo (uma vez por dia)

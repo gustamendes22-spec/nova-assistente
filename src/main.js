@@ -115,11 +115,11 @@ function hudAplicar(on, origem) {
 // fala pelo próprio Windows (System.Speech). Com o cérebro aberto, ele mesmo fala (sem voz dupla).
 function alertaRobo(texto) {
   if (tools.cerebroOuvindo()) return 'cerebro';
-  const t = 'Alerta zona azul! Alerta zona azul! ' + String(texto || '').replace(/^ATENÇÃO:\s*/i, '').replace(/\s+/g, ' ').slice(0, 300) + ' Alerta zona azul!';
+  const t = 'Atenção! Alerta da zona azul. ' + String(texto || '').replace(/^ATENÇÃO:\s*/i, '').replace(/\s+/g, ' ').slice(0, 300);
   const pelaVozDoWindows = () => {
     if (process.platform !== 'win32') return;
     const frase = t.replace(/'/g, "''");
-    const ps = `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Volume = 100; try { $v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'pt-BR' } | Select-Object -First 1; if ($v) { $s.SelectVoice($v.VoiceInfo.Name) } } catch {}; [console]::beep(1200,300); [console]::beep(1200,300); [console]::beep(1200,300); $s.Speak('${frase}')`;
+    const ps = `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Volume = 100; try { $vs = @($s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'pt-BR' }); $v = $null; foreach ($n in 'Natural','Francisca','Thalita','Antonio','Heloisa','Daniel') { $v = $vs | Where-Object { $_.VoiceInfo.Name -match $n } | Select-Object -First 1; if ($v) { break } }; if (-not $v) { $v = $vs | Select-Object -First 1 }; if ($v) { $s.SelectVoice($v.VoiceInfo.Name) } } catch {}; $s.Rate = 0; [console]::beep(660,200); [console]::beep(880,200); [console]::beep(1100,260); $s.Speak('${frase}')`;
     try { require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 60000 }, () => {}); } catch (_) {}
   };
   if (!notchWin || notchWin.isDestroyed()) { pelaVozDoWindows(); return 'windows'; }

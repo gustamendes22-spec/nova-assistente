@@ -3327,3 +3327,30 @@ test('resumo: palavras-chave configuráveis (bom dia/boa tarde/boa noite) chamam
   assert.strictEqual(G.casa('bom dia', []), null);
   assert.strictEqual(G.casa('bom dia', null), null);
 });
+
+test('alerta falado do robô: voz mais natural, sinal suave e sem repetir 3 vezes', () => {
+  const fs = require('fs'), path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'notch.html'), 'utf8');
+  assert.ok(!/o\.type = 'square'/.test(html), 'sem o buzzer de onda quadrada');
+  const m = html.match(/window\.__novaMelhorVoz = function \(lista\) \{[\s\S]*?\n\};/);
+  assert.ok(m, 'função de escolha de voz existe');
+  const win = {}; new Function('window', m[0])(win);
+  const V = (name, lang) => ({ name, lang: lang || 'pt-BR' });
+  assert.equal(win.__novaMelhorVoz([V('Microsoft Maria'), V('Microsoft Daniel'), V('Microsoft Francisca Online (Natural)')]).name, 'Microsoft Francisca Online (Natural)');
+  assert.equal(win.__novaMelhorVoz([V('Microsoft Maria'), V('Microsoft Daniel')]).name, 'Microsoft Daniel');   // Daniel antes da Maria antiga
+  assert.equal(win.__novaMelhorVoz([V('Microsoft Maria'), V('Microsoft Zira', 'en-US')]).name, 'Microsoft Maria');
+  assert.equal(win.__novaMelhorVoz([V('Zira', 'en-US')]), null);
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
+  assert.ok(/Atenção! Alerta da zona azul\. /.test(main) && !/Alerta zona azul! Alerta zona azul!/.test(main));
+  assert.ok(/foreach \(\$n in 'Natural','Francisca'/.test(main), 'voz do Windows escolhe a melhor instalada');
+});
+
+test('resumo: clima aparece grande no centro e volta para o canto', () => {
+  const fs = require('fs'), path = require('path');
+  const b = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-briefing.js'), 'utf8');
+  assert.ok(/id: 'bClima', canto: 'tl', centro: true/.test(b));
+  assert.ok(/canto: b\.centro \? 'cen' : b\.canto/.test(b));
+  assert.ok(/if \(b\.centro\) \{ push\(\{ tipo: 'brief', id: b\.id, canto: b\.canto, estado: 'espera' \}\)/.test(b));
+  const h = fs.readFileSync(path.join(__dirname, '..', 'public', 'hud-popups.html'), 'utf8');
+  assert.ok(/\.brief\.cen \{/.test(h) && /it\.canto !== c\.canto/.test(h));
+});
