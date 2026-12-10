@@ -76,17 +76,25 @@ async function entalhe_mostrar({ mostrar }) { hooks.notchShow && hooks.notchShow
 
 /* ---------------- música tocando (título da janela do Spotify) ---------------- */
 let lastMusic = { t: 0, v: null };
-async function musica_atual() {
+// títulos das janelas do Spotify → o que está tocando ("Artista - Música"; só "Spotify…" = pausado)
+function musicaDeTitulos(titles, aberto = titles.length > 0) {
+  let v = { tocando: null, app_aberto: aberto };
+  const t = titles.find(x => x.includes(' - ') && !/^N\/A$/i.test(x));
+  if (t) { const i = t.indexOf(' - '); v = { tocando: t.slice(i + 3).trim(), artista: t.slice(0, i).trim(), app_aberto: true }; }
+  else if (titles.some(x => /^spotify/i.test(x))) v.pausado = true;
+  return v;
+}
+// leve: usa o que o PowerShell de atividade (já aberto) viu nos últimos 45 s, sem abrir o tasklist /v
+// (que lê o título de todas as janelas do PC); sem esse dado, cai na consulta completa
+async function musica_atual({ leve = false } = {}) {
   if (!IS_WIN) return { tocando: null };
   if (Date.now() - lastMusic.t < 2500) return lastMusic.v;
+  if (leve) { let m = null; try { m = require('./activity').musicaRecente(); } catch (_) {}
+    if (m && Date.now() - m.t < 45000) return m.titulo == null ? { tocando: null, app_aberto: false } : musicaDeTitulos(m.titulo ? [m.titulo] : [], true); }
   let v = { tocando: null, app_aberto: false };
   try {
     const out = await run('tasklist', ['/v', '/fo', 'csv', '/nh', '/fi', 'imagename eq Spotify.exe'], 8000);
-    const titles = out.split(/\r?\n/).map(l => (l.match(/"([^"]*)"\s*$/) || [])[1]).filter(Boolean);
-    v.app_aberto = titles.length > 0;
-    const t = titles.find(x => x.includes(' - ') && !/^N\/A$/i.test(x));
-    if (t) { const i = t.indexOf(' - '); v = { tocando: t.slice(i + 3).trim(), artista: t.slice(0, i).trim(), app_aberto: true }; }
-    else if (titles.some(x => /^spotify/i.test(x))) v.pausado = true;
+    v = musicaDeTitulos(out.split(/\r?\n/).map(l => (l.match(/"([^"]*)"\s*$/) || [])[1]).filter(Boolean));
   } catch (_) {}
   lastMusic = { t: Date.now(), v };
   return v;
@@ -467,4 +475,4 @@ const TOOLS = { hud_diagnostico, hud_fechar_avisos, em_andamento, diag_voz_salva
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
 TOOLS.processos_pesados = processos_pesados;
-module.exports = { enfileirar, TOOLS, setHooks, brainAlive, _t: { setLerProcessos: f => { lerProcessos = f; }, nomeAmigavel, parseBingImages, parseDDG, parseBing, pageText } };
+module.exports = { enfileirar, TOOLS, setHooks, brainAlive, _t: { musicaDeTitulos, setLerProcessos: f => { lerProcessos = f; }, nomeAmigavel, parseBingImages, parseDDG, parseBing, pageText } };

@@ -3601,3 +3601,29 @@ test('live: busca do Google embutida no Live, com volta automática se o servido
   assert.match(fn({ semBusca: false }), /busca do Google embutida/);
   assert.equal(fn({ semBusca: true }), '');
 });
+
+test('desempenho: música do robô fechado sem abrir o tasklist (usa o PowerShell de atividade)', () => {
+  const ex = require('../src/extras'), act = require('../src/activity');
+  const md = ex._t.musicaDeTitulos;
+  assert.deepEqual(md(['Daft Punk - One More Time']), { tocando: 'One More Time', artista: 'Daft Punk', app_aberto: true });
+  assert.deepEqual(md(['Spotify Premium'], true), { tocando: null, app_aberto: true, pausado: true });
+  assert.deepEqual(md([]), { tocando: null, app_aberto: false });
+  // o PowerShell de atividade manda o título do Spotify junto (sp); a NOVA guarda o último
+  act.record({ p: 'Code', w: 'x', idle: 0, sp: 'Artista - Faixa' });
+  assert.equal(act.musicaRecente().titulo, 'Artista - Faixa');
+  act.record({ p: 'Code', w: 'x', idle: 0, sp: null });
+  assert.equal(act.musicaRecente().titulo, null);
+  const ps = fs.readFileSync(path.join(__dirname, '..', 'src', 'activity.js'), 'utf8');
+  assert.match(ps, /Get-Process -Name Spotify -ErrorAction Stop/);
+  assert.match(ps, /idle=\[NovaAct\]::Idle\(\); sp=\$sp\}/);
+  const notch = fs.readFileSync(path.join(__dirname, '..', 'public', 'notch.html'), 'utf8');
+  assert.match(notch, /sys\('musica_atual', big \? \{\} : \{ leve: true \}\)/);
+});
+
+test('desempenho: núcleo para de desenhar quando uma tela cheia o cobre', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-nucleo.js'), 'utf8');
+  assert.match(src, /if \(cobre\(agora\)\) \{ ult = agora; return; \}/);
+  assert.match(src, /if \(agora - tapadoT < 500\) return tapado;/);   // confere no máximo 2x por segundo
+  assert.match(src, /if \(el === box \|\| el\.contains\(cv\)\) break;/);   // o próprio núcleo não conta
+  assert.match(src, /op > \.5 && opaco && e\.left <= r\.left \+ 1/);   // só cobre se for visível, com fundo, e tapar tudo
+});

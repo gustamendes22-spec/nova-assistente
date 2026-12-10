@@ -31,7 +31,11 @@ const SAFE = new Set(['abrir_programa', 'abrir_site', 'abrir', 'spotify_tocar', 
 /* ---------------- coleta ---------------- */
 let current = null, lastWrite = 0, firstOfDay = {}, foraDaNova = null;
 function isExcluded(p, w) { const t = norm(p + ' ' + w); return DEFAULT_EXCL.concat(A().excluir || []).some(x => x && t.includes(norm(x))); }
+// título da janela do Spotify visto pelo PowerShell que já fica aberto (null = Spotify fechado); serve à consulta leve de música
+let musica = null;
+const musicaRecente = () => musica;
 function record(sample) {
+  if (sample && 'sp' in sample) musica = { titulo: sample.sp == null ? null : String(sample.sp), t: Date.now() };
   const a = A();
   if (a.ligado === false || Date.now() < (a.pausado_ate || 0)) { current = null; return; }
   let { p, w, idle } = sample;
@@ -74,7 +78,8 @@ public class NovaAct { [DllImport("user32.dll")] public static extern IntPtr Get
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 while($true){ try{ $h=[NovaAct]::GetForegroundWindow(); $s=New-Object Text.StringBuilder 512; [void][NovaAct]::GetWindowText($h,$s,512); $pid2=0; [void][NovaAct]::GetWindowThreadProcessId($h,[ref]$pid2)
  $p=''; try{ $p=(Get-Process -Id $pid2 -ErrorAction Stop).ProcessName }catch{}
- @{p=$p; w=$s.ToString(); idle=[NovaAct]::Idle()} | ConvertTo-Json -Compress }catch{}; Start-Sleep -Seconds 20 }`;
+ $sp=$null; try{ $g=@(Get-Process -Name Spotify -ErrorAction Stop); $sp=[string](($g | Where-Object { $_.MainWindowTitle } | Select-Object -First 1).MainWindowTitle) }catch{}
+ @{p=$p; w=$s.ToString(); idle=[NovaAct]::Idle(); sp=$sp} | ConvertTo-Json -Compress }catch{}; Start-Sleep -Seconds 20 }`;
 let child = null;
 function start() {
   cleanup();
@@ -275,4 +280,4 @@ function routineForPhrase(text) { const n = norm(text).replace(/[?.!,]/g, ''); r
 async function rotina_por_frase({ texto }) { const r = routineForPhrase(texto); return r ? { rotina: r } : { rotina: null }; }
 
 const TOOLS = { atividade_resumo, atividade_buscar, atividade_agora, atividade_pausar, atividade_retomar, atividade_config, atividade_apagar, rotinas_analisar, sugestao_vista, rotina_criar, rotinas_listar, rotina_apagar, rotina_ativar, rotina_executar, rotina_por_frase };
-module.exports = { ultimaForaDaNova, TOOLS, start, stop, noteTool, record, setFire, setDir, analyze, summarize, SAFE, _t: { checkRoutines, onFirstActivity, dayKey, trechos, resolveDia2 } };
+module.exports = { musicaRecente, ultimaForaDaNova, TOOLS, start, stop, noteTool, record, setFire, setDir, analyze, summarize, SAFE, _t: { checkRoutines, onFirstActivity, dayKey, trechos, resolveDia2 } };

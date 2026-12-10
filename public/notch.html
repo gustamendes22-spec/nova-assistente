@@ -348,7 +348,7 @@ setInterval(tick, 1000); tick();
 /* ---- música ---- */
 let music = null;
 async function pollMusic() {
-  try { music = await sys('musica_atual'); } catch (_) { music = null; }
+  try { music = await sys('musica_atual', big ? {} : { leve: true }); } catch (_) { music = null; }   // fechado: consulta leve (sem tasklist)
   $('mT').textContent = music && music.tocando ? music.tocando : music && music.app_aberto ? (music.pausado ? 'Spotify pausado' : 'Spotify aberto') : 'Nada tocando';
   $('mA').textContent = music && music.artista || '';
 }

@@ -106,9 +106,27 @@
   let ult = 0, tt = 0, giro = 0, amp = .05, luz = .9, vozS = 0, cent = 1;
   function tamanho() { const r = cv.getBoundingClientRect(); if (!r.width) return false; const alvo = Math.min(1400, Math.round(r.width * Math.min(2, window.devicePixelRatio || 1)));
     if (cv.width !== alvo) { cv.width = alvo; cv.height = alvo; } return true; }
+  // tapado por uma tela cheia (Agenda, Comunicações, Especialistas…): não desenha o que ninguém vê.
+  // Confere 2x por segundo: o elemento no centro do núcleo pertence a algo que cobre o núcleo inteiro?
+  let tapado = false, tapadoT = 0;
+  function cobre(agora) {
+    if (agora - tapadoT < 500) return tapado; tapadoT = agora;
+    const r = cv.getBoundingClientRect(); if (!r.width) return (tapado = false);
+    let el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    tapado = false;
+    for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      if (el === box || el.contains(cv)) break;   // é o próprio núcleo (ou o que está em volta dele)
+      const e = el.getBoundingClientRect(), cs = getComputedStyle(el), op = +cs.opacity;
+      const bg = (cs.backgroundColor.match(/[\d.]+/g) || []).map(Number), opaco = (bg.length === 3 || (bg.length > 3 && bg[3] > .5)) || cs.backgroundImage !== 'none' || (cs.backdropFilter && cs.backdropFilter !== 'none');
+      if (op > .5 && opaco && e.left <= r.left + 1 && e.top <= r.top + 1 && e.right >= r.right - 1 && e.bottom >= r.bottom - 1) { tapado = true; break; }
+    }
+    return tapado;
+  }
+  window.__nucleoTapado = () => tapado;
   function quadro(agora) {
     requestAnimationFrame(quadro);
     if (!window.__nucleoNuvem || !P) return;
+    if (cobre(agora)) { ult = agora; return; }
     let fps = window.novaOrbFps ? window.novaOrbFps() : 30; if (fps && estadoAgora() === 'idle') fps = Math.min(fps, 24);   // parada: movimento lento, 24 quadros bastam
     if (!fps) { ult = agora; return; }
     if ((window.novaAnimar && !window.novaAnimar()) || agora - ult < 1000 / fps - 2 || !tamanho()) return;
