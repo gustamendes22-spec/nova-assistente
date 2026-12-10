@@ -5,6 +5,7 @@
 // IA: Groq/Gemini grátis com as chaves do cofre. O que vai para a IA é um resumo (contagens, nomes de programas e
 // erros), sem senhas nem chaves (o registro já guarda tudo limpo).
 const fs = require('fs');
+const { ajustar: ajustarGroq, limpar: limparGroq } = require('./groq-modelos');
 const path = require('path');
 const tools = require('./tools');
 
@@ -91,13 +92,13 @@ Regras:
 async function viaIA(dados) {
   const user = 'DADOS DO DIA:\n' + JSON.stringify(dados).slice(0, 12000);
   const kg = chave('groq');
-  if (kg) for (const m of ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b']) {
+  if (kg) for (const m of require('./groq-modelos').LISTA) {
     try {
       const corpo = { model: m, temperature: .3, max_tokens: 2500, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: INSTRUCAO }, { role: 'user', content: user }] };
-      if (/gpt-oss/.test(m)) corpo.reasoning_effort = 'medium';
+      ajustarGroq(corpo, 'medium');
       const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + kg, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(60000) });
       if (!r.ok) continue;
-      const j = await r.json(); return JSON.parse(j.choices[0].message.content);
+      const j = await r.json(); return JSON.parse(limparGroq(j.choices[0].message.content));
     } catch (_) {}
   }
   const ke = chave('gemini');

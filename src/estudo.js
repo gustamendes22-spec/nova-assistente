@@ -6,6 +6,7 @@
 // corrigidas e o progresso. Erros nas provas viram revisões alguns dias depois; atrasou, o cronograma é refeito.
 // O cronograma é calculado no código (previsível); a IA só escreve o conteúdo.
 const fs = require('fs');
+const { ajustar: ajustarGroq, limpar: limparGroq } = require('./groq-modelos');
 const path = require('path');
 const tools = require('./tools');
 
@@ -137,13 +138,13 @@ async function gemini(prompt, { buscar = false, json = false, max = 6000 } = {})
 }
 async function groq(prompt, { json = false, max = 4000 } = {}) {
   const k = chave('groq'); if (!k) throw new Error('sem chave do Groq');
-  for (const m of ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b']) {
+  for (const m of require('./groq-modelos').LISTA) {
     try {
       const corpo = { model: m, temperature: .4, max_tokens: max, messages: [{ role: 'user', content: prompt }], ...(json ? { response_format: { type: 'json_object' } } : {}) };
-      if (/gpt-oss/.test(m)) corpo.reasoning_effort = 'low';
+      ajustarGroq(corpo, 'low');
       const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(90000) });
       if (!r.ok) continue;
-      const t = (await r.json()).choices[0].message.content; if (t) return { texto: t, fontes: [] };
+      const t = limparGroq((await r.json()).choices[0].message.content); if (t) return { texto: t, fontes: [] };
     } catch (_) {}
   }
   throw new Error('Groq sem resposta');

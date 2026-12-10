@@ -538,6 +538,8 @@
     try { Live.ws && Live.ws.close(); } catch (_) {}
   }
 
+  // com a busca do Google ligada, o Live responde sozinho às perguntas rápidas; pesquisar_web fica para quando ela falhar
+  const liveBuscaDica = () => Live.semBusca ? '' : '\nBUSCA NA INTERNET (ao vivo): para perguntas rápidas sobre fatos atuais (preço, cotação, notícia, horário, resultado de jogo, clima de outra cidade), use a sua busca do Google embutida e responda direto. Use pesquisar_web só se a busca embutida falhar, e pesquisa_em_segundo_plano para pesquisas grandes ou que viram arquivo.';
   async function liveStart() {
     if (!cfg.key) return reply('Para o modo ao vivo, cole sua chave do Gemini em Configurar.');
     if (window.NovaLocked) return;
@@ -552,8 +554,9 @@
     ws.onopen = () => send({ setup: {
       model: 'models/' + model,
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.liveVoice || 'Kore' } } } },
-      systemInstruction: { parts: [{ text: buildSystemPrompt(true) + (filtroNivel() === 'forte' ? `\nAMBIENTE COM OUTRAS PESSOAS: só responda quando a fala for claramente com você (chamaram “${cfg.name || 'Nova'}”, é continuação da conversa com você ou responde a algo que você perguntou). Se for outra pessoa conversando com ${cfg.user || 'o usuário'}, TV ou barulho, fique em silêncio.` : '') }] },
-      tools: [{ functionDeclarations: TOOL_DECLS }],
+      systemInstruction: { parts: [{ text: buildSystemPrompt(true) + liveBuscaDica() + (filtroNivel() === 'forte' ? `\nAMBIENTE COM OUTRAS PESSOAS: só responda quando a fala for claramente com você (chamaram “${cfg.name || 'Nova'}”, é continuação da conversa com você ou responde a algo que você perguntou). Se for outra pessoa conversando com ${cfg.user || 'o usuário'}, TV ou barulho, fique em silêncio.` : '') }] },
+      // busca do Google embutida no Live: perguntas rápidas sobre o mundo atual saem dele mesmo, sem gastar Groq nem a cota do Gemini comum
+      tools: [{ functionDeclarations: TOOL_DECLS }, ...(Live.semBusca ? [] : [{ googleSearch: {} }])],
       inputAudioTranscription: {}, outputAudioTranscription: {},
       ...(filtroNivel() === 'forte' && !Live.semProativo ? { proactivity: { proactiveAudio: true } } : {}),   // ignora conversa que não é com ela
       ...(filtroNivel() !== 'desligado' && !Live.semVadCfg ? { realtimeInputConfig: { automaticActivityDetection: filtroNivel() === 'forte' ? { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', prefixPaddingMs: 300, silenceDurationMs: 700 } : { silenceDurationMs: 700 } } } : {}),
@@ -572,8 +575,10 @@
       if (/model|not found|not supported/i.test(why) && cfg.liveModel !== '') { cfg.liveModel = ''; }
       if (/realtime_?input_?config|activity_?detection|sensitivity|padding|silence_?duration/i.test(why)) Live.semVadCfg = true;   // servidor não aceitou o ajuste: segue sem ele
       if (/proactiv/i.test(why)) Live.semProativo = true;
+      const buscaRecusada = !Live.semBusca && !Live.__setupOk && /google_?search|search/i.test(why);
+      if (buscaRecusada) Live.semBusca = true;   // servidor recusou a busca embutida: tenta de novo sem ela
       if (/resum|handle|session/i.test(why)) { Live.retomada = null; try { localStorage.removeItem('nova.liveRetomada'); } catch (_) {} if (/unknown name|invalid json/i.test(why)) Live.semRetomada = true; }
-      if (Live.reconnects < 3 && (ev.code !== 1008 || tokenRecusado)) {
+      if (Live.reconnects < 3 && (ev.code !== 1008 || tokenRecusado || buscaRecusada)) {
         Live.reconnects++;
         setTimeout(() => { if (Live.on) liveStart(); }, 1200);
       } else {

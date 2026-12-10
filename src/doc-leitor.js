@@ -4,6 +4,7 @@
 // num plano de estudo. O documento fica só na memória enquanto a NOVA está aberta; nada é guardado nem enviado,
 // a não ser os trechos que vão para a IA quando você pede um resumo ou faz uma pergunta.
 const fs = require('fs');
+const { ajustar: ajustarGroq, limpar: limparGroq } = require('./groq-modelos');
 const os = require('os');
 const path = require('path');
 const tools = require('./tools');
@@ -31,12 +32,12 @@ async function gemini(prompt, max = 4000) {
 }
 async function groq(prompt, max = 3000) {
   const k = chave('groq'); if (!k) throw new Error('sem Groq');
-  for (const m of ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile']) {
+  for (const m of require('./groq-modelos').LISTA.slice(0, 2)) {
     try {
-      const corpo = { model: m, temperature: .3, max_tokens: max, messages: [{ role: 'user', content: prompt }] }; if (/gpt-oss/.test(m)) corpo.reasoning_effort = 'low';
+      const corpo = { model: m, temperature: .3, max_tokens: max, messages: [{ role: 'user', content: prompt }] }; ajustarGroq(corpo, 'low');
       const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(90000) });
       if (!r.ok) continue;
-      const t = (await r.json()).choices[0].message.content; if (t) return t.trim();
+      const t = limparGroq((await r.json()).choices[0].message.content); if (t) return t;
     } catch (_) {}
   }
   throw new Error('Groq sem resposta');

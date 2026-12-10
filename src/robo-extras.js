@@ -106,9 +106,9 @@ async function traduzir(texto) {
   const k = (() => { try { return require('./cofre').chave('groq'); } catch (_) { return ''; } })();
   const g = (() => { try { return require('./cofre').chave('gemini'); } catch (_) { return ''; } })();
   const prompt = `Traduza para o português do Brasil, natural e fiel, sem comentários:\n\n${texto}`;
-  if (k) for (const m of ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b']) {
-    try { const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: m, temperature: .2, max_tokens: 2500, messages: [{ role: 'user', content: prompt }] }), signal: AbortSignal.timeout(40000) });
-      if (r.ok) { const t = (await r.json()).choices[0].message.content; if (t) return t.trim(); } } catch (_) {}
+  if (k) for (const m of ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b']) {
+    try { const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, body: JSON.stringify(require('./groq-modelos').ajustar({ model: m, temperature: .2, max_tokens: 2500, messages: [{ role: 'user', content: prompt }] }, 'low')), signal: AbortSignal.timeout(40000) });
+      if (r.ok) { const t = require('./groq-modelos').limpar((await r.json()).choices[0].message.content); if (t) return t; } } catch (_) {}
   }
   if (g) { try { const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', { method: 'POST', headers: { 'x-goog-api-key': g, 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }), signal: AbortSignal.timeout(40000) });
     if (r.ok) { const t = (await r.json()).candidates[0].content.parts.map(p => p.text || '').join('').trim(); if (t) return t; } } catch (_) {} }

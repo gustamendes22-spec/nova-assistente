@@ -240,7 +240,7 @@ async function robo_contexto({ live } = {}) {
     `Coisas que o robô não faz (arquivos, e-mail, WhatsApp, programação, navegador da NOVA): diga que isso é com a NOVA completa e ofereça abrir (abrir_nova). Nunca invente números, horários ou notícias.` };
 }
 const oai = x => { if (Array.isArray(x)) return x.map(oai); if (!x || typeof x !== 'object') return x; const o = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'type' && typeof v === 'string' ? v.toLowerCase() : oai(v); return o; };
-const GROQ = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
+const GROQ = require('./groq-modelos').LISTA;
 const foraG = {};
 async function viaGroq(sys, hist, texto) {
   const k = chaveDe('groq'); if (!k) throw new Error('sem chave do Groq');
@@ -252,7 +252,7 @@ async function viaGroq(sys, hist, texto) {
     let falhou = false;
     for (let passo = 0; passo < 5; passo++) {
       const corpo = { model: m, temperature: .4, max_tokens: 600, messages: msgs, tools: tools_, tool_choice: 'auto' };
-      if (/gpt-oss/.test(m)) corpo.reasoning_effort = 'low';
+      require('./groq-modelos').ajustar(corpo, 'low');
       let r, j = {};
       try { r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(40000) }); j = await r.json().catch(() => ({})); }
       catch (e) { ultimo = 'sem conexão'; falhou = true; break; }

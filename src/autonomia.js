@@ -5,6 +5,7 @@
 // Mexer no mouse durante a tarefa, Ctrl+Alt+P ou o botão Pausar param na hora. O estado fica salvo: dá para
 // "continuar de onde parou", até depois de reiniciar. Limites: 40 ações e 15 minutos por vez (depois pergunta).
 const tools = require('./tools');
+const { ajustar: ajustarGroq, limpar: limparGroq } = require('./groq-modelos');
 const visao = require('./visao');
 
 const cfg = () => tools.getConfig();
@@ -21,13 +22,13 @@ const chave = p => { try { return require('./cofre').chave(p) || ''; } catch (_)
 /* ---------- IA em JSON (Groq grátis primeiro; Gemini para a foto e de reserva) ---------- */
 async function iaJSON(sistema, usuario, { foto = null } = {}) {
   const kg = chave('groq'), ke = chave('gemini');
-  if (!foto && kg) for (const m of ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b']) {
+  if (!foto && kg) for (const m of require('./groq-modelos').LISTA) {
     try {
       const corpo = { model: m, temperature: .2, max_tokens: 1500, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: sistema }, { role: 'user', content: usuario }] };
-      if (/gpt-oss/.test(m)) corpo.reasoning_effort = 'low';
+      ajustarGroq(corpo, 'low');
       const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + kg, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(45000) });
       if (!r.ok) continue;
-      return JSON.parse((await r.json()).choices[0].message.content);
+      return JSON.parse(limparGroq((await r.json()).choices[0].message.content));
     } catch (_) {}
   }
   if (ke) for (const m of ['gemini-3.8-flash', 'gemini-flash-latest']) {

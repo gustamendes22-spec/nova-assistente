@@ -3560,3 +3560,44 @@ test('agenda (tela): comandos de abrir por voz/texto, botão, script e ligação
   const srv = tools.TOOLS; for (const n of ['agenda_criar', 'agenda_intervalo', 'agenda_resumo_hoje', 'prazo_criar', 'prazo_etapas']) assert.equal(typeof require('../src/agenda').TOOLS[n], 'function', n);
   void srv;
 });
+
+test('groq: modelos desligados (llama 3.x) fora de todos os módulos; qwen com raciocínio escondido', async () => {
+  const gm = require('../src/groq-modelos');
+  assert.deepEqual(gm.LISTA, ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b']);
+  assert.deepEqual(gm.ajustar({ model: 'openai/gpt-oss-120b' }, 'medium'), { model: 'openai/gpt-oss-120b', reasoning_effort: 'medium' });
+  assert.deepEqual(gm.ajustar({ model: 'qwen/qwen3.8-27b' }), { model: 'qwen/qwen3.8-27b', reasoning_format: 'hidden', reasoning_effort: 'none' });
+  assert.equal(gm.ajustar({ model: 'qwen/qwen3.8-27b' }, 'medium').reasoning_effort, 'low');
+  assert.equal(gm.limpar('<think>pensando\nmuito</think>  Olá!'), 'Olá!');
+  // nenhum arquivo de código ainda pede os llama desligados
+  const raiz = path.join(__dirname, '..'), achados = [];
+  const varre = d => { for (const n of fs.readdirSync(d, { withFileTypes: true })) { if (['node_modules', '.git', '.tmp-testes', 'test', 'dist', 'build'].includes(n.name)) continue; const p = path.join(d, n.name);
+    if (n.isDirectory()) varre(p); else if (/\.(js|html)$/.test(n.name) && n.name !== 'groq-modelos.js' && /llama-3\.3-70b-versatile|llama-3\.1-8b-instant/.test(fs.readFileSync(p, 'utf8'))) achados.push(path.relative(raiz, p)); } };
+  varre(path.join(raiz, 'src')); varre(path.join(raiz, 'public')); varre(path.join(raiz, 'android'));
+  assert.deepEqual(achados, []);
+  // o leitor de documentos cai para o qwen quando o 120b está no limite, sem "pensamento" na resposta
+  await require('../src/cofre').TOOLS.cofre_guardar({ groq: 'gsk_' + 'z'.repeat(40) });
+  const _f = global.fetch, pedidos = [];
+  global.fetch = async (url, op) => { const b = JSON.parse(op.body); pedidos.push(b);
+    if (b.model === 'openai/gpt-oss-120b') return new Response('{"error":{"message":"rate limit"}}', { status: 429 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: '<think>rascunho</think>Resumo pronto.' } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } }); };
+  try { assert.equal(await require('../src/doc-leitor').ia.groq('resuma'), 'Resumo pronto.'); }
+  finally { global.fetch = _f; }
+  assert.deepEqual(pedidos.map(p => p.model), ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b']);
+  assert.equal(pedidos[0].reasoning_effort, 'low');
+  assert.equal(pedidos[1].reasoning_format, 'hidden');
+});
+
+test('live: busca do Google embutida no Live, com volta automática se o servidor recusar', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-extra.js'), 'utf8');
+  assert.match(src, /tools: \[\{ functionDeclarations: TOOL_DECLS \}, \.\.\.\(Live\.semBusca \? \[\] : \[\{ googleSearch: \{\} \}\]\)\]/);
+  assert.match(src, /buildSystemPrompt\(true\) \+ liveBuscaDica\(\)/);
+  assert.match(src, /const liveBuscaDica = \(\) => Live\.semBusca \? '' :/);
+  // recusa da busca antes do setup: desliga e reconecta mesmo com código 1008
+  assert.match(src, /const buscaRecusada = !Live\.semBusca && !Live\.__setupOk && \/google_\?search\|search\/i\.test\(why\);\r?\n\s+if \(buscaRecusada\) Live\.semBusca = true;/);
+  assert.match(src, /ev\.code !== 1008 \|\| tokenRecusado \|\| buscaRecusada/);
+  // a dica do sistema funciona com a busca ligada e some sem ela
+  const ini = src.indexOf('const liveBuscaDica'), fim = src.indexOf('\n', ini);
+  const fn = new Function('Live', src.slice(ini, fim).replace(/;?\r?$/, '').replace('const liveBuscaDica = ', 'return (') + ')()');
+  assert.match(fn({ semBusca: false }), /busca do Google embutida/);
+  assert.equal(fn({ semBusca: true }), '');
+});

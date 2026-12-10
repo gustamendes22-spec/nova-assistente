@@ -3,7 +3,7 @@
    A chave do Groq fica só neste navegador (localStorage), igual à do Gemini. */
 (function () {
   if (typeof geminiWithFallback !== 'function') return;
-  const PREF = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b'];
+  const PREF = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'];   // llama-3.3-70b desligado no plano grátis (16/08/2026)
   const BAD = /guard|whisper|orpheus|tts|safeguard|embed|vision-preview|compound/i;
   window.novaDiagIA = (...a) => { try { window.novaDiag && window.novaDiag('ia', a.join(' ').slice(0, 160)); } catch (_) {} };
   const st = { models: null, at: 0, offUntil: 0, warned: 0, lastModel: '', modelOff: {} };
@@ -17,7 +17,7 @@
       catch (e) { st.models = []; st.at = Date.now() - 5.5 * 3600e3; }
     }
     const ms = st.models || [], ok = m => !(st.modelOff[m] > Date.now());
-    const cands = [...PREF.filter(m => ms.includes(m)), ...ms.filter(m => /gpt-oss|qwen3|llama-3\.3-70b|llama-4|kimi/i.test(m) && !BAD.test(m) && !PREF.includes(m))];
+    const cands = [...PREF.filter(m => ms.includes(m)), ...ms.filter(m => /gpt-oss|qwen3|llama-4|kimi/i.test(m) && !BAD.test(m) && !PREF.includes(m))];
     return cands.find(ok) || (ms.length ? null : PREF.find(ok)) || null;
   }
 

@@ -173,7 +173,7 @@
   const hist = ls.get('hist', []);   // [{role:'user'|'assistant', content}]
   const lembrar = (role, content) => { hist.push({ role, content }); while (hist.length > 12) hist.shift(); ls.set('hist', hist); };
   const PRECISA_WEB = /\b(not[ií]cias?|aconteceu|hoje no|resultado|placar|jogo d[eo]|quem ganhou|pre[cç]o|quanto (custa|est[aá])|cota[cç][aã]o|d[oó]lar|euro|bitcoin|tr[aâ]nsito|aberto agora|que horas (abre|fecha)|hor[aá]rio de funcionamento|lan[cç]amento|elei[cç]|pesquis[ae])\b/i;
-  const GROQ = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
+  const GROQ = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'];   // llama 3.x desligados no plano grátis (16/08/2026)
   const fora = {};
   const oai = x => { if (Array.isArray(x)) return x.map(oai); if (!x || typeof x !== 'object') return x; const o = {};
     for (const [k, v] of Object.entries(x)) o[k] = k === 'type' && typeof v === 'string' ? v.toLowerCase() : oai(v); return o; };
@@ -188,6 +188,7 @@
       for (let passo = 0; passo < 4; passo++) {
         const corpo = { model: m, temperature: .5, max_tokens: 500, messages: msgs, tools: GROQ_TOOLS, tool_choice: 'auto' };
         if (/gpt-oss/.test(m)) corpo.reasoning_effort = 'low';
+        else if (/qwen/.test(m)) { corpo.reasoning_format = 'hidden'; corpo.reasoning_effort = 'none'; }
         const r = await nativo('groq', 'chat/completions', corpo).catch(e => ({ status: 0, texto: e.message }));
         if (r.status !== 200) { ultimo = `Groq ${r.status}`; falhou = true;
           if (r.status === 401 || r.status === 403) throw new Error(ultimo);

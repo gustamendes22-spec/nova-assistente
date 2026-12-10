@@ -5,6 +5,7 @@
 // E o ORGANIZADOR: aponta memórias repetidas, desatualizadas, com o tipo errado ou em conflito. Ele só SUGERE:
 // nada muda sem ele aprovar cada item, e tudo que for aplicado volta com o ↶ Desfazer.
 const tools = require('./tools');
+const { ajustar: ajustarGroq, limpar: limparGroq } = require('./groq-modelos');
 const M = require('./memory');
 
 const chave = p => { try { return require('./cofre').chave(p) || ''; } catch (_) { return ''; } };
@@ -114,10 +115,10 @@ async function memoria_cerebro() { return { ok: true, instrucao: 'O cérebro da 
 let sugestoes = [], seqS = 0;
 async function ia(prompt) {
   const g = chave('groq'), ge = chave('gemini');
-  if (g) for (const m of ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile']) {
-    try { const corpo = { model: m, temperature: .2, max_tokens: 6000, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: prompt }] }; if (/gpt-oss/.test(m)) corpo.reasoning_effort = 'low';
+  if (g) for (const m of require('./groq-modelos').LISTA.slice(0, 2)) {
+    try { const corpo = { model: m, temperature: .2, max_tokens: 6000, response_format: { type: 'json_object' }, messages: [{ role: 'user', content: prompt }] }; ajustarGroq(corpo, 'low');
       const r = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + g, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(90000) });
-      if (r.ok) { const t = (await r.json()).choices[0].message.content; if (t) return t; } } catch (_) {}
+      if (r.ok) { const t = limparGroq((await r.json()).choices[0].message.content); if (t) return t; } } catch (_) {}
   }
   if (ge) for (const m of ['gemini-3.8-flash', 'gemini-flash-latest']) {
     try { const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': ge, 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: .2, maxOutputTokens: 6000, responseMimeType: 'application/json' } }), signal: AbortSignal.timeout(90000) });
