@@ -13,7 +13,7 @@ let draw = html.slice(iniDraw, fim);
 // ritmo do carro: 30 quadros/s com o app na tela; nada de economia do PC (foco da janela, bateria)
 draw = draw.replace(/const fpsAlvo = window\.novaOrbFps\(\);[\s\S]*?orbLast = now;\s*\/\/ até 10[^\n]*\n/, m => {
   if (!/dtk = Math\.min\(10/.test(m)) throw new Error('trecho do ritmo mudou');
-  return `if (document.hidden || now - orbLast < 1000 / 30 - 2) return;
+  return `if (window.__nucleoNuvem || document.hidden || now - orbLast < 1000 / 30 - 2) return;
   const dtReal = Math.min(.5, Math.max(0, (now - orbLast) / 1000));
   const dtk = Math.min(10, (now - orbLast) / 16.7) || 1; orbLast = now;\n`; });
 draw = draw.replace("if (window.__jvGirar) window.__jvGirar(dtReal, state !== 'idle');", '');
@@ -41,3 +41,22 @@ requestAnimationFrame(drawOrb);
 fs.writeFileSync(path.join(saida, 'nucleo.js'), js);
 fs.copyFileSync(path.join(raiz, 'public/orb-gl.js'), path.join(saida, 'orb-gl.js'));
 console.log('núcleo gerado:', js.length, 'bytes');
+
+// ---------- núcleo "nuvem de pontos" (o padrão do PC desde a v2.59) ----------
+// Mesmo arquivo do PC (public/nova-nucleo.js), com o que é do celular: caixa #orbBox, tamanho da caixa, menos pontos,
+// voz de verdade (volume do microfone/da fala), 30 quadros/s e nada quando o app está escondido.
+// Sem WebGL, ela desiste sozinha e o núcleo clássico (nucleo.js) volta a desenhar.
+let nv = fs.readFileSync(path.join(raiz, 'public/nova-nucleo.js'), 'utf8');
+const troca = (de, para) => { if (!nv.includes(de)) throw new Error('nova-nucleo.js mudou: ' + de.slice(0, 60)); nv = nv.split(de).join(para); };
+troca("if (!window.__nucleoNuvem) return;", "window.__nucleoNuvem = true;");
+troca("document.getElementById('orbbox')", "document.getElementById('orbBox')");
+nv = nv.replace(/css\.textContent = `[\s\S]*?`;/, () => "css.textContent = `canvas#nuvem{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:118%;height:118%;pointer-events:none} html.nucleo-nuvem canvas#orb{opacity:0}`;");
+if (!/width:118%/.test(nv)) throw new Error('não troquei o estilo da nuvem');
+troca("const NV = 34000,", "const NV = 24000,");
+troca("const estadoAgora = () => { try { return state; } catch (_) { return 'idle'; } };", "let estadoCel = 'idle'; const antes = window.nucleoEstado; window.nucleoEstado = s => { estadoCel = s; if (antes) antes(s); }; const estadoAgora = () => estadoCel;");
+troca("let fps = window.novaOrbFps ? window.novaOrbFps() : 30;", "if (document.hidden) { ult = agora; return; } let fps = 30;");
+troca("const vozAlvo = st === 'speaking' ?", "const vozAlvo = (window.__vozNivel || 0) * .8 + (st === 'speaking' && !window.__vozNivel) *");
+troca("Math.max(0, .55 + .45 * Math.sin(tt * 9.1) * Math.sin(tt * 2.3) + .25 * Math.sin(tt * 17.7)) : 0;", "Math.max(0, .55 + .45 * Math.sin(tt * 9.1) * Math.sin(tt * 2.3) + .25 * Math.sin(tt * 17.7));");
+const nuvem = `/* GERADO por android/gerar-nucleo.js a partir de public/nova-nucleo.js — não edite aqui. */\n` + nv;
+fs.writeFileSync(path.join(saida, 'nuvem.js'), nuvem);
+console.log('nuvem gerada:', nuvem.length, 'bytes');

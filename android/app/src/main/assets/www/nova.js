@@ -2,7 +2,8 @@
    • Voz: reconhecimento e fala do próprio Android (NovaNative.ouvir / falar). Nada de IA local.
    • IA: Groq e Gemini (grátis). As chaves ficam no cofre do Android (Keystore) e as chamadas saem pelo lado nativo:
      esta tela nunca vê as chaves (o modo Live usa um token temporário, como no PC).
-   • Independente do PC: o que ela sabe e lembra fica só neste celular. */
+   • Sincroniza com a NOVA do PC pela rede de casa (sinc.js): agenda e prazos, lembretes, memória, notas e tarefas.
+     Sem parear (ou longe de casa), funciona sozinha com o que tem aqui. */
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -78,20 +79,30 @@
   // garante que o Android tem todos agendados (ex.: depois de atualizar o app)
   try { lembretes.forEach(l => N && N.agendar && N.agendar(String(l.id), String(l.quando), l.texto)); } catch (_) {}
   let idSeq = 0;
+  const novoIdAlarme = () => Math.floor(Date.now() / 1000) % 2000000000 + (++idSeq);
+  const S = () => window.Sinc;   // sinc.js (carrega depois)
+  // a sincronia mexe nas listas daqui por este objeto
+  window.NOVA_DADOS = {
+    get lembretes() { return lembretes; }, set lembretes(v) { lembretes = v; }, salvarLembretes: () => ls.set('lembretes', lembretes),
+    get memoria() { return memoria; }, set memoria(v) { memoria = v; }, salvarMemoria: () => ls.set('memoria', memoria),
+    novoIdAlarme,
+  };
   const quandoFalado = ms => { const d = new Date(ms), hoje = new Date(), am = new Date(Date.now() + 864e5);
     const dia = d.toDateString() === hoje.toDateString() ? 'hoje' : d.toDateString() === am.toDateString() ? 'amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
     return `${dia} às ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
   function sistema(live) {
-    const mem = memoria.length ? 'O QUE VOCÊ SABE SOBRE ELE (memória): ' + memoria.map(m => '• ' + m).join(' ') + ' ' : '';
+    // a memória do PC pode ser grande: as 40 mais recentes vão sempre; o resto, por consultar_memoria
+    const mem = memoria.length ? 'O QUE VOCÊ SABE SOBRE ELE (memória' + (memoria.length > 40 ? `, as 40 mais recentes de ${memoria.length}; procure o resto com consultar_memoria` : '') + '): ' + memoria.slice(0, 40).map(m => '• ' + m).join(' ') + ' ' : '';
+    const ag = S() ? S().contexto() : '';
     const lem = lembretes.length ? 'LEMBRETES MARCADOS: ' + lembretes.map(l => `• ${quandoFalado(l.quando)}: ${l.texto}`).join(' ') + ' ' : '';
     return `Você é a ${cfg.assistente || 'Nova'}, assistente pessoal do ${cfg.nome}, no celular dele${cfg.carro ? ', falando pelo som do carro enquanto ele dirige' : ''}. ` +
       `Responda SEMPRE em português do Brasil, de forma curta e natural para ouvir (1 a 3 frases; nada de listas, markdown, emojis, links ou símbolos). Seja direta e calorosa. ` +
       (cfg.carro ? 'Ele está dirigindo: nada que exija olhar ou mexer no celular. ' : '') +
-      `Agora: ${agoraTxt()} (horário local: ${isoLocal(new Date())}). Cidade: ${cfg.cidade}. ${clima || ''} ${mem}${lem}` +
-      `FERRAMENTAS: criar_lembrete (use o horário local no formato AAAA-MM-DDTHH:MM; "daqui 10 minutos" = agora + 10 min), listar_lembretes, cancelar_lembrete, memorizar (quando ele disser "lembra que…" ou contar algo pessoal que valha guardar), esquecer, abrir_gps, tocar_musica, controlar_musica, ligar (SEMPRE pergunte antes e só chame com confirmado=true depois que ele disser sim)` +
+      `Agora: ${agoraTxt()} (horário local: ${isoLocal(new Date())}). Cidade: ${cfg.cidade}. ${clima || ''} ${mem}${lem}${ag}` +
+      `FERRAMENTAS: criar_lembrete (use o horário local no formato AAAA-MM-DDTHH:MM; "daqui 10 minutos" = agora + 10 min), listar_lembretes, cancelar_lembrete, memorizar (quando ele disser "lembra que…" ou contar algo pessoal que valha guardar), esquecer, abrir_gps, tocar_musica, controlar_musica, ligar (SEMPRE pergunte antes e só chame com confirmado=true depois que ele disser sim), ver_agenda, criar_compromisso, criar_prazo, criar_tarefa, concluir_tarefa, anotar, ver_notas_tarefas, consultar_memoria` +
       (live ? ', abrir_link (só para o link de um aviso que você recebeu)' : '') + '. ' +
-      `Só diga que fez algo depois que a ferramenta confirmar. Você NÃO acessa o PC, arquivos, e-mails, WhatsApp ou a agenda do PC: isso fica para a NOVA do computador. ` +
+      `Só diga que fez algo depois que a ferramenta confirmar. A agenda, os prazos, as tarefas, as notas, os lembretes e a memória são os mesmos da NOVA do PC (sincronizados pela rede de casa). Você NÃO acessa arquivos, programas, e-mails ou WhatsApp do PC: isso fica para a NOVA do computador. ` +
       `Nunca invente números, horários ou notícias: se não souber, diga que não sabe.`;
   }
 
@@ -136,9 +147,10 @@
           if (isNaN(d)) return { ok: false, erro: 'horário inválido; use AAAA-MM-DDTHH:MM' };
           if (d.getTime() < Date.now() + 20e3) return { ok: false, erro: `esse horário já passou (agora é ${isoLocal(new Date())})` };
           if (d.getTime() > Date.now() + 366 * 864e5) return { ok: false, erro: 'muito distante' };
-          const l = { id: Math.floor(Date.now() / 1000) % 2000000000 + (++idSeq), quando: d.getTime(), texto: String(a.texto || 'Lembrete').slice(0, 300) };
+          const l = { id: novoIdAlarme(), quando: d.getTime(), texto: String(a.texto || 'Lembrete').slice(0, 300) };
           lembretes.push(l); ls.set('lembretes', lembretes);
           N && N.agendar && N.agendar(String(l.id), String(l.quando), l.texto);
+          if (S()) S().ganchos.lembreteCriado(l);
           return { ok: true, marcado_para: quandoFalado(l.quando), texto: l.texto, como: cfg.lembreteChamada ? 'chamada da NOVA' : 'notificação' };
         }
         case 'listar_lembretes': podarLembretes(); return { lembretes: lembretes.map(l => ({ quando: quandoFalado(l.quando), texto: l.texto })) };
@@ -146,11 +158,16 @@
           const q = sem(a.qual); const l = lembretes.find(x => sem(x.texto).includes(q) || q.includes(sem(x.texto)) || sem(quandoFalado(x.quando)).includes(q));
           if (!l) return { ok: false, erro: 'não achei esse lembrete' };
           lembretes = lembretes.filter(x => x !== l); ls.set('lembretes', lembretes); N && N.cancelarLembrete && N.cancelarLembrete(String(l.id));
+          if (S()) S().ganchos.lembreteApagado(l);
           return { ok: true, cancelado: l.texto };
         }
         case 'memorizar': { const f = String(a.fato || '').trim().slice(0, 240); if (!f) return { ok: false };
-          if (!memoria.some(m => sem(m) === sem(f))) { memoria.push(f); while (memoria.length > 60) memoria.shift(); ls.set('memoria', memoria); } return { ok: true, guardado: f }; }
-        case 'esquecer': { const q = sem(a.fato); const antes = memoria.length; memoria = memoria.filter(m => !(sem(m).includes(q) || q.includes(sem(m)))); ls.set('memoria', memoria); return { ok: antes !== memoria.length }; }
+          if (!memoria.some(m => sem(m) === sem(f))) { memoria.unshift(f); while (memoria.length > 400) memoria.pop(); ls.set('memoria', memoria); if (S()) S().ganchos.memoriaCriada(f); } return { ok: true, guardado: f }; }
+        case 'esquecer': { const q = sem(a.fato); if (!q) return { ok: false };
+          const sai = memoria.filter(m => a.exato ? sem(m) === q : (sem(m).includes(q) || (q.includes(sem(m)) && sem(m).length > 3)));
+          memoria = memoria.filter(m => !sai.includes(m)); ls.set('memoria', memoria);
+          if (S()) sai.forEach(m => S().ganchos.memoriaApagada(m));
+          return { ok: sai.length > 0, apagados: sai.length }; }
         case 'abrir_gps': { const d = lugarSalvo(String(a.destino || '')); const r = N.navegar(d, cfg.gps); return r === 'nenhum' ? { ok: false, erro: 'sem Waze ou Maps' } : r === 'erro' ? { ok: false } : { ok: true, app: r, destino: d }; }
         case 'tocar_musica': return tocarMusica(String(a.busca || ''));
         case 'controlar_musica': { const ac = sem(a.acao); const m = /paus|para/.test(ac) ? 'pausar' : /prox|pula|avan/.test(ac) ? 'proxima' : /ant|volt/.test(ac) ? 'anterior' : 'continuar'; N.midia(m); return { ok: true, feito: m }; }
@@ -164,6 +181,7 @@
           return r === 'ok' ? { ok: true, ligando: c.nome } : { ok: false, erro: r === 'permissao' ? 'falta a permissão de ligar' : 'não consegui ligar' };
         }
         case 'abrir_link': return ultimoAlerta && ultimoAlerta.url && N.abrirLink(ultimoAlerta.url) ? { ok: true } : { ok: false, erro: 'não há link no último aviso' };
+        default: { const r = S() && S().executar(nome, a); if (r !== undefined && r !== false) return r; }
       }
     } catch (e) { return { ok: false, erro: e.message }; }
     return { ok: false, erro: 'ferramenta desconhecida' };
@@ -325,6 +343,27 @@
       return perguntar(`Ligar para ${c.nome}, final ${falarNumero(c.numero)}?`, { numero: c.numero, nome: c.nome }, comVoz), null;
     }
     if (ultimoAlerta && ultimoAlerta.url && /^(abre|abrir|abra)\s+(o |a )?(portal|link|site|pagina)/.test(t)) return N.abrirLink(ultimoAlerta.url) ? 'Abri o link do aviso.' : 'Não consegui abrir o link.';
+    // "me liga": testa a chamada da NOVA (toca em 10 s)
+    if (/^(nova )?((me )?liga (pra|para) mim|me liga( agora| no celular)?|testa(r)? a (chamada|ligacao)|(faz|faca|fazer) uma (ligacao|chamada)( de)? teste|ligacao( de)? teste|chamada( de)? teste)$/.test(t)) {
+      if (!N || !N.testarChamada) return 'Não consigo fazer a chamada de teste aqui.';
+      N.testarChamada(); return 'Combinado: a chamada da NOVA toca em 10 segundos. Pode bloquear o celular.';
+    }
+    if (S()) {
+      if (/^(nova )?(sincroniza|sincronizar|sincroniza com o (pc|computador|notebook)|atualiza (a agenda|os dados)|puxa (a agenda|os dados) do (pc|computador|notebook))$/.test(t)) {
+        if (!S().pareado()) return 'Ainda não estou pareada com o PC. No PC, abra Configurar e toque em Celular; aqui, na engrenagem, em Sincronizar com o PC.';
+        S().agora().then(r => responder(r.ok ? `Pronto, sincronizei com o PC${r.enviados ? ` e mandei ${r.enviados} mudança${r.enviados > 1 ? 's' : ''}` : ''}.` : 'Não consegui falar com o PC: ' + r.erro + '.', comVoz));
+        return '';
+      }
+      const ag = t.match(/^(?:nova )?(?:(?:abre|abrir|mostra|mostrar|ver)(?: a)? )?(?:minha agenda|agenda|meus compromissos|o que (?:eu )?tenho(?: marcado)?(?: pra| para)?( hoje| amanha)?|como (?:esta|ta) (?:minha|a) agenda(?: de| pra| para)?( hoje| amanha)?)( de hoje| de amanha| hoje| amanha)?$/);
+      if (ag) {
+        const am = /amanha/.test(t); S().abrir('agenda');
+        const d = new Date(Date.now() + (am ? 864e5 : 0)), k = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        const l = S().dados.compromissos.filter(c => c.data === k && !c.cancelado).sort((a, b) => (a.hora || '').localeCompare(b.hora || ''));
+        const quando = am ? 'Amanhã' : 'Hoje';
+        if (!l.length) return `${quando} não tem nada marcado na agenda.`;
+        return `${quando} você tem ${l.length === 1 ? 'um compromisso' : l.length + ' compromissos'}: ` + l.map(c => `${c.hora ? 'às ' + c.hora.replace(':00', '') + ', ' : ''}${c.titulo}`).join('; ') + '.';
+      }
+    }
     return undefined;
   }
 
@@ -418,7 +457,7 @@
       d.querySelector('button').onclick = () => { executar('cancelar_lembrete', { qual: l.texto }); pintarListas(); }; $('listaLemb').appendChild(d); });
     if (!memoria.length) $('listaMem').innerHTML = '<div class="dica">Vazia. Diga "lembra que eu…".</div>';
     memoria.forEach((m, i) => { const d = document.createElement('div'); d.className = 'item'; d.innerHTML = '<span></span><button>Apagar</button>';
-      d.querySelector('span').textContent = m; d.querySelector('button').onclick = () => { memoria.splice(i, 1); ls.set('memoria', memoria); pintarListas(); }; $('listaMem').appendChild(d); });
+      d.querySelector('span').textContent = m; d.querySelector('button').onclick = () => { executar('esquecer', { fato: m, exato: true }).then(pintarListas); }; $('listaMem').appendChild(d); });
   }
   const CAMPOS = { cAssist: 'assistente', cNome: 'nome', cCidade: 'cidade', cIa: 'ia', cModGemini: 'modeloGemini', cModGroq: 'modeloGroq', cVozLive: 'vozLive', cGps: 'gps', cCasa: 'casa', cTrab: 'trabalho', cMusica: 'musica', cBot: 'bot' };
   const MARCAS = { cContinuo: 'continuo', cLembChamada: 'lembreteChamada', cAtenderLive: 'atenderLive', cTelegram: 'telegram' };
@@ -445,8 +484,8 @@
     if (cfg.cidade !== cidadeAntes) { clima = null; climaEm = 0; atualizarClima(); }
   }
   $('cfgOk').addEventListener('click', () => { lerCampos(); salvarCfg(); pintarContinuo(); $('cfg').classList.remove('on'); });
-  // voltar do Android fecha o configurar
-  window.__novaVoltar = () => { if ($('cfg').classList.contains('on')) { $('cfgOk').click(); return true; } return false; };
+  // voltar do Android fecha o configurar (e a agenda)
+  window.__novaVoltar = () => { if ($('cfg').classList.contains('on')) { $('cfgOk').click(); return true; } if (S() && S().aberta()) { S().fechar(); return true; } return false; };
 
   window.__novaPermissao = (qual, ok) => {
     if (ok === 'sim' && pendente && qual === 'ligar') { ouvirDepois = true; responder('Permissão dada. Quer que eu ligue agora? Diga sim.', true); }
@@ -455,7 +494,12 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && $('cfg').classList.contains('on')) pintarAlertas(); });
 
   // para o modo Live e para os testes
-  window.NOVA = { cfg, ls, guardarChat, sistema, TOOLS, TOOL_LIVE_EXTRA, executar, addMsg, setEstado, falar, responder, tratar, pensar, nativo, esperar, temChave, hist, lembrar, pintarListas, get estado() { return estado; } };
+  window.NOVA = { cfg, ls, guardarChat, sistema, TOOLS, GROQ_TOOLS, oai, TOOL_LIVE_EXTRA, executar, addMsg, setEstado, falar, responder, tratar, pensar, nativo, esperar, temChave, hist, lembrar, pintarListas, get estado() { return estado; } };
+  // widget, bloco rápido e assistente do Android: abrir já ouvindo ou na agenda
+  window.__novaAcao = a => {
+    if (a === 'agenda') { $('cfg').classList.remove('on'); if (S()) S().abrir('agenda'); return; }
+    if (a === 'ouvir') { if (S() && S().aberta()) S().fechar(); $('cfg').classList.remove('on'); if (window.Live && window.Live.on) return; if (estado === 'idle') { silencios = 0; ouvir(); } }
+  };
   salvarCfg();
   pintarContinuo();
   modoCarro(cfg.carro);

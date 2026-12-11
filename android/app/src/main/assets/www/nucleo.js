@@ -22,7 +22,7 @@ const FIL = Array.from({length: 30}, (_, i) => {
   return { e1, e2, k: 2 + Math.floor(Math.random()*4), w: .6 + Math.random()*1.6, ph: Math.random()*6.28, amp: .04 + Math.random()*.08, hueOff: Math.random()*30 - 15 };
 });
 const SEG = 60;
-// tema preto e dourado: esfera holográfica de anéis segmentados e painéis de dados (estilo Jarvis)
+// tema preto: esfera holográfica de anéis segmentados e painéis de dados (estilo Jarvis)
 const OURO = () => true;
 const rnd = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(91);
 const ANEIS = Array.from({length: 13}, (_, i) => ({
@@ -104,7 +104,7 @@ function drawOuro(C, R, hue, ry, rx, lvl){
 let ORB_BK = null, orbLast = 0;
 function drawOrb(now = 0){
   requestAnimationFrame(drawOrb);
-  if (document.hidden || now - orbLast < 1000 / 30 - 2) return;
+  if (window.__nucleoNuvem || document.hidden || now - orbLast < 1000 / 30 - 2) return;
   const dtReal = Math.min(.5, Math.max(0, (now - orbLast) / 1000));
   const dtk = Math.min(10, (now - orbLast) / 16.7) || 1; orbLast = now;
   const W = ORB_LOG, H = ORB_LOG, C = W/2, esc = cv.width / ORB_LOG;
@@ -118,7 +118,10 @@ function drawOrb(now = 0){
   targetLevel = want; level += (targetLevel - level)*(1 - Math.pow(.92, dtk));
   cx.clearRect(0,0,W,H);
 
-  const hue0 = OURO() ? (state==='thinking' ? 22 : state==='listening' ? 36 : 30) : (state==='thinking' ? 215 : state==='listening' ? 175 : 192);
+  // cor do núcleo segue o modo (nova-modos.js põe o alvo em __orbHueAlvo); a troca é suave, pelo caminho mais curto no círculo das cores
+  if (window.__orbHueAlvo != null) { const a0 = window.__orbHueAtual ?? 30, d = ((window.__orbHueAlvo - a0 + 540) % 360) - 180; window.__orbHueAtual = Math.abs(d) < .3 ? window.__orbHueAlvo : a0 + d * (1 - Math.pow(.93, dtk)); }
+  const baseH = window.__orbHueAtual ?? 30;
+  const hue0 = OURO() ? (baseH + (state==='thinking' ? -8 : state==='listening' ? 6 : 0)) : (state==='thinking' ? 215 : state==='listening' ? 175 : 192);
   const hue = hue0 - (hue0 + 10) * fx.charge;
   const R = (150 + level*22) * (OURO() ? 1.22 : 1);
 

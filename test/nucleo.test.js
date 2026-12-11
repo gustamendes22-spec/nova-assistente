@@ -3238,7 +3238,7 @@ test('viagens: criação, roteiro com/sem fonte, checklist, medicamentos só do 
     const ver = await V.viagem_ver({ viagem: 'Lisboa' }); assert.equal(ver.roteiro.sem_fonte, 1); assert.match(ver.aviso, /sem fonte/);
     // apagar
     assert.equal((await V.viagem_apagar({ viagem: 'Lisboa' })).precisa_confirmar, true); assert.equal((await V.viagem_apagar({ viagem: 'Lisboa', confirmado: true })).apagada, true); assert.equal((await V.viagem_listar()).total, 0);
-  } finally { tools.TOOLS.diario_anotar = _d; }
+  } finally { tools.TOOLS.diario_anotar = _d; L.restaurar(); }
 });
 
 test('integração dos módulos pessoais: toda ferramenta declarada na tela existe no servidor, e as de risco pedem confirmação no cérebro', () => {
@@ -3681,4 +3681,137 @@ test('telegram: "me liga" manda a ligação de teste num formato que o app do ce
   for (const f of ['me liga', 'nova me liga', 'liga pra mim', 'me liga no celular', 'faz uma ligacao teste', 'faca uma ligacao de teste no celular', 'testa a ligacao', 'ligacao teste', 'manda uma chamada no telegram'])
     assert.ok(re.test(f), f);
   for (const f of ['liga a luz', 'me liga amanha as 9', 'ligacao da tim']) assert.ok(!re.test(f), f);
+});
+
+// ===== Sincronia PC ↔ celular =====
+test('sincronia: envelope cifrado (AES-GCM com chave do código) recusa chave errada e adulteração', () => {
+  const S = require('../src/sincronia')._t;
+  const cod = S.novoCodigo();
+  assert.match(cod, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+  assert.equal(S.normCod(cod.toLowerCase().replace(/-/g, ' ')), cod.replace(/-/g, ''));
+  const k = S.derivar(cod), env = S.cifrar(k, { oi: 'mundo' });
+  assert.ok(!JSON.stringify(env).includes('mundo'));
+  assert.deepEqual(S.decifrar(S.derivar(cod.toLowerCase()), env), { oi: 'mundo' });
+  assert.throws(() => S.decifrar(S.derivar('AAAA-BBBB-CCCC'), env));
+  const d = Buffer.from(env.d, 'base64'); d[0] ^= 1;
+  assert.throws(() => S.decifrar(k, { ...env, d: d.toString('base64') }));
+});
+
+test('sincronia: o celular manda mudanças pela rede e recebe a foto dos dados do PC', async () => {
+  const PBx = require('../src/pessoal-base'); PBx.setBase(path.join(TMP, 'sinc-pessoal'));
+  const S = require('../src/sincronia'), c = tools.getConfig();
+  const antes = { notas: c.notas, tarefas: c.tarefas, lembretes: c.lembretes };
+  c.notas = [{ id: 'n1', texto: 'nota do pc', quando: '2026-12-01T10:00:00Z' }]; c.tarefas = []; c.lembretes = [];
+  try {
+    const st0 = await S.TOOLS.sincronia_status(); assert.equal(st0.pareado, false);
+    const par = await S.TOOLS.sincronia_parear();
+    assert.ok(!JSON.stringify(c.sincronia).includes(par.codigo.replace(/-/g, '')), 'o código não fica em texto puro');
+    const st = await S.TOOLS.sincronia_status(); assert.equal(st.pareado, true);
+    for (let i = 0; i < 40 && !st.ligada; i++) { await new Promise(r => setTimeout(r, 25)); Object.assign(st, await S.TOOLS.sincronia_status()); }
+    assert.equal(st.ligada, true);
+    const k = S._t.derivar(par.codigo), amanha = new Date(Date.now() + 864e5), dia = amanha.toISOString().slice(0, 10);
+    const pedido = (ops, extra = {}) => ({ ts: Date.now(), nonce: require('crypto').randomBytes(9).toString('hex'), aparelho: 'teste', ops, ...extra });
+    const post = async (corpo) => { const r = await fetch(`http://127.0.0.1:${S.PORTA}${S.CAMINHO}`, { method: 'POST', body: JSON.stringify(corpo) }); return { st: r.status, j: await r.json() }; };
+    const ops = [
+      { oid: 'o1', col: 'compromissos', op: 'criar', dados: { titulo: 'Dentista (cel)', data: dia, hora: '15:00' } },
+      { oid: 'o2', col: 'lembretes', op: 'criar', dados: { texto: 'tirar o lixo', quando: Date.now() + 3600e3 } },
+      { oid: 'o3', col: 'memoria', op: 'criar', dados: { texto: 'Gosto de café sem açúcar', categoria: 'preferencia' } },
+      { oid: 'o4', col: 'notas', op: 'criar', dados: { texto: 'nota do celular' } },
+      { oid: 'o5', col: 'tarefas', op: 'criar', dados: { texto: 'comprar pilhas' } },
+      { oid: 'o6', col: 'prazos', op: 'criar', dados: { titulo: 'Entregar orçamento', data: dia } },
+      { oid: 'o7', col: 'notas', op: 'apagar', id: 'n1' },
+      { oid: 'o8', col: 'xpto', op: 'criar', dados: {} },
+    ];
+    const p1 = pedido(ops);
+    const r1 = await post(S._t.cifrar(k, p1)); assert.equal(r1.st, 200, JSON.stringify(r1.j));
+    const res = S._t.decifrar(k, r1.j);
+    assert.equal(res.nonce, p1.nonce);
+    const porOid = Object.fromEntries(res.resultados.map(x => [x.oid, x]));
+    for (const o of ['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7']) assert.equal(porOid[o].ok, true, o + ': ' + porOid[o].erro);
+    assert.equal(porOid.o8.ok, false);
+    const D = res.dados;
+    assert.ok(D.compromissos.some(x => x.titulo === 'Dentista (cel)' && x.id === porOid.o1.id && x.hora === '15:00'));
+    assert.ok(D.prazos.some(x => x.titulo === 'Entregar orçamento' && x.id === porOid.o6.id));
+    assert.ok(D.lembretes.some(x => x.texto === 'tirar o lixo' && x.id === porOid.o2.id && x.quando > Date.now()));
+    assert.ok(D.memoria.some(x => x.texto === 'Gosto de café sem açúcar'));
+    assert.deepEqual(D.notas.map(n => n.texto), ['nota do celular']);
+    assert.ok(D.tarefas.some(x => x.texto === 'comprar pilhas' && x.id === porOid.o5.id));
+    // reenvio das mesmas ops (resposta perdida no caminho): não duplica
+    const r2 = await post(S._t.cifrar(k, pedido(ops.slice(0, 7))));
+    const D2 = S._t.decifrar(k, r2.j).dados;
+    assert.equal(D2.compromissos.filter(x => x.titulo === 'Dentista (cel)').length, 1);
+    assert.equal(D2.notas.length, 1);
+    // editar e concluir
+    const r3 = await post(S._t.cifrar(k, pedido([
+      { oid: 'o9', col: 'compromissos', op: 'editar', id: porOid.o1.id, dados: { hora: '16:30' } },
+      { oid: 'o10', col: 'tarefas', op: 'concluir', id: porOid.o5.id },
+      { oid: 'o11', col: 'memoria', op: 'apagar', id: D.memoria.find(x => x.texto === 'Gosto de café sem açúcar').id },
+    ])));
+    const D3 = S._t.decifrar(k, r3.j).dados;
+    assert.equal(D3.compromissos.find(x => x.id === porOid.o1.id).hora, '16:30');
+    assert.equal(D3.tarefas.find(x => x.id === porOid.o5.id).feita, true);
+    assert.ok(!D3.memoria.some(x => x.texto === 'Gosto de café sem açúcar'));
+    // segurança: repetição, chave errada, pedido velho, endereço errado
+    assert.equal((await post(S._t.cifrar(k, p1))).st, 400, 'nonce repetido');
+    assert.equal((await post(S._t.cifrar(S._t.derivar('ZZZZ-ZZZZ-ZZZZ'), pedido([])))).st, 401);
+    assert.equal((await post(S._t.cifrar(k, pedido([], { ts: Date.now() - 3600e3 })))).st, 400);
+    assert.equal((await post({ lixo: 1 })).st, 401);
+    assert.equal((await fetch(`http://127.0.0.1:${S.PORTA}/api/tool`, { method: 'POST', body: '{}' })).status, 404);
+    // desligar: o servidor para e o código some
+    await S.TOOLS.sincronia_desligar();
+    assert.equal((await S.TOOLS.sincronia_status()).pareado, false);
+    await assert.rejects(fetch(`http://127.0.0.1:${S.PORTA}${S.CAMINHO}/ping`));
+  } finally { S.desligar(); Object.assign(c, antes); PBx.setBase(path.join(TMP, 'pessoal')); }
+});
+
+test('sincronia: diário e memórias privadas não vão para o celular', async () => {
+  const S = require('../src/sincronia')._t;
+  await memory.TOOLS.memoria_salvar({ texto: 'Hoje foi um dia difícil no trabalho', categoria: 'diario', origem: 'manual' }).catch(() => {});
+  await memory.TOOLS.memoria_salvar({ texto: 'Meu time é o Palmeiras', categoria: 'preferencia', origem: 'manual' });
+  const f = await S.foto();
+  assert.ok(f.memoria.some(m => m.texto === 'Meu time é o Palmeiras'));
+  assert.ok(!f.memoria.some(m => m.categoria === 'diario'));
+  assert.ok(!f.memoria.some(m => m.privada));
+});
+
+test('celular: a Sincronia.java (lado do Android) deriva a mesma chave e decifra o que o PC cifra', { skip: (() => { try { require('child_process').execFileSync('javac', ['-version'], { stdio: 'ignore' }); return false; } catch (_) { return 'sem javac nesta máquina'; } })() }, () => {
+  const cp = require('child_process'), dir = fs.mkdtempSync(path.join(TMP, 'java-')), pk = path.join(dir, 'com', 'nova', 'carro');
+  fs.mkdirSync(pk, { recursive: true });
+  fs.copyFileSync(path.join(__dirname, '..', 'android/app/src/main/java/com/nova/carro/Sincronia.java'), path.join(pk, 'Sincronia.java'));
+  fs.writeFileSync(path.join(pk, 'T.java'), `package com.nova.carro;
+public class T { public static void main(String[] a) throws Exception {
+  byte[] k = Sincronia.derivar(a[0]); StringBuilder h = new StringBuilder(); for (byte b : k) h.append(String.format("%02x", b));
+  System.out.println(h); System.out.println(Sincronia.decifrar(k, a[1])); System.out.println(Sincronia.cifrar(k, "{\\"oi\\":\\"ção\\"}"));
+  System.out.println(Sincronia.codigoValido(a[0]) + " " + Sincronia.codigoValido("AAAA-BBBB-CCC1")); } }`);
+  cp.execFileSync('javac', ['-encoding', 'UTF-8', '-d', path.join(dir, 'out'), path.join(pk, 'Sincronia.java'), path.join(pk, 'T.java')], { stdio: 'pipe' });
+  const S = require('../src/sincronia')._t, cod = S.novoCodigo(), k = S.derivar(cod);
+  const out = cp.execFileSync('java', ['-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-cp', path.join(dir, 'out'), 'com.nova.carro.T', cod, JSON.stringify(S.cifrar(k, { a: 'São Roque' }))], { encoding: 'utf8' }).trim().split('\n');
+  assert.equal(out[0], k.toString('hex'));
+  assert.deepEqual(JSON.parse(out[1]), { a: 'São Roque' });
+  assert.deepEqual(S.decifrar(k, JSON.parse(out[2])), { oi: 'ção' });
+  assert.equal(out[3].trim(), 'true false');
+});
+
+test('celular: widget, bloco rápido e assistente declarados; núcleo e sincronia na tela', () => {
+  const A = path.join(__dirname, '..', 'android/app/src/main');
+  const man = fs.readFileSync(path.join(A, 'AndroidManifest.xml'), 'utf8');
+  for (const x of ['.Widget', 'android.appwidget.provider', '.Bloco', 'BIND_QUICK_SETTINGS_TILE', '.Assistente', 'BIND_VOICE_INTERACTION', 'android.voice_interaction', '.AssistenteSessao', '.Reconhecedor', 'android.intent.action.ASSIST'])
+    assert.ok(man.includes(x), x);
+  for (const f of ['res/xml/widget_info.xml', 'res/xml/assistente.xml', 'res/layout/widget.xml', 'java/com/nova/carro/Bloco.java', 'java/com/nova/carro/Widget.java']) assert.ok(fs.existsSync(path.join(A, f)), f);
+  assert.match(fs.readFileSync(path.join(A, 'res/xml/assistente.xml'), 'utf8'), /sessionService="com\.nova\.carro\.AssistenteSessao"[\s\S]*recognitionService="com\.nova\.carro\.Reconhecedor"/);
+  // o resto do app continua só com HTTPS; a sincronia fala por socket, já cifrada
+  assert.match(fs.readFileSync(path.join(A, 'res/xml/rede.xml'), 'utf8'), /cleartextTrafficPermitted="false"/);
+  const html = fs.readFileSync(path.join(A, 'assets/www/index.html'), 'utf8');
+  const ordem = ['nucleo.js', 'nuvem.js', 'nova.js', 'sinc.js', 'live.js'].map(s => html.indexOf(`src="${s}"`));
+  assert.ok(ordem.every((x, i) => x > 0 && (i === 0 || x > ordem[i - 1])), 'ordem dos scripts');
+  for (const f of ['nova.js', 'sinc.js', 'nuvem.js']) new Function(fs.readFileSync(path.join(A, 'assets/www', f), 'utf8'));
+  // o gerador continua achando os trechos do PC (falharia se o desenho do PC mudar)
+  require('child_process').execFileSync(process.execPath, [path.join(__dirname, '..', 'android/gerar-nucleo.js')], { stdio: 'pipe' });
+});
+
+test('PC: atalho "parear o celular" abre a tela do celular', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public/nova-celular.js'), 'utf8');
+  const re = new RegExp(src.match(/const RE_CEL = \/(.+)\/;/)[1]);
+  for (const f of ['parear o celular', 'nova parear o celular', 'sincronizar com o celular', 'conectar o telefone', 'abre a tela do celular', 'sincronia do celular']) assert.ok(re.test(f), f);
+  for (const f of ['ligar para o celular da maria', 'celular']) assert.ok(!re.test(f), f);
 });

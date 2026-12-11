@@ -66,6 +66,8 @@ public class MainActivity extends Activity {
     private boolean paginaPronta = false;
     private String[] alertaPendente = null;   // {texto, url, origem} até a tela carregar
     private boolean modoCarro = false;
+    private String acaoPendente = null;     // "ouvir" | "agenda": veio do widget, do bloco rápido ou do assistente
+    private byte[] chaveSinc = null; private String codSinc = null;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -84,7 +86,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             // links externos não abrem dentro do app
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().startsWith("file:///android_asset/"); }
-            @Override public void onPageFinished(WebView v, String url) { paginaPronta = true; entregarAlerta(); }
+            @Override public void onPageFinished(WebView v, String url) { paginaPronta = true; entregarAlerta(); entregarAcao(); }
         });
         // microfone para o modo Live (só se o Android já deu a permissão de microfone ao app)
         web.setWebChromeClient(new WebChromeClient() {
@@ -97,7 +99,7 @@ public class MainActivity extends Activity {
                 });
             }
         });
-        lerAlerta(getIntent());
+        lerAlerta(getIntent()); lerAcao(getIntent());
         web.addJavascriptInterface(new Ponte(), "NovaNative");
         web.loadUrl("file:///android_asset/www/index.html");
 
@@ -123,7 +125,19 @@ public class MainActivity extends Activity {
     }
 
     /* ---------- aviso atendido (chamada da NOVA) ---------- */
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); lerAlerta(i); }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); lerAlerta(i); lerAcao(i); }
+    private void lerAcao(Intent i) {
+        if (i == null) return;
+        String a = i.getStringExtra("nova_acao");
+        if (a == null && Intent.ACTION_ASSIST.equals(i.getAction())) a = "ouvir";
+        if (a == null || !(a.equals("ouvir") || a.equals("agenda"))) return;
+        i.removeExtra("nova_acao"); acaoPendente = a; entregarAcao();
+    }
+    private void entregarAcao() {
+        if (!paginaPronta || acaoPendente == null) return;
+        final String code = "window.__novaAcao&&window.__novaAcao(" + JSONObject.quote(acaoPendente) + ")"; acaoPendente = null;
+        web.postDelayed(() -> web.evaluateJavascript(code, null), 450);
+    }
     private void lerAlerta(Intent i) {
         if (i == null || i.getStringExtra("alerta_texto") == null) return;
         alertaPendente = new String[]{i.getStringExtra("alerta_texto"), i.getStringExtra("alerta_url"), i.getStringExtra("alerta_origem")};
@@ -204,7 +218,36 @@ public class MainActivity extends Activity {
 
     /** o que a tela pode pedir ao Android */
     private class Ponte {
-        @JavascriptInterface public String versao() { return "0.3.0"; }
+        @JavascriptInterface public String versao() { return "0.4.0"; }
+
+        /* ---------- sincronia com a NOVA do PC (Sincronia.java) ---------- */
+        @JavascriptInterface public boolean sincSalvarCodigo(String codigo) {
+            if (!Sincronia.codigoValido(codigo)) return false;
+            try { cofre.salvar("sinc", Sincronia.normCodigo(codigo)); chaveSinc = null; return true; } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public boolean sincTem() { return cofre.tem("sinc"); }
+        @JavascriptInterface public void sincApagar() { cofre.apagar("sinc"); chaveSinc = null; codSinc = null; }
+        // o pedido (JSON com as mudanças do celular) vai cifrado; a resposta volta decifrada para a tela por __novaResp
+        @JavascriptInterface public void sincronizar(String id, String endereco, String pedido) {
+            new Thread(() -> {
+                int st = 0; String txt;
+                try {
+                    String cod = cofre.ler("sinc");
+                    if (cod == null) throw new Exception("sem código de pareamento");
+                    synchronized (MainActivity.this) { if (chaveSinc == null || !cod.equals(codSinc)) { chaveSinc = Sincronia.derivar(cod); codSinc = cod; } }
+                    String[] r = Sincronia.enviar(endereco, chaveSinc, pedido, 20000);
+                    st = Integer.parseInt(r[0]); txt = r[1];
+                } catch (java.net.SocketTimeoutException e) { txt = "o PC não respondeu"; }
+                catch (java.net.ConnectException e) { txt = "não achei o PC nesse endereço"; }
+                catch (Exception e) { txt = String.valueOf(e.getMessage()); }
+                js2(id, st, txt);
+            }).start();
+        }
+        /* ---------- widget ---------- */
+        @JavascriptInterface public void widgetTexto(String t) {
+            getSharedPreferences("widget", MODE_PRIVATE).edit().putString("texto", t == null ? "" : t.length() > 120 ? t.substring(0, 120) : t).apply();
+            try { Widget.atualizar(MainActivity.this); } catch (Exception ignored) {}
+        }
 
         /* ---------- modo carro: deitado, tela cheia e sempre acesa ---------- */
         @JavascriptInterface public void modoCarro(boolean on) {

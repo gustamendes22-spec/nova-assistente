@@ -5,30 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>NOVA</title>
 <style>
-  :root { --ouro: #f5b544; --ouro2: #ffd98a; --fundo: #050403; --borda: #6b4f1d; --caixa: #120d06; --texto: #fff3d6; }
+  /* mesmas cores da NOVA do PC (tema preto, destaque prata) */
+  :root { --ouro: #e9edf2; --ouro2: #cfd6df; --fundo: #000; --borda: #2e343c; --caixa: #0c0e11; --texto: #e3e5e7; --suave: #9aa3ae; --fraco: #6d7682; --agua: #9ee6ff; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--ouro2); font-family: 'Segoe UI', Roboto, sans-serif; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--ouro2); font-family: Inter, Roboto, 'Segoe UI', sans-serif; overflow: hidden; }
+  body { background: radial-gradient(ellipse 80% 55% at 50% 30%, #0b0c0f 0%, #050506 45%, #000 100%); }
   button { font-family: inherit; }
   /* ---------- tela principal (celular em pé) ---------- */
   #app { position: fixed; inset: 0; display: flex; flex-direction: column; }
-  #topo { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; }
-  #marca { letter-spacing: .45em; font-weight: 700; font-size: 15px; color: var(--ouro); flex: 1; }
-  .bt { border: 1px solid var(--borda); background: var(--caixa); color: var(--ouro); border-radius: 20px; padding: 7px 12px; font-size: 14px; }
-  .bt.on { background: var(--ouro); color: #1a1205; font-weight: 700; border-color: var(--ouro); }
+  #topo { display: flex; align-items: center; gap: 6px; padding: 10px 12px 4px; }
+  #marca { letter-spacing: .45em; font-weight: 700; font-size: 15px; color: var(--ouro); flex: 1; font-family: Georgia, 'Times New Roman', serif; }
+  #marca small { display: block; white-space: nowrap; font-family: Inter, Roboto, sans-serif; font-size: 8px; letter-spacing: .22em; color: var(--fraco); font-weight: 500; margin-top: 2px; }
+  .bt { border: 1px solid var(--borda); background: var(--caixa); color: var(--ouro); border-radius: 20px; padding: 7px 11px; font-size: 14px; white-space: nowrap; flex: none; }
+  .bt.on { background: var(--ouro); color: #0b0c0e; font-weight: 700; border-color: var(--ouro); }
   #meio { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  #orbBox { flex: none; height: 34vh; aspect-ratio: 1; margin: 0 auto; position: relative; }
+  #orbBox { flex: none; height: 36vh; aspect-ratio: 1; margin: 0 auto; position: relative; }
   #orb { width: 100%; height: 100%; display: block; }
   #estado { text-align: center; letter-spacing: .3em; font-size: 12px; text-transform: uppercase; color: var(--ouro); margin: 2px 0 4px; }
-  #ouvido { text-align: center; font-size: 14px; color: #c9a45c; min-height: 18px; font-style: italic; padding: 0 16px; }
+  #ouvido { text-align: center; font-size: 14px; color: var(--suave); min-height: 18px; font-style: italic; padding: 0 16px; }
   #chat { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
   .msg { max-width: 86%; padding: 9px 12px; border-radius: 14px; font-size: 15px; line-height: 1.35; white-space: pre-wrap; word-wrap: break-word; }
-  .msg.eu { align-self: flex-end; background: #2a2010; color: var(--texto); border: 1px solid #4a3815; }
-  .msg.ela { align-self: flex-start; background: var(--caixa); color: var(--texto); border: 1px solid #3a2a10; }
-  .msg.sis { align-self: center; color: #c9a45c; font-size: 13px; background: none; text-align: center; }
+  .msg.eu { align-self: flex-end; background: #1a1e24; color: var(--texto); border: 1px solid #2e343c; }
+  .msg.ela { align-self: flex-start; background: rgba(12,14,17,.85); color: var(--texto); border: 1px solid #22272e; }
+  .msg.sis { align-self: center; color: var(--suave); font-size: 13px; background: none; text-align: center; }
   #barra { display: flex; gap: 8px; padding: 8px 10px 12px; align-items: center; }
   #txt { flex: 1; min-width: 0; font-size: 16px; padding: 11px 14px; border-radius: 22px; border: 1px solid var(--borda); background: var(--caixa); color: var(--texto); outline: none; }
   #mic, #enviar { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--borda); background: var(--caixa); color: var(--ouro); font-size: 20px; flex: none; }
-  #mic.on { background: var(--ouro); color: #1a1205; }
+  #mic.on { background: var(--ouro); color: #0b0c0e; }
   .soCarro { display: none !important; }
   /* celular deitado: núcleo à esquerda, conversa à direita */
   @media (orientation: landscape) {
@@ -50,31 +53,57 @@
   #fala { font-size: 4.4vh; line-height: 1.3; color: var(--texto); max-height: 46vh; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; }
   #continuo { align-self: flex-start; font-size: 2.6vh; }
   /* ---------- configurar ---------- */
-  #cfg { position: fixed; inset: 0; background: rgba(5,4,3,.98); display: none; overflow-y: auto; padding: 16px 18px 40px; z-index: 10; }
+  #cfg { position: fixed; inset: 0; background: rgba(0,0,0,.97); display: none; overflow-y: auto; padding: 16px 18px 40px; z-index: 10; }
   #cfg.on { display: block; }
   #cfg h2 { margin: 4px 0 10px; color: var(--ouro); letter-spacing: .2em; font-size: 18px; display: flex; align-items: center; }
   #cfg h2 span { flex: 1; }
-  #cfg h3 { margin: 22px 0 6px; color: var(--ouro); font-size: 14px; letter-spacing: .15em; text-transform: uppercase; border-bottom: 1px solid #2a2010; padding-bottom: 4px; }
-  #cfg label { display: block; margin: 12px 0 5px; font-size: 14px; color: #e8c98a; }
+  #cfg h3 { margin: 22px 0 6px; color: var(--ouro); font-size: 14px; letter-spacing: .15em; text-transform: uppercase; border-bottom: 1px solid #1d2127; padding-bottom: 4px; }
+  #cfg label { display: block; margin: 12px 0 5px; font-size: 14px; color: var(--ouro2); }
   #cfg input[type=text], #cfg input[type=password], #cfg select { width: 100%; font-size: 15px; padding: 10px; background: var(--caixa); border: 1px solid var(--borda); color: var(--texto); border-radius: 8px; }
   #cfg .linha { display: flex; gap: 8px; align-items: center; }
   #cfg .linha input, #cfg .linha select { flex: 1; min-width: 0; }
-  #cfg button { font-size: 14px; padding: 9px 13px; border-radius: 8px; border: 1px solid var(--borda); background: #1d1509; color: var(--ouro2); }
-  #cfg button.forte { background: var(--ouro); color: #1a1205; font-weight: 700; border: 0; }
-  #cfg .dica { font-size: 12.5px; color: #a88a52; margin-top: 4px; line-height: 1.35; }
+  #cfg button { font-size: 14px; padding: 9px 13px; border-radius: 8px; border: 1px solid var(--borda); background: #14171b; color: var(--ouro2); }
+  #cfg button.forte, #agenda button.forte { background: var(--ouro); color: #0b0c0e; font-weight: 700; border: 0; }
+  #cfg .dica { font-size: 12.5px; color: var(--suave); margin-top: 4px; line-height: 1.35; }
   #cfg label.chave { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
   #cfg .chave input { width: 22px; height: 22px; accent-color: var(--ouro); flex: none; }
-  #cfg .item { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid #1d1509; font-size: 14px; color: var(--texto); }
+  #cfg .item { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid #1a1d22; font-size: 14px; color: var(--texto); }
   #cfg .item span { flex: 1; }
   #cfg .st { font-size: 13px; margin: 3px 0; }
   input[type=range] { accent-color: var(--ouro); }
   .ok { color: #7ee08a; } .nao { color: #e08a7e; }
+  /* ---------- agenda (dados sincronizados com o PC) ---------- */
+  #agenda { position: fixed; inset: 0; background: #000; display: none; flex-direction: column; z-index: 9; }
+  #agenda.on { display: flex; }
+  .agTopo { display: flex; align-items: center; gap: 8px; padding: 12px 12px 6px; }
+  .agTopo b { color: var(--ouro); letter-spacing: .25em; font-size: 15px; }
+  #agStatus { flex: 1; font-size: 11.5px; color: var(--fraco); line-height: 1.3; min-width: 0; }
+  #agenda button { font-size: 14px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--borda); background: #14171b; color: var(--ouro2); }
+  #agSync.gira { animation: gira 1s linear infinite; } @keyframes gira { to { transform: rotate(360deg); } }
+  .agAbas { display: flex; gap: 6px; overflow-x: auto; padding: 4px 12px 8px; scrollbar-width: none; }
+  .agAbas button { flex: none; border-radius: 18px !important; padding: 6px 13px !important; }
+  .agAbas button.on { background: var(--ouro) !important; color: #0b0c0e !important; font-weight: 700; }
+  #agCorpo { flex: 1; overflow-y: auto; padding: 0 12px 30px; }
+  .agNovo { display: flex; gap: 6px; margin: 4px 0 10px; flex-wrap: wrap; }
+  .agNovo input[name=titulo] { flex-basis: 100%; }
+  .agNovo input { flex: 1; min-width: 0; font-size: 15px; padding: 9px 10px; background: var(--caixa); border: 1px solid var(--borda); color: var(--texto); border-radius: 8px; color-scheme: dark; }
+  .agNovo input[type=date] { flex: 1; min-width: 130px; } .agNovo input[type=time] { flex: none; width: 100px; }
+  .agDia { margin: 14px 0 4px; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: var(--suave); }
+  .agItem { display: flex; align-items: center; gap: 8px; padding: 9px 2px; border-bottom: 1px solid #15181c; color: var(--texto); font-size: 15px; }
+  .agItem .agTxt { flex: 1; min-width: 0; } .agItem small { display: block; color: var(--fraco); font-size: 12px; margin-top: 2px; }
+  .agItem button { padding: 5px 10px !important; }
+  .agItem.feito .agTxt > div { text-decoration: line-through; color: var(--fraco); }
+  .agHora { color: var(--agua); font-variant-numeric: tabular-nums; margin-right: 4px; }
+  .agItem.sit-atrasado .agTxt > div { color: #ff8a7a; } .agItem.sit-hoje .agTxt > div, .agItem.sit-urgente .agTxt > div { color: #ffd27a; }
+  .agItem.sit-concluido .agTxt > div { text-decoration: line-through; color: var(--fraco); }
+  .agVazio { color: var(--fraco); font-size: 13.5px; text-align: center; padding: 18px 6px; }
 </style>
 </head>
 <body>
 <div id="app">
   <div id="topo">
-    <div id="marca">N.O.V.A</div>
+    <div id="marca">N.O.V.A<small>ASSISTENTE PESSOAL</small></div>
+    <button class="bt" id="bAgenda" aria-label="Agenda">📅</button>
     <button class="bt" id="bLive">⚡ Live</button>
     <button class="bt" id="bCarro">🚗 Carro</button>
     <button class="bt" id="bCfg" aria-label="Configurar">⚙</button>
@@ -106,6 +135,13 @@
   <label>Nome do assistente</label><input id="cAssist" type="text">
   <label>Como ela deve te chamar</label><input id="cNome" type="text">
   <label>Cidade (para o clima)</label><input id="cCidade" type="text">
+
+  <h3>Sincronizar com o PC</h3>
+  <div class="dica">Agenda e prazos, lembretes, memória, notas e tarefas iguais aos da NOVA do PC. No PC: Configurar → 📱 Celular → Gerar código. Os dois precisam estar no mesmo Wi-Fi para sincronizar; fora de casa, ela usa a última cópia e manda o que você mudou quando voltar.</div>
+  <label>Endereço do PC (aparece na tela do PC)</label><input id="cPcEnd" type="text" placeholder="ex.: 192.168.0.15" inputmode="url" autocomplete="off">
+  <label>Código de pareamento</label><input id="cPcCod" type="text" placeholder="ABCD-EFGH-JK23" autocomplete="off" autocapitalize="characters">
+  <div class="linha" style="margin-top:8px"><button class="forte" id="sincParear">Parear e sincronizar</button><button id="sincDesparear">Desparear</button></div>
+  <div class="dica" id="stSinc"></div>
 
   <h3>Inteligência</h3>
   <div class="dica">As chaves ficam cifradas no cofre do celular (Android Keystore). Depois de salvas, nem esta tela as vê de novo.</div>
@@ -153,7 +189,7 @@
   <label>Lembretes marcados</label><div id="listaLemb"></div>
 
   <h3>Memória</h3>
-  <div class="dica">O que ela sabe sobre você ("lembra que eu…"). Fica só neste celular.</div>
+  <div class="dica">O que ela sabe sobre você ("lembra que eu…"). Pareada com o PC, é a mesma memória da NOVA do PC (sem o diário e sem as memórias privadas).</div>
   <div id="listaMem"></div>
 
   <h3>Conversa</h3>
@@ -163,7 +199,9 @@
 
 <script src="orb-gl.js"></script>
 <script src="nucleo.js"></script>
+<script src="nuvem.js"></script>
 <script src="nova.js"></script>
+<script src="sinc.js"></script>
 <script src="live.js"></script>
 </body>
 </html>

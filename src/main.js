@@ -561,6 +561,8 @@ app.whenReady().then(async () => {
   const telegram = require('./telegram');
   telegram.setHooks({ notify });
   telegram.start();
+  // sincronia com o celular (só liga se já foi pareado; servidor próprio, cifrado)
+  try { require('./sincronia').start(); } catch (e) { console.error('sincronia:', e.message); }
   // vigias: e-mail (somente leitura, pela conexão do Gmail que já existe) e páginas da internet
   const vigias = require('./vigias');
   vigias.setHooks({ hud: it => extras.TOOLS.hud_popup(it), emailListar: a => require('./email').TOOLS.email_listar(a) });
@@ -611,7 +613,7 @@ app.whenReady().then(async () => {
   // ao fechar o Claude, a frente volta para quem estava antes (a NOVA em tela cheia, por exemplo): a barra de tarefas não aparece
   require('./claudejanela').setHooks({ primeiroPlano: () => fgHwnd, focar: alvo => alvo === 'nova' ? winctlOut('focus') : (/^\d+$/.test(String(alvo)) ? winctlOut('focushwnd', { NOVA_HW: String(alvo) }) : null) });   // janela do Claude (claude.ai com o visual da NOVA)
   globalShortcut.register('Control+Alt+P', () => { if (autonomia.pausarAtalho()) notify('NOVA', 'Tarefa pausada.'); });   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
-  app.on('will-quit', () => { activity.stop(); vigias.stop(); try { require('./precos').stop(); } catch (_) {} zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); require('./robo-extras').stop(); require('./contexto').stop(); } catch (_) {} });
+  app.on('will-quit', () => { activity.stop(); vigias.stop(); try { require('./precos').stop(); } catch (_) {} zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); require('./robo-extras').stop(); require('./contexto').stop(); require('./sincronia').desligar(); } catch (_) {} });
   createNotch(); createHud();
   watchFullscreen();
 
