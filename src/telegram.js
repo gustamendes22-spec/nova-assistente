@@ -86,5 +86,14 @@ async function telegram_enviar_arquivo({ caminho, legenda }) {
   await api('sendDocument', fd, 120000);
   return { enviado: path.basename(p) };
 }
-const TOOLS = { telegram_config, telegram_status, telegram_desconectar, telegram_enviar, telegram_enviar_arquivo };
+// teste da "ligação" no celular: o app NOVA do Android vira chamada as mensagens do bot que começam com 🚨, ⏱ ou 📅.
+// A hora no texto evita que o celular ignore um segundo teste igual (ele descarta repetidas por 2 minutos).
+async function telegram_ligacao_teste() {
+  const t = T(); if (!t.token) throw new Error('O Telegram não está configurado na NOVA (Configurar → Telegram).');
+  if (!t.chatId) throw new Error('O Telegram ainda não está ligado a você: mande o código de 6 números ao bot (Configurar → Telegram).');
+  const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  await api('sendMessage', { chat_id: t.chatId, text: `📅 Teste de ligação da NOVA (${hora}). Se o celular tocou como uma chamada, os avisos da zona azul e da agenda também vão te ligar.` });
+  return { enviado: true, hora, dica: 'Se chegou só a notificação e não tocou: no app NOVA do celular, ligue "Avisos pelo Telegram", confira o nome do bot (como aparece no topo da conversa) e as permissões (acesso às notificações, tela cheia, bateria sem restrições).' };
+}
+const TOOLS = { telegram_ligacao_teste, telegram_config, telegram_status, telegram_desconectar, telegram_enviar, telegram_enviar_arquivo };
 module.exports = { TOOLS, start, setHooks, send, sendPhoto, interceptar, _t: { handle } };

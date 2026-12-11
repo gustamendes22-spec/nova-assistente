@@ -267,6 +267,7 @@
     { name: 'saude', description: 'Diagnóstico da NOVA: Claude Code, Spotify, Telegram, internet, erros recentes.', parameters: O({}) },
     { name: 'gerar_relatorio', description: 'Gera um relatório de erros (sem senhas) na área de trabalho para mandar ao suporte.', parameters: O({}) },
     { name: 'telegram_enviar', description: 'Manda uma mensagem de texto para o Telegram do usuário.', parameters: O({ texto: { type: 'STRING' } }, ['texto']) },
+    { name: 'telegram_ligacao_teste', description: 'Faz o celular do usuário tocar como uma chamada (teste dos avisos que ligam): manda pelo Telegram uma mensagem que o app NOVA do celular transforma em ligação. Use quando ele pedir "me liga", "liga pra mim", "testa a ligação".', parameters: O({}) },
     { name: 'telegram_enviar_arquivo', description: 'Manda um arquivo do PC para o Telegram do usuário.', parameters: O({ caminho: { type: 'STRING' }, legenda: { type: 'STRING' } }, ['caminho']) },
   );
   LOCAL_TOOLS.gerar_relatorio = async () => {
@@ -281,7 +282,7 @@
     rotina_apagar: a => [`Apagar a rotina “${a.nome || a.id}”?`, 'Posso apagar essa rotina?'],
     telegram_enviar_arquivo: a => REMOTE.active ? null : [`Mandar “${String(a.caminho).split(/[\\/]/).pop()}” para o seu Telegram?`, 'Posso mandar o arquivo para o seu Telegram?'],
   });
-  Object.assign(ACTION_LABEL, { atividade_resumo: 'Vendo seu dia', atividade_pausar: 'Pausando o diário', atividade_retomar: 'Retomando o diário', atividade_config: 'Ajustando o diário', atividade_apagar: 'Apagando histórico', rotinas_analisar: 'Analisando sua rotina', rotina_criar: 'Criando rotina', rotinas_listar: 'Vendo rotinas', rotina_apagar: 'Apagando rotina', rotina_ativar: 'Ajustando rotina', rotina_executar: 'Executando rotina', saude: 'Fazendo diagnóstico', gerar_relatorio: 'Gerando relatório', telegram_enviar: 'Mandando no Telegram', telegram_enviar_arquivo: 'Mandando arquivo' });
+  Object.assign(ACTION_LABEL, { telegram_ligacao_teste: 'Ligando no seu celular (teste)', atividade_resumo: 'Vendo seu dia', atividade_pausar: 'Pausando o diário', atividade_retomar: 'Retomando o diário', atividade_config: 'Ajustando o diário', atividade_apagar: 'Apagando histórico', rotinas_analisar: 'Analisando sua rotina', rotina_criar: 'Criando rotina', rotinas_listar: 'Vendo rotinas', rotina_apagar: 'Apagando rotina', rotina_ativar: 'Ajustando rotina', rotina_executar: 'Executando rotina', saude: 'Fazendo diagnóstico', gerar_relatorio: 'Gerando relatório', telegram_enviar: 'Mandando no Telegram', telegram_enviar_arquivo: 'Mandando arquivo' });
 
   /* =============== 9) painel de saúde =============== */
   const modal = document.createElement('div');

@@ -212,7 +212,7 @@ function preMarcar(d, p, agora = new Date()) {
 function dispara(a) {
   try { tools.pushEvent('agenda', a.texto); } catch (_) {}                       // o cérebro fala (voz) quando está aberto
   B.popup(hooks, { id: 'agd-' + a.chave, tipo: 'lembrete', texto: (a.tipo === 'prazo' ? '⏳ ' : '📅 ') + a.texto, quando: a.quando, semAdiar: true, acoes: [] });
-  try { if (hooks.telegram && cfgDe(dados()).telegram) hooks.telegram((a.tipo === 'prazo' ? '⏳ ' : '📅 ') + a.texto); } catch (_) {}
+  try { if (hooks.telegram && cfgDe(dados()).telegram) hooks.telegram((a.tipo === 'prazo' ? '📅 ⏳ ' : '📅 ') + a.texto); } catch (_) {}
 }
 async function tick(agora = new Date()) {
   const d = dados(), antes = JSON.stringify(d.alertados), av = avisosDevidos(d, agora);

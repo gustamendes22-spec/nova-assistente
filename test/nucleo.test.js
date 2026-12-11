@@ -3654,3 +3654,31 @@ test('avisos: lista simples com botões vai para a janela normal (o clique sempr
   assert.match(pg, /if \(it\.tipo === 'lista'\) return lista\(it\);/);
   assert.match(pg, /x\.el\.querySelector\('\.x'\)\.onclick = \(\) => \{ tira\(id\); cmd\(it\.aoFechar\); \};/);
 });
+
+test('telegram: "me liga" manda a ligação de teste num formato que o app do celular transforma em chamada', async () => {
+  const tg = require('../src/telegram'), tools = require('../src/tools'), c = tools.getConfig();
+  const antes = c.telegram; c.telegram = {};
+  await assert.rejects(() => tg.TOOLS.telegram_ligacao_teste(), /não está configurado/);
+  c.telegram = { token: '123:abc' };
+  await assert.rejects(() => tg.TOOLS.telegram_ligacao_teste(), /código de 6 números/);
+  c.telegram = { token: '123:abc', chatId: 777 };
+  const _f = global.fetch, ped = [];
+  global.fetch = async (url, op) => { ped.push({ url, body: JSON.parse(op.body) }); return new Response('{"ok":true,"result":{}}', { status: 200 }); };
+  try { const r = await tg.TOOLS.telegram_ligacao_teste(); assert.equal(r.enviado, true); }
+  finally { global.fetch = _f; c.telegram = antes; }
+  assert.match(ped[0].url, /\/bot123:abc\/sendMessage$/);
+  assert.equal(ped[0].body.chat_id, 777);
+  assert.ok(ped[0].body.text.startsWith('📅'), 'o app do celular só liga para 🚨, ⏱ ou 📅');
+  assert.match(ped[0].body.text, /\(\d{2}:\d{2}:\d{2}\)/);   // hora: um segundo teste não é descartado como repetido
+  // o app Android reconhece esse começo
+  const java = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'com', 'nova', 'carro', 'AlertaListener.java'), 'utf8');
+  assert.match(java, /t\.startsWith\("📅"\)/);
+  // prazos agora também começam com 📅 (antes era ⏳ e o celular ignorava)
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'agenda.js'), 'utf8'), /a\.tipo === 'prazo' \? '📅 ⏳ ' : '📅 '/);
+  // frases do atalho (escritas ou faladas, sem IA)
+  const ut = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-utilidades.js'), 'utf8');
+  const re = new RegExp(ut.match(/if \((\/\^\(nova,\? \)\?\(\(me \)\?\(liga[\s\S]*?\$\/)\.test\(n\)\) return vai\(async \(\) => \{ const r = await sys\('telegram_ligacao_teste'\)/)[1].slice(1, -1));
+  for (const f of ['me liga', 'nova me liga', 'liga pra mim', 'me liga no celular', 'faz uma ligacao teste', 'faca uma ligacao de teste no celular', 'testa a ligacao', 'ligacao teste', 'manda uma chamada no telegram'])
+    assert.ok(re.test(f), f);
+  for (const f of ['liga a luz', 'me liga amanha as 9', 'ligacao da tim']) assert.ok(!re.test(f), f);
+});
