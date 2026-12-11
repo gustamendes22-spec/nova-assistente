@@ -3785,7 +3785,7 @@ public class T { public static void main(String[] a) throws Exception {
   System.out.println(Sincronia.codigoValido(a[0]) + " " + Sincronia.codigoValido("AAAA-BBBB-CCC1")); } }`);
   cp.execFileSync('javac', ['-encoding', 'UTF-8', '-d', path.join(dir, 'out'), path.join(pk, 'Sincronia.java'), path.join(pk, 'T.java')], { stdio: 'pipe' });
   const S = require('../src/sincronia')._t, cod = S.novoCodigo(), k = S.derivar(cod);
-  const out = cp.execFileSync('java', ['-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-cp', path.join(dir, 'out'), 'com.nova.carro.T', cod, JSON.stringify(S.cifrar(k, { a: 'São Roque' }))], { encoding: 'utf8' }).trim().split('\n');
+  const out = cp.execFileSync('java', ['-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-cp', path.join(dir, 'out'), 'com.nova.carro.T', cod, JSON.stringify(S.cifrar(k, { a: 'São Roque' }))], { encoding: 'utf8' }).trim().split(/\r?\n/).map(l => l.trim());
   assert.equal(out[0], k.toString('hex'));
   assert.deepEqual(JSON.parse(out[1]), { a: 'São Roque' });
   assert.deepEqual(S.decifrar(k, JSON.parse(out[2])), { oi: 'ção' });
