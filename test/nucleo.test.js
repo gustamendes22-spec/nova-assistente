@@ -3627,3 +3627,11 @@ test('desempenho: núcleo para de desenhar quando uma tela cheia o cobre', () =>
   assert.match(src, /if \(el === box \|\| el\.contains\(cv\)\) break;/);   // o próprio núcleo não conta
   assert.match(src, /op > \.5 && opaco && e\.left <= r\.left \+ 1/);   // só cobre se for visível, com fundo, e tapar tudo
 });
+
+test('avisos: "fechar todos os avisos" (Ctrl+Alt+X, bandeja, voz) também fecha os painéis em lista', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'hud-popups.html'), 'utf8');
+  const ini = src.indexOf('window.__hudFecharTudo'), fn = src.slice(ini, src.indexOf('};', ini));
+  assert.match(fn, /if \(listaAtual\) \{ listaFechar\(\); n\+\+; \}/);
+  assert.match(fn, /querySelector\('\.x, \.fechar, \[data-a=fechar\], \[data-ac=fechar\]'\)/);
+  assert.match(src, /<span class="fechar" title="Fechar">✕<\/span>/);   // o botão da lista continua com esse nome
+});

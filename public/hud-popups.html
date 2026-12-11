@@ -988,7 +988,9 @@ window.__hudEstado = () => ({ capt, viaMain, historico_pagina: histCapt, sobre_a
 window.__hudFecharTudo = () => {
   let n = 0;
   for (const el of document.querySelectorAll('.lembrete:not(.sai)')) { const ok = el.querySelector('[data-a=ok]'); if (ok) ok.click(); else { el.classList.add('sai'); setTimeout(() => el.remove(), 240); } n++; }
-  for (const el of document.querySelectorAll(PAINEIS)) { if (el.classList.contains('sai') || el.classList.contains('lembrete')) continue; const x = el.querySelector('.x, [data-a=fechar], [data-ac=fechar]'); if (x) { x.click(); n++; } }
+  if (listaAtual) { listaFechar(); n++; }   // painel em lista ("Isso ainda vale?" e outros): o botão dele é .fechar
+  for (const el of document.querySelectorAll(PAINEIS)) { if (el.classList.contains('sai') || el.classList.contains('lembrete')) continue;
+    const x = el.querySelector('.x, .fechar, [data-a=fechar], [data-ac=fechar]'); if (x) { x.click(); n++; } }
   capt = false; recheca();
   return n;
 };
