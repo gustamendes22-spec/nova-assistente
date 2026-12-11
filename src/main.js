@@ -166,6 +166,8 @@ function avisoCriar() {
   avisoWin.loadURL(srv.url + 'aviso.html');
   return avisoWin;
 }
+// só repassa à janela já aberta (atualizar/fechar lista não cria janela nova)
+function avisoLista(it) { if (avisoWin && !avisoWin.isDestroyed() && avisoPronto) avisoMandar(it); }
 function avisoMandar(it) { avisoWin.webContents.executeJavaScript(`window.__avisoAdd && window.__avisoAdd(${JSON.stringify(it)})`, true).catch(() => {}); }
 function aviso(it) {
   if (!srv || fsHidden) return false;   // tela cheia (jogo, vídeo): fica com o comportamento antigo
@@ -551,7 +553,7 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
   // Ctrl+Alt+X fecha os avisos da tela (saída garantida quando o clique não chega no aviso)
   try { globalShortcut.register('Control+Alt+X', () => { hudFecharAvisos().catch(() => {}); }); } catch (_) {}
-  extras.setHooks({ aviso, avisoFechar, foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir });
+  extras.setHooks({ aviso, avisoFechar, avisoLista, foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');
   activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));

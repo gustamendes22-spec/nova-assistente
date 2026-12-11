@@ -2531,7 +2531,7 @@ test('avisos: lembrete/zona azul na tela vai para a janela própria (clique gara
   ex.setHooks({ aviso: it => { recebidos.push(it); return true; }, avisoFechar: id => recebidos.push({ fechar: id }), hudShow: () => mostrou++, foreground: () => 'outro' });
   const r = await ex.TOOLS.hud_popup({ id: 'za-X', tipo: 'lembrete', texto: 'aviso de zona azul', quando: 'ZONA AZUL' });
   assert.equal(r.destino, 'janela'); assert.equal(recebidos[0].id, 'za-X'); assert.equal(mostrou, 0);
-  const r2 = await ex.TOOLS.hud_popup({ id: 'lst', tipo: 'lista', titulo: 'x' }); assert.equal(r2.destino, 'tela'); assert.equal(mostrou, 1);
+  const r2 = await ex.TOOLS.hud_popup({ id: 'lst', tipo: 'lista', titulo: 'x', itens: [{ titulo: 'f', img: 'data:,' }] }); assert.equal(r2.destino, 'tela');   // lista com fotos: camada (a simples vai para a janela) assert.equal(mostrou, 1);
   await ex.TOOLS.hud_popup({ tipo: 'fechar', alvo: 'za-X' }); assert.deepEqual(recebidos[recebidos.length - 1], { fechar: 'za-X' });
   ex.setHooks({ aviso: () => false }); const r3 = await ex.TOOLS.hud_popup({ id: 'za-Y', tipo: 'lembrete', texto: 't' }); assert.equal(r3.destino, 'tela', 'sem a janela (tela cheia): comportamento antigo');
   ex.setHooks({ aviso: undefined, avisoFechar: undefined, hudShow: undefined, foreground: undefined });
@@ -3634,4 +3634,23 @@ test('avisos: "fechar todos os avisos" (Ctrl+Alt+X, bandeja, voz) também fecha 
   assert.match(fn, /if \(listaAtual\) \{ listaFechar\(\); n\+\+; \}/);
   assert.match(fn, /querySelector\('\.x, \.fechar, \[data-a=fechar\], \[data-ac=fechar\]'\)/);
   assert.match(src, /<span class="fechar" title="Fechar">✕<\/span>/);   // o botão da lista continua com esse nome
+});
+
+test('avisos: lista simples com botões vai para a janela normal (o clique sempre chega), galeria continua na camada', async () => {
+  const ex = require('../src/extras');
+  const janela = [], lista = [];
+  ex.setHooks({ foreground: () => 4242, hudShow: () => {}, aviso: it => { janela.push(it); return true; }, avisoLista: it => lista.push(it) });
+  try {
+    const simples = { tipo: 'lista', id: 'mem-validade', titulo: 'Memórias', itens: [{ titulo: 'a', botoes: [{ rotulo: 'ok', cmd: 'mem_vale' }] }] };
+    assert.equal((await ex.TOOLS.hud_popup(simples)).destino, 'janela');
+    assert.equal((await ex.TOOLS.hud_popup({ tipo: 'lista', id: 'gal', itens: [{ titulo: 'b', img: 'data:,' }] })).destino, 'tela');   // fotos: camada
+    assert.equal((await ex.TOOLS.hud_popup({ tipo: 'lista', id: 'gr', grade: true, itens: [] })).destino, 'tela');
+    assert.equal((await ex.TOOLS.hud_popup({ tipo: 'lembrete', id: 'za-9', texto: 'zona azul' })).destino, 'janela');   // igual a antes
+    await ex.TOOLS.hud_popup({ tipo: 'lista_fechar', id: 'mem-validade' }); await ex.TOOLS.hud_popup({ tipo: 'lista_aviso', id: 'mem-validade', texto: 'feito', ok: true });
+    assert.deepEqual(janela.map(i => i.id), ['mem-validade', 'za-9']);
+    assert.deepEqual(lista.map(i => i.tipo), ['lista_fechar', 'lista_aviso']);   // atualizar/fechar chegam à janela também
+  } finally { ex.setHooks({ aviso: null, avisoLista: null }); await ex.TOOLS.ui_hud({}); await ex.TOOLS.ui_hud({ destino: 'nova' }); }
+  const pg = fs.readFileSync(path.join(__dirname, '..', 'public', 'aviso.html'), 'utf8');
+  assert.match(pg, /if \(it\.tipo === 'lista'\) return lista\(it\);/);
+  assert.match(pg, /x\.el\.querySelector\('\.x'\)\.onclick = \(\) => \{ tira\(id\); cmd\(it\.aoFechar\); \};/);
 });

@@ -21,6 +21,22 @@
   .av .b button{cursor:pointer;padding:8px 14px;border-radius:18px;border:1px solid rgba(var(--id-clara-rgb,120,210,255),.55);background:rgba(var(--id-rgb,56,214,255),.12);color:inherit;font-size:13.5px;font-family:inherit}
   .av .b button:hover{background:rgba(var(--id-rgb,56,214,255),.32)}
   .av .b button.pri{border-color:var(--id-destaque,#5fe6ff);background:rgba(var(--id-rgb,56,214,255),.28)}
+  .av.lista{padding:0;overflow:hidden}
+  .av.lista .lh{display:flex;align-items:center;gap:10px;padding:10px 12px 9px;border-bottom:1px solid rgba(var(--id-clara-rgb,120,210,255),.25);background:linear-gradient(90deg,rgba(var(--id-rgb,56,214,255),.14),transparent)}
+  .av.lista .ic{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:17px;border:1px solid rgba(var(--id-clara-rgb,120,210,255),.5)}
+  .av.lista .tt{flex:1;min-width:0}.av.lista .tt b{display:block;font-size:16px}.av.lista .tt small{font-size:12px;opacity:.72}.av.lista .tt small.erro{color:#ff7a8e;opacity:1;font-weight:600}
+  .av.lista .x{flex:none;width:32px;height:32px;border-radius:50%;border:1px solid rgba(var(--id-clara-rgb,120,210,255),.45);background:none;color:inherit;font-size:15px;cursor:pointer}
+  .av.lista .x:hover{background:rgba(255,84,112,.8);border-color:#fff}
+  .av.lista .li{display:flex;flex-direction:column;gap:7px;padding:9px 10px;max-height:430px;overflow:auto}
+  .av.lista .it{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 11px;border-radius:10px;border:1px solid rgba(var(--id-clara-rgb,120,210,255),.22);background:rgba(255,255,255,.03)}
+  .av.lista .it.cl{cursor:pointer}.av.lista .it.cl:hover{border-color:var(--id-destaque,#5fe6ff)}.av.lista .it.ativo{border-color:var(--id-destaque,#5fe6ff)}
+  .av.lista .n{min-width:26px;height:26px;padding:0 6px;box-sizing:border-box;flex:none;border-radius:13px;display:grid;place-items:center;font-weight:800;font-size:12.5px;border:1px solid rgba(var(--id-clara-rgb,120,210,255),.5)}
+  .av.lista .tx{flex:1;min-width:150px}.av.lista .tx b{display:block;font-size:14px;font-weight:600;line-height:1.3}.av.lista .tx small{font-size:12px;opacity:.7}
+  .av.lista .ex{flex-basis:100%;font-size:12.5px;opacity:.8}
+  .av.lista .b{gap:6px}.av.lista .b button{padding:6px 11px;font-size:12.5px}
+  .av.lista .vz{padding:14px;opacity:.75;text-align:center}
+  .av.lista .lf{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px 10px;border-top:1px solid rgba(var(--id-clara-rgb,120,210,255),.18);font-size:12px}
+  .av.lista .lf span{opacity:.75}
 </style></head><body>
 <div id="topo"><span>◈ NOVA · AVISO</span><button id="fecharTudo" title="Fechar todos os avisos (Ctrl+Alt+X)">✕</button></div>
 <div id="lista"></div>
@@ -33,8 +49,31 @@ function ajusta() { const h = Math.min(640, document.getElementById('topo').offs
 function tira(id) { const x = itens.get(id); if (!x) return; clearTimeout(x.t1); clearTimeout(x.t2); x.el.remove(); itens.delete(id); ajusta(); }
 window.__avisoTira = id => tira(id);
 window.__avisoLimpa = () => { const n = itens.size; for (const id of [...itens.keys()]) tira(id); return n; };
+// listas com botões (ex.: "Isso ainda vale?"): mesma janela, que sempre recebe o clique
+function lista(it) {
+  const id = String(it.id || ('l' + Date.now())), its = it.itens || [];
+  const cmd = (c, d) => c && call('ui_comando', { cmd: c, dados: d || null }).catch(() => {});
+  let x = itens.get(id);
+  if (!x) { const el = document.createElement('div'); el.className = 'av lista'; document.getElementById('lista').prepend(el); x = { el, lista: true }; itens.set(id, x); }
+  clearTimeout(x.t1);
+  x.el.innerHTML = `<div class="lh"><span class="ic">${esc(it.icone || '◈')}</span><div class="tt"><div class="q">${esc(it.rotulo || '◈ NOVA')}</div><b>${esc(it.titulo || '')}</b><small>${esc(it.sub || '')}</small></div><button class="x" title="Fechar">✕</button></div>
+    <div class="li">${it.carregando ? `<div class="vz">${esc(it.carregando === true ? 'carregando…' : it.carregando)}</div>`
+      : its.length ? its.map((y, i) => `<div class="it${y.cmd ? ' cl' : ''}${y.ativo ? ' ativo' : ''}" data-i="${i}"><span class="n">${esc(y.n != null ? y.n : i + 1)}</span><div class="tx"><b>${esc(y.titulo || '')}</b>${y.sub ? `<small>${esc(y.sub)}</small>` : ''}</div>${(y.botoes || []).length ? `<div class="b">${y.botoes.map((b, k) => `<button data-b="${k}">${esc(b.rotulo)}</button>`).join('')}</div>` : ''}${y.extra ? `<div class="ex">${esc(y.extra)}</div>` : ''}</div>`).join('')
+      : `<div class="vz">${esc(it.vazio || 'Nada por aqui.')}</div>`}</div>
+    ${it.rodape || (it.botoes || []).length ? `<div class="lf"><span>${esc(it.rodape || '')}</span><div class="b">${(it.botoes || []).map((b, k) => `<button data-g="${k}">${esc(b.rotulo)}</button>`).join('')}</div></div>` : ''}`;
+  x.el.querySelector('.x').onclick = () => { tira(id); cmd(it.aoFechar); };
+  x.el.querySelectorAll('.it.cl').forEach(n => n.onclick = e => { if (e.target.closest('[data-b]')) return; const y = its[+n.dataset.i]; cmd(y.cmd, y.dados); });
+  x.el.querySelectorAll('.it [data-b]').forEach(b => b.onclick = () => { const y = its[+b.closest('.it').dataset.i].botoes[+b.dataset.b]; cmd(y.cmd, y.dados); });
+  x.el.querySelectorAll('.lf [data-g]').forEach(b => b.onclick = () => { const y = it.botoes[+b.dataset.g]; cmd(y.cmd, y.dados); });
+  x.t1 = setTimeout(() => tira(id), it.carregando ? 120000 : (it.duracao || 10 * 60000));
+  ajusta(); return true;
+}
 window.__avisoAdd = it => {
-  if (!it || !it.texto) return;
+  if (!it) return;
+  if (it.tipo === 'lista') return lista(it);
+  if (it.tipo === 'lista_fechar') { for (const [id, x] of [...itens]) if (x.lista && (!it.id || it.todas || id === String(it.id))) tira(id); return true; }
+  if (it.tipo === 'lista_aviso') { const x = itens.get(String(it.id)); if (x && x.lista) { const s = x.el.querySelector('.tt small'); if (s) { s.textContent = it.texto || ''; s.classList.toggle('erro', !it.ok); } ajusta(); } return true; }
+  if (!it.texto) return;
   const id = String(it.id || ('a' + Date.now()));
   if (itens.has(id)) return true;
   const el = document.createElement('div'); el.className = 'av' + (/zona azul|aten/i.test(it.quando + ' ' + it.texto) ? ' urg' : '');

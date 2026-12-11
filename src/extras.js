@@ -362,7 +362,12 @@ async function hud_popup(p) {
   if (destinos.size > 300) destinos.delete(destinos.keys().next().value);
   delete it.destino; if (dono) it.dono = dono;
   // lembretes/zona azul na tela: janela própria e opaca (o clique sempre chega; a camada transparente às vezes deixava atravessar)
-  if (destino === 'tela' && it.tipo === 'lembrete' && hooks.aviso) { try { if (hooks.aviso(it)) return { id: it.id, destino: 'janela' }; } catch (_) {} }
+  // listas simples com botões ("Isso ainda vale?", escolhas): também na janela própria — na camada transparente o clique não chegava.
+  // Listas com fotos/logos/grade (galerias, músicas) continuam na camada, que tem o espaço grande.
+  const listaSimples = it.tipo === 'lista' && !it.grade && !it.grande && !(it.itens || []).some(x => x && (x.img || x.sigla));
+  if (destino === 'tela' && (it.tipo === 'lembrete' || listaSimples) && hooks.aviso) { try { if (hooks.aviso(it)) return { id: it.id, destino: 'janela' }; } catch (_) {} }
+  // atualização ("lista_aviso") e fechamento ("lista_fechar") de uma lista que está na janela
+  if ((it.tipo === 'lista_fechar' || it.tipo === 'lista_aviso') && hooks.avisoLista) { try { hooks.avisoLista(it); } catch (_) {} }
   if (it.tipo === 'fechar' && hooks.avisoFechar) { try { hooks.avisoFechar(it.alvo); } catch (_) {} }
   const q = destino === 'nova' ? novaQ : hudQ;
   q.push(it); if (q.length > 60) q.splice(0, q.length - 60);
