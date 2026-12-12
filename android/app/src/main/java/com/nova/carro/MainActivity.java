@@ -218,7 +218,7 @@ public class MainActivity extends Activity {
 
     /** o que a tela pode pedir ao Android */
     private class Ponte {
-        @JavascriptInterface public String versao() { return "0.5.0"; }
+        @JavascriptInterface public String versao() { return "0.6.0"; }
 
         /* ---------- avisos pelo Firebase (NovaPush/Push) ---------- */
         @JavascriptInterface public void pushConfigurar(String appId, String apiKey, String projectId, String senderId) {

@@ -12,16 +12,23 @@ import android.os.Build;
 final class Avisos {
     static final int ID_CHAMADA = 4711;
     static final int ID_PERDIDA = 4712;
-    private static final String CANAL = "chamadas_nova";
+    // canal novo (v0.6): o toque sai da própria notificação; o Android não deixa mudar o som de um canal já criado
+    private static final String CANAL = "chamadas_nova_toque", CANAL_ANTIGO = "chamadas_nova";
     private static final String CANAL_INFO = "avisos_nova";
 
     static void canais(Context c) {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
+        try { nm.deleteNotificationChannel(CANAL_ANTIGO); } catch (Exception ignored) {}
         NotificationChannel ch = new NotificationChannel(CANAL, "Chamadas da NOVA", NotificationManager.IMPORTANCE_HIGH);
         ch.setDescription("Avisos que tocam como chamada (lembretes, zona azul, agenda)");
-        ch.setSound(null, null);   // o toque sai da tela de chamada
-        ch.enableVibration(false);
+        // toca o toque de chamada do celular e vibra, mesmo quando o Android mostra só a notificação (sem a tela cheia)
+        ch.setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+                new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        ch.enableVibration(true);
+        ch.setVibrationPattern(new long[]{0, 800, 600, 800, 600});
+        ch.setBypassDnd(true);
         ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ch);
         nm.createNotificationChannel(new NotificationChannel(CANAL_INFO, "Avisos da NOVA", NotificationManager.IMPORTANCE_DEFAULT));
@@ -54,7 +61,10 @@ final class Avisos {
                 .addAction(new Notification.Action.Builder(null, "Atender", piAtender).build())
                 .addAction(new Notification.Action.Builder(null, "Recusar", piRecusar).build());
         if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(50000);
-        c.getSystemService(NotificationManager.class).notify(ID_CHAMADA, b.build());
+        else b.setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)).setVibrate(new long[]{0, 800, 600});
+        Notification n = b.build();
+        n.flags |= Notification.FLAG_INSISTENT;   // repete o toque até atender, recusar ou passar 50 s
+        c.getSystemService(NotificationManager.class).notify(ID_CHAMADA, n);
     }
 
     static void perdida(Context c, String texto, String url, String origem) {
@@ -65,6 +75,12 @@ final class Avisos {
                 .setContentText(texto).setStyle(new Notification.BigTextStyle().bigText(texto)).setAutoCancel(true)
                 .setContentIntent(PendingIntent.getActivity(c, 4, atender(c, texto, url, origem), fl));
         c.getSystemService(NotificationManager.class).notify(ID_PERDIDA, b.build());
+    }
+
+    static boolean canalComSom(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return true;
+        try { NotificationChannel ch = c.getSystemService(NotificationManager.class).getNotificationChannel(CANAL);
+            return ch != null && ch.getSound() != null && ch.getImportance() >= NotificationManager.IMPORTANCE_DEFAULT; } catch (Exception e) { return false; }
     }
 
     static void encerrar(Context c) { c.getSystemService(NotificationManager.class).cancel(ID_CHAMADA); }

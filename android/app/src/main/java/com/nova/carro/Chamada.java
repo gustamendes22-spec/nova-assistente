@@ -80,7 +80,10 @@ public class Chamada extends Activity {
         return b;
     }
 
+    // o toque e a vibração agora saem da notificação (Avisos.chamar, repetindo até decidir); tocar aqui também
+    // dobraria o som. Só se o canal estiver sem som (o usuário pode ter mudado) a tela toca por conta própria.
     private void tocar() {
+        if (Avisos.canalComSom(this)) return;
         try {
             toque = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
             if (toque != null) {
