@@ -958,11 +958,12 @@ function handle(it) {
 }
 function __aplicaModo(m){ if(!m||!/^[a-z]+$/.test(m))return; const h=document.documentElement; if(h.classList.contains('modo-'+m))return; for(const c of [...h.classList]) if(c.indexOf('modo-')===0) h.classList.remove(c); h.classList.add('modo-'+m); try{localStorage.setItem('nova.modo',m)}catch(_){} }
 async function poll() {
-  let r = null; try { r = await call('ui_hud', DENTRO ? { destino: 'nova' } : {}); } catch (_) {}
+  const inicio = performance.now();
+  let r = null; try { r = await call('ui_hud', { aguardar: true, destino: DENTRO ? 'nova' : 'tela' }); } catch (_) {}
   { const tm = r && ((r.result && r.result.tema) || r.tema); if (tm && (tm === 'ouro') !== document.documentElement.classList.contains('ouro')) { document.documentElement.classList.toggle('ouro', tm === 'ouro'); try { localStorage.setItem('nova.tema', tm); } catch (_) {} } }
   { const md = r && ((r.result && r.result.modo) || r.modo); if (md) __aplicaModo(md); }
   for (const it of (r && (r.result && r.result.itens || r.itens)) || []) { try { handle(it); } catch (e) { console.warn('hud:', it && it.tipo, e && e.message); } }
-  setTimeout(poll, 350);
+  setTimeout(poll, (r?.result?.itens || r?.itens)?.length ? 0 : Math.max(0, 350 - (performance.now() - inicio)));
 }
 poll();
 // botões respondem no instante em que são apertados (o clique completo — apertar e soltar no mesmo elemento —

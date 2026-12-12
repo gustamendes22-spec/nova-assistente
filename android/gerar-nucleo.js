@@ -5,8 +5,8 @@ const raiz = path.join(__dirname, '..'), saida = path.join(__dirname, 'app/src/m
 const html = fs.readFileSync(path.join(raiz, 'public/index.html'), 'utf8');
 const ini = html.indexOf('let t = 0, level = 0, targetLevel = 0;');
 const fimDraw = html.indexOf('let ORB_BK = null, orbLast = 0;');
-const iniDraw = html.indexOf('function drawOrb(now = 0){');
-const fim = html.indexOf('requestAnimationFrame(drawOrb);', iniDraw + 40);
+const iniDraw = html.indexOf('let quadroClassico = 0;');
+const fim = html.indexOf('\niniciarClassico();', iniDraw);
 if (ini < 0 || fimDraw < 0 || iniDraw < 0 || fim < 0) throw new Error('não achei o desenho do núcleo no index.html');
 let partes = html.slice(ini, fimDraw).replace("const OURO = () => document.documentElement.classList.contains('ouro');", 'const OURO = () => true;');
 let draw = html.slice(iniDraw, fim);
@@ -35,7 +35,7 @@ window.nucleoEstado = s => { state = s; };
 ${partes}
 let ORB_BK = null, orbLast = 0;
 ${draw}
-requestAnimationFrame(drawOrb);
+iniciarClassico();
 })();
 `;
 fs.writeFileSync(path.join(saida, 'nucleo.js'), js);

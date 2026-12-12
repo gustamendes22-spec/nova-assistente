@@ -3937,3 +3937,32 @@ test('Atalhos não substituem rotina nem reutilizam frase existente', async () =
     await assert.rejects(t.rotina_criar({...dados,nome:'outra'}),/em uso/);
   } finally { await t.rotina_apagar({id:criada.id}); }
 });
+
+test('UI em repouso acorda por destino, preserva fila e solta conexão cancelada', async () => {
+  const ex = require('../src/extras');
+  const { EventEmitter } = require('node:events');
+  const { ui_hud, ui_comandos, hud_popup } = ex.TOOLS;
+  const res = new EventEmitter();
+  await ui_comandos();
+  await ui_hud();
+  await ui_hud({ destino: 'nova' });
+  const comandos = ex.esperarUI('ui_comandos', {}, res);
+  const interno = ex.esperarUI('ui_hud', { destino: 'nova' }, res);
+  const externo = ex.esperarUI('ui_hud', {}, res);
+  assert.equal(res.listenerCount('close'), 3);
+  await hud_popup({ tipo:'texto', destino:'nova', id:'teste-espera', texto:'ok' });
+  assert.equal(res.listenerCount('close'), 2);
+  await interno;
+  assert.equal((await ui_hud({destino:'nova'})).itens[0].id, 'teste-espera');
+  ex.enfileirar('parar');
+  assert.equal(res.listenerCount('close'), 1);
+  await comandos;
+  assert.equal(ex.esperarUI('ui_comandos', {}, res), undefined);
+  assert.equal((await ui_comandos()).comandos[0].cmd, 'parar');
+  assert.deepEqual((await ui_comandos()).comandos, []);
+  res.emit('close');
+  await externo;
+  assert.equal(res.listenerCount('close'), 0);
+  await ex.esperarUI('ui_hud', {}, res, 5);
+  assert.equal(res.listenerCount('close'), 0);
+});

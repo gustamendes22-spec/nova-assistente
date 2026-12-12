@@ -16,9 +16,33 @@ const run = (cmd, args, timeout = 15000) => new Promise((res, rej) => execFile(c
 /* ---------------- canal NOVA (janela principal) ↔ entalhe ---------------- */
 let ui = { ts: 0 };
 const cmds = [];
+// Um pedido pendente por fila. Acordar não consome o item, só o leitor conectado faz isso.
+const leitores = new Map();
+function avisar(fila) { leitores.get(fila)?.(); }
+function esperarUI(nome, args, resposta, prazo = 5000) {
+  const fila = nome === 'ui_comandos' ? cmds : args.destino === 'nova' ? novaQ : hudQ;
+  if (fila.length || leitores.has(fila) || resposta.destroyed) return;
+  return new Promise(resolve => {
+    const timer = setTimeout(fim, prazo);
+    function fim() {
+      clearTimeout(timer);
+      resposta.off('close', fim);
+      leitores.delete(fila);
+      resolve();
+    }
+    leitores.set(fila, fim);
+    resposta.once('close', fim);
+  });
+}
 let hooks = {};
 function setHooks(h) { hooks = { ...hooks, ...h }; }
-async function ui_publicar({ estado }) { ui = { ...ui, ...(estado || {}), ts: Date.now() }; try { require('./robo').espelhar(estado); } catch (_) {} return { ok: true }; }
+async function ui_publicar({ estado }) {
+  const antes = ui;
+  ui = { ...ui, ...(estado || {}), ts: Date.now() };
+  if (antes.tema !== ui.tema || antes.modo !== ui.modo) { avisar(hudQ); avisar(novaQ); }
+  try { require('./robo').espelhar(estado); } catch (_) {}
+  return { ok: true };
+}
 // o que a NOVA está vigiando agora (zona azul, vigias de e-mail/sites) — para o entalhe e a Central mostrarem sem perguntar
 function emAndamento() {
   const out = [];
@@ -35,7 +59,7 @@ async function ui_comando({ cmd, dados }) {
   // modo robô: com a NOVA completa fechada, o robô resolve sozinho e ela só abre quando ele clicar em "Abrir NOVA"
   if (!brainAlive() && require('./robo').modoRobo()) return comandoNoRobo(String(cmd), dados || {});
   cmds.push({ cmd: String(cmd), dados: dados || null, ts: Date.now() });
-  if (cmds.length > 20) cmds.shift();
+  if (cmds.length > 20) cmds.shift(); avisar(cmds);
   if (!brainAlive()) { if (hooks.wakeBrain) hooks.wakeBrain(); else if (hooks.openUI) hooks.openUI(); } // NOVA fechada: liga escondida
   return { ok: true, acordando: !brainAlive() };
 }
@@ -55,7 +79,7 @@ async function comandoNoRobo(cmd, dados) {
     return { ok: true, robo: true, adiado: true };
   }
   // botões do estudo (ex.: "Abrir o estudo" no lembrete da noite): o estudo é na NOVA completa, então ela abre
-  if (/^estudo_/.test(cmd)) { cmds.push({ cmd, dados: dados || null, ts: Date.now() }); if (cmds.length > 20) cmds.shift(); if (hooks.openUI) hooks.openUI(); return { ok: true, abrindo: true }; }
+  if (/^estudo_/.test(cmd)) { cmds.push({ cmd, dados: dados || null, ts: Date.now() }); if (cmds.length > 20) cmds.shift(); avisar(cmds); if (hooks.openUI) hooks.openUI(); return { ok: true, abrindo: true }; }
   if (cmd === 'aviso_saude' && dados.texto) { try { await hud_popup({ id: 'saude-' + Date.now(), tipo: 'lembrete', quando: 'SAÚDE DO PC', texto: dados.texto, semAdiar: true }); } catch (_) {} return { ok: true, robo: true }; }
   return { ok: true, robo: true, ignorado: cmd };   // boot/preboot e afins: nada a fazer com a NOVA fechada
 }
@@ -67,7 +91,7 @@ async function ui_janela({ acao, alternar, valor }) {
   return { escondida: n > 0 };
 }
 // o próprio programa manda um comando para a NOVA completa (ex.: retomar tarefa pausada pela cota): liga escondida se estiver fechada
-function enfileirar(cmd, dados) { cmds.push({ cmd: String(cmd), dados: dados || null, ts: Date.now() }); if (cmds.length > 20) cmds.shift(); if (!brainAlive() && hooks.wakeBrain) hooks.wakeBrain(); }
+function enfileirar(cmd, dados) { cmds.push({ cmd: String(cmd), dados: dados || null, ts: Date.now() }); if (cmds.length > 20) cmds.shift(); avisar(cmds); if (!brainAlive() && hooks.wakeBrain) hooks.wakeBrain(); }
 async function ui_comandos() { const out = cmds.filter(c => Date.now() - c.ts < (c.cmd === 'tarefa_retomar' ? 300000 : 45000)); cmds.length = 0; return { comandos: out }; }
 async function entalhe_mouse({ ignorar }) { hooks.notchMouse && hooks.notchMouse(!!ignorar); return { ok: true }; }
 async function entalhe_tamanho({ aberto, estado }) { hooks.notchSize && hooks.notchSize(estado || (aberto ? 'big' : 'small')); return { ok: true }; }
@@ -370,7 +394,7 @@ async function hud_popup(p) {
   if ((it.tipo === 'lista_fechar' || it.tipo === 'lista_aviso') && hooks.avisoLista) { try { hooks.avisoLista(it); } catch (_) {} }
   if (it.tipo === 'fechar' && hooks.avisoFechar) { try { hooks.avisoFechar(it.alvo); } catch (_) {} }
   const q = destino === 'nova' ? novaQ : hudQ;
-  q.push(it); if (q.length > 60) q.splice(0, q.length - 60);
+  q.push(it); avisar(q); if (q.length > 60) q.splice(0, q.length - 60);
   if (destino === 'tela') hooks.hudShow && hooks.hudShow();
   return { id: it.id, destino };
 }
@@ -480,4 +504,4 @@ const TOOLS = { hud_diagnostico, hud_fechar_avisos, em_andamento, diag_voz_salva
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
 TOOLS.processos_pesados = processos_pesados;
-module.exports = { enfileirar, TOOLS, setHooks, brainAlive, _t: { musicaDeTitulos, setLerProcessos: f => { lerProcessos = f; }, nomeAmigavel, parseBingImages, parseDDG, parseBing, pageText } };
+module.exports = { esperarUI, enfileirar, TOOLS, setHooks, brainAlive, _t: { musicaDeTitulos, setLerProcessos: f => { lerProcessos = f; }, nomeAmigavel, parseBingImages, parseDDG, parseBing, pageText } };

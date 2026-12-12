@@ -458,7 +458,12 @@
   }
   async function pollCmds() {
     if (!DESK) return;
-    let r; try { r = await sysCall('ui_comandos', {}); } catch (_) { return; }
+    const inicio = performance.now();
+    let r;
+    try { r = await sysCall('ui_comandos', { aguardar: true }); }
+    catch (_) { setTimeout(pollCmds, 600); return; }
+    // Só um pedido em voo. Se houver outro leitor, mantém o intervalo tradicional.
+    setTimeout(pollCmds, r.comandos?.length ? 0 : Math.max(0, 600 - (performance.now() - inicio)));
     for (const c of r.comandos || []) {
       if (c.cmd === 'ouvir') { if (window.Live && Live.on) continue; if (cfg.ouvirSempre === false && window.novaApertarFalar) window.novaApertarFalar(); else if (state !== 'listening') startListening(); }
       else if (c.cmd === 'parar') { speechSynthesis.cancel(); setState('idle'); }
@@ -468,7 +473,7 @@
       else if (window.__novaCmdHandlers && window.__novaCmdHandlers[c.cmd]) { try { window.__novaCmdHandlers[c.cmd](c.dados); } catch (e) { addMsg('⚠ ' + e.message, 'sys'); } }
     }
   }
-  if (DESK) { setInterval(publish, 250); setInterval(pollCmds, 600); }
+  if (DESK) { setInterval(publish, 250); setTimeout(pollCmds, 600); }
 
   /* ---------------- robô no modo imersivo (opcional) ---------------- */
   let bigBot = null;

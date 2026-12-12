@@ -288,7 +288,7 @@ async function pollState() {
   try { S = await sys('ui_estado'); } catch (_) { S = { cerebro_ativo: false }; }
   const RB = window.ROBO, LV = window.RoboLive || {};
   if (!S.cerebro_ativo && RB) { S.nome = RB.nome; S.cidade = RB.cidade; S.cor = RB.cor; S.tema = RB.tema; S.agua = RB.agua; S.aguaMeta = RB.aguaMeta; }
-  if (S.tema) { document.documentElement.classList.toggle('ouro', S.tema === 'ouro'); try { localStorage.setItem('nova.tema', S.tema); } catch (_) {} }
+  if (S.tema) { document.documentElement.classList.toggle('ouro', S.tema === 'ouro'); try { if (localStorage.getItem('nova.tema') !== S.tema) localStorage.setItem('nova.tema', S.tema); } catch (_) {} }
   if (S.modo) __aplicaModo(S.modo);
   const on = S.cerebro_ativo, robo = !on && (!RB || RB.modoRobo !== false);
   const exLive = { ouvindo: 'ouvindo', falando: 'falando', pensando: 'pensando' }[LV.estado];
@@ -455,8 +455,12 @@ async function loadNews() {
 }
 
 /* ---- água e timers ---- */
+let aguaExibida, timersExibidos;
 function drawWater() {
   const n = S.agua || 0, meta = S.aguaMeta || 8;
+  const chave = n + '/' + meta;
+  if (aguaExibida === chave) return;
+  aguaExibida = chave;
   $('water').innerHTML = Array.from({ length: meta }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
   $('wTxt').textContent = `${n} de ${meta} copos`;
 }
@@ -465,8 +469,11 @@ function drawTimers() {
   const tm = (S.cerebro_ativo ? (S.timers || []) : []).filter(t => t.fim > agora).map(t => ({ rotulo: t.rotulo, fim: t.fim }));
   const lm = ((window.ROBO && ROBO.lembretes) || []).filter(l => l.at > agora).map(l => ({ rotulo: l.texto, fim: l.at, id: l.id, rep: l.repetir }));
   const todos = tm.concat(lm).sort((a, b) => a.fim - b.fim).slice(0, 3);
-  $('timersBox').innerHTML = todos.map(t => { const s = Math.round((t.fim - agora) / 1000), hora = new Date(t.fim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const htmlTimers = todos.map(t => { const s = Math.round((t.fim - agora) / 1000), hora = new Date(t.fim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     return `<div class="tm">${s < 3600 ? '⏱' : '⏰'}<span title="${esc(t.rotulo)}">${esc(t.rotulo)}</span><b>${s < 3600 ? dur(s) : hora}</b>${t.id ? `<button data-cancel="${esc(t.id)}" title="Cancelar">✕</button>` : ''}</div>`; }).join('');
+  if (htmlTimers === timersExibidos) return;
+  timersExibidos = htmlTimers;
+  $('timersBox').innerHTML = htmlTimers;
   $('timersBox').querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => sys('cancelar_lembrete', { id: b.dataset.cancel }).then(() => window.roboEstado && roboEstado()).catch(() => {}));
 }
 function refreshBig() { loadTasks(); loadWeather(); loadSaude(); pollMusic(); window.roboRefreshBig && roboRefreshBig(); }

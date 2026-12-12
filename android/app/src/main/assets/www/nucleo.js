@@ -102,8 +102,16 @@ function drawOuro(C, R, hue, ry, rx, lvl){
 }
 
 let ORB_BK = null, orbLast = 0;
+let quadroClassico = 0;
+function iniciarClassico(){
+  if (!quadroClassico && !document.hidden && window.__novaVisivel !== false)
+    quadroClassico = requestAnimationFrame(drawOrb);
+}
 function drawOrb(now = 0){
-  requestAnimationFrame(drawOrb);
+  quadroClassico = 0;
+  if (document.hidden || window.__novaVisivel === false) return;
+  if (window.__nucleoNuvem) { orbLast = now; return; }   // núcleo nuvem de pontos (nova-nucleo.js) desenha no lugar
+  iniciarClassico();
   if (window.__nucleoNuvem || document.hidden || now - orbLast < 1000 / 30 - 2) return;
   const dtReal = Math.min(.5, Math.max(0, (now - orbLast) / 1000));
   const dtk = Math.min(10, (now - orbLast) / 16.7) || 1; orbLast = now;
@@ -194,6 +202,8 @@ function drawOrb(now = 0){
   cx.globalCompositeOperation = 'source-over';
   if (cx.novaFlush) cx.novaFlush();
 }
-
-requestAnimationFrame(drawOrb);
+window.novaRetomarClassico = () => { if (!window.__nucleoNuvem) iniciarClassico(); };
+addEventListener('nova-visivel', window.novaRetomarClassico);
+document.addEventListener('visibilitychange', window.novaRetomarClassico);
+iniciarClassico();
 })();

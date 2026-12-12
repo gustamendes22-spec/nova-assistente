@@ -70,13 +70,14 @@ function createHud() {
   clearInterval(hudCursorT);
   hudCursorT = setInterval(() => {
     if (!hudWin || hudWin.isDestroyed() || !hudWin.isVisible()) return;
+    // Sem painel, não consultar o Windows a cada 35 ms. A mesma janela de 250 ms continua valendo.
+    if (hudVazio && !hudCapt && Date.now() - ultConf < 250) return;
     const p = screen.getCursorScreenPoint(), b = hudWin.getBounds();
     const dentro = p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height;
     const k = dentro ? (p.x - b.x) + ',' + (p.y - b.y) : '-1,-1';
     if (k === ult && !dentro && !hudCapt) return;
     // parado dentro sem capturar: confere de novo só a cada ~250ms (algo pode ter aparecido sob o mouse)
     if (k === ult && !hudCapt && Date.now() - ultConf < 250) return;
-    if (hudVazio && !hudCapt && Date.now() - ultConf < 250) return;   // sem painel na tela: confere no máximo 4x/s (mesmo com o mouse andando)
     ult = k; hudMain = true; ultConf = Date.now();
     if (ocupado) {   // HUD travado: nunca deixa a tela inteira presa capturando o mouse
       if (Date.now() - ocupado > 1500) { ocupado = 0; hudDiag.erros.push('HUD sem resposta ' + new Date().toISOString()); hudDiag.erros = hudDiag.erros.slice(-5); if (hudCapt) hudAplicar(false, 'travado'); }

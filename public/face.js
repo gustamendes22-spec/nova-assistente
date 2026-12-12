@@ -1,10 +1,11 @@
 // Reconhecimento facial da NOVA (face-api, roda 100% no computador).
 // Gera um "descritor" de 128 números do rosto; a comparação com o cadastro é feita pelo app.
-import * as faceapi from './vendor/face-api.esm.js';
+let faceapi;
 
 let ready = null;
 function load() {
   return ready ||= (async () => {
+    faceapi = await import('./vendor/face-api.esm.js');
     await faceapi.tf.ready();
     const base = './vendor/face-models';
     await Promise.all([
@@ -12,7 +13,7 @@ function load() {
       faceapi.nets.faceLandmark68Net.loadFromUri(base),
       faceapi.nets.faceRecognitionNet.loadFromUri(base),
     ]);
-  })();
+  })().catch(e => { ready = null; throw e; });
 }
 const opts = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.45 });
 
@@ -31,7 +32,8 @@ function closeCam() { if (stream) { stream.getTracks().forEach(t => t.stop()); s
 
 function draw(canvas, video, det, color) {
   const ctx = canvas.getContext('2d');
-  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+  if (canvas.width !== video.videoWidth) canvas.width = video.videoWidth;
+  if (canvas.height !== video.videoHeight) canvas.height = video.videoHeight;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!det) return;
   ctx.fillStyle = color;
@@ -46,6 +48,7 @@ function draw(canvas, video, det, color) {
 async function scan({ video, canvas, onStatus, requireBlink = false, timeoutMs = 25000, signal }) {
   onStatus && onStatus('Carregando reconhecimento facial…');
   await load();
+  if (signal?.aborted) return null;
   await openCam(video);
   const t0 = Date.now();
   let baseline = 0, closed = false, blinked = !requireBlink, last = null;

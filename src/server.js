@@ -49,6 +49,11 @@ function startServer({ port, onLog = () => {}, version = '' }) {
         let name = '?';
         try {
           const j = JSON.parse(body || '{}'); name = j.name;
+          // Somente as duas leituras já permitidas com a NOVA bloqueada podem aguardar.
+          if ((name === 'ui_hud' || name === 'ui_comandos') && j.args?.aguardar === true) {
+            await require('./extras').esperarUI(name, j.args, res);
+            if (res.destroyed) return;
+          }
           let result;
           if (security.isSecurityAction(j.name)) result = await security.actions[j.name](j.args || {});
           else if (security.isLocked() && !/^(ui_estado|ui_publicar|ui_comando|ui_comandos|ui_hud|ui_hud_mouse|diag_voz_salvar|entalhe_\w+|robo_estado)$/.test(j.name)) { res.writeHead(423, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'A NOVA está bloqueada. Desbloqueie com o rosto ou a senha mestre.' })); }

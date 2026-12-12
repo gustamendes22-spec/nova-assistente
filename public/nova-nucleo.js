@@ -22,7 +22,7 @@
     html.nucleo-nuvem:not(.ouro) body{box-shadow:inset 0 0 0 100vmax rgba(0,0,0,.35)}`;
   document.head.appendChild(css);
   const gl = cv.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false, powerPreference: 'low-power' });
-  const desistir = () => { window.__nucleoNuvem = false; document.documentElement.classList.remove('nucleo-nuvem'); cv.remove(); };
+  const desistir = () => { window.__nucleoNuvem = false; document.documentElement.classList.remove('nucleo-nuvem'); cv.remove(); window.novaRetomarClassico?.(); };
   if (!gl) return desistir();
   document.documentElement.classList.add('nucleo-nuvem');
 
@@ -65,18 +65,21 @@
     if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); gl.attachShader(p, sh); } gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link'); return p; }
   let P, buf, U, la;
   function preparar() {
-    P = prog(`attribute vec4 a; uniform float t, amp, voz, giro, incl, tam, esc; uniform vec2 res, mouse; uniform float mouseOn;
+    P = prog(`attribute vec4 a; uniform float t, amp, voz, pulso, tam, esc; uniform vec4 rot; uniform vec2 res, mouse; uniform float mouseOn;
       varying float br; varying float cr;
       void main(){
         vec3 q = a.xyz; float r = fract(a.w); float poeira = a.w >= 2. ? 1. : 0.;
         q += vec3(sin(q.y * 2.3 + t * .35 + r * 6.), sin(q.z * 2.1 + t * .30 + r * 3.), sin(q.x * 2.2 - t * .40)) * (.005 + amp * .018);
-        float L = length(q); q *= 1. + voz * .03 * sin(L * 12. - t * 8.) + amp * .01 * sin(t * .9);
-        float cg = cos(giro), sg = sin(giro); q = vec3(q.x * cg - q.z * sg, q.y, q.x * sg + q.z * cg);
-        float ci = cos(incl), si = sin(incl); q = vec3(q.x, q.y * ci - q.z * si, q.y * si + q.z * ci);
+        float onda = voz == 0. ? 0. : voz * .03 * sin(length(q) * 12. - t * 8.);
+        q *= 1. + onda + pulso;
+        q = vec3(q.x * rot.x - q.z * rot.y, q.y, q.x * rot.y + q.z * rot.x);
+        q = vec3(q.x, q.y * rot.z - q.z * rot.w, q.y * rot.w + q.z * rot.z);
         float k = 1. / (1.9 - q.z * .6);
         vec2 sp = res * .5 + q.xy * k * esc * vec2(1., -1.);
-        vec2 d = sp - mouse; float dd = length(d); float rr = esc * .26;
-        if (mouseOn > .5 && dd < rr) sp += d / (dd + 1.) * (1. - dd / rr) * rr * .3;
+        if (mouseOn > .5) {
+          vec2 d = sp - mouse; float dd = length(d); float rr = esc * .26;
+          if (dd < rr) sp += d / (dd + 1.) * (1. - dd / rr) * rr * .3;
+        }
         gl_Position = vec4(sp / res * 2. - 1., 0., 1.); gl_Position.y *= -1.;
         br = (.42 + (q.z + 1.) * .3) * (1. - poeira * .5) * (.45 + 1.1 * pow(fract(r * 7.3), 2.));
         cr = r;
@@ -89,6 +92,10 @@
         vec3 c = col * br * f * luz * .5; gl_FragColor = vec4(c, max(c.r, max(c.g, c.b))); }`);   // alfa = brilho: soma luz ao fundo, nunca escurece
     buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, dados, gl.STATIC_DRAW);
     const cache = {}; U = n => cache[n] || (cache[n] = gl.getUniformLocation(P, n)); la = gl.getAttribLocation(P, 'a');
+    // Estado exclusivo deste canvas, também recriado ao restaurar o contexto.
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(P);
+    gl.enableVertexAttribArray(la); gl.vertexAttribPointer(la, 4, gl.FLOAT, false, 0, 0);
+    gl.uniform3f(U('c1'), .44, .57, .78); gl.uniform3f(U('c2'), .9, .95, 1);
   }
   try { preparar(); } catch (e) { console.warn('núcleo nuvem:', e.message); return desistir(); }
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); P = null; });
@@ -105,7 +112,7 @@
 
   /* ---------- quadro ---------- */
   let ult = 0, tt = 0, giro = 0, amp = .05, luz = .9, vozS = 0, cent = 1;
-  function tamanho() { const r = cv.getBoundingClientRect(); if (!r.width) return false; const alvo = Math.min(1400, Math.round(r.width * Math.min(2, window.devicePixelRatio || 1)));
+  function tamanho(r) { if (!r.width) return false; const alvo = Math.min(1400, Math.round(r.width * Math.min(2, window.devicePixelRatio || 1)));
     if (cv.width !== alvo) { cv.width = alvo; cv.height = alvo; } return true; }
   // tapado por uma tela cheia (Agenda, Comunicações, Especialistas…): não desenha o que ninguém vê.
   // Confere 2x por segundo: o elemento no centro do núcleo pertence a algo que cobre o núcleo inteiro?
@@ -124,13 +131,22 @@
     return tapado;
   }
   window.__nucleoTapado = () => tapado;
+  let pendente = 0;
+  function retomar() {
+    if (!pendente && window.__nucleoNuvem && !document.hidden && window.__novaVisivel !== false)
+      pendente = requestAnimationFrame(quadro);
+  }
   function quadro(agora) {
-    requestAnimationFrame(quadro);
-    if (!window.__nucleoNuvem || !P) return;
+    pendente = 0;
+    if (!window.__nucleoNuvem || document.hidden || window.__novaVisivel === false) return;
+    retomar();
+    if (!P) return;
     if (cobre(agora)) { ult = agora; return; }
     let fps = window.novaOrbFps ? window.novaOrbFps() : 30; if (fps && estadoAgora() === 'idle') fps = Math.min(fps, 24);   // parada: movimento lento, 24 quadros bastam
     if (!fps) { ult = agora; return; }
-    if ((window.novaAnimar && !window.novaAnimar()) || agora - ult < 1000 / fps - 2 || !tamanho()) return;
+    if ((window.novaAnimar && !window.novaAnimar()) || agora - ult < 1000 / fps - 2) return;
+    const rect = cv.getBoundingClientRect();
+    if (!tamanho(rect)) return;
     const dt = Math.min(.5, Math.max(0, (agora - ult) / 1000)); ult = agora; tt += dt;
     const st = estadoAgora(), fx = window.orbFx || { charge: 0, boost: 0 };
     const alvoAmp = ({ idle: .05, listening: .75, thinking: .6, speaking: 1.3 }[st] ?? .05) + fx.boost * .6 + fx.charge * .8;
@@ -143,15 +159,19 @@
     cent += (((window.__novaModo || 'central') === 'central' ? 1 : 0) - cent) * Math.min(1, dt * 2.5);
     const W = cv.width, esc = W * .64, hue = window.__orbHueAtual ?? 30;
     gl.viewport(0, 0, W, W); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(P);
-    gl.uniform1f(U('t'), tt); gl.uniform1f(U('amp'), amp); gl.uniform1f(U('voz'), vozS); gl.uniform1f(U('giro'), giro); gl.uniform1f(U('incl'), .3 + Math.sin(tt * .05) * .05);
+    // A rotação e a pulsação são iguais para todos os 34 mil pontos deste quadro.
+    const incl = .3 + Math.sin(tt * .05) * .05;
+    gl.uniform4f(U('rot'), Math.cos(giro), Math.sin(giro), Math.cos(incl), Math.sin(incl));
+    gl.uniform1f(U('pulso'), amp * .01 * Math.sin(tt * .9));
+    gl.uniform1f(U('t'), tt); gl.uniform1f(U('amp'), amp); gl.uniform1f(U('voz'), vozS);
     gl.uniform1f(U('tam'), 1.75 * Math.min(2, window.devicePixelRatio || 1)); gl.uniform1f(U('esc'), esc); gl.uniform2f(U('res'), W, W);
-    const s = W / (cv.getBoundingClientRect().width || W); gl.uniform2f(U('mouse'), mouse.x * s, mouse.y * s); gl.uniform1f(U('mouseOn'), mouse.on ? 1 : 0); gl.uniform1f(U('luz'), luz);
+    const s = W / rect.width; gl.uniform2f(U('mouse'), mouse.x * s, mouse.y * s); gl.uniform1f(U('mouseOn'), mouse.on ? 1 : 0); gl.uniform1f(U('luz'), luz);
     // branco-azulado (como fumaça fria); o destaque é verde-água na Central e vira a cor do modo nos outros; pensando, fica mais ciano
     const acModo = hsl(hue, .85, .64), acCentral = st === 'thinking' ? [.4, .92, 1] : [.62, .9, 1], ac = acCentral.map((v, i) => v * cent + acModo[i] * (1 - cent));
-    gl.uniform3fv(U('c1'), [.44, .57, .78]); gl.uniform3fv(U('c2'), [.9, .95, 1]); gl.uniform3fv(U('c3'), window.novaCorPorEstado && coresEstado[st] || ac);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(la); gl.vertexAttribPointer(la, 4, gl.FLOAT, false, 0, 0);
-    gl.drawArrays(gl.POINTS, 0, NV); gl.disableVertexAttribArray(la);
+    gl.uniform3fv(U('c3'), window.novaCorPorEstado && coresEstado[st] || ac);
+    gl.drawArrays(gl.POINTS, 0, NV);
   }
-  requestAnimationFrame(quadro);
+  addEventListener('nova-visivel', retomar);
+  document.addEventListener('visibilitychange', retomar);
+  retomar();
 })();
