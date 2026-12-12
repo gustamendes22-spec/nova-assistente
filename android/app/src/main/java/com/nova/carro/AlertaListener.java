@@ -50,6 +50,7 @@ public class AlertaListener extends NotificationListenerService {
             long agora = System.currentTimeMillis();
             if (t.equals(ultimo) && agora - ultimoEm < 120_000) return;   // o Telegram às vezes repete a mesma notificação
             ultimo = t; ultimoEm = agora;
+            if (!Push.primeiraVez(this, t)) return;   // o mesmo aviso já chegou pelo Firebase e ligou
             String url = "";
             Matcher m = URL.matcher(t);
             if (m.find()) url = m.group();

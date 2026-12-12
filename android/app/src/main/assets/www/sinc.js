@@ -56,6 +56,7 @@
         migrar();
         const enviados = fila.slice(0, 200), nonce = novoId();
         const pedido = { ts: Date.now(), nonce, aparelho: 'celular', ops: enviados };
+        try { const tk = N.pushToken && N.pushToken(); if (tk) pedido.push_token = tk; } catch (_) {}
         const r = await NV.esperar(id => N.sincronizar(id, endereco(), JSON.stringify(pedido)), 30000);
         if (r.status !== 200) throw new Error(r.status === 401 ? 'o código de pareamento não confere (gere um novo no PC)' : r.status === 409 ? 'o PC não está pareado' : r.status === 400 ? (r.texto || 'pedido recusado') + '' : (r.texto || 'sem resposta do PC'));
         const res = JSON.parse(r.texto);
@@ -66,7 +67,7 @@
         dados = Object.assign({}, VAZIO, res.dados || {});
         // o que ainda está na fila (chegou depois do envio) continua aparecendo
         fila.forEach(otimista);
-        reconciliarLembretes(porOid); reconciliarMemoria();
+        reconciliarLembretes(porOid); reconciliarMemoria(); firebase(res.dados && res.dados.firebase);
         ls.set('pcUltimo', new Date().toISOString()); ls.set('pcPc', res.pc || 'PC'); ultimoErro = '';
         salvar(); pintar(); widget();
         const falhas = (res.resultados || []).filter(x => !x.ok);
@@ -76,6 +77,17 @@
     })();
     return rodando;
   }
+
+  // Firebase: o PC manda a configuração pública; o app inicia e gera o token, que volta ao PC na próxima sincronia
+  function firebase(fb) {
+    if (!fb || !N || !N.pushConfigurar) return;
+    const k = JSON.stringify(fb), tinha = N.pushToken && N.pushToken();
+    if (k === ls.get('pcFirebase', '') && tinha) return;
+    try { N.pushConfigurar(fb.appId, fb.apiKey, fb.projectId, fb.senderId || ''); } catch (_) { return; }
+    ls.set('pcFirebase', k);
+    if (!tinha) setTimeout(() => { if (N.pushToken && N.pushToken()) agora().catch(() => {}); }, 8000);
+  }
+  const estadoPush = () => { try { return N && N.pushEstado ? N.pushEstado() : ''; } catch (_) { return ''; } };
 
   // na primeira sincronia, o que já estava só no celular (lembretes futuros e memória) vai para o PC
   function migrar() {
@@ -306,7 +318,9 @@
   function pintarPareamento() {
     const st = $('stSinc'); if (!st) return;
     $('cPcEnd').value = endereco();
-    st.innerHTML = pareado() ? `<span class="ok">✓ pareado com ${esc(ls.get('pcPc', 'o PC'))}</span> · ${status()}` : '<span class="nao">✗ não pareado</span>';
+    const ep = estadoPush();
+    st.innerHTML = pareado() ? `<span class="ok">✓ pareado com ${esc(ls.get('pcPc', 'o PC'))}</span> · ${status()}` +
+      (ep === 'ok' ? '<br><span class="ok">✓ avisos pelo Firebase ativos (ligam com o app fechado)</span>' : ep && ep !== 'não configurado' ? `<br>Firebase: ${esc(ep)}` : '<br>Avisos pelo Firebase: configure no PC (Configurar → 📱 Celular).') : '<span class="nao">✗ não pareado</span>';
     $('sincDesparear').style.display = pareado() ? '' : 'none';
   }
   if ($('sincParear')) {

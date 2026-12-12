@@ -218,7 +218,17 @@ public class MainActivity extends Activity {
 
     /** o que a tela pode pedir ao Android */
     private class Ponte {
-        @JavascriptInterface public String versao() { return "0.4.0"; }
+        @JavascriptInterface public String versao() { return "0.5.0"; }
+
+        /* ---------- avisos pelo Firebase (NovaPush/Push) ---------- */
+        @JavascriptInterface public void pushConfigurar(String appId, String apiKey, String projectId, String senderId) {
+            if (appId == null || apiKey == null || projectId == null) return;
+            Push.configurar(MainActivity.this, appId, apiKey, projectId, senderId == null ? "" : senderId);
+        }
+        @JavascriptInterface public String pushToken() { return Push.token(MainActivity.this); }
+        @JavascriptInterface public String pushEstado() {
+            return Push.configurado(MainActivity.this) ? (Push.token(MainActivity.this).isEmpty() ? "registrando" + (Push.erro(MainActivity.this).isEmpty() ? "" : ": " + Push.erro(MainActivity.this)) : "ok") : "não configurado";
+        }
 
         /* ---------- sincronia com a NOVA do PC (Sincronia.java) ---------- */
         @JavascriptInterface public boolean sincSalvarCodigo(String codigo) {

@@ -125,9 +125,13 @@ async function atender(env, origem = '') {
     feitas[o.oid] = { t: agora, r }; resultados.push({ oid: o.oid, ...r });
   }
   for (const [oid, f] of Object.entries(feitas)) if (agora - f.t > 30 * 864e5) delete feitas[oid];
+  // endereço do aparelho no Firebase (para os avisos que ligam com o app fechado)
+  if (typeof p.push_token === 'string' && /^[\w:.\-]{20,600}$/.test(p.push_token) && (!c.push || c.push.token !== p.push_token)) c.push = { token: p.push_token, quando: new Date().toISOString() };
   ultimo = { quando: new Date().toISOString(), aparelho: String(p.aparelho || 'celular').slice(0, 60), origem, mudancas: resultados.length };
   c.ultimo = ultimo; save();
-  return cifrar(k, { ts: Date.now(), nonce: p.nonce, pc: os.hostname(), resultados, dados: await foto() });
+  const dados = await foto();
+  try { dados.firebase = require('./celular-push').cliente(); } catch (_) { dados.firebase = null; }
+  return cifrar(k, { ts: Date.now(), nonce: p.nonce, pc: os.hostname(), resultados, dados });
 }
 
 /* ---------- servidor (só na rede de casa, só este endereço) ---------- */
@@ -180,4 +184,4 @@ async function sincronia_parear() {
 async function sincronia_desligar() { cfg().codigo = ''; cfg().ligada = false; save(); chaveMemo = null; desligar(); return { desligada: true, aviso: 'O celular pareado não sincroniza mais. Para voltar, pareie de novo (código novo).' }; }
 
 const TOOLS = { sincronia_status, sincronia_parear, sincronia_desligar };
-module.exports = { TOOLS, start, desligar, PORTA, CAMINHO, _t: { cifrar, decifrar, derivar, novoCodigo, normCod, atender, foto, aplicar, ips } };
+module.exports = { TOOLS, start, desligar, PORTA, CAMINHO, _t: { chaveAtual: chave, cifrar, decifrar, derivar, novoCodigo, normCod, atender, foto, aplicar, ips } };

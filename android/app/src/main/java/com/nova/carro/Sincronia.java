@@ -74,7 +74,14 @@ final class Sincronia {
         StringBuilder b = new StringBuilder();
         for (int k = a + 1; k < json.length(); k++) {
             char ch = json.charAt(k);
-            if (ch == '\\' && k + 1 < json.length()) { b.append(json.charAt(++k)); continue; }
+            if (ch == '\\' && k + 1 < json.length()) {
+                char e = json.charAt(++k);
+                if (e == 'n') b.append('\n'); else if (e == 't') b.append('\t'); else if (e == 'r') b.append('\r');
+                else if (e == 'b') b.append('\b'); else if (e == 'f') b.append('\f');
+                else if (e == 'u' && k + 4 < json.length()) { b.append((char) Integer.parseInt(json.substring(k + 1, k + 5), 16)); k += 4; }
+                else b.append(e);
+                continue;
+            }
             if (ch == '"') return b.toString();
             b.append(ch);
         }
@@ -118,6 +125,24 @@ final class Sincronia {
         while ((n = in.read(buf)) > 0) { o.write(buf, 0, n); if (o.size() > 8_000_000) throw new Exception("resposta grande demais"); }
         return o.toString("UTF-8");
     }
+
+    /** Aviso que chegou pelo Firebase (src/celular-push.js): decifra e confere a hora.
+     *  Devolve {origem, texto, falar, url} ou null se for velho demais (entregue atrasado) ou inválido. */
+    static String[] abrirAviso(byte[] chave, String envelope, long agora) throws Exception {
+        String p = decifrar(chave, envelope);
+        String ts = campo(p, "ts"), texto = campo(p, "texto"), origem = campo(p, "origem");
+        if (ts == null || texto == null) return null;
+        long t = Long.parseLong(ts);
+        if (agora - t > 20 * 60_000L || t - agora > 10 * 60_000L) return null;
+        if (!"zona".equals(origem)) origem = "agenda";
+        return new String[]{origem, texto.trim(), paraFalar(texto), primeiraUrl(texto)};
+    }
+    /** o que vai ser falado: sem emoji, sem link e sem a linha "Regularizar:" (igual ao AlertaListener) */
+    static String paraFalar(String t) {
+        return t.replaceAll("(?m)^\\s*Regularizar:.*$", "").replaceAll("https?://\\S+", "")
+                .replaceAll("[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{23F0}-\\x{23FF}\\x{FE0F}]", "").replaceAll("\\s+", " ").trim();
+    }
+    static String primeiraUrl(String t) { java.util.regex.Matcher m = java.util.regex.Pattern.compile("https?://\\S+").matcher(t); return m.find() ? m.group() : ""; }
 
     /** Base64 padrão (o java.util.Base64 só existe do Android 8 em diante) */
     static final class B64 {

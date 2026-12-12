@@ -25,7 +25,10 @@ async function api(method, body, ms = 20000) {
   } finally { clearTimeout(to); }
 }
 async function send(text, chatId = T().chatId) {
-  text = String(text || '').trim(); if (!text || !chatId) return;
+  text = String(text || '').trim();
+  // avisos que viram ligação (🚨 ⏱ 📅) também vão direto para o app do celular pelo Firebase, quando configurado
+  if (text && chatId === T().chatId) try { require('./celular-push').seForChamada(text); } catch (_) {}
+  if (!text || !chatId) return;
   for (let i = 0; i < text.length; i += 3900) await api('sendMessage', { chat_id: chatId, text: text.slice(i, i + 3900) }).catch(e => { lastError = e.message; });
 }
 async function handle(u) {
@@ -89,11 +92,16 @@ async function telegram_enviar_arquivo({ caminho, legenda }) {
 // teste da "ligação" no celular: o app NOVA do Android vira chamada as mensagens do bot que começam com 🚨, ⏱ ou 📅.
 // A hora no texto evita que o celular ignore um segundo teste igual (ele descarta repetidas por 2 minutos).
 async function telegram_ligacao_teste() {
-  const t = T(); if (!t.token) throw new Error('O Telegram não está configurado na NOVA (Configurar → Telegram).');
-  if (!t.chatId) throw new Error('O Telegram ainda não está ligado a você: mande o código de 6 números ao bot (Configurar → Telegram).');
   const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  await api('sendMessage', { chat_id: t.chatId, text: `📅 Teste de ligação da NOVA (${hora}). Se o celular tocou como uma chamada, os avisos da zona azul e da agenda também vão te ligar.` });
-  return { enviado: true, hora, dica: 'Se chegou só a notificação e não tocou: no app NOVA do celular, ligue "Avisos pelo Telegram", confira o nome do bot (como aparece no topo da conversa) e as permissões (acesso às notificações, tela cheia, bateria sem restrições).' };
+  const texto = `📅 Teste de ligação da NOVA (${hora}). Se o celular tocou como uma chamada, os avisos da zona azul e da agenda também vão te ligar.`;
+  // com o Firebase configurado, o teste vai direto ao app; pelo Telegram vai o MESMO texto (o celular descarta a repetição)
+  let push = null; try { const cp = require('./celular-push'); if (cp.configurado()) push = await cp.avisar(texto).catch(e => ({ enviado: false, motivo: e.message })); } catch (_) {}
+  const t = T();
+  if (push && push.enviado && !(t.token && t.chatId)) return { enviado: true, hora, firebase: true, telegram: false, dica: 'Foi pelo Firebase: o celular deve tocar em segundos, mesmo com o app fechado.' };
+  if (!t.token) throw new Error('O Telegram não está configurado na NOVA (Configurar → Telegram).' + (push ? ' Firebase: ' + push.motivo : ''));
+  if (!t.chatId) throw new Error('O Telegram ainda não está ligado a você: mande o código de 6 números ao bot (Configurar → Telegram).' + (push ? ' Firebase: ' + push.motivo : ''));
+  await api('sendMessage', { chat_id: t.chatId, text: texto });
+  return { enviado: true, hora, ...(push ? { firebase: !!push.enviado, ...(push.enviado ? {} : { firebase_erro: push.motivo }) } : {}), dica: 'Se chegou só a notificação e não tocou: no app NOVA do celular, ligue "Avisos pelo Telegram", confira o nome do bot (como aparece no topo da conversa) e as permissões (acesso às notificações, tela cheia, bateria sem restrições).' };
 }
 const TOOLS = { telegram_ligacao_teste, telegram_config, telegram_status, telegram_desconectar, telegram_enviar, telegram_enviar_arquivo };
 module.exports = { TOOLS, start, setHooks, send, sendPhoto, interceptar, _t: { handle } };

@@ -2761,14 +2761,15 @@ test('papéis pessoais: copia sem sobrescrever, acha depois, avisa vencimento e 
     assert.ok(fs.existsSync(orig), 'original continua no lugar'); assert.equal(fs.readFileSync(a.guardado.arquivo, 'utf8'), 'conteudo-iptu');
     assert.match(a.guardado.arquivo, /NOVA Papéis/); assert.ok(a.guardado.arquivo.includes(path.join(v.slice(0, 4), 'IPTU')));
     assert.equal(lembretes.length, 1); assert.match(lembretes[0].texto, /IPTU da casa/); assert.ok(a.lembrete_em);
-    const b = await D.TOOLS.papeis_guardar({ caminho: orig, tipo: 'IPTU' });
+    // mesmo vencimento = mesma pasta do ano (sem ele, em dezembro o primeiro vai para o ano seguinte e não há conflito)
+    const b = await D.TOOLS.papeis_guardar({ caminho: orig, tipo: 'IPTU', vencimento: v });
     assert.notEqual(b.guardado.arquivo, a.guardado.arquivo); assert.match(b.guardado.arquivo, /\(2\)/);
     assert.equal(fs.readFileSync(a.guardado.arquivo, 'utf8'), 'conteudo-iptu', 'o primeiro não foi sobrescrito');
     const f = await D.TOOLS.papeis_buscar({ texto: 'iptu casa' });
     assert.equal(f.total, 1); assert.equal(f.papeis[0].existe, true);
     assert.equal((await D.TOOLS.papeis_buscar({ texto: 'xyz' })).total, 0);
     const vc = await D.TOOLS.papeis_vencimentos({ dias: 30 });
-    assert.equal(vc.proximos.length, 1); assert.equal(vc.proximos[0].falta_dias, 20);
+    const casa = vc.proximos.filter(x => x.titulo === 'IPTU da casa'); assert.equal(casa.length, 1); assert.equal(casa[0].falta_dias, 20);
     await assert.rejects(D.TOOLS.papeis_guardar({ caminho: path.join(FORA, 'segredo.txt') }));   // fora das pastas liberadas
     await assert.rejects(D.TOOLS.papeis_guardar({ caminho: ROOT }), /arquivos/);
     await assert.rejects(D.TOOLS.papeis_guardar({ caminho: orig, vencimento: '10/12/2026' }), /AAAA-MM-DD/);
@@ -3814,4 +3815,85 @@ test('PC: atalho "parear o celular" abre a tela do celular', () => {
   const re = new RegExp(src.match(/const RE_CEL = \/(.+)\/;/)[1]);
   for (const f of ['parear o celular', 'nova parear o celular', 'sincronizar com o celular', 'conectar o telefone', 'abre a tela do celular', 'sincronia do celular']) assert.ok(re.test(f), f);
   for (const f of ['ligar para o celular da maria', 'celular']) assert.ok(!re.test(f), f);
+});
+
+test('celular-push: Firebase configurado no cofre, JWT assinado, aviso cifrado e token do celular pela sincronia', async () => {
+  const CP = require('../src/celular-push'), SI = require('../src/sincronia'), c = tools.getConfig();
+  const crypto = require('crypto');
+  const antes = c.sincronia; c.sincronia = {};
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const gs = { project_info: { project_id: 'nova-teste', project_number: '123456789' }, client: [{ client_info: { mobilesdk_app_id: '1:123456789:android:abc', android_client_info: { package_name: 'com.nova.carro' } }, api_key: [{ current_key: 'AIzaFalsaFalsaFalsaFalsaFalsa12345' }] }] };
+  const sa = { type: 'service_account', project_id: 'nova-teste', client_email: 'nova@nova-teste.iam.gserviceaccount.com', private_key: pem };
+  const chamadas = []; let fcmStatus = 200;
+  CP._t.setFetch(async (url, o) => {
+    chamadas.push({ url, o });
+    if (url.includes('oauth2')) {
+      const jwt = new URLSearchParams(o.body).get('assertion').split('.');
+      const ok = crypto.createVerify('RSA-SHA256').update(jwt[0] + '.' + jwt[1]).verify(publicKey, Buffer.from(jwt[2], 'base64url'));
+      const claims = JSON.parse(Buffer.from(jwt[1], 'base64url'));
+      if (!ok || claims.iss !== sa.client_email || !/firebase\.messaging/.test(claims.scope)) return { ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) };
+      return { ok: true, status: 200, json: async () => ({ access_token: 'ya29.teste', expires_in: 3600 }) };
+    }
+    if (fcmStatus === 404) return { ok: false, status: 404, json: async () => ({ error: { status: 'NOT_FOUND', message: 'not registered', details: [{ errorCode: 'UNREGISTERED' }] } }) };
+    return { ok: true, status: 200, json: async () => ({ name: 'projects/nova-teste/messages/1' }) };
+  });
+  try {
+    await assert.rejects(CP.TOOLS.celular_firebase_configurar({ google_services: '{}', chave_servico: JSON.stringify(sa) }), /google-services/);
+    await assert.rejects(CP.TOOLS.celular_firebase_configurar({ google_services: JSON.stringify(gs), chave_servico: JSON.stringify({ ...sa, project_id: 'outro' }) }), /projetos diferentes/);
+    const r = await CP.TOOLS.celular_firebase_configurar({ google_services: JSON.stringify(gs), chave_servico: JSON.stringify(sa) });
+    assert.equal(r.configurado, true); assert.equal(r.aviso, undefined);
+    assert.ok(!JSON.stringify(c.sincronia).includes('BEGIN PRIVATE KEY'), 'a chave privada não fica em texto puro');
+    // o registro de auditoria não guarda a chave
+    assert.ok(!JSON.stringify(require('../src/audit').clean({ google_services: JSON.stringify(gs), chave_servico: JSON.stringify(sa) })).match(/PRIVATE|AIzaFalsa/));
+    // sem celular registrado: não envia
+    assert.equal((await CP.avisar('🚨 teste')).enviado, false);
+    // o celular pareado manda o token na sincronia e recebe a configuração pública
+    const par = await SI.TOOLS.sincronia_parear(); const k = SI._t.derivar(par.codigo);
+    const resp = SI._t.decifrar(k, await SI._t.atender(SI._t.cifrar(k, { ts: Date.now(), nonce: 'n-push-1', ops: [], push_token: 'fcm-token:APA91bTESTE_123456789' })));
+    assert.deepEqual(resp.dados.firebase, { projectId: 'nova-teste', senderId: '123456789', appId: '1:123456789:android:abc', apiKey: 'AIzaFalsaFalsaFalsaFalsaFalsa12345' });
+    assert.equal(c.sincronia.push.token, 'fcm-token:APA91bTESTE_123456789');
+    // aviso vai ao FCM v1, prioridade alta, cifrado com a chave do pareamento
+    const env = await CP.avisar('🚨 Placa ABC1D23: aviso de irregularidade');
+    assert.equal(env.enviado, true);
+    const fcm = chamadas.filter(x => x.url.includes('fcm.googleapis.com'));
+    assert.equal(fcm[0].url, 'https://fcm.googleapis.com/v1/projects/nova-teste/messages:send');
+    assert.equal(fcm[0].o.headers.Authorization, 'Bearer ya29.teste');
+    const m = JSON.parse(fcm[0].o.body).message;
+    assert.equal(m.token, 'fcm-token:APA91bTESTE_123456789'); assert.equal(m.android.priority, 'HIGH');
+    assert.ok(!m.data.n.includes('ABC1D23'), 'o Google não vê o texto');
+    const p = SI._t.decifrar(k, JSON.parse(m.data.n));
+    assert.equal(p.texto, '🚨 Placa ABC1D23: aviso de irregularidade'); assert.equal(p.origem, 'zona'); assert.equal(typeof p.ts, 'string');
+    // o telegram.send dispara o Firebase só para os avisos que ligam
+    const tg = require('../src/telegram'); const n0 = chamadas.length;
+    await tg.send('bom dia, só uma mensagem'); await new Promise(r => setTimeout(r, 20)); assert.equal(chamadas.length, n0);
+    await tg.send('⏱ O tíquete vence em 10 minutos'); await new Promise(r => setTimeout(r, 50));
+    assert.ok(chamadas.slice(n0).some(x => x.url.includes('fcm') && SI._t.decifrar(k, JSON.parse(JSON.parse(x.o.body).message.data.n)).origem === 'zona'));
+    // app desinstalado: o Google diz UNREGISTERED e o token é esquecido
+    fcmStatus = 404; const r404 = await CP.avisar('📅 Dentista às 15h');
+    assert.equal(r404.enviado, false); assert.match(r404.motivo, /UNREGISTERED/); assert.equal(c.sincronia.push, null);
+    const st = await CP.TOOLS.celular_firebase_status(); assert.equal(st.configurado, true); assert.equal(st.celular_registrado, false);
+    await CP.TOOLS.celular_firebase_remover(); assert.equal(CP.configurado(), false);
+  } finally { SI.desligar(); CP._t.setFetch((...a) => fetch(...a)); c.sincronia = antes; }
+});
+
+test('celular: o app decifra o aviso do Firebase igual ao PC monta (texto com quebra de linha, link e hora)', { skip: (() => { try { require('child_process').execFileSync('javac', ['-version'], { stdio: 'ignore' }); return false; } catch (_) { return 'sem javac nesta máquina'; } })() }, () => {
+  const cp = require('child_process'), dir = fs.mkdtempSync(path.join(TMP, 'java-push-')), pk = path.join(dir, 'com', 'nova', 'carro');
+  fs.mkdirSync(pk, { recursive: true });
+  fs.copyFileSync(path.join(__dirname, '..', 'android/app/src/main/java/com/nova/carro/Sincronia.java'), path.join(pk, 'Sincronia.java'));
+  fs.writeFileSync(path.join(pk, 'P.java'), `package com.nova.carro;
+public class P { public static void main(String[] a) throws Exception {
+  byte[] k = Sincronia.derivar(a[0]);
+  for (int i = 1; i < a.length; i++) { String[] r = Sincronia.abrirAviso(k, a[i], System.currentTimeMillis());
+    System.out.println(r == null ? "NULL" : java.util.Base64.getEncoder().encodeToString(String.join("\\u0001", r).getBytes("UTF-8"))); } } }`);
+  cp.execFileSync('javac', ['-encoding', 'UTF-8', '-d', path.join(dir, 'out'), path.join(pk, 'Sincronia.java'), path.join(pk, 'P.java')], { stdio: 'pipe' });
+  const S = require('../src/sincronia')._t, cod = S.novoCodigo(), k = S.derivar(cod);
+  const texto = '🚨 Placa ABC1D23 com aviso de irregularidade "R-12"\nAviso 998\nRegularizar: https://zonaazul.exemplo/x?y=1';
+  const env = ts => JSON.stringify(S.cifrar(k, { ts: String(ts), nonce: 'abc', origem: 'zona', texto }));
+  const out = cp.execFileSync('java', ['-cp', path.join(dir, 'out'), 'com.nova.carro.P', cod, env(Date.now()), env(Date.now() - 3600e3)], { encoding: 'utf8' }).trim().split(/\r?\n/).map(l => l.trim());
+  const r = Buffer.from(out[0], 'base64').toString('utf8').split('\u0001');
+  assert.equal(r[0], 'zona'); assert.equal(r[1], texto);
+  assert.equal(r[2], 'Placa ABC1D23 com aviso de irregularidade "R-12" Aviso 998');
+  assert.equal(r[3], 'https://zonaazul.exemplo/x?y=1');
+  assert.equal(out[1], 'NULL', 'aviso de 1 hora atrás não liga');
 });

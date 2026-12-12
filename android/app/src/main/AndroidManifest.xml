@@ -21,6 +21,7 @@
         <package android:name="com.google.android.tts" />
     </queries>
     <application
+        android:name=".NovaApp"
         android:label="NOVA"
         android:icon="@android:drawable/ic_btn_speak_now"
         android:allowBackup="false"
@@ -64,6 +65,10 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+        </service>
+        <!-- avisos do PC pelo Firebase -->
+        <service android:name=".NovaPush" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
         <!-- widget da tela inicial -->
         <receiver android:name=".Widget" android:exported="false" android:label="NOVA">

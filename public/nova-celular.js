@@ -14,6 +14,7 @@
     <p class="sub">Sincroniza com o app NOVA do celular: agenda e prazos, lembretes, memória (sem o diário e sem as privadas), notas e tarefas.
       Funciona com os dois no mesmo Wi-Fi e o PC ligado. Tudo vai cifrado com o código de pareamento.</p>
     <div id="celCorpo" style="font-size:14px;line-height:1.6">carregando…</div>
+    <div id="celFb" style="font-size:14px;line-height:1.6;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"></div>
     <div class="row">
       <button type="button" id="celDesligar">Desparear</button>
       <button type="button" id="celParear" class="primary">Gerar código</button>
@@ -41,6 +42,46 @@
     if ($('settings')) $('settings').classList.remove('open');
     modal.classList.add('open');
     try { desenha(await sysCall('sincronia_status'), par); } catch (e) { corpo.textContent = e.message; }
+    desenhaFb();
+  }
+
+  /* ---------- avisos pelo Firebase (ligam no celular mesmo com o app fechado) ---------- */
+  const fb = $('celFb');
+  async function desenhaFb(msg) {
+    let st; try { st = await sysCall('celular_firebase_status'); } catch (e) { fb.textContent = e.message; return; }
+    let h = `<b>🔔 Avisos que ligam (Firebase)</b><div style="color:var(--muted);font-size:12.5px">A zona azul, a agenda e os prazos tocam como chamada no celular na hora, mesmo com o app fechado e fora de casa. Grátis; o aviso vai cifrado.</div>`;
+    if (st.configurado) {
+      h += `<div style="margin-top:6px">✅ Firebase configurado (projeto ${esc(st.projeto)})</div>`;
+      h += `<div>${st.celular_registrado ? '✅ Celular registrado ' + quando(st.registrado_em) : '⏳ Celular ainda não registrado: abra o app NOVA no celular (precisa estar pareado).'}</div>`;
+      if (st.ultimo) h += `<div style="color:var(--muted);font-size:12.5px">Último aviso: ${quando(st.ultimo.quando)} ${st.ultimo.ok ? '✓' : '✗ ' + esc(st.ultimo.erro || '')}</div>`;
+      h += `<div class="row" style="justify-content:flex-start;margin-top:8px"><button type="button" id="fbTeste" class="primary">Testar aviso</button><button type="button" id="fbRemover">Remover</button></div>`;
+    } else {
+      h += `<ol style="margin:8px 0 6px 18px;padding:0;font-size:13px;color:var(--muted)">
+        <li>Em <b>console.firebase.google.com</b>, crie um projeto (pode desligar o Analytics).</li>
+        <li>Adicione um app <b>Android</b> com o pacote <b>com.nova.carro</b> e baixe o <b>google-services.json</b>.</li>
+        <li>Em ⚙ Configurações do projeto → <b>Contas de serviço</b> → <b>Gerar nova chave privada</b> (baixa um .json).</li>
+        <li>Escolha os dois arquivos aqui. A chave fica no cofre do PC; não mande esse arquivo para ninguém.</li></ol>
+        <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 8px;align-items:center;font-size:13px">
+          <span>google-services.json</span><input type="file" id="fbGs" accept=".json,application/json">
+          <span>Chave da conta de serviço</span><input type="file" id="fbSa" accept=".json,application/json"></div>
+        <div class="row" style="justify-content:flex-start;margin-top:8px"><button type="button" id="fbSalvar" class="primary">Configurar</button></div>`;
+    }
+    if (msg) h += `<div style="margin-top:6px">${msg}</div>`;
+    fb.innerHTML = h;
+    const ler = inp => new Promise((ok, no) => { const f = inp.files && inp.files[0]; if (!f) return no(new Error('Escolha os dois arquivos.')); if (f.size > 200000) return no(new Error('Arquivo grande demais.')); const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error('Não consegui ler o arquivo.')); r.readAsText(f); });
+    if ($('fbSalvar')) $('fbSalvar').onclick = async () => {
+      try { const gs = await ler($('fbGs')), sa = await ler($('fbSa'));
+        const r = await sysCall('celular_firebase_configurar', { google_services: gs, chave_servico: sa });
+        desenhaFb(r.aviso ? `<span style="color:var(--sem-aviso,#fc6)">⚠ ${esc(r.aviso)}</span>` : `✅ Pronto. ${esc(r.proximo)}`);
+      } catch (e) { desenhaFb(`<span style="color:var(--sem-erro,#f66)">✗ ${esc(e.message)}</span>`); }
+    };
+    if ($('fbTeste')) $('fbTeste').onclick = async () => {
+      try { const r = await sysCall('celular_aviso_teste'); desenhaFb(`✅ Enviado às ${esc(r.hora)}. ${esc(r.dica)}`); } catch (e) { desenhaFb(`<span style="color:var(--sem-erro,#f66)">✗ ${esc(e.message)}</span>`); }
+    };
+    if ($('fbRemover')) $('fbRemover').onclick = async () => {
+      if (!confirm('Remover o Firebase? Os avisos voltam a depender do Telegram.')) return;
+      await sysCall('celular_firebase_remover'); desenhaFb();
+    };
   }
   $('celFechar').onclick = () => modal.classList.remove('open');
   modal.addEventListener('click', e => { if (e.target === modal) modal.classList.remove('open'); });
