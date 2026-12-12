@@ -72,6 +72,13 @@ function startServer({ port, onLog = () => {}, version = '' }) {
     // Olho de Deus: repasse do vídeo das câmeras públicas da base (só esses servidores; exige o token da página)
     if (url.pathname === '/olho/proxy' && req.method === 'GET') return require('./olho').proxy(req, res, url, token);
 
+    // Biblioteca já instalada. Carregada apenas no worker ao importar o Excel.
+    if (req.method === "GET" && url.pathname === "/gsm-excel.js") {
+      return fs.readFile(path.join(__dirname, "../node_modules/exceljs/dist/exceljs.min.js"), (err, data) => {
+        res.writeHead(err ? 404 : 200, { "Content-Type": "text/javascript" });
+        res.end(err ? "" : data);
+      });
+    }
     // arquivos estáticos (lidos do disco a cada pedido: editar + Ctrl+R já atualiza)
     let rel; try { rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname); } catch (_) { res.writeHead(400); return res.end(); }
     const file = dentroDoPublic(rel);

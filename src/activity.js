@@ -243,7 +243,7 @@ async function sugestao_vista({ id }) { const c = cfg(); c.sugestoesVistas = [..
 
 /* ---------------- rotinas salvas ---------------- */
 const R = () => (cfg().rotinas ||= []);
-async function rotina_criar({ nome, quando, acoes, origem }) {
+async function rotina_criar({ nome, quando, acoes, origem, semSubstituir }) {
   nome = String(nome || '').trim().slice(0, 80) || 'Rotina';
   if (!quando || !['horario', 'inicio_do_dia', 'comando'].includes(quando.tipo)) throw new Error('Diga quando: horario (com hora HH:MM), inicio_do_dia ou comando (com a frase).');
   if (quando.tipo === 'horario' && !/^\d{1,2}:\d{2}$/.test(quando.hora || '')) throw new Error('Hora inválida (use HH:MM).');
@@ -254,6 +254,8 @@ async function rotina_criar({ nome, quando, acoes, origem }) {
   if (bad.length) throw new Error(`Por segurança, rotinas automáticas só podem: ${[...SAFE].join(', ')}. Não permitido: ${bad.map(b => b.tool).join(', ')}.`);
   const r = { id: crypto.randomBytes(3).toString('hex'), nome, quando: { tipo: quando.tipo, hora: quando.hora ? quando.hora.padStart(5, '0') : undefined, dias: Array.isArray(quando.dias) && quando.dias.length ? quando.dias.map(Number) : undefined, frase: quando.frase || undefined }, acoes, ativa: true, origem: origem || undefined, criada: new Date().toISOString() };
   const old = R().find(x => norm(x.nome) === norm(nome));
+  if (semSubstituir && (old || (quando.tipo === 'comando' && R().some(x => norm(x.quando?.frase) === norm(quando.frase)))))
+    throw new Error('Este nome ou frase já está em uso. Escolha outro.');
   if (old) { r.id = old.id; cfg().rotinas = R().map(x => x === old ? r : x); } else R().push(r);
   save();
   return { criada: r, substituiu: !!old };

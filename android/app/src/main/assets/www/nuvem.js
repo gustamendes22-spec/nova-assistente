@@ -97,6 +97,7 @@
   box.addEventListener('pointerleave', () => { mouse.on = false; }, { passive: true });
   const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360 / 360; const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
     const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; }; return [f(h + 1 / 3), f(h), f(h - 1 / 3)]; };
+  const coresEstado = { idle: [.22,.55,1], listening: [.18,1,.57], thinking: [.8,.42,1], speaking: [.24,.94,1] };
   let estadoCel = 'idle'; const antes = window.nucleoEstado; window.nucleoEstado = s => { estadoCel = s; if (antes) antes(s); }; const estadoAgora = () => estadoCel;   // "state" é a variável global do index.html
 
   /* ---------- quadro ---------- */
@@ -145,7 +146,7 @@
     const s = W / (cv.getBoundingClientRect().width || W); gl.uniform2f(U('mouse'), mouse.x * s, mouse.y * s); gl.uniform1f(U('mouseOn'), mouse.on ? 1 : 0); gl.uniform1f(U('luz'), luz);
     // branco-azulado (como fumaça fria); o destaque é verde-água na Central e vira a cor do modo nos outros; pensando, fica mais ciano
     const acModo = hsl(hue, .85, .64), acCentral = st === 'thinking' ? [.4, .92, 1] : [.62, .9, 1], ac = acCentral.map((v, i) => v * cent + acModo[i] * (1 - cent));
-    gl.uniform3fv(U('c1'), [.44, .57, .78]); gl.uniform3fv(U('c2'), [.9, .95, 1]); gl.uniform3fv(U('c3'), ac);
+    gl.uniform3fv(U('c1'), [.44, .57, .78]); gl.uniform3fv(U('c2'), [.9, .95, 1]); gl.uniform3fv(U('c3'), window.novaCorPorEstado && coresEstado[st] || ac);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(la); gl.vertexAttribPointer(la, 4, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.POINTS, 0, NV); gl.disableVertexAttribArray(la);
   }

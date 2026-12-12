@@ -122,6 +122,7 @@
 
   function showLock() {
     window.NovaLocked = true;
+    window.novaAtalhos?.fechar();
     if (window.Live && Live.on) liveStop();
     speechSynthesis.cancel();
     $('lockPwForm').classList.remove('on');

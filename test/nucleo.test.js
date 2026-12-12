@@ -3897,3 +3897,43 @@ public class P { public static void main(String[] a) throws Exception {
   assert.equal(r[3], 'https://zonaazul.exemplo/x?y=1');
   assert.equal(out[1], 'NULL', 'aviso de 1 hora atrás não liga');
 });
+
+test('GSM comercial separa pagamentos, despesas, retiradas e mínimo por peça', async () => {
+  const b = new (require('exceljs').Workbook)();
+  b.addWorksheet('os').addRows([
+    ['Total','Status','Pago','Data_Pagamento','Cliente'],
+    [100,'Entregue / Finalizado',true,'2026-01-01','privado'],
+    [90,'Entregue / Finalizado',true,new Date('2025-12-30'),'privado'],
+    [50,'Pronto / Retirada',false,null,'privado']
+  ]);
+  b.addWorksheet('despesas').addRows([['Data','Valor'],['01/01/2026','1.234,50']]);
+  b.addWorksheet('estoque').addRows([['Item','Quantidade','Minimo'],['Cabo',2,3],['Tela',3,1]]);
+  const r = require('../public/gsm-worker')(b,'2026-01',2);
+  assert.equal(r.entrada,100);
+  assert.equal(r.anterior,90);
+  assert.equal(r.saida,1234.50);
+  assert.equal(r.receber,50);
+  assert.equal(r.abertas,1);
+  assert.equal(r.prontas,1);
+  assert.deepEqual(r.baixo,[{item:'Cabo',n:2,pedir:2}]);
+  assert(!JSON.stringify(r).includes('privado'));
+});
+test('GSM antigo não afirma pagamento e recusa arquivo incompatível', () => {
+  const b = new (require('exceljs').Workbook)(), resumo = require('../public/gsm-worker');
+  assert.throws(() => resumo(b,'',2), /Selecione/);
+  b.addWorksheet('os').addRows([['Total','Status','Data_Entrada'],[30,'Entregue / Finalizado','12/12/2026'],[20,'Aprovado','12/12/2026']]);
+  const r = resumo(b,'2026-12-12',2);
+  assert(r.antigo);
+  assert.equal(r.entrada,30);
+  assert.equal(r.receber,null);
+  assert.equal(r.saida,null);
+});
+test('Atalhos não substituem rotina nem reutilizam frase existente', async () => {
+  const t = require('../src/activity').TOOLS;
+  const dados = {nome:'Mesa teste',quando:{tipo:'comando',frase:'meu escritorio'},acoes:[{tool:'abrir_programa',args:{nome:'Word'}}],semSubstituir:true};
+  const {criada} = await t.rotina_criar(dados);
+  try {
+    await assert.rejects(t.rotina_criar({...dados,nome:'Mésa teste'}),/em uso/);
+    await assert.rejects(t.rotina_criar({...dados,nome:'outra'}),/em uso/);
+  } finally { await t.rotina_apagar({id:criada.id}); }
+});

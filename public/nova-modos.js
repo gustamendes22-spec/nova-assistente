@@ -58,8 +58,9 @@
   function montarSeletor() {
     const lembrar = typeof cfg === 'undefined' || cfg.lembrarModo !== false;
     seletor.innerHTML = `<div class="caixa"><h3>◈ MODOS DA NOVA</h3><div class="grade">${I.disponiveis().map(m => `<button class="modoCard${m.id === modo ? ' ativo' : ''}" data-m="${m.id}" style="--m:${m.cor}"><span class="ic">${m.icone}</span><b>${m.nome.toUpperCase()}</b><small>${m.descricao}</small></button>`).join('')}</div>
-      <div class="rod"><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="modoLembrar" ${lembrar ? 'checked' : ''}> Abrir a NOVA no último modo usado</label><span>Esc fecha · diga “entrar no modo …”</span></div></div>`;
+      <div class="rod"><button id="novaFluxos">Atalhos e GSM · Alt+J</button><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="modoLembrar" ${lembrar ? 'checked' : ''}> Abrir a NOVA no último modo usado</label><span>Esc fecha · diga “entrar no modo …”</span></div></div>`;
     seletor.querySelectorAll('.modoCard').forEach(b => b.onclick = () => { fecharSeletor(); entrar(b.dataset.m).catch(e => fala(e.message)); });
+    seletor.querySelector("#novaFluxos").onclick = () => { fecharSeletor(); window.novaAtalhos.abrir(); };
     seletor.querySelector('#modoLembrar').onchange = e => { if (typeof cfg !== 'undefined') { cfg.lembrarModo = e.target.checked; try { saveCfg(); } catch (_) {} } };
   }
   const abrirSeletor = () => { montarSeletor(); seletor.classList.add('on'); };
