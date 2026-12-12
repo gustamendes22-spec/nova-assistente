@@ -41,3 +41,11 @@ de uma pessoa). O WhatsApp pune envio em massa, envio automático, clientes não
 - Voz local (Kokoro ou Piper) e transcrição local (Whisper): exigem exceção à regra "Não usar IA local".
 - Robô físico de mesa (ESP32 + OLED com olhos + servo + botão + buzzer) ligado por USB como "corpo" da NOVA.
 - Protótipos visuais publicados: painéis flutuantes, Central 3D, mapa de São Roque, 7 modelos de HUD.
+
+## Centro sempre ligado (guardado em 12/12/2026)
+
+Uma máquina ligada 24 h para a sincronia, os avisos (Firebase/Telegram), a agenda e a zona azul funcionarem
+com o notebook desligado. Precisa separar a parte "servidor" da NOVA para rodar no Linux sem tela.
+Ordem sugerida: testar num celular Android velho (custo zero) → mini PC usado/thin client ou Raspberry Pi 5
+de 1–2 GB (a RAM encareceu muito em 2026; não vale pagar por 8/16 GB).
+
