@@ -49,7 +49,7 @@ final class Avisos {
         PendingIntent piAtender = PendingIntent.getActivity(c, 2, atender(c, texto, url, origem), fl);
         PendingIntent piRecusar = PendingIntent.getBroadcast(c, 3, new Intent(c, Alarmes.class).setAction(Alarmes.RECUSAR), fl);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CANAL) : new Notification.Builder(c);
-        b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
+        b.setSmallIcon(R.drawable.ic_nova_mono)
                 .setContentTitle("NOVA está chamando")
                 .setContentText(rotulo(origem))
                 .setCategory(Notification.CATEGORY_CALL)
@@ -71,7 +71,7 @@ final class Avisos {
         canais(c);
         int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CANAL_INFO) : new Notification.Builder(c);
-        b.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Chamada perdida da NOVA · " + rotulo(origem))
+        b.setSmallIcon(R.drawable.ic_nova_mono).setContentTitle("Chamada perdida da NOVA · " + rotulo(origem))
                 .setContentText(texto).setStyle(new Notification.BigTextStyle().bigText(texto)).setAutoCancel(true)
                 .setContentIntent(PendingIntent.getActivity(c, 4, atender(c, texto, url, origem), fl));
         c.getSystemService(NotificationManager.class).notify(ID_PERDIDA, b.build());

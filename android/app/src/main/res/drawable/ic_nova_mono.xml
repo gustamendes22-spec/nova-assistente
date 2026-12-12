@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- versão de uma cor só: ícone das notificações e do bloco rápido -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M33,22h2a11,11 0,0 1,11,11v24a11,11 0,0 1,-11,11h-2a11,11 0,0 1,-11,-11v-24a11,11 0,0 1,11,-11z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M73,22h2a11,11 0,0 1,11,11v24a11,11 0,0 1,-11,11h-2a11,11 0,0 1,-11,-11v-24a11,11 0,0 1,11,-11z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M38,84Q54,93 70,84" />
+</vector>

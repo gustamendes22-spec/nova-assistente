@@ -46,13 +46,13 @@ public class Chamada extends Activity {
         LinearLayout raiz = new LinearLayout(this);
         raiz.setOrientation(LinearLayout.VERTICAL);
         raiz.setGravity(Gravity.CENTER_HORIZONTAL);
-        raiz.setBackgroundColor(0xFF050403);
+        raiz.setBackgroundColor(0xFF000000);
         raiz.setPadding(48, 160, 48, 120);
 
         TextView nome = new TextView(this);
-        nome.setText("N.O.V.A"); nome.setTextColor(0xFFF5B544); nome.setTextSize(44); nome.setLetterSpacing(0.4f); nome.setTypeface(Typeface.DEFAULT_BOLD); nome.setGravity(Gravity.CENTER);
+        nome.setText("N.O.V.A"); nome.setTextColor(0xFFE9EDF2); nome.setTextSize(44); nome.setLetterSpacing(0.4f); nome.setTypeface(Typeface.DEFAULT_BOLD); nome.setGravity(Gravity.CENTER);
         TextView sub = new TextView(this);
-        sub.setText("está chamando · " + Avisos.rotulo(origem)); sub.setTextColor(0xFFFFD98A); sub.setTextSize(20); sub.setGravity(Gravity.CENTER); sub.setPadding(0, 24, 0, 0);
+        sub.setText("está chamando · " + Avisos.rotulo(origem)); sub.setTextColor(0xFF9EE6FF); sub.setTextSize(20); sub.setGravity(Gravity.CENTER); sub.setPadding(0, 24, 0, 0);
         raiz.addView(nome); raiz.addView(sub);
 
         LinearLayout espaco = new LinearLayout(this);

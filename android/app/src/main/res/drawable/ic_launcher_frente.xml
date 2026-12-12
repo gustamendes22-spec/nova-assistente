@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "olhos do robô": dois olhos com brilho azul-claro e um sorriso (dentro da área segura de 66dp) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- brilho em volta dos olhos -->
+    <path android:fillColor="#1F9EE6FF" android:pathData="M42,41.5h1a8.5,8.5 0,0 1,8.5,8.5v7.5a8.5,8.5 0,0 1,-8.5,8.5h-1a8.5,8.5 0,0 1,-8.5,-8.5v-7.5a8.5,8.5 0,0 1,8.5,-8.5z" />
+    <path android:fillColor="#1F9EE6FF" android:pathData="M65,41.5h1a8.5,8.5 0,0 1,8.5,8.5v7.5a8.5,8.5 0,0 1,-8.5,8.5h-1a8.5,8.5 0,0 1,-8.5,-8.5v-7.5a8.5,8.5 0,0 1,8.5,-8.5z" />
+    <path android:fillColor="#409EE6FF" android:pathData="M42,43.2h1a6.8,6.8 0,0 1,6.8,6.8v7.5a6.8,6.8 0,0 1,-6.8,6.8h-1a6.8,6.8 0,0 1,-6.8,-6.8v-7.5a6.8,6.8 0,0 1,6.8,-6.8z" />
+    <path android:fillColor="#409EE6FF" android:pathData="M65,43.2h1a6.8,6.8 0,0 1,6.8,6.8v7.5a6.8,6.8 0,0 1,-6.8,6.8h-1a6.8,6.8 0,0 1,-6.8,-6.8v-7.5a6.8,6.8 0,0 1,6.8,-6.8z" />
+    <!-- olhos -->
+    <path android:fillColor="#FFE9F6FF" android:pathData="M42,45h1a5,5 0,0 1,5,5v7.5a5,5 0,0 1,-5,5h-1a5,5 0,0 1,-5,-5v-7.5a5,5 0,0 1,5,-5z" />
+    <path android:fillColor="#FFE9F6FF" android:pathData="M65,45h1a5,5 0,0 1,5,5v7.5a5,5 0,0 1,-5,5h-1a5,5 0,0 1,-5,-5v-7.5a5,5 0,0 1,5,-5z" />
+    <path android:strokeColor="#B3CFD6DF" android:strokeWidth="1.8" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M47,71.5Q54,75 61,71.5" />
+</vector>
