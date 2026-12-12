@@ -58,7 +58,40 @@ function resumoGSM(book, periodo, minimo) {
     receber: os && !antigo ? os.rows.filter(r => !pago(r) && [pronto,entregue].includes(r.Status)).reduce((s,r) => s+Math.round(numero(r.Total)*100),0)/100 : null,
     anterior: anterior && receitas ? soma(pagas, antigo ? 'Data_Entrada' : 'Data_Pagamento','Total', anterior) : null, avisos: [...avisos] };
 }
-if (typeof module !== 'undefined') module.exports = resumoGSM;
+function vendasML(book){
+  const chave=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  for(const plan of book.worksheets){
+    for(let i=1;i<=Math.min(20,plan.rowCount);i++){
+      const cab=plan.getRow(i).values.map(chave);
+      const venda=cab.findIndex(x=>/^(ndavenda|ndevenda|nodavenda|nodevenda|numerodavenda|numerodevenda|venda|idvenda|idadavenda|iddavenda)$/.test(x));
+      const status=cab.findIndex(x=>/^(estado|status|statusdavenda)$/.test(x));
+      const total=cab.findIndex(x=>/^(totalbrl|total|totalr|totaldavenda|totaldavendabrl)$/.test(x));
+      if(Math.min(venda,status,total)<1)continue;
+      const unicos=new Map();
+      let repetidas=0,invalidas=0;
+      plan.eachRow((r,n)=>{
+        if(n<=i)return;
+        const id=r.getCell(venda).text.trim(),s=r.getCell(status).text.trim();
+        if(!id||!s)return;
+        if(unicos.has(id)){repetidas++;return;}
+        const v=r.getCell(total).value;
+        const bruto=String(v??'').replace(/R\$|\s/g,'');
+        const valor=typeof v==='number'?v:bruto.includes(',')?Number(bruto.replace(/\./g,'').replace(',','.')):bruto?Number(bruto):NaN;
+        if(!Number.isFinite(valor))invalidas++;
+        unicos.set(id,{s,valor});
+      });
+      const grupos=new Map();
+      for(const {s,valor} of unicos.values()){
+        const g=grupos.get(s)||{estado:s.slice(0,100),n:0,centavos:0};
+        g.n++;if(Number.isFinite(valor))g.centavos+=Math.round(valor*100);
+        grupos.set(s,g);
+      }
+      return {vendas:unicos.size,repetidas,invalidas,grupos:[...grupos.values()]};
+    }
+  }
+  throw Error('Colunas esperadas no relatório de vendas: Nº da venda, Estado e Total (BRL).');
+}
+if (typeof module !== 'undefined') { module.exports = resumoGSM; module.exports.vendasML = vendasML; }
 else {
   importScripts('/gsm-excel.js');
   let book;
@@ -68,7 +101,7 @@ else {
         book = new ExcelJS.Workbook();
         await book.xlsx.load(await data.file.arrayBuffer());
       }
-      postMessage(resumoGSM(book,data.periodo,data.minimo));
+      postMessage(data.ml ? vendasML(book) : resumoGSM(book,data.periodo,data.minimo));
     } catch (e) { postMessage({erro: /^(Colunas|Valor|Selecione)/.test(e.message) ? e.message : 'Planilha inválida ou protegida.'}); }
   };
 }

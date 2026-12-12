@@ -3966,3 +3966,26 @@ test('UI em repouso acorda por destino, preserva fila e solta conexão cancelada
   await ex.esperarUI('ui_hud', {}, res, 5);
   assert.equal(res.listenerCount('close'), 0);
 });
+
+test('GSM direto lê somente totais e estoque, sem dados pessoais ou alterações', {skip: +process.versions.node.split('.')[0]<22},()=>{
+  const {DatabaseSync}=require('node:sqlite'), f=path.join(TMP,'gsm.db');
+  const db=new DatabaseSync(f);
+  db.exec(`create table os (Pago,Total,Data_Pagamento,Status,Peca_Utilizada,Cliente);
+    insert into os values(1,100,'2026-01-11','Entregue / Finalizado','Tela','privado'),(1,45,'2025-12-22','Entregue / Finalizado','Cabo','privado'),(0,30,null,'Pronto / Retirada',null,'privado');
+    create table despesas (Data,Valor); insert into despesas values('2026-01-10',20);
+    create table estoque(Item,Quantidade,Minimo,Custo,Venda); insert into estoque values('Tela',1,2,50,100);`);
+  db.close();
+  const antes=fs.readFileSync(f);
+  const r=require('../src/gsm-direto').analisar(f,new Date(2026,0,15));
+  assert.equal(r.atual,100);assert.equal(r.anterior,45);assert.equal(r.despesas,20);
+  assert.equal(r.estoque[0].usos,1);assert.equal(r.aberto,30);
+  assert(!JSON.stringify(r).includes('privado'));assert.deepEqual(antes,fs.readFileSync(f));
+});
+
+test('Mercado Livre agrupa sem misturar cancelamentos e sem somar a mesma venda duas vezes',()=>{
+  const b=new(require('exceljs').Workbook)();
+  b.addWorksheet('Vendas').addRows([['Extrato'],['Nº da venda','Estado','Total (BRL)'],['123','Pago','R$ 1.003,50'],['123','Pago',55],['234','Cancelada',20],['345','Pago','n/a']]);
+  const r=require('../public/gsm-worker').vendasML(b);
+  assert.equal(r.vendas,3);assert.equal(r.repetidas,1);assert.equal(r.invalidas,1);
+  assert.deepEqual(r.grupos.map(g=>g.centavos),[100350,2000]);
+});

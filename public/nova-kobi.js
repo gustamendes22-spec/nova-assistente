@@ -24,7 +24,7 @@
   };
   const _bsp = buildSystemPrompt;
   buildSystemPrompt = function (live) {
-    let s = _bsp(live);
+    let s = _bsp(live) + (window.novaPresenca?.instrucao() || '');
     const p = PERS[cfg.personalidade];
     if (p && p.txt) s += ' ' + p.txt;
     if (cfg.soExecutar) s += ' MODO SÓ EXECUTAR ATIVO: execute os pedidos com as ferramentas e responda no máximo com 1 a 3 palavras (ex.: "Feito.", "Tocando.", "Pronto."); não ofereça próximos passos nem puxe conversa. Só explique se algo der errado.';
@@ -211,6 +211,7 @@
   if (typeof rec !== 'undefined' && rec) rec.addEventListener('error', e => { if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) micErro = true; });
   if (typeof rec !== 'undefined' && rec) rec.addEventListener('result', () => { micErro = false; });
   function autoListen() {
+    if(window.novaPresenca?.privada)return;
     if (typeof rec === 'undefined' || !rec || (window.Live && Live.on)) return;   // bloqueada também ouve, mas só o nome (ver handleHeard)
     // apertar para falar: se a escuta contínua estiver ligada, desliga (microfone só quando ele apertar Espaço)
     if (cfg.ouvirSempre === false) { if (continuous) $('btnContinuous').click(); return; }

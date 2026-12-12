@@ -123,6 +123,8 @@
   function showLock() {
     window.NovaLocked = true;
     window.novaAtalhos?.fechar();
+    window.novaPresenca?.cancelarPesquisa();
+    window.novaPresenca?.fechar();
     if (window.Live && Live.on) liveStop();
     speechSynthesis.cancel();
     $('lockPwForm').classList.remove('on');
@@ -151,6 +153,8 @@
     lock.classList.remove('on');
     window.NovaLocked = false;
     applyProfile(perfil);
+    window.novaPresenca?.tom('rosto');
+    dispatchEvent(new Event('nova-desbloqueada'));
     startSession(true);
     // pedido feito por voz enquanto estava bloqueada ("Nova, …"): executa agora que confirmou quem é
     const p = pedidoBloq; pedidoBloq = null;
@@ -391,9 +395,13 @@
     const ctx = Live.playCtx; if (!ctx) return;
     const u = bytesFromB64(b64); const i16 = new Int16Array(u.buffer, u.byteOffset, Math.floor(u.length / 2));
     const buf = ctx.createBuffer(1, i16.length, 24000); const ch = buf.getChannelData(0);
-    for (let i = 0; i < i16.length; i++) ch[i] = i16[i] / 0x8000;
+    let energia = 0;
+    const ganho = window.novaPresenca?.noite() ? .26 : 1;
+    for (let i = 0; i < i16.length; i++) { ch[i] = ganho*i16[i]/0x8000; energia += ch[i]*ch[i]; }
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
     Live.nextT = Math.max(ctx.currentTime + 0.02, Live.nextT);
+    src.nivel = Math.min(1, Math.sqrt(energia / (i16.length || 1))*6);
+    src.inicio = Live.nextT;
     src.start(Live.nextT); Live.nextT += buf.duration;
     Live.sources.push(src); Live.last = Date.now(); setState('speaking');
     if (!Live.interr) iniciarInterrupcao();
@@ -542,6 +550,7 @@
   // com a busca do Google ligada, o Live responde sozinho às perguntas rápidas; pesquisar_web fica para quando ela falhar
   const liveBuscaDica = () => Live.semBusca ? '' : '\nBUSCA NA INTERNET (ao vivo): para perguntas rápidas sobre fatos atuais (preço, cotação, notícia, horário, resultado de jogo, clima de outra cidade), use a sua busca do Google embutida e responda direto. Use pesquisar_web só se a busca embutida falhar, e pesquisa_em_segundo_plano para pesquisas grandes ou que viram arquivo.';
   async function liveStart() {
+    if(window.novaPresenca?.privada) return addMsg('Saia do protocolo Privacidade antes de usar o Live.','sys');
     if (!cfg.key) return reply('Para o modo ao vivo, cole sua chave do Gemini em Configurar.');
     if (window.NovaLocked) return;
     if (continuous) $('btnContinuous').click();

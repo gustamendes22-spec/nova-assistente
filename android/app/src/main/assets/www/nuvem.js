@@ -150,7 +150,9 @@
     const k = 1 - Math.pow(.05, dt); amp += (alvoAmp - amp) * k; luz += ((st === 'idle' ? .9 : 1.05) - luz) * k;
     // voz: a NOVA ainda não mede o volume da fala; uma pulsação parecida com fala dá o ritmo
     const vozAlvo = (window.__vozNivel || 0) * .8 + (st === 'speaking' && !window.__vozNivel) * Math.max(0, .55 + .45 * Math.sin(tt * 9.1) * Math.sin(tt * 2.3) + .25 * Math.sin(tt * 17.7));
-    vozS += (vozAlvo - vozS) * Math.min(1, dt * 12);
+    const live = window.Live;
+    const trecho = live?.on && live.playCtx && live.sources?.find(s => s.inicio <= live.playCtx.currentTime && s.inicio+s.buffer.duration > live.playCtx.currentTime);
+    vozS += ((trecho ? trecho.nivel : vozAlvo) - vozS) * Math.min(1, dt * 12);
     // sem rodar em volta: balança devagar para um lado e para o outro (mais, só quando está ativa)
     giro = (.2 + amp * .06) * Math.sin(tt * .07) + .06 * Math.sin(tt * .031 + 1.3);
     cent += (((window.__novaModo || 'central') === 'central' ? 1 : 0) - cent) * Math.min(1, dt * 2.5);

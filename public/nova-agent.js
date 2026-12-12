@@ -57,6 +57,7 @@
     // APRENDER: tarefa terminada (não cancelada) vira "receita" para as próximas parecidas
     if (!cancelado && !plan.pausada && typeof DESK !== 'undefined' && DESK) {
       const p = plan, deuCerto = p.etapas.every(e => e.estado === 'ok');
+      if(deuCerto && p.etapas.length)window.novaPresenca?.concluida();
       sysCall('receita_salvar', { pedido: p.pedido, objetivo: p.objetivo, etapas: p.etapas, acoes: p.acoes || [], deu_certo: deuCerto }).then(r => {
         if (r && r.sugerir_habilidade) setTimeout(() => addMsg(`💡 Já fiz "${p.objetivo}" algumas vezes. Quer que eu transforme isso numa habilidade? É só dizer "cria uma habilidade disso" e eu faço com as etapas que funcionaram.`, 'sys'), 1500);
       }).catch(() => {});

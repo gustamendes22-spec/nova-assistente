@@ -26,6 +26,7 @@
   /* ---------------- câmera ---------------- */
   let stream = null, video = null, prev = null, camTimer = null, camAoVivo = false;
   async function abrirCam() {
+    if(window.novaPresenca?.privada)throw Error('Protocolo Privacidade ativo.');
     if (stream && stream.active) return;
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     video = document.createElement('video'); video.muted = true; video.playsInline = true; video.srcObject = stream;
@@ -49,6 +50,7 @@
   }
   const btn = document.createElement('button'); btn.id = 'btnCam'; btn.textContent = '📷 Câmera: off'; btn.title = 'No modo ao vivo, a NOVA vê pela câmera o que você mostrar';
   const ref = $('btnScreen'); if (ref && ref.parentNode) ref.parentNode.insertBefore(btn, ref.nextSibling);
+  window.novaEncerrarCamera = () => setCamAoVivo(false);
   function setCamAoVivo(on) {
     clearInterval(camTimer); camTimer = null; camAoVivo = !!on;
     btn.textContent = on ? '📷 Câmera: on' : '📷 Câmera: off'; btn.classList.toggle('on', !!on);

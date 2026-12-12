@@ -415,6 +415,7 @@ function actionLink(label, url){
 
 let state = 'idle'; // idle | listening | thinking | speaking
 function setState(s, label){
+  if (s !== state) window.novaPresenca?.tom(s);
   state = s;
   const labels = {idle: continuous ? 'Aguardando “'+cfg.name+'”' : (cfg.ouvirSempre === false ? 'Aperte Espaço para falar' : 'Pronto'), listening:'Ouvindo', thinking:'Processando', speaking:'Falando'};
   statusEl.textContent = label || labels[s];
@@ -683,6 +684,7 @@ function loadVoices(){
 if ('speechSynthesis' in window){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 
 function speak(text){
+  if (window.novaPresenca?.silenciosa) return Promise.resolve();
   if (window.Live && Live.on) return Promise.resolve();
   return new Promise(res => {
     if (!('speechSynthesis' in window)) return res();
@@ -690,6 +692,8 @@ function speak(text){
     const clean = text.replace(/[*_#`>]/g,'').replace(/https?:\/\/\S+/g,'o link');
     const u = new SpeechSynthesisUtterance(clean);
     u.lang = 'pt-BR'; u.rate = +cfg.rate || 1;
+    if(window.novaPresenca?.noite()) u.volume=.26;
+    if(window.novaPresenca?.ritmo) { u.pitch=/[?！!]$/.test(clean.trim())?1.08:1; if(clean.length>240) u.rate=Math.max(.1,u.rate*.96); }
     const v = voices.find(v=>v.name===cfg.voice); if (v) u.voice = v;
     pauseRecognition();
     setState('speaking');
@@ -1688,6 +1692,7 @@ if (!DESK){
 <script src="nova-comunicacoes.js"></script>
 <script src="nova-nucleo.js"></script>
 <script src="nova-atalhos.js"></script>
+<script src="nova-presenca.js"></script>
 <script type="module">
 const biblioteca = () => import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
 
@@ -1716,6 +1721,7 @@ async function getHands(){
     baseOptions:{ modelAssetPath: HAND_MODEL, delegate:'GPU' }, runningMode:'VIDEO', numHands:2 });
 }
 async function startCam(w = 640, h = 360){
+  if(window.novaPresenca?.privada) throw Error('Saia do protocolo Privacidade antes de usar a câmera.');
   if (stream) return;
   stream = await navigator.mediaDevices.getUserMedia({ video:{ width:{ ideal:w }, height:{ ideal:h }, frameRate:{ ideal:30, max:30 }, facingMode:'user' }, audio:false });
   video.srcObject = stream; await video.play();
@@ -1914,9 +1920,10 @@ function passo(hl){
     let a = Math.min(.75, .16 + Math.hypot(dx, dy) / 420); if (pinching) a *= .4;   // apertando, o cursor quase não anda (clique no lugar certo)
     curPos.x += dx * a; curPos.y += dy * a;
     window.HUD && HUD.cursor(curPos.x, curPos.y, pinching);
-    if (pinching && !wasPinch && now > clickCd){ clickCd = now + 700; window.HUD && HUD.clickAt(curPos.x, curPos.y); }
+    const movePainel=window.novaPresenca?.gesto(curPos.x,curPos.y,pinching);
+    if (!movePainel && pinching && !wasPinch && now > clickCd){ clickCd = now + 700; window.HUD && HUD.clickAt(curPos.x, curPos.y); }
     wasPinch = pinching; pinchHand = pinching ? ci : -1;
-  } else { window.HUD && HUD.cursor(null); wasPinch = false; pinchHand = -1; }
+  } else { if(wasPinch)window.novaPresenca?.gesto(curPos.x,curPos.y,false); window.HUD && HUD.cursor(null); wasPinch = false; pinchHand = -1; }
 
   // mão aberta passando rápido sobre os cartões = troca de cartão
   const oi = gs.indexOf('aberta');
@@ -2002,7 +2009,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && mod
 
 $('btnScan').onclick = () => scanFace();
 $('btnPowers').onclick = () => mode === 'powers' ? (stopPowers(), addMsg('Poderes desativados.','sys')) : startPowers();
-window.Vision = { scanFace, startPowers, stopPowers, ativo: () => mode === 'powers',
+window.Vision = { privacidade(){ mode=null; stopPowers(true); }, scanFace, startPowers, stopPowers, ativo: () => mode === 'powers',
   // testes: roda um quadro com mãos sintéticas, sem câmera
   _t: { gesture, zona, quadro(maos, t){ mode = 'powers'; passo.last = { landmarks: maos }; lastT = video.currentTime; ultimaAnalise = t ?? performance.now(); passo({}); }, set relogio(v){ ultimaMao = v; }, get estado(){ return { mode, curPos: {...curPos}, wasPinch, particulas: particles.length, holdG }; } } };
 
