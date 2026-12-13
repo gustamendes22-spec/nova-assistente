@@ -31,6 +31,11 @@ const novoId = () => crypto.randomBytes(5).toString('hex');
 const pastaAnexos = id => path.join(B.base(), 'chat-anexos', String(id).replace(/[^\w-]/g, ''));
 const rodando = new Map();   // `${id}:${agente}` → { inicio, job, cancelar, parcial }
 
+// a pasta em que a NOVA está rodando nunca é a pasta de trabalho: mexer nela quebraria a própria NOVA no meio da conversa.
+// Para melhorar a NOVA, o agente trabalha numa cópia do repositório (Documentos\\Projetos\\nova-assistente).
+let RAIZ_NOVA = path.resolve(__dirname, '..');
+const dentroDaNova = d => { const r = RAIZ_NOVA.toLowerCase(), x = path.resolve(d).toLowerCase(); return x === r || x.startsWith(r + path.sep) || r.startsWith(x + path.sep); };
+const NOVA_PROPRIA = 'Essa é a pasta em que a NOVA está rodando. Para mexer na NOVA, escolha o repositório nova-assistente na lista do GitHub: ele é baixado numa cópia separada (Documentos\\Projetos), e a NOVA só muda de verdade quando você publicar.';
 function achar(d, id) { const s = d.sessoes.find(x => x.id === id && !x.apagada); if (!s) throw new Error('Essa conversa não existe mais.'); return s; }
 function ladoVazio(agente, o = {}) {
   return { modelo: String(o.modelo || '').slice(0, 60), esforco: String(o.esforco || '').slice(0, 10), modo: 'conversa', pasta: null, sessoes_claude: {}, mensagens: [] };
@@ -97,6 +102,7 @@ async function chat_configurar({ id, agente, modelo, esforco, modo, pasta } = {}
     if (modo === 'pasta') {
       const p = String(pasta || l.pasta || '').trim(); if (!p) throw new Error('Escolha a pasta do projeto.');
       const dir = path.resolve(p); tools.checkAllowed(dir);
+      if (dentroDaNova(dir)) throw new Error(NOVA_PROPRIA);
       if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error('Essa pasta não existe.');
       l.pasta = dir;
     }
@@ -271,5 +277,5 @@ async function chat_cancelar({ id, agente } = {}) {
 module.exports = {
   TOOLS: { chat_print_tela, chat_sessoes, chat_criar, chat_abrir, chat_renomear, chat_fixar, chat_apagar, chat_restaurar, chat_lixeira, chat_lados, chat_configurar, chat_anexar, chat_enviar, chat_estado, chat_cancelar },
   pastaAnexos, ler, achar,
-  _t: { setDep: o => { dep = { ...dep, ...o }; }, rodando, nomeAuto, historicoTexto, INSTRUCAO, esperar: async (id, agente) => { while (rodando.has(`${id}:${agente}`)) await new Promise(r => setTimeout(r, 20)); } },
+  _t: { dentroDaNova, setRaizNova: d => { RAIZ_NOVA = path.resolve(d); }, setDep: o => { dep = { ...dep, ...o }; }, rodando, nomeAuto, historicoTexto, INSTRUCAO, esperar: async (id, agente) => { while (rodando.has(`${id}:${agente}`)) await new Promise(r => setTimeout(r, 20)); } },
 };

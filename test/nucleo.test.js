@@ -4580,6 +4580,7 @@ test('entrada cinematográfica: carrega depois do boot, pode ser desligada, resp
 });
 
 test('chat com os agentes: sessões com nome, Claude continua a sessão, Codex recebe o histórico, anexos, modo pasta e lixeira', async () => {
+  require('../src/chat-agentes')._t.setRaizNova(path.join(TMP, 'nova-falsa'));
   const CH = require('../src/chat-agentes'), Bb = require('../src/pessoal-base');
   Bb.setBase(path.join(TMP, 'chat-pessoal'));
   // Claude Code falso: registra os argumentos e devolve uma sessão
@@ -4644,4 +4645,71 @@ test('chat com os agentes: sessões com nome, Claude continua a sessão, Codex r
   await CH.TOOLS.chat_apagar({ id }); assert.equal((await CH.TOOLS.chat_sessoes({})).sessoes.length, 0);
   assert.equal((await CH.TOOLS.chat_lixeira()).sessoes.length, 1);
   await CH.TOOLS.chat_restaurar({ id }); assert.equal((await CH.TOOLS.chat_sessoes({})).sessoes.length, 1);
+});
+
+test('publicar pelo chat: receita, prévia com token, testes antes, versão sem scripts do npm, envio sem forçar, workflow e conferência', { skip: !temGit && 'git não instalado' }, async () => {
+  const P = require('../src/chat-publicar'), Bb = require('../src/pessoal-base');
+  Bb.setBase(path.join(TMP, 'pub-pessoal'));
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
+  const nu = path.join(TMP, 'pub-remoto.git'); execFileSync('git', ['init', '-q', '--bare', '-b', 'main', nu]);
+  const dir = path.join(ROOT, 'proj-pub'); fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
+  g(dir, 'init', '-q', '-b', 'main'); g(dir, 'config', 'user.email', 't@t'); g(dir, 'config', 'user.name', 'T');
+  g(dir, 'config', `url.file://${nu}.insteadOf`, 'https://github.com/dono/proj.git'); g(dir, 'remote', 'add', 'origin', 'https://github.com/dono/proj.git');
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'proj', version: '1.2.3', scripts: { version: 'node -e "require(\'fs\').writeFileSync(\'HACK\',\'1\')"' } }, null, 2));
+  fs.writeFileSync(path.join(dir, '.github/workflows/release.yml'), 'on: workflow_dispatch');
+  g(dir, 'add', '-A'); g(dir, 'commit', '-qm', 'i'); g(dir, 'push', '-q', '-u', 'origin', 'main');
+  // o agente mexeu: um arquivo novo e um segredo que NÃO pode subir
+  fs.writeFileSync(path.join(dir, 'novo.js'), 'x'); fs.writeFileSync(path.join(dir, '.env'), 'SENHA=1');
+  let testesOk = true; const ghs = [];
+  const dev = require('../src/dev');
+  P._t.setDep({ dormir: async () => {}, dev: () => ({ ...dev, TOOLS: { ...dev.TOOLS, projeto_testar: async () => testesOk ? { ok: true, resumo: '5 passaram' } : { ok: false, resumo: '2 falharam' } } }),
+    gh: async args => { ghs.push(args.join(' '));
+      if (args[0] === 'run' && args[1] === 'list') return { code: 0, out: JSON.stringify([{ databaseId: 77, createdAt: new Date().toISOString() }]), err: '' };
+      if (args[0] === 'run' && args[1] === 'view') return { code: 0, out: JSON.stringify({ status: 'completed', conclusion: 'success' }), err: '' };
+      if (args[0] === 'api') return { code: 0, out: JSON.stringify([{ tag_name: 'v1.2.4', draft: false, assets: [1, 2, 3] }]), err: '' };
+      return { code: 0, out: '', err: '' }; } });
+  // receita sugerida pelo projeto (versão + release.yml); fica guardada na NOVA
+  const rc = await P.TOOLS.publicar_receita({ pasta: dir });
+  assert.equal(rc.salva, false); assert.equal(rc.receita.tipo, 'versao'); assert.equal(rc.receita.workflow, 'release.yml');
+  await assert.rejects(P.TOOLS.publicar_receita_salvar({ pasta: dir, tipo: 'versao', workflow: '../../x.yml' }), /não existe/);
+  await P.TOOLS.publicar_receita_salvar({ pasta: dir, tipo: 'versao', aumento: 'patch', workflow: 'release.yml' });
+  // prévia: versão, arquivos, segredo fica fora, token
+  const pv = await P.TOOLS.publicar_previa({ pasta: dir });
+  assert.deepEqual(pv.versao, { atual: '1.2.3', nova: '1.2.4' }); assert.ok(pv.arquivos.includes('novo.js')); assert.deepEqual(pv.segredos_ficam_fora, ['.env']); assert.ok(pv.token);
+  await assert.rejects(P.TOOLS.publicar_executar({ pasta: dir, token: 'inventado' }), /expirou ou não confere/);
+  // testes falhando: nada é publicado
+  testesOk = false;
+  await P.TOOLS.publicar_executar({ pasta: dir, token: pv.token }); await P._t.esperar(dir);
+  let e = await P.TOOLS.publicar_estado({ pasta: dir }); assert.equal(e.status, 'erro'); assert.match(e.erro, /testes falharam/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version, '1.2.3');
+  // token não vale duas vezes; prévia nova, testes ok
+  await assert.rejects(P.TOOLS.publicar_executar({ pasta: dir, token: pv.token }), /expirou/);
+  testesOk = true;
+  const pv2 = await P.TOOLS.publicar_previa({ pasta: dir });
+  // se o projeto mudar entre a prévia e o "publicar", para
+  fs.writeFileSync(path.join(dir, 'outro.js'), 'y');
+  await assert.rejects(P.TOOLS.publicar_executar({ pasta: dir, token: pv2.token }), /mudou desde a prévia/);
+  const pv3 = await P.TOOLS.publicar_previa({ pasta: dir });
+  await P.TOOLS.publicar_executar({ pasta: dir, token: pv3.token, mensagem: 'Versão 1.2.4' }); await P._t.esperar(dir);
+  e = await P.TOOLS.publicar_estado({ pasta: dir });
+  assert.equal(e.status, 'concluido', e.erro); assert.equal(e.versao, '1.2.4');
+  assert.ok(e.passos.some(p => /Versão v1\.2\.4 publicada \(3 arquivo/.test(p.texto)));
+  assert.ok(!fs.existsSync(path.join(dir, 'HACK')), 'o script "version" do npm não roda');
+  // chegou no "GitHub": versão nova, arquivo novo, sem o .env
+  const enviados = execFileSync('git', ['--git-dir', nu, 'show', '--name-only', '--format=%s', 'main'], { encoding: 'utf8' });
+  assert.match(enviados, /^Versão 1\.2\.4/); assert.match(enviados, /novo\.js/); assert.ok(!/\.env/.test(enviados));
+  assert.match(execFileSync('git', ['--git-dir', nu, 'show', 'main:package.json'], { encoding: 'utf8' }), /"version": "1\.2\.4"/);
+  assert.ok(ghs.some(x => x === 'workflow run release.yml -R dono/proj --ref main'));
+  assert.ok(!ghs.some(x => /--force|-f /.test(x)));
+});
+
+test('chat dos agentes: a pasta em que a NOVA roda nunca vira pasta de trabalho (usa uma cópia do repositório)', () => {
+  const C = require('../src/chat-agentes'), raiz = path.join(TMP, 'nova-instalada');
+  C._t.setRaizNova(raiz);
+  assert.ok(C._t.dentroDaNova(path.join(raiz, 'src')));
+  assert.ok(C._t.dentroDaNova(raiz));
+  assert.ok(C._t.dentroDaNova(TMP), 'pasta acima da NOVA também contém a NOVA');
+  assert.ok(!C._t.dentroDaNova(path.join(TMP, 'outro-projeto')));
+  C._t.setRaizNova(path.join(__dirname, '..'));
 });

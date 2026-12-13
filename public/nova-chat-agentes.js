@@ -108,7 +108,7 @@
         <input data-cfg="modelo" list="caMod-${a}" value="${esc(l.modelo)}" placeholder="modelo padrão" style="width:150px"><datalist id="caMod-${a}">${cat.map(m => `<option value="${esc(m.id)}">${esc(m.nome)}</option>`).join('')}</datalist>
         <select data-cfg="esforco" title="esforço">${['', 'low', 'medium', 'high', 'xhigh', 'max'].map(e => `<option value="${e}"${e === l.esforco ? ' selected' : ''}>${e ? 'esforço ' + e : 'esforço padrão'}</option>`).join('')}</select>
         <select data-cfg="modo"><option value="conversa"${l.modo === 'conversa' ? ' selected' : ''}>💬 conversa</option><option value="pasta"${l.modo === 'pasta' ? ' selected' : ''}>📁 trabalhar numa pasta</option></select>
-        ${l.modo === 'pasta' ? `<span class="ca-chip" title="${esc(l.pasta)}">📁 ${esc((l.pasta || '').split(/[\\/]/).pop())}</span><button data-repo="${a}" title="Escolher outra pasta ou um repositório do GitHub">trocar</button>` : ''}
+        ${l.modo === 'pasta' ? `<span class="ca-chip" title="${esc(l.pasta)}">📁 ${esc((l.pasta || '').split(/[\\/]/).pop())}</span><button data-repo="${a}" title="Escolher outra pasta ou um repositório do GitHub">trocar</button><button data-issue="${a}" title="Trazer uma issue do GitHub como contexto">#issue</button><button data-publicar="${a}" title="O mesmo que escrever pode publicar">⬆ Publicar</button>` : ''}
         <span style="flex:1"></span>${st.sessao.lados.length > 1 ? `<button data-fechar-lado="${a}" title="Fechar este lado">✕</button>` : ''}</div>
       <div class="ca-msgs" data-msgs="${a}"></div>
       <div class="ca-comp" data-comp="${a}"><div class="ca-chips" data-chips="${a}"></div>
@@ -272,6 +272,8 @@
       if (ds.cancelar) { await sys('chat_cancelar', { id: s.id, agente: ds.cancelar }); return; }
       if (ds.anexar) { const i = D.createElement('input'); i.type = 'file'; i.multiple = true; i.onchange = () => anexarArquivos(ds.anexar, [...i.files]); i.click(); return; }
       if (ds.tirarAnexo) { ev.preventDefault(); const [l, i] = ds.tirarAnexo.split(':'); st.anexos[l].splice(+i, 1); return chips(l); }
+      if (ds.issue) { const t = await window.__novaChatPublicar.issue(s, ds.issue); if (t) { const ta = dlg.querySelector(`[data-txt="${ds.issue}"]`); ta.value = t + (ta.value ? '\n\n' + ta.value : ''); ta.focus(); } return; }
+      if (ds.publicar) return window.__novaChatPublicar.pedir(s, ds.publicar);
       if (ds.repo) { const p = await escolherPasta(ds.repo); if (p) { await sys('chat_configurar', { id: s.id, agente: ds.repo, modo: 'pasta', pasta: p }); s[ds.repo].pasta = p; principal(); } return; }
       if (ds.copiar || ds.passar) {
         const box = dlg.querySelector(`[data-msgs="${ds.lado}"] [data-mid="${CSS.escape(ds.copiar || ds.passar)}"]`);
