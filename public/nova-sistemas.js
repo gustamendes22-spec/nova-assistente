@@ -210,6 +210,7 @@
       case 'pararPrevia': await sys('sistema_previa_parar', { id }); aviso('Sistema fechado.'); return;
       case 'zerar': { const r = await sys('sistema_dados_zerar', { id, n }); if (r.precisa_confirmar && !confirm('Recriar os dados de teste com:\n\n' + r.comando + '\n\nRodar?')) return;
         const r2 = await sys('sistema_dados_zerar', { id, n, confirmado: true }); aviso(r2.ok ? 'Dados de teste recriados.' : 'Não deu certo: ' + r2.saida, !r2.ok); return; }
+      case 'limparRec': await sys('codex_pesquisa_config', { limpar_recusados: true }); aviso('Pronto: a NOVA vai tentar esses modelos de novo.'); return vistaConfig();
       case 'salvarConfig': { const v = k => dlg.querySelector('#cfg_' + k).value.trim();
         await sys('sistema_config', { avisar_celular: dlg.querySelector('#cfgCel').checked, trocar_por_limite: dlg.querySelector('#cfgLim').checked,
           modelos: { claude: { forte: v('cf'), medio: v('cm'), leve: v('cl') }, codex: { topo: v('xt'), forte: v('xf'), rapido: v('xr'), leve: v('xl') } } }); aviso('Configurações salvas.'); return; }
@@ -218,10 +219,12 @@
   dlg.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.shiftKey && ev.target.id === 'snMsg') { ev.preventDefault(); dlg.querySelector('[data-a=enviar]').click(); } });
   async function vistaConfig() {
     const c = await sys('sistema_config', {}), m = c.modelos;
+    let rec = []; try { rec = (await sys('codex_pesquisa_config', {})).modelos_recusados || []; } catch (_) {}
     const campo = (id, rot, v) => `<label class="muted">${rot}<br><input id="cfg_${id}" value="${esc(v)}"></label>`;
     moldura('SISTEMAS · CONFIGURAÇÕES', `<div class="col" style="max-width:760px;margin:0 auto"><div class="caixa"><b>Modelos usados nas etapas</b><div class="muted">Os nomes mudam com o tempo: atualize aqui quando sair um modelo novo.</div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px">${campo('cf', 'Claude forte', m.claude.forte)}${campo('cm', 'Claude médio', m.claude.medio)}${campo('cl', 'Claude leve', m.claude.leve)}<span></span>
       ${campo('xt', 'Codex topo', m.codex.topo)}${campo('xf', 'Codex forte', m.codex.forte)}${campo('xr', 'Codex rápido', m.codex.rapido)}${campo('xl', 'Codex leve', m.codex.leve)}</div></div>
+      ${rec.length ? `<div class="caixa"><b>Modelos que a sua conta do Codex recusou</b><div class="muted">${rec.map(esc).join(', ')} — nesses casos a NOVA usa o modelo padrão da sua conta. Troque os nomes acima pelo que aparece no comando /model do Codex.</div><button data-a="limparRec" style="margin-top:6px">Tentar esses modelos de novo</button></div>` : ''}
       <div class="caixa"><label><input type="checkbox" id="cfgLim"${c.trocar_por_limite ? ' checked' : ''}> Se um agente bater no limite de uso, o outro continua a etapa</label><br>
       <label><input type="checkbox" id="cfgCel"${c.avisar_celular ? ' checked' : ''}> Avisar no celular (toca como chamada) quando uma etapa precisar de mim</label></div>
       <div><button class="prim" data-a="salvarConfig">Salvar</button> <button data-a="lista">Voltar</button></div></div>`);

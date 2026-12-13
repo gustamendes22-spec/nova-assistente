@@ -4344,3 +4344,34 @@ test('sistema: falta um programa no PC (npm) → trava na hora, sem gastar corre
   e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
   assert.equal(e.status, 'teste_manual'); assert.equal(construcoes, 1, 'o código não foi refeito'); assert.equal(e.falta_programa, null);
 });
+
+test('Codex: modelo que a conta do ChatGPT recusa → refaz na hora com o padrão da conta e não tenta mais', async () => {
+  const C = require('../src/codex');
+  const bin = path.join(TMP, 'codex-recusa-bin'); fs.mkdirSync(bin, { recursive: true });
+  const log = path.join(TMP, 'codex-recusa.log');
+  fs.writeFileSync(path.join(bin, 'fake.js'), `const fs=require('fs');const a=process.argv.slice(2);
+if(a[0]==='--version'){console.log('codex-cli 0.173.0');process.exit(0)}
+if(a[0]==='login'){console.log('Logged in using ChatGPT');process.exit(0)}
+let inp='';process.stdin.on('data',d=>inp+=d);process.stdin.on('end',()=>{const m=a.includes('-m')?a[a.indexOf('-m')+1]:'';fs.appendFileSync(${JSON.stringify(log)},(m||'padrao')+'\\n');
+if(m==='gpt-6.3-astra'){process.stderr.write("warning: Model metadata for \`gpt-6.3-astra\` not found.\\nERROR: The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.\\n");process.exit(1)}
+fs.writeFileSync(a[a.indexOf('-o')+1],'=== REVISÃO ===\\nCONCLUSÃO: APROVADO\\n=== FIM ===');});`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), '@node "%~dp0fake.js" %*\r\n');
+  else { fs.writeFileSync(path.join(bin, 'codex'), '#!/usr/bin/env node\nrequire("./fake.js")\n'); fs.chmodSync(path.join(bin, 'codex'), 0o755); }
+  const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0;
+  const pasta = path.join(ROOT, 'proj-recusa'); fs.mkdirSync(pasta, { recursive: true });
+  try {
+    await C.TOOLS.codex_pesquisa_config({ limpar_recusados: true });
+    const r = await C.TOOLS.codex_revisar({ pasta, pedido: 'revise', modelo: 'gpt-6.3-astra' });
+    assert.match(r.texto, /APROVADO/); assert.match(r.aviso_modelo, /gpt-6\.3-astra não é aceito/);
+    assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['gpt-6.3-astra', 'padrao'], 'tentou o pedido e refez sem -m');
+    assert.deepEqual((await C.TOOLS.codex_pesquisa_config({})).modelos_recusados, ['gpt-6.3-astra']);
+    // da próxima vez nem tenta o recusado
+    fs.writeFileSync(log, '');
+    await C.TOOLS.codex_revisar({ pasta, pedido: 'revise', modelo: 'gpt-6.3-astra' });
+    assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['padrao']);
+    // outro erro qualquer NÃO troca o modelo
+    assert.ok(!C._t.RECUSA_MODELO.test('ERROR: usage limit reached'));
+    await C.TOOLS.codex_pesquisa_config({ limpar_recusados: true });
+    assert.deepEqual((await C.TOOLS.codex_pesquisa_config({})).modelos_recusados, []);
+  } finally { process.env.PATH = PATH0; }
+});

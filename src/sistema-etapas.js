@@ -40,7 +40,7 @@ let exec = {
   async revisar(agente, { pasta, pedido, modelo, esforco }) {
     try {
       const r = agente === 'codex' ? await require('./codex').TOOLS.codex_revisar({ pasta, pedido, modelo, esforco }) : await require('./claude').TOOLS.claude_revisar({ pasta, pedido, modelo, esforco });
-      return { ok: true, texto: r.texto };
+      return { ok: true, texto: r.texto, aviso_modelo: r.aviso_modelo };
     } catch (e) { return { ok: false, erro: e.message, limite: !!e.limite || /limite de uso/i.test(e.message) }; }
   },
   async testar(pasta) {
@@ -181,6 +181,7 @@ async function conduzir(id, n, { corrigir, soTestar } = {}) {
       log(id, n, motivo ? `${nomeAgente(e.constroi)} corrigindo (rodada ${rodada}).` : `${nomeAgente(e.constroi)} construindo com ${e.modelo}.`);
       const r = await construirComTroca(id, e, s, motivo ? tarefaCorrigir(s, e, motivo) : tarefaConstruir(s, e), motivo ? 'correção' : 'construção');
       if (ctrl.cancelado) return parar('cancelada', {}, null);
+      if (r.aviso_modelo) log(id, n, r.aviso_modelo);
       if (!r.ok) return parar('travada', { motivo: r.erro || 'O agente não terminou.' }, `A etapa ${n} do ${s.nome} parou: ${String(r.erro || '').slice(0, 140)}`);
       if (r.agente !== e.constroi) revisorAgente = r.agente === 'claude' ? 'codex' : 'claude';
       await commitar(s.pasta, `Etapa ${n}: ${e.titulo}${motivo ? ` (correção ${rodada})` : ''} — feito pelo ${nomeAgente(r.agente)}`);
@@ -204,6 +205,7 @@ async function conduzir(id, n, { corrigir, soTestar } = {}) {
       s = carregar(id).s;
       const rv = await exec.revisar(revisorAgente, { pasta: s.pasta, pedido: pedidoRevisao(s, e, t.semTestes ? 'ATENÇÃO: o projeto ainda não tem testes automáticos que a NOVA consiga rodar; aponte isso como [MÉDIO] se a etapa deveria ter testes.' : ''), modelo: revisorAgente === e.revisa ? e.modelo_revisao : SN().modelos()[revisorAgente].forte, esforco: e.esforco_revisao });
       if (ctrl.cancelado) return parar('cancelada', {}, null);
+      if (rv.aviso_modelo) log(id, n, rv.aviso_modelo);
       if (!rv.ok) return parar('travada', { motivo: 'A revisão não aconteceu: ' + rv.erro }, `A revisão da etapa ${n} do ${s.nome} não aconteceu: ${String(rv.erro || '').slice(0, 120)}`);
       const lida = lerRevisao(rv.texto);
       if (!lida) return parar('travada', { motivo: 'O revisor respondeu fora do formato.', revisao: { texto: String(rv.texto).slice(0, 8000) } }, null);

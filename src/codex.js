@@ -232,7 +232,28 @@ function argsExec({ dir, sandbox, modelo, esforco, saida, busca }) {
   return a;
 }
 // roda o Codex até o fim e devolve o texto final; o job aparece no status e pode ser cancelado
-async function execCodex({ dir, sandbox, modelo, esforco, prompt, tipo, titulo, minutos = 60, busca }) {
+// modelo que a conta do ChatGPT não aceita ("not supported when using Codex with a ChatGPT account", "metadata not found"…):
+// a NOVA refaz NA HORA com o modelo padrão da conta, guarda o recusado (não tenta de novo) e avisa
+const RECUSA_MODELO = /model is not supported|model .{0,60}(?:not found|does not exist|not available)|unknown model|invalid model|unsupported model/i;
+function modelosRecusados() { const c = tools.getConfig() || {}; return Array.isArray(c.codexModelosRecusados) ? c.codexModelosRecusados : []; }
+async function execCodex(o) {
+  const pedido = nomeModelo(o.modelo);
+  if (pedido && modelosRecusados().includes(pedido)) {
+    const r = await execCodex1({ ...o, modelo: undefined });
+    return { ...r, modelo_usado: 'padrão da conta', aviso_modelo: `O modelo ${pedido} não é aceito pela sua conta no Codex; usei o padrão da conta.` };
+  }
+  const r = await execCodex1(o);
+  const job = jobs.find(j => j.id === r.job);
+  const textoErro = `${r.erro || ''}\n${job && job.linhas ? job.linhas.slice(-40).map(l => l.txt).join('\n') : ''}`;
+  if (!r.ok && pedido && !r.limite && RECUSA_MODELO.test(textoErro)) {
+    const c = tools.getConfig(); c.codexModelosRecusados = [...new Set([...modelosRecusados(), pedido])].slice(-20); try { tools.saveConfig(); } catch (_) {}
+    try { require('./ai-activity').evento('codex:' + r.job, 'task_progress', { descricao: `Modelo ${pedido} recusado pela conta; refazendo com o padrão` }); } catch (_) {}
+    const r2 = await execCodex1({ ...o, modelo: undefined });
+    return { ...r2, modelo_usado: 'padrão da conta', aviso_modelo: `O modelo ${pedido} não é aceito pela sua conta no Codex; refiz com o modelo padrão da conta. Troque o nome em Sistemas › ⚙ se quiser outro.` };
+  }
+  return { ...r, modelo_usado: pedido || 'padrão da conta' };
+}
+async function execCodex1({ dir, sandbox, modelo, esforco, prompt, tipo, titulo, minutos = 60, busca }) {
   const st = await codex_status();
   if (!st.instalado) throw new Error(NAO_INSTALADO);
   if (st.login === 'api' || st.login === 'nenhum') throw new Error(st.aviso);
@@ -264,7 +285,7 @@ async function codex_perguntar({ pergunta, modelo, esforco, busca, titulo } = {}
   const t0 = Date.now();
   const r = await execCodex({ dir, sandbox: 'read-only', modelo, esforco, prompt: pergunta.slice(0, 60000), tipo: 'planejar', titulo: titulo ? String(titulo).slice(0, 120) : 'Codex planejando um sistema', minutos: 15, busca: !!busca });
   if (!r.ok) throw new Error(r.erro);
-  return { resposta: r.texto, segundos: Math.round((Date.now() - t0) / 1000), modelo: nomeModelo(modelo) || 'padrão' };
+  return { resposta: r.texto, segundos: Math.round((Date.now() - t0) / 1000), modelo: r.modelo_usado === 'padrão da conta' ? 'padrão da conta' : nomeModelo(modelo) || 'padrão', aviso_modelo: r.aviso_modelo };
 }
 /* ---------- PESQUISA pelo Codex (poupa as cotas grátis do Groq/Gemini) ----------
    Modelo leve (Luna) com a busca da web ao vivo, só leitura, numa pasta vazia: o Codex não vê nada do PC.
@@ -295,14 +316,15 @@ async function codex_pesquisar({ pergunta, prompt, modelo } = {}) {
   const r = await execCodex({ dir, sandbox: 'read-only', modelo: mod, esforco: 'low', prompt: texto, tipo: 'pesquisa', titulo: 'Pesquisa: ' + q.slice(0, 100), minutos: 10, busca: true });
   if (!r.ok) return { ok: false, motivo: r.limite ? 'limite' : 'erro', aviso: r.erro };
   const corte = r.texto.search(/\n\s*#*\s*\**FONTES\**\s*:?\s*\**\s*\n/i);
-  return { ok: true, texto: (corte > 0 ? r.texto.slice(0, corte) : r.texto).trim(), links: linksDe(corte > 0 ? r.texto.slice(corte) : r.texto), modelo: mod, segundos: Math.round((Date.now() - t0) / 1000), via: 'codex' };
+  return { ok: true, texto: (corte > 0 ? r.texto.slice(0, corte) : r.texto).trim(), links: linksDe(corte > 0 ? r.texto.slice(corte) : r.texto), modelo: r.modelo_usado === 'padrão da conta' ? 'padrão da conta' : mod, aviso_modelo: r.aviso_modelo, segundos: Math.round((Date.now() - t0) / 1000), via: 'codex' };
 }
-async function codex_pesquisa_config({ motor, modelo } = {}) {
+async function codex_pesquisa_config({ motor, modelo, limpar_recusados } = {}) {
   const c = tools.getConfig();
+  if (limpar_recusados) { c.codexModelosRecusados = []; tools.saveConfig(); }
   if (motor != null) { if (!['codex', 'nova'].includes(motor)) throw new Error('Use codex ou nova.'); c.pesquisaMotor = motor; }
   if (modelo != null) { const m = nomeModelo(modelo); if (modelo && !m) throw new Error('Nome de modelo inválido.'); c.pesquisaCodexModelo = m || ''; }
   if (motor != null || modelo != null) tools.saveConfig();
-  return { motor: c.pesquisaMotor === 'nova' ? 'nova' : 'codex', modelo: c.pesquisaCodexModelo || PESQUISA_PADRAO };
+  return { motor: c.pesquisaMotor === 'nova' ? 'nova' : 'codex', modelo: c.pesquisaCodexModelo || PESQUISA_PADRAO, modelos_recusados: modelosRecusados() };
 }
 // construir: escreve SÓ dentro da pasta do projeto (workspace-write) e só se o projeto estiver no ramo da etapa
 async function codex_construir({ pasta, tarefa, modelo, esforco, ramo } = {}) {
@@ -315,9 +337,9 @@ async function codex_revisar({ pasta, pedido, modelo, esforco } = {}) {
   const dir = tools.checkAllowed(pasta);
   const r = await execCodex({ dir, sandbox: 'read-only', modelo, esforco, prompt: String(pedido || ''), tipo: 'revisar', titulo: 'Codex revisando: ' + path.basename(dir), minutos: 40 });
   if (!r.ok) { const e = new Error(r.erro); e.limite = r.limite; throw e; }
-  return { texto: r.texto };
+  return { texto: r.texto, aviso_modelo: r.aviso_modelo };
 }
 
 const rodando = () => jobs.filter(j => j.status === 'rodando').length;
 
-module.exports = { TOOLS: { codex_status, codex_auditar, codex_analisar, codex_auditoria_status, codex_cancelar, codex_perguntar, codex_revisar, codex_pesquisar, codex_pesquisa_config }, codex_construir, setRaizRelatorios, findCodex, rodando, statusCache, _t: { argsExec, nomeModelo, linksDe, jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };
+module.exports = { TOOLS: { codex_status, codex_auditar, codex_analisar, codex_auditoria_status, codex_cancelar, codex_perguntar, codex_revisar, codex_pesquisar, codex_pesquisa_config }, codex_construir, setRaizRelatorios, findCodex, rodando, statusCache, _t: { argsExec, nomeModelo, linksDe, RECUSA_MODELO, modelosRecusados, jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };
