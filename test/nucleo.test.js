@@ -4569,3 +4569,12 @@ test('sistema: "seguir sozinho" aprova sem o teste manual, começa a próxima e 
   assert.equal(g(pasta, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
   await SE.TOOLS.sistema_config({ seguir_sozinho: false });
 });
+
+test('entrada cinematográfica: carrega depois do boot, pode ser desligada, respeita "menos movimento" e só anima o que já existe', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public/index.html'), 'utf8');
+  assert.ok(html.indexOf('nova-entrada.js') > html.indexOf('nova-boot.js'), 'carrega depois do boot');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public/nova-entrada.js'), 'utf8');
+  assert.match(src, /cfg\.entrada === 'off'/); assert.match(src, /prefers-reduced-motion/); assert.match(src, /Escape/);
+  assert.match(src, /fill: 'backwards'/, 'as animações não deixam estilo preso nos elementos da interface');
+  assert.ok(!/\.style\.(display|visibility)\s*=/.test(src.replace(/boot\.style\.display/g, '')), 'não esconde nem mostra elementos da interface');
+});
