@@ -225,6 +225,7 @@ function montar(host = document.body) {
   const tam = () => { const w = box.clientWidth || 600, h = box.clientHeight || 600; renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); };
   ctx.observer = new ResizeObserver(tam); ctx.observer.observe(box); tam();
   el.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => controle(b.dataset.a)));
+  interacao(el, renderer.domElement);
   const loop = () => {
     if (!ctx) return; ctx.raf = requestAnimationFrame(loop);
     if (document.hidden || window.__novaVisivel === false) { clock.getDelta(); return; }
@@ -292,15 +293,17 @@ function modeloGerado(plano) {
   grupo.userData.modelagem = true;
   // projeção profissional: cada componente vira um grupo (isolar e separar trabalham por componente)
   const grupos = new Map();
-  for (const c of plano.componentes || []) { const g = new T.Group(); g.name = c.nome; g.userData.componente = c.id; grupos.set(c.id, g); grupo.add(g); }
+  for (const c of plano.componentes || []) { const g = new T.Group(); g.name = c.nome; g.userData.componente = c.id; g.userData.info = c; grupos.set(c.id, g); grupo.add(g); }
+  grupo.userData.mmPorUnidade = plano.mm_por_unidade || 0;
   for (const p of plano.pecas) {
     const geo = geometria(p);
     const material = new T.MeshStandardMaterial({color:p.cor,metalness:p.metal,roughness:.48});
     const objeto = new T.Mesh(geo,material);
     objeto.name = p.nome;
+    objeto.userData.peca = p;   // para o cartão da peça (clique)
     objeto.position.set(...p.pos);
     objeto.rotation.set(...p.rot.map(T.MathUtils.degToRad));
-    const arestas = new T.LineSegments(new T.EdgesGeometry(geo,32),matLinha(.38));
+    const arestas = new T.LineSegments(new T.EdgesGeometry(geo,32),matLinha(.6));
     arestas.userData.aresta = true;
     arestas.visible = false;
     objeto.add(arestas);
@@ -378,7 +381,97 @@ export function isolar(indice) {
   });
 }
 
+/* ---------- interação com as peças ----------
+   Passar o mouse: destaca a peça e mostra o nome. Clique: seleciona o componente (ou a malha) e abre o cartão com
+   função, material e medidas, com Isolar / Esconder / Mostrar todos. Clique duplo: isola. Arrastar continua girando. */
+const ray = new T.Raycaster(), ponteiro = new T.Vector2();
+const visivel = o => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
+function pegar(ev) {
+  if (!ctx || !ctx.obj) return null;
+  const r = ctx.renderer.domElement.getBoundingClientRect(); if (!r.width) return null;
+  ponteiro.set((ev.clientX - r.left) / r.width * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ponteiro, ctx.camera);
+  const h = ray.intersectObject(ctx.obj, true).find(x => x.object.isMesh && !x.object.userData.aresta && visivel(x.object));
+  if (!h) return null;
+  const malha = h.object; let comp = null; for (let x = malha; x && x !== ctx.obj; x = x.parent) if (x.userData.componente) { comp = x; break; }
+  let indice = -1; for (let x = comp || malha; x && indice < 0; x = x.parent) indice = (ctx.pecas || []).findIndex(p => p.obj === x);
+  return { malha, comp, indice };
+}
+const malhasDe = o => { const l = []; o.traverse(x => { if (x.isMesh && !x.userData.aresta) l.push(x); }); return l; };
+function brilho(lista, forca) {
+  for (const m of lista) {
+    // contorno: as arestas da peça aparecem (e voltam ao que eram ao desmarcar)
+    for (const l of m.children) if (l.userData.aresta) { if (forca) { if (l.userData.visAntes === undefined) l.userData.visAntes = l.visible; l.visible = true; } else if (l.userData.visAntes !== undefined) { l.visible = l.userData.visAntes; delete l.userData.visAntes; } }
+    const mat = m.material; if (!mat || !mat.emissive) continue;
+    if (!mat.userData.emissivaOriginal) mat.userData.emissivaOriginal = mat.emissive.clone();
+    if (forca) mat.emissive.copy(COR).multiplyScalar(forca); else mat.emissive.copy(mat.userData.emissivaOriginal); }
+}
+function marcar(tipo, alvo) {
+  if (!ctx) return;
+  const antes = ctx[tipo]; if (antes) brilho(antes.malhas, 0);
+  ctx[tipo] = alvo ? { ...alvo, malhas: malhasDe(alvo.comp || alvo.malha) } : null;
+  if (ctx.sel) brilho(ctx.sel.malhas, .16);
+  if (ctx.sobre && ctx.sobre !== ctx.sel) brilho(ctx.sobre.malhas.filter(m => !(ctx.sel && ctx.sel.malhas.includes(m))), .07);
+}
+const mmDe = o => { for (let x = o; x; x = x.parent) if (x.userData.mmPorUnidade) return x.userData.mmPorUnidade; return 0; };
+const fmt = n => n >= 100 ? Math.round(n) : Math.round(n * 10) / 10;
+const escHtml = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function cartao(alvo) {
+  const box = ctx.el.querySelector('.h3info'); if (!box) return;
+  if (!alvo) { box.hidden = true; return; }
+  const info = alvo.comp ? alvo.comp.userData.info || {} : {}, peca = alvo.malha.userData.peca, mm = mmDe(alvo.malha);
+  const titulo = alvo.comp ? alvo.comp.name : (alvo.malha.name || 'Peça');
+  const linhas = [];
+  if (alvo.comp && alvo.malha.name && alvo.malha.name !== titulo) linhas.push(`<div>Peça: <b>${escHtml(alvo.malha.name)}</b>${peca && mm ? ` · ${peca.dim.map(v => fmt(v * mm)).join(' × ')} mm` : ''}</div>`);
+  if (info.funcao) linhas.push(`<div>Função: ${escHtml(info.funcao)}</div>`);
+  if (info.material) linhas.push(`<div>Material: ${escHtml(info.material)}</div>`);
+  if (info.medidas_mm) linhas.push(`<div>Componente: ${info.medidas_mm.map(fmt).join(' × ')} mm</div>`);
+  if (alvo.comp) linhas.push(`<div class="h3fraco">${malhasDe(alvo.comp).length} peças neste componente</div>`);
+  box.innerHTML = `<b class="h3nome">${escHtml(titulo)}</b>${linhas.join('')}<div class="h3acoes">${alvo.indice >= 0 ? '<button data-i="isolar">Isolar</button>' : ''}<button data-i="esconder">Esconder</button><button data-i="todos">Mostrar todos</button><button data-i="fechar" title="Fechar">✕</button></div>`;
+  box.hidden = false;
+}
+function isolarDaqui(indice) { isolar(indice); window.dispatchEvent(new CustomEvent('holo3d-isolar', { detail: indice })); }
+function interacao(el, tela) {
+  if (!document.getElementById('holo3dInteracao')) {
+    const st = document.createElement('style'); st.id = 'holo3dInteracao';
+    st.textContent = `.holo3d .h3dica{position:absolute;z-index:4;pointer-events:none;padding:3px 8px;border-radius:6px;background:rgba(5,12,18,.88);border:1px solid rgba(127,212,255,.35);font-size:12px;color:#e8fbff;white-space:nowrap}
+    .holo3d .h3info{position:absolute;z-index:4;left:10px;bottom:10px;max-width:min(330px,75%);padding:10px 12px;border-radius:10px;background:rgba(5,12,18,.92);border:1px solid rgba(127,212,255,.4);font-size:12.5px;line-height:1.45;color:#e8fbff;display:flex;flex-direction:column;gap:2px}
+    .holo3d .h3info[hidden]{display:none}.holo3d .h3nome{font-size:13.5px;margin-bottom:2px}.holo3d .h3fraco{opacity:.65}
+    .holo3d .h3acoes{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}.holo3d .h3acoes button{font:inherit;font-size:11.5px;color:inherit;background:rgba(255,255,255,.06);border:1px solid rgba(127,212,255,.35);border-radius:6px;padding:3px 8px;cursor:pointer}`;
+    document.head.append(st);
+  }
+  const dica = document.createElement('div'); dica.className = 'h3dica'; dica.hidden = true;
+  const info = document.createElement('div'); info.className = 'h3info'; info.hidden = true;
+  el.append(dica, info);
+  let baixo = null, quadro = 0, ultimo = null;
+  tela.addEventListener('pointerdown', e => { baixo = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+  tela.addEventListener('pointermove', e => {
+    ultimo = e; if (quadro || (e.buttons && baixo)) return;   // girando: não destaca
+    quadro = requestAnimationFrame(() => { quadro = 0; if (!ctx || !ultimo) return;
+      const a = pegar(ultimo); const mesmo = a && ctx.sobre && a.malha === ctx.sobre.malha;
+      if (!mesmo) marcar('sobre', a);
+      tela.style.cursor = a ? 'pointer' : '';
+      if (a) { const r = el.getBoundingClientRect(); dica.hidden = false; dica.textContent = a.comp && a.malha.name && a.malha.name !== a.comp.name ? `${a.malha.name} · ${a.comp.name}` : (a.comp ? a.comp.name : a.malha.name || 'Peça');
+        dica.style.left = Math.min(r.width - 180, ultimo.clientX - r.left + 14) + 'px'; dica.style.top = (ultimo.clientY - r.top + 14) + 'px'; }
+      else dica.hidden = true; });
+  });
+  tela.addEventListener('pointerleave', () => { dica.hidden = true; marcar('sobre', null); tela.style.cursor = ''; });
+  tela.addEventListener('pointerup', e => {
+    if (!baixo || Math.hypot(e.clientX - baixo.x, e.clientY - baixo.y) > 5 || Date.now() - baixo.t > 450) { baixo = null; return; }
+    baixo = null; const a = pegar(e); marcar('sel', a); cartao(a);
+  });
+  tela.addEventListener('dblclick', e => { const a = pegar(e); if (a && a.indice >= 0) { marcar('sel', a); cartao(a); isolarDaqui(a.indice); } });
+  info.addEventListener('click', e => {
+    const b = e.target.closest('[data-i]'); if (!b || !ctx) return; const s = ctx.sel;
+    if (b.dataset.i === 'fechar') { marcar('sel', null); cartao(null); }
+    if (b.dataset.i === 'isolar' && s) isolarDaqui(s.indice);
+    if (b.dataset.i === 'esconder' && s) { (s.comp || s.malha).visible = false; marcar('sel', null); cartao(null); }
+    if (b.dataset.i === 'todos') { ctx.obj && ctx.obj.traverse(o => { if (o.userData.componente || (o.isMesh && !o.userData.aresta)) o.visible = true; }); isolarDaqui(-1); }
+  });
+}
+
 function trocar(o) {
+  if (ctx.sel || ctx.sobre) { ctx.sel = ctx.sobre = null; cartao(null); }
   if (ctx.obj) { ctx.scene.remove(ctx.obj); descartar(ctx.obj); }
   ctx.obj = o; ctx.scene.add(o); msg('');
   aplicarArame();

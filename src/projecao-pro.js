@@ -219,7 +219,7 @@ async function projecao_pro_abrir({ id } = {}) {
   if (!pecas.length) throw new Error('Essa projeção ainda não tem componentes prontos.');
   return { id: m.id, titulo: m.ficha && m.ficha.nome_exato || m.nome,
     sub: `${NOMES[m.agente]} · ${m.componentes.filter(c => c.estado === 'pronto').length}/${m.componentes.length} componentes · ${pecas.length} peças · medidas ${m.ficha.dimensoes_mm.map(n => Math.round(n * 10) / 10).join(' × ')} mm`,
-    plano: { observacao: m.ficha.resumo, pecas, componentes: m.componentes.map(c => ({ id: c.id, nome: c.nome, cor: c.cor, funcao: c.funcao, material: c.material, estado: c.estado, centro: c.caixa.centro.map(v => v * ESCALA / Math.max(...m.ficha.dimensoes_mm)) })) },
+    plano: { observacao: m.ficha.resumo, pecas, mm_por_unidade: Math.max(...m.ficha.dimensoes_mm) / ESCALA, componentes: m.componentes.map(c => ({ id: c.id, nome: c.nome, cor: c.cor, funcao: c.funcao, material: c.material, medidas_mm: c.caixa.dim, estado: c.estado, centro: c.caixa.centro.map(v => v * ESCALA / Math.max(...m.ficha.dimensoes_mm)) })) },
     ficha: { ...m.ficha, componentes: m.componentes.map(c => ({ id: c.id, nome: c.nome, funcao: c.funcao, material: c.material, detalhes: c.detalhes, estado: c.estado, erro: c.erro || null, pecas: (c.pecas || []).length, medidas_mm: c.caixa.dim, fontes: c.fontes })) } };
 }
 async function projecao_pro_cancelar({ id } = {}) { const j = JOBS.get(id); if (j) { j.cancelado = true; try { j.reg.cancelar && j.reg.cancelar(); } catch (_) {} } return { pausando: !!j }; }

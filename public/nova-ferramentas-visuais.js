@@ -231,6 +231,10 @@
     const pecas = campo(menu,'Separação das peças','range',{min:0,max:2,step:.05,value:0,disabled:true});
     pecas.oninput = () => renderer?.separar(pecas.valueAsNumber);
     lista.onchange = () => renderer?.isolar(Number(lista.value));
+    // isolou clicando no visor (clique duplo ou botão do cartão): o seletor acompanha
+    const sincronizar = e => { lista.value = String(e.detail); };
+    addEventListener('holo3d-isolar', sincronizar);
+    aoFechar(() => removeEventListener('holo3d-isolar', sincronizar));
     menu.append(lista);
     const arquivo = campo(menu,'Abrir modelo local','file',{accept:'.glb,.obj,.stl,.ply'});
     const modelos = D.createElement('select');

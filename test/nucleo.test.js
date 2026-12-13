@@ -4940,3 +4940,17 @@ test('laboratório: modo profissional ligado ao gerador 3D e visor agrupando por
   assert.match(h, /g\.userData\.componente = c\.id/); assert.match(h, /if \(p\.obj\.userData\.componente\) \{ p\.obj\.traverse/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8'), /<script src="nova-projecao-pro\.js"><\/script>/);
 });
+
+test('laboratório: peças clicáveis (destaque, cartão com medidas, isolar/esconder) e seletor sincronizado', async () => {
+  const h = fs.readFileSync(path.join(__dirname, '..', 'public', 'holo3d.js'), 'utf8');
+  for (const t of ["tela.addEventListener('pointerup'", "tela.addEventListener('dblclick'", "data-i=\"esconder\"", "objeto.userData.peca = p", "new CustomEvent('holo3d-isolar'"]) assert.ok(h.includes(t), t);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-ferramentas-visuais.js'), 'utf8'), /addEventListener\('holo3d-isolar', sincronizar\)/);
+  // o visor recebe a escala em mm para mostrar as medidas das peças
+  const P = require('../src/projecao-pro'), Bb = require('../src/pessoal-base'); Bb.setBase(path.join(TMP, 'proj-mm')); P._t.reset();
+  P._t.setDep({ prontos: async () => [], rodar: async (a, prompt, op) => op.web
+    ? { texto: JSON.stringify({ nome_exato: 'X', dimensoes_mm: [200, 100, 50], componentes: [{ id: 'a', nome: 'A', caixa: { centro: [0, 0, 0], dim: [200, 100, 50] } }, { id: 'b', nome: 'B', material: 'aço', caixa: { centro: [0, 0, 0], dim: [20, 20, 20] } }] }) }
+    : { texto: JSON.stringify({ pecas: [{ nome: 'p', tipo: 'caixa', pos: [0, 0, 0], dim: [10, 10, 10], cor: '#ffffff' }] }) } });
+  const { id } = await P.TOOLS.projecao_pro_criar({ nome: 'x' }); await P._t.esperar(id);
+  const a = await P.TOOLS.projecao_pro_abrir({ id });
+  assert.equal(a.plano.mm_por_unidade, 2); assert.deepEqual(a.plano.componentes[1].medidas_mm, [20, 20, 20]); assert.equal(a.plano.componentes[1].material, 'aço');
+});
