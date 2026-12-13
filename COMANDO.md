@@ -39,3 +39,9 @@ Em Empresa selecione um banco SQLite confiável do GSM comercial. A leitura é p
 - “Abrir simulador” compara o preço atual com o desconto e três hipóteses de volume. Informe preço, custo variável, unidades e custo fixo do mesmo período. Os números iniciais são ilustrativos.
 - Em Perfil, a opção Conversa natural orienta respostas curtas e perguntas de esclarecimento. A opção de pausa dá mais tempo na escuta pelo botão de fala. “Repete a última resposta” recupera a fala da sessão comum.
 - A seção Atalhos cinematográficos da aba Protocolos lista os comandos. “Reconstruir sessão” reabre o último painel salvo ou repõe a projeção. “Reunir a equipe” abre a Central de Controle. “Modo discreto” recolhe os painéis e silencia a voz até “protocolo normal”.
+
+## Modelagem com Codex ou Claude Code
+
+Diga “NOVA, gere um modelo 3D do Galaxy S23 com o Claude Code” ou abra **Alt+K → Laboratório**. Confira o nome, escolha o agente, acrescente medidas e características se tiver e clique em **Gerar modelo 3D**. Com **Projetar ao terminar** marcado, a NOVA abre o modelo quando estiver visível e desbloqueada. O botão **Projetar último modelo** recupera o resultado da sessão.
+
+O agente recebe o nome e os detalhes escritos, e devolve uma descrição de peças, formas e dimensões. A NOVA constrói o objeto a partir dos dados validados. Use **Materiais / holograma**, **Separação das peças** ou escolha uma peça na lista. Uma geração roda por vez. O resultado depende do login e da cota da conta escolhida. A geometria estimada serve como referência visual. Para conferir encaixes e dimensões de fabricação, importe um arquivo do fabricante.

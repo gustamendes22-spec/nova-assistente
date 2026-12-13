@@ -285,7 +285,7 @@ async function claude_config({ modo, modelo: m, uso, usar_api } = {}) {
 
 /* ---------- "pergunta pro Claude": qualquer assunto, pela assinatura do usuário ---------- */
 let perguntando = 0;
-async function claude_perguntar({ pergunta, contexto = '', modelo: m, pesquisar_web = false }) {
+async function claude_perguntar({ pergunta, contexto = '', modelo: m, pesquisar_web = false }, modelagem) {
   pergunta = String(pergunta || '').trim();
   if (!pergunta) throw new Error('Qual é a pergunta para o Claude?');
   if ((cfg().claudeUso || 'quando_pedir') === 'desligado') throw new Error('O modo Claude está desligado nas configurações.');
@@ -298,26 +298,46 @@ async function claude_perguntar({ pergunta, contexto = '', modelo: m, pesquisar_
   const args = ['-p', '--output-format', 'json', '--no-session-persistence', '--tools', ferramentas, '--max-turns', pesquisar_web ? '8' : '2',
     '--append-system-prompt', 'Você está respondendo a um pedido que chegou pela NOVA, a assistente pessoal do usuário no Windows. Responda em português do Brasil, direto ao ponto e bem organizado. Não há arquivos nem ferramentas além das liberadas; trabalhe só com o que foi enviado.'];
   if (pesquisar_web) args.push('--allowedTools', ferramentas);
+  if (modelagem) args.push('--strict-mcp-config','--setting-sources','');
   const mm = modelo(m); if (mm) args.push('--model', mm);
   const prompt = (contexto ? `Contexto (enviado pela NOVA):\n${String(contexto).slice(0, 20000)}\n\n` : '') + pergunta.slice(0, 20000);
   perguntando++;
   const t0 = Date.now();
   try {
     const r = await new Promise(resolve => {
-      const child = spawnClaude(exe, args, { cwd: dir });
+      const env = modelagem ? claudeEnv() : undefined;
+      if (env) {
+        for (const k of ['ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','ANTHROPIC_BASE_URL','ANTHROPIC_CUSTOM_HEADERS',
+          'CLAUDE_CODE_USE_BEDROCK','CLAUDE_CODE_USE_VERTEX','CLAUDE_CODE_USE_FOUNDRY']) delete env[k];
+      }
+      const child = spawnClaude(exe, args, { cwd: dir, ...(env ? {env} : {}) });
       let out = '', err = '';
+      const cancelar = () => { try {kill(child);} catch (_) {} resolve({cancelado:true}); };
+      const limpar = () => {clearTimeout(timer);modelagem?.removeEventListener('abort',cancelar);};
       child.stdout.on('data', d => { out += d; if (out.length > 4e6) out = out.slice(-4e6); });
       child.stderr.on('data', d => { err += d; if (err.length > 1e5) err = err.slice(-1e5); });
       child.stdin.on('error', () => {}); child.stdin.end(prompt);
-      const timer = setTimeout(() => { try { kill(child); } catch (_) {} resolve({ timeout: true }); }, (pesquisar_web ? 300 : 180) * 1000);
-      child.on('error', e => { clearTimeout(timer); resolve({ err: e.message }); });
-      child.on('close', code => { clearTimeout(timer); let j = null; try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch (_) {} resolve({ j, code, err }); });
+      const timer = setTimeout(() => { limpar(); try { kill(child); } catch (_) {} resolve({ timeout: true }); }, (pesquisar_web ? 300 : 180) * 1000);
+      modelagem?.addEventListener('abort',cancelar,{once:true});
+      if(modelagem?.aborted)cancelar();
+      child.on('error', e => { limpar(); resolve({ err: e.message }); });
+      child.on('close', code => { limpar(); let j = null; try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch (_) {} resolve({ j, code, err }); });
     });
+    if (r.cancelado) throw Error('Cancelado.');
     if (r.timeout) throw new Error('O Claude demorou demais para responder e eu cancelei.');
     const j = r.j;
-    if (!j || j.is_error || !j.result) throw new Error(erroAmigavel((j && (j.result || j.subtype)) || r.err || `código ${r.code}`));
-    return { resposta: String(j.result).slice(0, 30000), modelo: mm || 'padrão do Claude Code', segundos: Math.round((Date.now() - t0) / 1000),
-      ...(cfg().claudeUsarApi && typeof j.total_cost_usd === 'number' ? { custo_api_usd: +j.total_cost_usd.toFixed(3) } : {}) };
+    if (!j || j.is_error || !j.result) {
+      const detalhe = (j && (j.result || j.subtype)) || r.err || `código ${r.code}`;
+      if (modelagem) {
+        if (/usage limit|limit reached|rate.?limit|weekly limit/i.test(detalhe)) throw Error('O Claude Code atingiu o limite da conta.');
+        if (/not logged in|\/login|authentication|unauthorized|401/i.test(detalhe)) throw Error('Faça login no Claude Code com sua conta do Claude.');
+        throw Error('O Claude Code não respondeu à modelagem. Confira o login e se a CLI está atualizada.');
+      }
+      throw Error(erroAmigavel(detalhe));
+    }
+    const modelosUsados = modelagem ? Object.keys(j.modelUsage || {}).filter(k=>/^[\w.-]{1,100}$/.test(k)).slice(0,4) : [];
+    return { resposta: String(j.result).slice(0, 30000), modelo: modelosUsados.join(', ') || mm || 'padrão do Claude Code', segundos: Math.round((Date.now() - t0) / 1000),
+      ...(!modelagem && cfg().claudeUsarApi && typeof j.total_cost_usd === 'number' ? { custo_api_usd: +j.total_cost_usd.toFixed(3) } : {}) };
   } finally { perguntando--; }
 }
 function electronUserData() {
@@ -357,4 +377,5 @@ async function claude_login() {
 }
 
 const TOOLS = { claude_programar, claude_status, claude_conversa, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao, claude_login };
-module.exports = { TEST_TOOLS, TOOLS, findClaude, _t: { dicaPython, sessaoId, claudeEnv, erroAmigavel, andamento, jobs, setExe: p => { exePath = p; } } };
+const modelar = (pergunta,signal) => claude_perguntar({pergunta},signal);
+module.exports = { modelar, TEST_TOOLS, TOOLS, findClaude, _t: { dicaPython, sessaoId, claudeEnv, erroAmigavel, andamento, jobs, setExe: p => { exePath = p; } } };

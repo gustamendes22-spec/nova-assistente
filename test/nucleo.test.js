@@ -4044,3 +4044,46 @@ test('visão aumentada usa coordenadas do monitor e remove a sobreposição ao t
     await assert.rejects(hud.destacar({termo:'configuracoes'}),/primeiro plano/);
   } finally { hud.limpar();visao.setChamar(null); }
 });
+
+test('modelagem 3D valida as peças recebidas e descarta campos de código', () => {
+  const {decodificar} = require('../src/modelagem3d');
+  const p = {nome:'Tela',tipo:'caixa',dim:[5,8,.3],pos:[0,0,.5],cor:'#85afbd',raio:.2,script:'ignorar'};
+  const raw = {observacao:'Ilustrativo',pecas:[p,{...p,nome:'Carcaça',pos:[0,0,-.2]}]};
+  const resultado = decodificar(JSON.stringify(raw));
+  assert.equal(resultado.pecas.length,2);
+  assert.equal(resultado.pecas[0].script,undefined);
+  assert.throws(()=>decodificar(JSON.stringify({...raw,pecas:[p,{...p,tipo:'javascript'}]})),/inválidas/);
+  assert.throws(()=>decodificar(JSON.stringify({...raw,pecas:[p,{...p,dim:[Infinity,4,1]}]})),/inválidas/);
+  assert.throws(()=>decodificar(JSON.stringify({...raw,pecas:[p,{...p,tipo:'perfil',contorno:[[0,2]]}]})),/Contorno/);
+});
+
+test('modelagem encaminha ao agente selecionado e sinaliza somente resultado validado', async () => {
+  const {criarServico}=require('../src/modelagem3d');
+  const p={nome:'Peça',tipo:'caixa',dim:[1,1,1],pos:[0,0,0],cor:'#64ffaa'};
+  let esperado, devolver;
+  const eventos = [];
+  const tools = criarServico({bloqueado:()=>false,atividade:{iniciar(){},evento(){},concluir(){}},
+    avisar:(...args)=>eventos.push(args),
+    executar:(agente,pedido,signal)=>{
+      esperado={agente,pedido,signal};
+      return new Promise(r=>devolver=r);
+    }});
+  const primeiro = await tools.modelo3d_criar({nome:'Rádio de bancada',agente:'claude'});
+  assert.equal(esperado.agente,'claude');
+  assert.match(esperado.pedido,/Rádio de bancada/);
+  await assert.rejects(tools.modelo3d_criar({nome:'Outro'}),/andamento/);
+  devolver({resposta:JSON.stringify({pecas:[p,{...p,nome:'Chassi'}]}),modelo:'sonnet'});
+  await new Promise(r=>setImmediate(r));
+  const pronto=await tools.modelo3d_progresso({id:primeiro.id});
+  assert.equal(pronto.estado,'pronto');
+  assert.equal(pronto.modelo,'sonnet');
+  assert.equal(pronto.plano.pecas[1].nome,'Chassi');
+  assert.equal(eventos[0][0],'modelo3d_pronto');
+  const segundo=await tools.modelo3d_criar({nome:'Relógio'});
+  await tools.modelo3d_interromper({id:segundo.id});
+  assert(esperado.signal.aborted);
+  devolver({resposta:'{}'});
+  await new Promise(r=>setImmediate(r));
+  assert.equal((await tools.modelo3d_progresso({id:segundo.id})).estado,'cancelado');
+  assert.equal(eventos.length,1);
+});

@@ -550,6 +550,12 @@
       if (['repete a ultima resposta','pode repetir'].includes(t)) return speak(window.novaUltimaFala || 'A confirmação ainda está aberta.');
       return antes.call(this,raw,...args);
     }
+    if (/^(?:cria|crie|criar|gere|gera|gerar|faca|fazer) (?:um )?modelo 3d\b/.test(t)) {
+      const pedido = String(raw).trim().replace(/^nova[, ]+/i,'').replace(/^\S+ (?:um )?modelo 3d(?: d[oea])?\s*/i,'').replace(/[.!?]+$/,'');
+      const provedor = /\s+(?:com (?:o )?|usando (?:o )?|no )(codex|claude(?: code)?)$/i.exec(pedido);
+      const nome = provedor ? pedido.slice(0,provedor.index) : pedido;
+      return visuais.solicitarModelo(nome, provedor && /^claude/i.test(provedor[1]) ? 'claude' : 'codex');
+    }
     const acao = Object.keys(cenas).find(nome => normal(nome) === t || 'protocolo '+normal(nome) === t);
     if(acao)return cena(acao);
     if(t==='abrir simulador'||t==='simulador de decisoes')return abrir('Simulador');

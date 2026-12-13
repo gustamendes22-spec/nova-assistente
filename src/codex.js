@@ -209,4 +209,48 @@ async function codex_cancelar({ id, tarefa } = {}) {
 }
 const rodando = () => jobs.filter(j => j.status === 'rodando').length;
 
-module.exports = { TOOLS: { codex_status, codex_auditar, codex_analisar, codex_auditoria_status, codex_cancelar }, setRaizRelatorios, findCodex, rodando, statusCache, _t: { jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };
+async function modelar(prompt, signal) {
+  const st = await codex_status();
+  if (!st.instalado) throw Error('Instale o Codex CLI e faça login com sua conta do ChatGPT.');
+  if (st.login !== 'chatgpt') throw Error('A modelagem do Codex precisa do login confirmado pela conta do ChatGPT.');
+  if (signal?.aborted) throw Error('Cancelado.');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'nova-modelagem-'));
+  try {
+    const args = ['--ask-for-approval','never','exec','--ignore-user-config','--ephemeral','--sandbox','read-only',
+      '--disable','shell_tool','--disable','apps','--disable','hooks','--disable','multi_agent_v2',
+      ...(IS_WIN ? ['-c','windows.sandbox="unelevated"'] : []),
+      '--skip-git-repo-check','--color','never','-o','modelo.json','-'];
+    await new Promise((resolve,reject) => {
+      const child = spawnCodex(st.caminho,args,{cwd:dir});
+      let abortado = false, stderr = '', expirou = false;
+      const parar = () => { abortado = true; matar(child); };
+      const timer = setTimeout(() => { expirou = true; parar(); }, 240000);
+      const limpar = () => {clearTimeout(timer);signal?.removeEventListener('abort',parar);};
+      child.stdout.resume();
+      child.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-2400);});
+      child.stdin.on('error',()=>{});
+      child.once('error',e=>{limpar();reject(e);});
+      child.once('close',code=>{
+        limpar();
+        if(expirou)reject(Error('O Codex excedeu quatro minutos.'));
+        else if(abortado)reject(Error('Cancelado.'));
+        else if(code!==0){
+          const mensagem = /usage limit|rate limit|quota|429/i.test(stderr) ? 'O Codex atingiu o limite da conta.' :
+            /unknown argument|unexpected argument|unrecognized option/i.test(stderr) ? 'Atualize o Codex CLI para usar a modelagem.' :
+            /login|not logged|401|unauthori/i.test(stderr) ? 'Faça login no Codex CLI com a conta do ChatGPT.' :
+            'O Codex CLI não conseguiu concluir a modelagem.';
+          reject(Error(mensagem));
+        }
+        else resolve();
+      });
+      signal?.addEventListener('abort',parar,{once:true});
+      if(signal?.aborted)parar();
+      else child.stdin.end(prompt);
+    });
+    const arquivo = path.join(dir,'modelo.json');
+    if (!fs.existsSync(arquivo) || fs.statSync(arquivo).size > 100000) throw Error('O Codex não devolveu uma descrição 3D válida.');
+    return {resposta:fs.readFileSync(arquivo,'utf8'),modelo:'Padrão do Codex CLI'};
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
+}
+
+module.exports = { modelar, TOOLS: { codex_status, codex_auditar, codex_analisar, codex_auditoria_status, codex_cancelar }, setRaizRelatorios, findCodex, rodando, statusCache, _t: { jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };

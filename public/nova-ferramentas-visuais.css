@@ -54,11 +54,20 @@
 #presenca .nova-resultado span.prejuizo { background: #ffb18a; }
 #presenca .nova-lab-visor {
   position: relative;
-  height: min(54vh,450px);
+  height: min(43vh,380px);
   border: 1px solid #2d5c6b;
   border-radius: 12px;
   overflow: hidden;
   background: radial-gradient(ellipse at 50% 84%,#164754,#06101c 70%);
+}
+#presenca .nova-lab-visor > .holo3d {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 #presenca .nova-lab .h3cv { position: absolute; inset: 0; cursor: grab; }
 #presenca .nova-lab canvas { display: block; width:100% !important; height:100% !important; }
@@ -70,3 +79,7 @@
 @media (max-width: 850px) {
   #presenca .nova-sim:nth-child(2), #presenca .nova-lab { grid-column: 1 / -1; }
 }
+#presenca .nova-gerador-3d { display:grid; gap:8px; padding-bottom:12px; border-bottom:1px solid #305062; }
+#presenca .nova-gerador-3d textarea { min-height:54px; }
+#presenca .nova-gerador-3d label:has(input[type=checkbox]) { display:flex; align-items:center; }
+#presenca .nova-gerador-acoes { display:flex; flex-wrap:wrap; gap:6px; }

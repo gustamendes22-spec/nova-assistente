@@ -88,6 +88,119 @@
     calcular();
   }
 
+  let tarefa3d, rascunho3d, pronto3d, visor3d, timer3d;
+  const nomesAgente = {codex:'Codex',claude:'Claude Code'};
+  const dadosGerados = job => ({fonte:'gerado',plano:job.plano,titulo:job.nome,
+    sub:[nomesAgente[job.agente],job.modelo,job.plano.observacao || 'Modelo ilustrativo'].filter(Boolean).join(' · ')});
+  function solicitarModelo(nome, agente) {
+    rascunho3d = {nome,agente};
+    window.novaPresenca?.abrir('Laboratório');
+  }
+  function projetarPronto() {
+    if (!pronto3d || pronto3d.mostrado || !pronto3d.auto || D.hidden ||
+        window.__novaVisivel===false || window.NovaLocked || window.novaPresenca?.privada) return;
+    pronto3d.mostrado = true;
+    if (visor3d) visor3d.mostrar(pronto3d);
+    else window.novaPresenca?.abrir('Laboratório');
+  }
+  async function observarModelagem() {
+    const tarefa = tarefa3d;
+    if (!tarefa) return;
+    if (window.NovaLocked) {
+      timer3d = setTimeout(observarModelagem,4000);
+      return;
+    }
+    try {
+      const r = await sysCall('modelo3d_progresso',{id:tarefa.id});
+      if (tarefa!==tarefa3d) return;
+      if (r.estado==='gerando') {
+        timer3d=setTimeout(observarModelagem,2500);
+        return;
+      }
+      tarefa3d=null;
+      if(r.estado==='pronto'){
+        pronto3d={...r,auto:tarefa.auto,mostrado:false};
+        visor3d?.atualizar('Modelo pronto · '+r.plano.pecas.length+' peças.');
+        projetarPronto();
+      } else {
+        visor3d?.atualizar(r.erro||'Modelagem cancelada.');
+        if(r.erro)addMsg(r.erro,'sys');
+      }
+    } catch (erro) {
+      if(window.NovaLocked){timer3d=setTimeout(observarModelagem,4000);return;}
+      tarefa3d=null;
+      visor3d?.atualizar(erro.message);
+    }
+  }
+  function gerador3d({menu,carregar,material}) {
+    const bloco=D.createElement('div');
+    bloco.className='nova-gerador-3d';
+    menu.prepend(bloco);
+    texto(bloco,'Criar com Codex ou Claude','h3');
+    const nome=campo(bloco,'Nome e modelo do objeto','text',{maxLength:140,value:rascunho3d?.nome||''});
+    nome.placeholder='Ex.: Samsung Galaxy S23';
+    const detalhes=texto(bloco,'Detalhes ou medidas de referência','label');
+    const notas=D.createElement('textarea');
+    notas.rows=2;notas.maxLength=2500;detalhes.append(notas);
+    const agente=D.createElement('select');
+    agente.setAttribute('aria-label','Agente de modelagem');
+    agente.replaceChildren(new Option('Codex','codex'),new Option('Claude Code','claude'));
+    agente.value=rascunho3d?.agente || 'codex';
+    rascunho3d=null;
+    bloco.append(agente);
+    const l=texto(bloco,'Projetar ao terminar','label'), auto=D.createElement('input');
+    auto.type='checkbox';auto.checked=true;l.prepend(auto);
+    const acoes=D.createElement('div');acoes.className='nova-gerador-acoes';bloco.append(acoes);
+    const aviso=texto(bloco,'O agente recebe o nome e os detalhes. Use referências para aumentar a fidelidade.','small');
+    aviso.setAttribute('role','status');
+    const mostrar = job => carregar(()=>dadosGerados(job));
+    const iniciar=botao(acoes,'Gerar modelo 3D',async ()=>{
+      if(!nome.value.trim())return aviso.textContent='Informe o objeto e, se souber, a versão exata.';
+      if(window.NovaLocked || window.novaPresenca?.privada)return aviso.textContent='Saia do protocolo Privacidade para modelar.';
+      iniciar.disabled=true;
+      aviso.textContent='Enviando para '+nomesAgente[agente.value]+'…';
+      try {
+        const job=await sysCall('modelo3d_criar',{nome:nome.value,detalhes:notas.value,agente:agente.value});
+        if(!job.id)throw Error('Modelagem disponível na NOVA com um dos CLIs conectado.');
+        tarefa3d={...job,auto:auto.checked};
+        visor3d?.atualizar(nomesAgente[job.agente]+' está descrevendo as peças.');
+        clearTimeout(timer3d);
+        timer3d=setTimeout(observarModelagem,1000);
+      } catch(erro) {aviso.textContent=erro.message;iniciar.disabled=false;}
+    });
+    const cancelar=botao(acoes,'Cancelar',async ()=>{
+      if(!tarefa3d)return;
+      cancelar.disabled=true;
+      try{await sysCall('modelo3d_interromper',{id:tarefa3d.id});aviso.textContent='Interrompendo…';}
+      catch(e){aviso.textContent=e.message;cancelar.disabled=false;}
+    });
+    const abrir=botao(acoes,'Projetar último modelo',()=>{if(pronto3d){pronto3d.mostrado=true;mostrar(pronto3d);}});
+    const atualizar = mensagem => {
+      iniciar.disabled=!!tarefa3d;
+      cancelar.hidden=!tarefa3d;
+      abrir.hidden=!pronto3d;
+      if(mensagem)aviso.textContent=mensagem;
+    };
+    material.hidden=!pronto3d;
+    const atual = visor3d = {atualizar,mostrar};
+    atualizar(tarefa3d ? nomesAgente[tarefa3d.agente]+' está descrevendo as peças.' : '');
+    return ()=>{if(visor3d===atual)visor3d=null;};
+  }
+  function eventoModelagem(evento) {
+    if(evento.id===tarefa3d?.id)return;
+    if(evento.id===pronto3d?.id)return;
+    // Depois de recarregar, ainda é possível trazer o último resultado da sessão do servidor.
+    sysCall('modelo3d_progresso',{id:evento.id}).then(r=>{
+      if(r.estado!=='pronto'||tarefa3d||r.id===pronto3d?.id)return;
+      pronto3d={...r,auto:false,mostrado:false};
+      visor3d?.atualizar('Modelo pronto. Use “Projetar último modelo”.');
+      addMsg(evento.texto+' Abra o Laboratório para projetar.','sys');
+    }).catch(()=>{});
+  }
+  addEventListener('nova-visivel',projetarPronto);
+  addEventListener('nova-desbloqueada',projetarPronto);
+  D.addEventListener('visibilitychange',projetarPronto);
+
   function laboratorio({bloco, aoFechar}) {
     const menu = bloco('Modelos'), visor = bloco('Projeção 3D');
     const host = D.createElement('div'), status = texto(menu,'','small');
@@ -116,6 +229,7 @@
         renderer = modulo;
         const ok = await modulo.abrir(pedido,sysCall,host);
         if (!ativo || id !== geracao) return;
+        materiais.hidden = !ok || pedido.fonte !== 'gerado';
         const partes = ok ? modulo.partes() : [];
         lista.replaceChildren(new Option('Todas as peças',-1),...partes.map((nome,i)=>new Option(nome,i)));
         pecas.value = 0;
@@ -141,10 +255,16 @@
     controles.className = 'nova-lab-controles';
     visor.append(controles);
     for (const [t,a] of [['Girar / parar','girar'],['Arame','arame'],['Centralizar','reset'],['Ampliar','aumentar'],['Reduzir','diminuir']]) botao(controles,t,()=>renderer?.controle(a));
+    const materiais=botao(controles,'Materiais / holograma',()=>renderer?.controle('materiais'));
+    materiais.hidden=true;
+    const temRascunho=!!rascunho3d;
+    const fecharGerador=gerador3d({menu,carregar,material:materiais});
+    aoFechar(fecharGerador);
     texto(menu,'Arraste para girar. Use a roda para ampliar. Para inspecionar um aparelho real, importe o modelo correspondente.','small');
     window.__novaLabAberto = true;
     aoFechar(() => { ativo=false; window.__novaLabAberto=false; renderer?.fechar(); });
-    abrirDidatico();
+    if(pronto3d?.mostrado && !temRascunho)carregar(()=>dadosGerados(pronto3d));
+    else abrirDidatico();
   }
 
   function visao({bloco, fechar, msg}) {
@@ -186,5 +306,5 @@
     },4000);
   }
   D.addEventListener('keydown',e=>{if(e.key==='Escape') limparDestaque();});
-  window.novaVisuais = {simulador,laboratorio,visao,destacar,limparDestaque};
+  window.novaVisuais = {simulador,laboratorio,visao,destacar,limparDestaque,solicitarModelo,eventoModelagem};
 })();

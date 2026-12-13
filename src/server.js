@@ -14,6 +14,7 @@ const iaUso = require('./ia-uso'); iaUso.instalar();
 Object.assign(tools.TOOLS, iaUso.TOOLS, require('./transcricao').TOOLS, require('./limpeza').TOOLS, require('./planejador').TOOLS, require('./sistema-novo').TOOLS, require('./olho').TOOLS, require('./olho-camadas').TOOLS, require('./memoria-extra').TOOLS, require('./trabalho-fluxo').TOOLS, require('./cerebro').TOOLS, require('./pesquisa').TOOLS, require('./autopilot').TOOLS, require('./especialistas').TOOLS, require('./ai-activity').TOOLS, require('./codex').TOOLS, require('./dia-a-dia').TOOLS, require('./garantias').TOOLS, require('./diario').TOOLS, require('./precos').TOOLS, require('./compras').TOOLS, require('./clipboard').TOOLS, require('./viagens').TOOLS, require('./agenda').TOOLS, require('./sincronia').TOOLS, require('./celular-push').TOOLS);
 tools.TOOLS.missao_aviso = () => require('./celular-push').avisar('A NOVA concluiu uma missão. Veja os detalhes no PC.');
 tools.TOOLS.gsm_consultar = require('./gsm-direto').gsm_consultar;
+Object.assign(tools.TOOLS, require('./modelagem3d').TOOLS);
 const atividadeIA = require('./ai-activity');
 const audit = require('./audit');
 

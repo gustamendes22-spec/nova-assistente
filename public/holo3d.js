@@ -215,6 +215,10 @@ function montar(host = document.body) {
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(40, 1, .05, 100); camera.position.set(0, .45, 4.6);
   const controls = new T.OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.minDistance = 1.6; controls.maxDistance = 12; controls.target.set(0, -.1, 0);
   const base = projetor(); scene.add(base);
+  scene.add(new T.HemisphereLight(0xe3f6ff,0x355872,2));
+  const foco = new T.DirectionalLight(0xffffff,2.5);
+  foco.position.set(2,3,4);
+  scene.add(foco);
   const clock = new T.Clock();
   ctx = { el, box, renderer, scene, camera, controls, base, clock, obj: null, giro: true, arame: false, raf: 0 };
   // clientWidth ignora a animação de entrada (scale); getBoundingClientRect media o painel encolhido e a imagem ficava borrada
@@ -240,7 +244,8 @@ function descartar(raiz) {
   const recursos = new Set();
   raiz.traverse(o => {
     if (o.geometry) recursos.add(o.geometry);
-    for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
+    const materiais = Array.isArray(o.material) ? o.material : [o.material];
+    for (const mat of [...materiais,o.userData.materialOriginal,o.userData.materialHolo]) {
       if (!mat) continue;
       recursos.add(mat);
       for (const v of Object.values(mat)) if (v?.isTexture) recursos.add(v);
@@ -248,6 +253,72 @@ function descartar(raiz) {
     }
   });
   for (const recurso of recursos) recurso.dispose();
+}
+
+function arredondada(largura, altura, espessura, raio) {
+  const x = largura / 2, y = altura / 2;
+  const s = new T.Shape();
+  s.moveTo(-x + raio, -y);
+  s.lineTo(x - raio, -y); s.quadraticCurveTo(x, -y, x, -y + raio);
+  s.lineTo(x, y - raio); s.quadraticCurveTo(x, y, x - raio, y);
+  s.lineTo(-x + raio, y); s.quadraticCurveTo(-x, y, -x, y - raio);
+  s.lineTo(-x, -y + raio); s.quadraticCurveTo(-x, -y, -x + raio, -y);
+  return extrudar(s, espessura);
+}
+function extrudar(forma, espessura) {
+  return new T.ExtrudeGeometry(forma,{depth:espessura,bevelEnabled:false,curveSegments:8}).translate(0,0,-espessura/2);
+}
+function geometria(p) {
+  const [x,y,z] = p.dim;
+  switch (p.tipo) {
+    case 'caixa': return p.raio ? arredondada(x,y,z,p.raio) : new T.BoxGeometry(x,y,z);
+    case 'cilindro': return new T.CylinderGeometry(x/2,x/2,y,28).scale(1,1,z/x);
+    case 'esfera': return new T.SphereGeometry(1,20,14).scale(x/2,y/2,z/2);
+    case 'anel': {
+      const menor = Math.min(x,y);
+      const tubo = z/2;
+      return new T.TorusGeometry(menor/2-tubo,tubo,10,36).scale(x/menor,y/menor,1);
+    }
+    case 'perfil': {
+      const pontos = p.contorno.map(([a,b])=>new T.Vector2(a*x/2,b*y/2));
+      return extrudar(new T.Shape(pontos),z);
+    }
+    default: throw Error('Peça incompatível.');
+  }
+}
+function modeloGerado(plano) {
+  const grupo = new T.Group();
+  grupo.userData.modelagem = true;
+  for (const p of plano.pecas) {
+    const geo = geometria(p);
+    const material = new T.MeshStandardMaterial({color:p.cor,metalness:p.metal,roughness:.48});
+    const objeto = new T.Mesh(geo,material);
+    objeto.name = p.nome;
+    objeto.position.set(...p.pos);
+    objeto.rotation.set(...p.rot.map(T.MathUtils.degToRad));
+    const arestas = new T.LineSegments(new T.EdgesGeometry(geo,32),matLinha(.38));
+    arestas.userData.aresta = true;
+    arestas.visible = false;
+    objeto.add(arestas);
+    grupo.add(objeto);
+  }
+  return ajustar(grupo,1.05);
+}
+function alternarMateriais() {
+  if (!ctx?.obj?.children[0]?.userData.modelagem) return false;
+  const grupo = ctx.obj.children[0];
+  grupo.userData.holograma = !grupo.userData.holograma;
+  for (const malha of grupo.children) {
+    if (grupo.userData.holograma) {
+      malha.userData.materialOriginal ||= malha.material;
+      malha.userData.materialHolo ||= matHolo(malha.userData.materialOriginal.color);
+      malha.material = malha.userData.materialHolo;
+    } else {
+      malha.material = malha.userData.materialOriginal;
+    }
+    for (const linha of malha.children) linha.visible = grupo.userData.holograma;
+  }
+  return grupo.userData.holograma;
 }
 
 function prepararPecas(raiz) {
@@ -292,6 +363,7 @@ function aplicarArame() { if (!ctx || !ctx.obj) return; ctx.obj.traverse(o => { 
 export function controle(a) {
   if (!ctx) return;
   if (a === 'fechar') return fechar();
+  if (a === 'materiais') return alternarMateriais();
   if (a === 'girar') ctx.giro = !ctx.giro;
   if (a === 'parar') ctx.giro = false;
   if (a === 'girar_on') ctx.giro = true;
@@ -378,6 +450,7 @@ export async function abrir(p, call, host) {
   try {
     let o;
     if (p.fonte === 'pronto') { const k = qualPronto(p.nome); if (!k) throw new Error('Não tenho esse objeto pronto.'); o = PRONTOS[k](); if (o.isMesh) { const g = new T.Group(); g.add(o); o = g; } }
+    else if (p.fonte === 'gerado') o = modeloGerado(p.plano);
     else if (p.fonte === 'local') {
       if (!['glb','obj','stl','ply'].includes(p.ext) || !(p.buffer instanceof ArrayBuffer)) throw Error('Formato de laboratório inválido.');
       if (p.ext === 'glb') {
