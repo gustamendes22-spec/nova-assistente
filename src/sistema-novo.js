@@ -14,7 +14,17 @@ const tools = require('./tools');
 let electron = null; try { electron = require('electron'); if (typeof electron === 'string') electron = null; } catch (_) {}
 let ARQ = null;
 const arquivo = () => ARQ ||= path.join(electron && electron.app ? electron.app.getPath('userData') : path.join(os.tmpdir(), 'nova-test'), 'sistemas-novos.json');
-const ler = () => { try { const j = JSON.parse(fs.readFileSync(arquivo(), 'utf8')); return Array.isArray(j.sistemas) ? j : { sistemas: [] }; } catch (_) { return { sistemas: [] }; } };
+// nomes de modelo que deixaram de valer (o gpt-6.3-astra não existe para a conta do ChatGPT no Codex): planos antigos
+// passam a usar o modelo atual daquele nível, sem precisar refazer o plano
+const MODELOS_ANTIGOS = { 'gpt-6.3-astra': ['codex', 'topo'] };
+function atualizarModelos(j) {
+  let m = null;
+  for (const s of j.sistemas) for (const e of (s.plano && s.plano.etapas) || []) for (const k of ['modelo', 'modelo_revisao']) {
+    const v = MODELOS_ANTIGOS[e[k]]; if (!v) continue; m = m || modelos(); e[k] = m[v[0]][v[1]];
+  }
+  return j;
+}
+const ler = () => { try { const j = JSON.parse(fs.readFileSync(arquivo(), 'utf8')); return Array.isArray(j.sistemas) ? atualizarModelos(j) : { sistemas: [] }; } catch (_) { return { sistemas: [] }; } };
 const gravar = d => { try { fs.mkdirSync(path.dirname(arquivo()), { recursive: true }); fs.writeFileSync(arquivo(), JSON.stringify(d)); } catch (_) {} };
 const achar = (d, id) => { const s = d.sistemas.find(x => x.id === id); if (!s) throw new Error('Esse planejamento não existe mais.'); return s; };
 let perguntarClaude = a => require('./claude').TOOLS.claude_perguntar(a);
@@ -57,8 +67,13 @@ function limparPlano(p, nomeAtual) {
 const TIPOS = ['fundacao', 'funcionalidade', 'interface', 'auditoria', 'entrega', 'lancamento'];
 const AGENTES = ['claude', 'codex'];
 const outro = a => a === 'claude' ? 'codex' : 'claude';
-const MODELOS_PADRAO = { claude: { forte: 'opus', medio: 'sonnet', leve: 'haiku' }, codex: { topo: 'gpt-6.3-astra', forte: 'gpt-6.2-sol', rapido: 'gpt-6.1-terra', leve: 'gpt-6-luna' } };
-function modelos() { const c = (tools.getConfig().sistemaModelos || {}); return { claude: { ...MODELOS_PADRAO.claude, ...(c.claude || {}) }, codex: { ...MODELOS_PADRAO.codex, ...(c.codex || {}) } }; }
+const MODELOS_PADRAO = { claude: { forte: 'opus', medio: 'sonnet', leve: 'haiku' }, codex: { topo: 'gpt-6.2-astra', forte: 'gpt-6.2-sol', rapido: 'gpt-6.1-terra', leve: 'gpt-6-luna' } };
+function modelos() {
+  const c = (tools.getConfig().sistemaModelos || {});
+  const m = { claude: { ...MODELOS_PADRAO.claude, ...(c.claude || {}) }, codex: { ...MODELOS_PADRAO.codex, ...(c.codex || {}) } };
+  for (const ag of ['claude', 'codex']) for (const [k, v] of Object.entries(m[ag])) { const ant = MODELOS_ANTIGOS[v]; if (ant) m[ag][k] = MODELOS_PADRAO[ant[0]][ant[1]]; }
+  return m;
+}
 // [quem constrói, nível do construtor, esforço, nível do revisor, esforço da revisão, portão]
 const REGRA = {
   fundacao: ['claude', 'forte', 'high', 'topo', 'high', true], interface: ['codex', 'rapido', 'medium', 'forte', 'medium', true],

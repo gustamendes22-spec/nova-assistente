@@ -124,7 +124,7 @@ async function especialista_rodar_fora({ run, motor, modelo, pergunta, pesquisar
 }
 // os modelos que dá para escolher (os nomes do Codex/Claude seguem o que está em Sistemas › ⚙, que dá para atualizar)
 async function modelos_disponiveis() {
-  let m = { claude: { forte: 'opus', medio: 'sonnet', leve: 'haiku' }, codex: { topo: 'gpt-6.3-astra', forte: 'gpt-6.2-sol', rapido: 'gpt-6.1-terra', leve: 'gpt-6-luna' } };
+  let m = { claude: { forte: 'opus', medio: 'sonnet', leve: 'haiku' }, codex: { topo: 'gpt-6.2-astra', forte: 'gpt-6.2-sol', rapido: 'gpt-6.1-terra', leve: 'gpt-6-luna' } };
   try { m = require('./sistema-novo').modelos(); } catch (_) {}
   return { motores: [
     { id: 'nova', nome: 'IAs da NOVA (grátis)', modelos: [{ id: '', nome: 'automático (Groq/Gemini)' }] },

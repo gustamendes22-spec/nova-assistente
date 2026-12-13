@@ -4001,7 +4001,7 @@ test('sistema: montagem das etapas (fundação primeiro, alternância, finais fi
   assert.strictEqual(e[0].titulo, 'Base');
   assert.deepStrictEqual(e.slice(0, 4).map(x => x.constroi), ['claude', 'codex', 'claude', 'codex']);
   for (const x of e) assert.notStrictEqual(x.constroi, x.revisa, 'quem constrói nunca revisa');
-  assert.strictEqual(e[0].modelo, 'opus'); assert.strictEqual(e[0].modelo_revisao, 'gpt-6.3-astra'); assert.strictEqual(e[0].esforco, 'high');
+  assert.strictEqual(e[0].modelo, 'opus'); assert.strictEqual(e[0].modelo_revisao, 'gpt-6.2-astra'); assert.strictEqual(e[0].esforco, 'high');
   assert.strictEqual(e[1].modelo, 'gpt-6.2-sol'); assert.strictEqual(e[6].modelo, 'gpt-6.1-terra');
   assert.deepStrictEqual(e.map(x => x.portao), [true, false, false, true, true, true, true]);
   assert.strictEqual(e[5].titulo, 'Fim', 'uma final que veio no plano é mantida, no lugar certo');
@@ -4019,7 +4019,7 @@ test('sistema: planejar com o Codex e editar o plano (sem mexer em etapa já com
   sn._t.setPerguntarClaude(async () => { throw new Error('não era para chamar o Claude'); });
   const r = await sn.TOOLS.sistema_planejar({ ideia: 'estoque da loja', com: 'codex' });
   assert.strictEqual(r.com, 'codex'); assert.strictEqual(r.conversa.at(-1).de, 'codex');
-  assert.strictEqual(pedidos[0].modelo, 'gpt-6.3-astra'); assert.match(pedidos[0].pergunta, /quantas etapas/i);
+  assert.strictEqual(pedidos[0].modelo, 'gpt-6.2-astra'); assert.match(pedidos[0].pergunta, /quantas etapas/i);
   const ed = await sn.TOOLS.sistema_plano_editar({ id: r.id, etapas: [{ titulo: 'Base', tipo: 'fundacao' }, { titulo: 'Produtos', constroi: 'claude', modelo: 'sonnet' }, { titulo: 'Vendas' }] });
   assert.deepStrictEqual(ed.etapas.map(x => x.titulo).slice(0, 3), ['Base', 'Produtos', 'Vendas']);
   assert.strictEqual(ed.etapas[1].constroi, 'claude'); assert.strictEqual(ed.etapas[1].modelo, 'sonnet'); assert.strictEqual(ed.etapas[2].constroi, 'codex');
@@ -4066,7 +4066,7 @@ test('sistema: uma etapa inteira — ramo, construção, testes, revisão cruzad
   assert.strictEqual(chamadas.length, 2, 'construiu e corrigiu uma vez');
   assert.ok(chamadas.every(c => c.agente === 'claude' && c.ramo === 'etapa-01-base-do-sistema' && c.modelo === 'opus' && c.esforco === 'high'));
   assert.match(chamadas[1].tarefa, /falta validar o login/); assert.ok(!/README: detalhe/.test(chamadas[1].tarefa), 'item BAIXO não vira correção');
-  assert.ok(revisoes.every(r => r.agente === 'codex' && r.modelo === 'gpt-6.3-astra'));
+  assert.ok(revisoes.every(r => r.agente === 'codex' && r.modelo === 'gpt-6.2-astra'));
   assert.match(revisoes[0].pedido, /=== REVISÃO ===/); assert.match(revisoes[0].pedido, /git diff main\.\.\.HEAD/);
   assert.strictEqual(e1.revisao.aprovado, true); assert.strictEqual(e1.revisao.por, 'codex');
   assert.deepStrictEqual(e1.roteiro.map(r => r.funcao), ['Abrir o sistema', 'Entrar']);
@@ -4374,4 +4374,14 @@ fs.writeFileSync(a[a.indexOf('-o')+1],'=== REVISÃO ===\\nCONCLUSÃO: APROVADO\\
     await C.TOOLS.codex_pesquisa_config({ limpar_recusados: true });
     assert.deepEqual((await C.TOOLS.codex_pesquisa_config({})).modelos_recusados, []);
   } finally { process.env.PATH = PATH0; }
+});
+
+test('sistemas: plano antigo com gpt-6.3-astra passa a usar o modelo atual (gpt-6.2-astra)', () => {
+  const sn = require('../src/sistema-novo');
+  const arq = path.join(TMP, 'sist-antigo.json');
+  fs.writeFileSync(arq, JSON.stringify({ sistemas: [{ id: 'S1', plano: { etapas: [{ n: 1, modelo: 'opus', modelo_revisao: 'gpt-6.3-astra' }, { n: 2, modelo: 'gpt-6.3-astra', modelo_revisao: 'opus' }] } }] }));
+  sn._t.setArquivo(arq);
+  const e = sn.ler().sistemas[0].plano.etapas;
+  assert.equal(e[0].modelo_revisao, 'gpt-6.2-astra'); assert.equal(e[1].modelo, 'gpt-6.2-astra'); assert.equal(e[0].modelo, 'opus');
+  assert.equal(sn.MODELOS_PADRAO.codex.topo, 'gpt-6.2-astra'); assert.equal(sn.MODELOS_PADRAO.codex.leve, 'gpt-6-luna');
 });

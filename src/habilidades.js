@@ -50,7 +50,7 @@ function resolverModelo(motor, modelo) {
   let cat = null; try { cat = require('./sistema-novo').modelos(); } catch (_) {}
   const ap = { luna: ['codex', 'leve'], terra: ['codex', 'rapido'], sol: ['codex', 'forte'], astra: ['codex', 'topo'], opus: ['claude', 'forte'], sonnet: ['claude', 'medio'], haiku: ['claude', 'leve'] };
   const k = Object.keys(ap).find(x => m === x || m.endsWith('-' + x) && !/\d/.test(m));
-  if (k) { if (!mt) mt = ap[k][0]; if (mt === ap[k][0]) m = (cat && cat[mt] && cat[mt][ap[k][1]]) || (mt === 'claude' ? k : m === k ? { luna: 'gpt-6-luna', terra: 'gpt-6.1-terra', sol: 'gpt-6.2-sol', astra: 'gpt-6.3-astra' }[k] : m); }
+  if (k) { if (!mt) mt = ap[k][0]; if (mt === ap[k][0]) m = (cat && cat[mt] && cat[mt][ap[k][1]]) || (mt === 'claude' ? k : m === k ? { luna: 'gpt-6-luna', terra: 'gpt-6.1-terra', sol: 'gpt-6.2-sol', astra: 'gpt-6.2-astra' }[k] : m); }
   if (!mt && m) mt = /^claude-/.test(m) ? 'claude' : /^(gpt|o\d|codex)/.test(m) ? 'codex' : '';
   mt = mt || 'nova';
   const md = mt === 'nova' ? '' : modeloDe(m);
