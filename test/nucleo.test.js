@@ -4816,3 +4816,54 @@ test('chat dos agentes: anexar PDF, Word, Excel e PowerPoint (texto extraído ao
   assert.equal(C._t.listaAnexos(dir, ['contrato.pdf', 'quebrado.docx', 'App.jsx']), 'contrato.pdf (texto já extraído em contrato.pdf.txt), quebrado.docx, App.jsx');
   assert.equal(pp.texto, 'apresentacao.pptx.txt'); assert.equal(xl.texto, 'vendas.xlsx.txt');
 });
+
+test('Excel antigo (.xls): abas, textos com acento, números, datas, fórmulas, texto longo dividido, aba oculta, senha', async () => {
+  const X = require('../src/xls-antigo'), F = path.join(__dirname, 'fixtures');
+  // arquivo gerado pelo LibreOffice: 3 abas, 400 linhas, texto de 9 mil letras dividido entre blocos (SST + CONTINUE)
+  const r = X.ler(path.join(F, 'estoque.xls'), { maxLinhas: 5000 });
+  assert.deepEqual(r.abas, ['Vendas', 'Estoque', 'Oculta']);
+  assert.ok(r.planilhas[2].oculta);
+  const vendas = r.planilhas[0].conteudo.split('\n');
+  assert.equal(vendas[1], 'Filtro de óleo\t3\t42.5\t127.5\tVERDADEIRO\t45291');
+  assert.equal(vendas[4], '\t\t\t\t\t\t\tcélula distante');
+  const est = r.planilhas[1].conteudo.split('\n');
+  assert.equal(est.length, 401); assert.equal(est[399], 'Peça número 400 – ç ã é 日本\t1200\t100');
+  assert.equal(est[400], 'X'.repeat(9000) + 'FIM');
+  assert.equal(X.ler(path.join(F, 'estoque.xls')).planilhas[1].linhas_total, 401);
+  // limite de linhas por aba
+  assert.equal(X.ler(path.join(F, 'estoque.xls'), { maxLinhas: 50 }).planilhas[1].linhas_total, 50);
+  // arquivo gerado por outro programa (xlwt)
+  assert.match(X.ler(path.join(F, 'clientes.xls')).texto, /José da Silva\tSão Roque\t1234\.56/);
+  // montado à mão como o Excel grava: fórmula que devolve texto, MULRK, texto que muda de 1 para 2 bytes no meio do corte
+  const CFB = require('cfb');
+  const rec = (t, d) => { const h = Buffer.alloc(4); h.writeUInt16LE(t, 0); h.writeUInt16LE(d.length, 2); return Buffer.concat([h, d]); };
+  const u16 = n => { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; }, u32 = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
+  const celula = (l, c, xf = 15) => Buffer.concat([u16(l), u16(c), u16(xf)]);
+  const montar = extra => {
+    const bof = rec(0x809, Buffer.concat([u16(0x600), u16(5), Buffer.alloc(12)]));
+    const sst = rec(0xFC, Buffer.concat([u32(2), u32(2), u16(5), Buffer.from([0]), Buffer.from('curto', 'latin1'), u16(15), Buffer.from([0]), Buffer.from('abcdefghij', 'latin1')]));
+    const cont = rec(0x3C, Buffer.concat([Buffer.from([1]), Buffer.from('ção日本', 'utf16le')]));
+    const nome = Buffer.from('Notas', 'latin1');
+    const semPos = l => Buffer.concat([bof, ...(extra || []), rec(0x85, Buffer.concat([u32(l), Buffer.from([0, 0, nome.length, 0]), nome])), sst, cont, rec(0x0A, Buffer.alloc(0))]);
+    const glob = semPos(0), inicio = glob.length;
+    const formula = Buffer.concat([celula(0, 1), Buffer.from([0, 0, 0, 0, 0, 0, 0xFF, 0xFF]), u16(0), u32(0), u16(0)]);
+    const rk = (n, centavos) => centavos ? ((Math.round(n * 100) << 2) | 3) >>> 0 : ((n << 2) | 2) >>> 0;
+    const mulrk = Buffer.concat([u16(1), u16(0), u16(15), u32(rk(5)), u16(15), u32(rk(1.25, true)), u16(15), u32(0x3FE00000), u16(2)]);
+    const folha = Buffer.concat([bof, rec(0xFD, Buffer.concat([celula(0, 0), u32(1)])), rec(0x06, formula), rec(0x207, Buffer.concat([u16(11), Buffer.from([1]), Buffer.from('resultado ✓', 'utf16le')])),
+      rec(0xBD, mulrk), rec(0x204, Buffer.concat([celula(2, 0), u16(3), Buffer.from([0]), Buffer.from('olá', 'latin1')])), rec(0x205, Buffer.concat([celula(2, 1), Buffer.from([7, 1])])), rec(0x0A, Buffer.alloc(0))]);
+    const cf = CFB.utils.cfb_new(); CFB.utils.cfb_add(cf, 'Workbook', Buffer.concat([semPos(inicio), folha]));
+    const arq = path.join(TMP, `manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.xls`); fs.writeFileSync(arq, CFB.write(cf, { type: 'buffer' })); return arq;
+  };
+  assert.equal(X.ler(montar()).texto, '--- aba Notas ---\nabcdefghijção日本\tresultado ✓\n5\t1.25\t0.5\nolá');
+  assert.throws(() => X.ler(montar([rec(0x2F, Buffer.alloc(6))])), /protegida por senha/);
+  const falso = path.join(TMP, 'falso.xls'); fs.writeFileSync(falso, 'isso não é planilha');
+  assert.throws(() => X.ler(falso), /não parece um \.xls/);
+  // o leitor de documentos da NOVA e o anexo do chat passam a aceitar .xls
+  const D = require('../src/documentos');
+  assert.match((await D.extrair(path.join(F, 'clientes.xls'))).texto, /Sorocaba/);
+  const C = require('../src/chat-agentes'), Bb = require('../src/pessoal-base'); Bb.setBase(path.join(TMP, 'xls-chat'));
+  const id = (await C.TOOLS.chat_criar({ lados: ['codex'] })).sessao.id;
+  const a = await C.TOOLS.chat_anexar({ id, nome: 'clientes.xls', base64: fs.readFileSync(path.join(F, 'clientes.xls')).toString('base64') });
+  assert.equal(a.texto, 'clientes.xls.txt');
+  await assert.rejects(C.TOOLS.chat_anexar({ id, nome: 'velho.doc', base64: 'eA==' }), /Word antigo \(\.doc\), salve como \.docx/);
+});

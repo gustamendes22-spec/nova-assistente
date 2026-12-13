@@ -16,8 +16,8 @@ const ARQ = 'chats-agentes';
 const AGENTES = ['claude', 'codex'];
 const NOME = { claude: 'Claude Code', codex: 'Codex' };
 // imagens, documentos (viram também .txt para os dois agentes lerem) e texto/código/configuração
-const EXT_ANEXO = /\.(png|jpe?g|gif|webp|pdf|docx|xlsx|xlsm|pptx|csv|txt|log|md|markdown|rtf|srt|json|xml|html?|css|scss|less|svg|js|mjs|cjs|jsx|ts|tsx|vue|svelte|py|ipynb|ps1|bat|cmd|sh|sql|java|kt|kts|c|h|cpp|hpp|cs|go|rs|php|rb|swift|dart|lua|r|yml|yaml|toml|ini|cfg|conf|gradle|properties|gitignore|dockerfile)$/i;
-const EXT_DOC = /\.(pdf|docx|xlsx|xlsm|pptx)$/i;
+const EXT_ANEXO = /\.(png|jpe?g|gif|webp|pdf|docx|xlsx|xlsm|xls|pptx|csv|txt|log|md|markdown|rtf|srt|json|xml|html?|css|scss|less|svg|js|mjs|cjs|jsx|ts|tsx|vue|svelte|py|ipynb|ps1|bat|cmd|sh|sql|java|kt|kts|c|h|cpp|hpp|cs|go|rs|php|rb|swift|dart|lua|r|yml|yaml|toml|ini|cfg|conf|gradle|properties|gitignore|dockerfile)$/i;
+const EXT_DOC = /\.(pdf|docx|xlsx|xlsm|xls|pptx)$/i;
 const IMAGEM = /\.(png|jpe?g|gif|webp)$/i;
 const MAX_ANEXO = 30 * 1024 * 1024;
 
@@ -135,7 +135,7 @@ async function chat_configurar({ id, agente, modelo, esforco, modo, pasta } = {}
 function nomeSeguro(nome) { const b = path.basename(String(nome || 'anexo')).replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, ' ').trim().slice(-80); return b || 'anexo'; }
 async function chat_anexar({ id, nome, base64 } = {}) {
   achar(ler(), id);
-  let n = nomeSeguro(nome); if (!EXT_ANEXO.test(n)) throw new Error(`Não aceito ${path.extname(n) || 'esse tipo de arquivo'} aqui. Aceito imagens, PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), textos, logs e código. Para .doc/.xls antigos, salve como .docx/.xlsx.`);
+  let n = nomeSeguro(nome); if (!EXT_ANEXO.test(n)) throw new Error(`Não aceito ${path.extname(n) || 'esse tipo de arquivo'} aqui. Aceito imagens, PDF, Word (.docx), Excel (.xlsx e .xls), PowerPoint (.pptx), textos, logs e código. Para o Word antigo (.doc), salve como .docx.`);
   const buf = Buffer.from(String(base64 || '').replace(/^data:[^,]*,/, ''), 'base64');
   if (!buf.length) throw new Error('Arquivo vazio.'); if (buf.length > MAX_ANEXO) throw new Error('Arquivo grande demais (máximo 30 MB).');
   const dir = pastaAnexos(id); fs.mkdirSync(dir, { recursive: true });

@@ -113,7 +113,7 @@
       <div class="ca-msgs" data-msgs="${a}"></div>
       <div class="ca-comp" data-comp="${a}"><div class="ca-chips" data-chips="${a}"></div>
         <textarea data-txt="${a}" placeholder="Mensagem para o ${NOME[a]}… (Enter envia, Shift+Enter quebra linha, Ctrl+V cola um print)"></textarea>
-        <div style="display:flex;gap:6px;align-items:center"><button data-anexar="${a}" title="Anexar arquivos (ou arraste / cole com Ctrl+V)">📎 Anexar</button><span class="ca-anx">imagens, PDF, Word, Excel, PowerPoint, textos e código · arraste ou Ctrl+V</span><span style="flex:1"></span>
+        <div style="display:flex;gap:6px;align-items:center"><button data-anexar="${a}" title="Anexar arquivos (ou arraste / cole com Ctrl+V)">📎 Anexar</button><span class="ca-anx">imagens, PDF, Word, Excel (também .xls), PowerPoint, textos e código · arraste ou Ctrl+V</span><span style="flex:1"></span>
           <button data-cancelar="${a}" style="display:none">■ Parar</button><button class="prim" data-enviar="${a}">Enviar</button></div></div></div>`;
   }
   function principal() {

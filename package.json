@@ -14,6 +14,7 @@
     "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
+    "cfb": "1.2.2",
     "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",
     "imapflow": "^2.12.2",
