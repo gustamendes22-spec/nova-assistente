@@ -36,7 +36,7 @@
   let audio, sessao='', versao=0, limpeza=[], proxima='', abertoEm=0;
   const pref=()=>cfg.presenca||{};
   function tom(tipo){
-    if(!pref().sons || window.NovaLocked || ['Cinema','Reunião','Privacidade'].includes(sessao)) return;
+    if(!pref().sons || window.NovaLocked || ['Cinema','Reunião','Privacidade','Discreto'].includes(sessao)) return;
     try {
       audio ||= new AudioContext();
       if(audio.state==='suspended') audio.resume().catch(()=>{});
@@ -82,11 +82,18 @@
     l.append(e);return e;
   }
   function ir(a,t,fn){botao(a,t,()=>{fechar();return fn();});}
-  const abas={'Comando':central,'Missões':missoes,'Oficina':oficina,'Empresa':empresa,'Memória':memoria,'Perfil':perfil,'Protocolos':protocolos};
+  const visuais = window.novaVisuais;
+  const ferramentas = {bloco, fechar, msg, aoFechar: fn => limpeza.push(fn)};
+  const abas={'Comando':central,'Projeções':painelProjecoes,'Visão Windows':()=>visuais.visao(ferramentas),
+    'Laboratório':()=>visuais.laboratorio(ferramentas),'Simulador':()=>visuais.simulador(ferramentas),'Missões':missoes,'Oficina':oficina,'Empresa':empresa,'Memória':memoria,'Perfil':perfil,'Protocolos':protocolos};
   function abrir(aba='Comando'){
     if(window.NovaLocked||!Object.hasOwn(abas,aba))return;
-    window.novaAtalhos?.fechar();limpar();
+    if(aba==='Visão Windows' && sessao==='Privacidade')return addMsg('Saia do protocolo Privacidade para usar a Visão Windows.','sys');
+    recolherProjecao();window.novaAtalhos?.fechar();limpar();
     painel.innerHTML='<header><strong></strong></header><nav></nav><section></section><footer role="status"></footer>';
+    if (['Comando','Projeções','Visão Windows','Laboratório','Simulador','Missões','Oficina','Empresa','Memória'].includes(aba)) {
+      cfg.presenca={...pref(),cenaSalva:aba};saveCfg();
+    }
     $('strong').textContent='NOVA  /  '+(sessao||'COMANDO').toUpperCase();
     botao($('header'),'Atalhos',()=>{fechar();novaAtalhos.abrir();});
     botao($('header'),'Fechar',fechar);
@@ -95,6 +102,56 @@
     painel.scrollTop=0;tom('painel');
     abas[aba]();
   }
+  const projecao = D.createElement('div');
+  projecao.id = 'nova-projecoes';
+  projecao.hidden = true;
+  projecao.setAttribute('aria-label','Projeções ao redor da esfera');
+  D.getElementById('orbbox').append(projecao);
+  let projecaoGeracao = 0;
+  function recolherProjecao() {
+    projecaoGeracao++;
+    projecao.hidden = true;
+    projecao.replaceChildren();
+  }
+  const leiturasProjecao = {
+    'Agenda': ['agenda_proximos',{quantos:2},r=>r.proximos.map(x=>x.dia+' · '+x.horario+' · '+x.titulo)],
+    'Tarefas': ['listar_tarefas',{quando:'hoje'},r=>r.tarefas.slice(0,3).map(x=>x.texto)],
+    'Sistema': ['status_pc',{rapido:true},r=>['CPU '+(r.cpu_pct??'—')+'% · RAM '+r.ram_pct+'%',...(r.alertas||[]).slice(0,1)]],
+    'Agentes': ['central_estado',{eventos:10},r=>r.execucoes.ativas.slice(0,3).map(x=>[x.modelo||x.provedor,x.titulo].filter(Boolean).join(' · '))]
+  };
+  function projetar(opcoes = ['Agenda','Tarefas','Sistema','Agentes']) {
+    if(window.NovaLocked || window.novaPresenca?.privada || sessao==='Cinema')return;
+    recolherProjecao();
+    const id = projecaoGeracao;
+    const nomesEscolhidos = opcoes.filter(n=>Object.hasOwn(leiturasProjecao,n));
+    if(!nomesEscolhidos.length)return;
+    projecao.hidden = false;
+    cfg.presenca={...pref(),cenaSalva:'Projeções'};saveCfg();
+    for(const nome of nomesEscolhidos) {
+      const cartao = D.createElement('article');
+      projecao.append(cartao);
+      texto(cartao,nome,'strong');
+      const linha = texto(cartao,'Consultando…','p');
+      const [ferramenta,args,formatar] = leiturasProjecao[nome];
+      sysCall(ferramenta,args).then(r=>{
+        if(id!==projecaoGeracao)return;
+        linha.replaceChildren();
+        const linhas = formatar(r);
+        for(const t of linhas.length ? linhas : [nome==='Agentes'?'Sem agentes em execução.':'Sem registros.']) texto(linha,t,'span').style.display='block';
+      }).catch(()=>{if(id===projecaoGeracao)linha.textContent='Informação indisponível.';});
+    }
+    const nav = D.createElement('nav');
+    projecao.append(nav);
+    botao(nav,'Atualizar',()=>projetar(nomesEscolhidos));
+    botao(nav,'Recolher',recolherProjecao);
+  }
+  function painelProjecoes() {
+    const a=bloco('Projetar ao redor da esfera');
+    const opcoes=Object.keys(leiturasProjecao).map(n=>[n,campo(a,n,'checkbox',true)]);
+    ir(a,'Projetar informações',()=>projetar(opcoes.filter(([,e])=>e.checked).map(([n])=>n)));
+    botao(a,'Recolher projeções',recolherProjecao);
+  }
+
   function dados(a,n,args,formato){
     const id=versao,linha=texto(a,'Consultando…');
     return sysCall(n,args).then(r=>{
@@ -167,6 +224,8 @@
     texto(a,'Ajusta o estilo da IA. Autorizações e confirmações continuam valendo.','small');
     const sons=campo(b,'Sinais sonoros','checkbox',pref().sons);
     const volume=slider(b,'Volume dos sinais',pref().volume??30);
+    const conversa=campo(b,'Conversa natural','checkbox',pref().conversa!==false);
+    const pausas=campo(b,'Dar mais tempo para terminar de falar','checkbox',pref().pausas);
     const noite=campo(b,'Reduzir a voz entre 22h e 7h','checkbox',pref().noite);
     const ritmo=campo(b,'Entonação conforme o texto','checkbox',pref().ritmo);
     const auto=campo(c,'Mostrar Comando na abertura após desbloquear','checkbox',pref().auto);
@@ -174,7 +233,7 @@
     const voc=campo(c,'Vocabulário enviado à IA junto com as instruções','textarea',pref().voc||'');voc.maxLength=800;
     texto(c,'Use nomes e siglas. Evite incluir dados sensíveis.','small');
     botao(c,'Salvar preferências',()=>{
-      cfg.presenca={...pref(),sons:sons.checked,volume:+volume.value,noite:noite.checked,ritmo:ritmo.checked,auto:auto.checked,notificar:notificar.checked,voc:voc.value.trim()};
+      cfg.presenca={...pref(),sons:sons.checked,volume:+volume.value,conversa:conversa.checked,pausas:pausas.checked,noite:noite.checked,ritmo:ritmo.checked,auto:auto.checked,notificar:notificar.checked,voc:voc.value.trim()};
       for(const t in itens)cfg.presenca[t]=+itens[t].value;
       saveCfg();tom('fim');msg('Preferências salvas.');
     });
@@ -404,9 +463,42 @@
     ir(a,'Consultar vendas no Mercado Livre',()=>sysCall('abrir_site',{url:'https://www.mercadolivre.com.br/vendas/lista'}));
   }
   const nomes=['Trabalho','Oficina','Reunião','Cinema','Privacidade','Investigação','Boa noite','Ausência','Diagnóstico','Jarvis','Normal'];
+  const cenas = {
+    'Iniciar o dia': () => window.novaAbertura?.(true),
+    'Reunir a equipe': () => window.novaCentral.abrir(),
+    'Assumir o acompanhamento': () => abrir('Missões'),
+    'Projetar informações': () => projetar(),
+    'Reconstruir sessão': () => {
+      if (!pref().cenaSalva) return abrir('Memória');
+      if (pref().cenaSalva === 'Projeções') return projetar();
+      abrir(pref().cenaSalva);
+    },
+    'Iniciar laboratório': () => abrir('Laboratório'),
+    'Análise completa': () => openHealth(),
+    'Modo discreto': () => {sessao='Discreto';recolherProjecao();window.novaEncerrarCamera?.();if(window.Live?.on)window.liveStop();addMsg('Modo discreto ativo. Para sair, diga “protocolo normal”.','sys');},
+    'Relatório de situação': () => {abrir();return resumo(false);},
+    'O que você sugere': async () => {
+      const [a,t] = await Promise.all([sysCall('agenda_proximos',{quantos:3}),sysCall('listar_tarefas',{quando:'hoje'})]);
+      if (window.NovaLocked) return;
+      const prazo = a.prazos.find(p=>p.dias_restantes<=1);
+      const evento = a.proximos.find(p=>p.em_minutos>=0 && p.em_minutos<=60);
+      const pendente = t.tarefas.find(p=>!p.feita);
+      return reply(evento ? 'Eu começaria pelo compromisso “'+evento.titulo+'”, às '+evento.horario+'.' :
+        prazo ? 'Eu começaria pelo prazo “'+prazo.titulo+'”, em '+prazo.prazo+'.' :
+        pendente ? 'Eu revisaria a tarefa “'+pendente.texto+'” antes de começar outra.' : 'A agenda e as tarefas de hoje estão livres para você escolher seu próximo foco.');
+    }
+  };
+  async function cena(nome) {
+    fechar();
+    window.novaAtalhos?.fechar();
+    try { return await cenas[nome](); }
+    catch (e) { if (!window.NovaLocked) addMsg(e.message,'sys'); }
+  }
   function protocolos(){
     const a=bloco('Ativar protocolo');
     for(const t of nomes)botao(a,t,()=>protocolo(t));
+    const cinematograficos=bloco('Atalhos cinematográficos');
+    for(const nome of Object.keys(cenas)) botao(cinematograficos,nome,()=>cena(nome));
     const b=bloco('Efeito na sessão');
     texto(b,'Reunião e Cinema silenciam os sinais e a fala sintetizada comum. Privacidade encerra Live, câmera de gestos e compartilhamento da NOVA, pausa o histórico de atividades por uma hora e interrompe a escuta contínua. Outros aplicativos e lembretes continuam funcionando. Ausência solicita o bloqueio configurado.');
     texto(b,'Normal restaura os sinais e a voz. Para reativar o microfone, use o botão de escuta. O histórico volta ao fim da pausa.');
@@ -422,7 +514,7 @@
     window.novaAtalhos?.fechar();fechar();sessao=nome==='Normal'?'':nome;
     if(nome==='Ausência')return lockNova();
     if(nome==='Privacidade'){
-      cancelarPesquisa();speechSynthesis.cancel();if(window.Live?.on)window.liveStop();
+      recolherProjecao();visuais.limparDestaque();cancelarPesquisa();pararFalaNova();if(window.Live?.on)window.liveStop();
       for(const id of ['btnCam','btnScreen']){const e=D.getElementById(id);if(e?.classList.contains('on'))e.click();}
       window.novaEncerrarCamera?.();window.Vision?.privacidade();
       continuous=false;updateContBtn();try{rec?.abort();}catch{}
@@ -436,7 +528,7 @@
     if(nome==='Oficina')return abrir('Oficina');
     if(nome==='Boa noite'){abrir('Comando');return resumo(true);}
     if(nome==='Reunião'||nome==='Cinema'){
-      speechSynthesis.cancel();if(window.Live?.on)window.liveStop();
+      pararFalaNova();if(window.Live?.on)window.liveStop();
       addMsg('Protocolo '+nome+' ativo. Diga “protocolo normal” para sair.','sys');
       if(nome==='Reunião')return novaAgenda.abrir();
       if(!D.fullscreenElement&&navigator.userActivation.isActive)await D.documentElement.requestFullscreen().then(()=>telaCinema=true).catch(()=>{});
@@ -449,6 +541,30 @@
   processInput=async function(raw,...args){
     if(window.NovaLocked||window.novaRemotoAtivo?.())return antes.call(this,raw,...args);
     const t=normal(raw).replace(/^nova[, ]+/,'').replace(/[.!?]+$/,'');
+    if (['pare de falar','para de falar','silencio'].includes(t)) {
+      pararFalaNova();
+      if (window.Live?.on) window.novaInterromper?.();
+      return;
+    }
+    if (pendingConfirm) {
+      if (['repete a ultima resposta','pode repetir'].includes(t)) return speak(window.novaUltimaFala || 'A confirmação ainda está aberta.');
+      return antes.call(this,raw,...args);
+    }
+    const acao = Object.keys(cenas).find(nome => normal(nome) === t || 'protocolo '+normal(nome) === t);
+    if(acao)return cena(acao);
+    if(t==='abrir simulador'||t==='simulador de decisoes')return abrir('Simulador');
+    if(t==='abrir laboratorio'||t==='laboratorio holografico 3d')return abrir('Laboratório');
+    if(t==='visao aumentada'||t==='abrir visao aumentada')return abrir('Visão Windows');
+    if(t==='recolher projecoes'||t==='recolher paineis')return recolherProjecao();
+    if(t==='limpar destaque')return visuais.limparDestaque();
+    const destaque = /^(?:destaca|destaque|onde fica) (.+) no windows$/.exec(t);
+    if(destaque)return visuais.destacar(destaque[1],'controle',fechar);
+    if(t==='destacar erros no windows')return visuais.destacar('','erros',fechar);
+    if(t==='repete a ultima resposta'||t==='pode repetir'){
+      if(window.Live?.on)return antes.call(this,raw,...args);
+      if(window.novaUltimaFala)return speak(window.novaUltimaFala);
+      return reply('Ainda não tenho uma resposta para repetir nesta sessão.');
+    }
     const mover=/^(?:coloca|mova|move) (?:a |o )?(agenda|sistema|dispositivos|missoes|mundo|evolucao|empresa|financeiro|inteligencia) (?:na |no |a |para a |para o )?(esquerda|centro|direita)$/.exec(t);
     if(mover){
       abrir();
@@ -465,15 +581,16 @@
     if(t==='cancelar pesquisa'&&['pausada','rodando'].includes(tarefa?.estado))return cancelarPesquisa();
     if(['abrir central de comando','abre a central de comando','coloca tudo na tela','como estamos hoje'].includes(t))return abrir();
     if(/^missao[: ]+./.test(t)){proxima=String(raw).replace(/^.*?miss[aã]o[: ]+/i,'');return abrir('Missões');}
-    if(['pare de falar','para de falar','silencio'].includes(t)){speechSynthesis.cancel();if(window.Live?.on)window.novaInterromper?.();return;}
     if(t==='modo oficina')return abrir('Oficina');
     if(t==='abrir memoria episodica')return abrir('Memória');
     return antes.call(this,raw,...args);
   };
   function instrucao(){
     const p=pref();
-    if(p.Humor==null&&sessao!=='Jarvis')return '';
-    return ' Estilo da conversa de 0 a 100: '+estilos.map(k=>k+' '+(p[k]??50)).join(', ')+'. Autonomia regula apenas sugestões. Respeite todas as confirmações. Aponte inconsistências e incertezas, use referências anteriores só quando inequívocas.'+(sessao==='Jarvis'?' Tom de assistente executivo, breve e cortês.':'')+(p.voc?' Vocabulário de referência: '+JSON.stringify(p.voc):'');
+    const natural = p.conversa===false ? '' :
+      ' Na conversa, confirme ações simples em poucas palavras. Use o nome só quando couber. Não repita dados já apresentados. Trate comentários e hipóteses como conversa, não como autorização. Se faltar uma referência, faça uma pergunta curta antes de agir. Aceite correções e mudanças de assunto sem repetir o plano velho. Diga o que está confirmado e o que é hipótese.';
+    if(p.Humor==null&&sessao!=='Jarvis')return natural;
+    return natural+' Estilo da conversa de 0 a 100: '+estilos.map(k=>k+' '+(p[k]??50)).join(', ')+'. Autonomia regula apenas sugestões. Respeite todas as confirmações. Aponte inconsistências e incertezas, use referências anteriores só quando inequívocas.'+(sessao==='Jarvis'?' Tom de assistente executivo, breve e cortês.':'')+(p.voc?' Vocabulário de referência: '+JSON.stringify(p.voc):'');
   }
   function noite(){const h=new Date().getHours();return pref().noite&&(h>=22||h<7);}
   function concluida(){
@@ -491,13 +608,14 @@
     }
     return true;
   }
-  window.novaPresenca={gesto,abrir,fechar,cancelarPesquisa,tom,instrucao,concluida,noite,get privada(){return sessao==='Privacidade';},get silenciosa(){return ['Cinema','Reunião','Privacidade'].includes(sessao);},get ritmo(){return pref().ritmo;}};
+  window.novaPresenca={get pausas(){return !!pref().pausas;}, recolherProjecao,gesto,abrir,fechar,cancelarPesquisa,tom,instrucao,concluida,noite,get privada(){return sessao==='Privacidade';},get silenciosa(){return ['Cinema','Reunião','Privacidade','Discreto'].includes(sessao);},get ritmo(){return pref().ritmo;}};
   addEventListener('keydown',e=>{if(e.altKey&&e.code==='KeyK'&&!e.repeat){e.preventDefault();painel.open?fechar():abrir();}});
   function chegada(){
     if(abertoEm||!pref().auto||D.hidden||window.__novaVisivel===false||window.NovaLocked||painel.open||D.querySelector('dialog[open],.modal.open'))return;
     if(window.novaPronta&&!window.novaPronta())return;
     abertoEm=Date.now();abrir();
   }
+  addEventListener('nova-escondida',recolherProjecao);
   addEventListener('nova-visivel',()=>setTimeout(chegada,12000));
   addEventListener('nova-desbloqueada',()=>setTimeout(chegada,1500));
   setTimeout(chegada,12000);

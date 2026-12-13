@@ -32,7 +32,7 @@ $CT = [System.Windows.Automation.ControlType]
 $excl = @(__PIDS__)
 
 function TituloDe($h) { $sb = New-Object System.Text.StringBuilder 512; [void][NV]::GetWindowText($h, $sb, 512); return $sb.ToString() }
-function Alvo {
+function Alvo($somenteFrente = $false) {
   $h = [NV]::GetForegroundWindow(); $n = 0
   while ($h -ne [IntPtr]::Zero -and $n -lt 400) {
     $n++
@@ -44,6 +44,7 @@ function Alvo {
       $ok = $t -and (($ex -band 0x80) -eq 0) -and -not ($excl -contains $p) -and ($t -notmatch '^NOVA( |$)') -and ($t -notmatch '127\.0\.0\.1:47811') -and ($t -ne 'Program Manager') -and ($pn -notmatch '^(ShellExperienceHost|SearchHost|StartMenuExperienceHost|TextInputHost|LockApp)$')
       if ($ok) { return @{ hwnd = [int64]$h; titulo = $t; programa = $pn } }
     }
+    if ($somenteFrente) { break }
     $h = [NV]::GetWindow($h, 2)
   }
   throw 'Não achei nenhuma janela aberta além da NOVA.'
@@ -71,7 +72,7 @@ function Cond($tipos) {
   return New-Object System.Windows.Automation.AndCondition($ou, $vis)
 }
 $CLICAVEIS = @($CT::Button, $CT::SplitButton, $CT::Edit, $CT::ComboBox, $CT::CheckBox, $CT::RadioButton, $CT::MenuItem, $CT::TabItem, $CT::ListItem, $CT::Hyperlink, $CT::TreeItem, $CT::DataItem, $CT::Slider, $CT::Spinner, $CT::Document)
-function Elementos($h, $max) {
+function Elementos($h, $max, $marcar = $false) {
   $r = Raiz $h; $out = New-Object System.Collections.ArrayList
   foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, (Cond $CLICAVEIS))) {
     if ($out.Count -ge $max) { break }
@@ -80,11 +81,19 @@ function Elementos($h, $max) {
     [void]$out.Add(@{ tipo = (TipoDe $e); nome = ($c.Name -replace '\s+', ' ').Trim(); aid = $c.AutomationId; ativo = $c.IsEnabled; senha = $c.IsPassword; foco = $c.HasKeyboardFocus; valor = (Valor $e); ret = $b })
   }
   $txt = New-Object System.Collections.ArrayList
+  $rotulos = New-Object System.Collections.ArrayList
   foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, (Cond @($CT::Text)))) {
     if ($txt.Count -ge 80) { break }
-    $n = ($e.Current.Name -replace '\s+', ' ').Trim(); if ($n) { [void]$txt.Add($n.Substring(0, [Math]::Min(160, $n.Length))) }
+    $n = ($e.Current.Name -replace '\s+', ' ').Trim()
+    if (-not $n) { continue }
+    $n = $n.Substring(0, [Math]::Min(160, $n.Length))
+    [void]$txt.Add($n)
+    if ($marcar) {
+      $ret = Ret $e
+      if ($ret) { [void]$rotulos.Add(@{ nome = $n; ret = $ret }) }
+    }
   }
-  return @{ janela = (Ret $r); itens = @($out); textos = @($txt) }
+  return @{ janela = (Ret $r); itens = @($out); textos = @($txt); rotulos = @($rotulos) }
 }
 # acha de novo o mesmo elemento (mesmo tipo e nome/id; o mais perto de onde estava)
 function Achar($h, $d) {
@@ -166,7 +175,9 @@ while ($true) {
     $m = $l | ConvertFrom-Json
     $r = switch ($m.cmd) {
       'alvo' { Alvo }
+      'alvo_frente' { Alvo $true }
       'elementos' { Elementos $m.hwnd $m.max }
+      'elementos_destaque' { Elementos $m.hwnd $m.max $true }
       'clicar' { Clicar $m.hwnd $m.d $m.modo }
       'digitar' { Digitar $m.hwnd $m.d ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) $m.enter }
       'teclas' { Teclas $m.hwnd $m.teclas }

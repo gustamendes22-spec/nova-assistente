@@ -3989,3 +3989,58 @@ test('Mercado Livre agrupa sem misturar cancelamentos e sem somar a mesma venda 
   assert.equal(r.vendas,3);assert.equal(r.repetidas,1);assert.equal(r.invalidas,1);
   assert.deepEqual(r.grupos.map(g=>g.centavos),[100350,2000]);
 });
+
+test('simulador de decisões calcula margem, equilíbrio e vendas extras sem arredondar a meta para baixo', () => {
+  const calcular = require('../public/nova-cenarios');
+  const base = {preco:100,custo:60,unidades:100,fixo:2000,desconto:10,variacoes:[-10,10,40]};
+  const r = calcular(base);
+  assert.equal(r.novoPreco,90);
+  assert.equal(r.atual.resultado,2000);
+  assert.equal(r.mesmoVolume.equilibrio,67);
+  assert.equal(r.meta,134);
+  assert.equal(r.unidadesExtras,34);
+  assert.equal(r.faturamentoMeta,12060);
+  assert.deepEqual(r.cenarios.map(c=>c.resultado),[700,1300,2200]);
+  assert.equal(calcular({...base,desconto:50}).meta,null);
+  assert.throws(()=>calcular({...base,variacoes:[2,0,3]}),/ordem crescente/);
+});
+
+test('visão aumentada usa coordenadas do monitor e remove a sobreposição ao trocar de janela', async () => {
+  const { criarDestaque, procurar } = require('../src/destaque');
+  const visao = require('../src/visao');
+  const ret = {x:-1200,y:180,w:80,h:30};
+  const controles = [{nome:'Configurações',ret},{nome:'Configurações de rede',ret},{nome:'Senha',senha:true,ret}];
+  assert.equal(procurar(controles,'configuracoes').length,1);
+  assert.deepEqual(procurar(controles,'senha'),[]);
+  let overlay;
+  class Janela {
+    constructor(op) { overlay=this;this.op=op;this.webContents={setWindowOpenHandler(){},on(){}}; }
+    setIgnoreMouseEvents(v) { this.ignora=v; }
+    setAlwaysOnTop() {}
+    setContentProtection() {}
+    showInactive() { this.mostrada=true; }
+    destroy() { this.destruida=true; }
+    isDestroyed() { return this.destruida; }
+    loadURL(url) { this.caixas=JSON.parse(decodeURIComponent(url.split('#')[1])); }
+  }
+  const frente = {hwnd:'40',retangulo:'a',cheia:false};
+  const hud = criarDestaque({BrowserWindow:Janela,url:()=> 'http://127.0.0.1/',
+    frente:()=>frente,screen:()=>({
+      screenToDipRect:(_,r)=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k,v/2])),
+      getDisplayMatching:()=>({bounds:{x:-800,y:0,width:800,height:600}})
+    })});
+  visao.setChamar(async cmd => cmd === 'alvo_frente' ? {hwnd:40,programa:'Editor'} :
+    {janela:{x:-1500,y:0,w:1500,h:900},itens:controles,rotulos:[]});
+  try {
+    const r = await hud.destacar({termo:'configuracoes'});
+    assert.equal(r.total,1);
+    assert.equal(overlay.op.focusable,false);
+    assert.equal(overlay.ignora,true);
+    assert.equal(overlay.mostrada,true);
+    assert.deepEqual(overlay.caixas[0],{x:200,y:90,w:40,h:15,nome:'Configurações'});
+    hud.conferir('41','a');
+    assert.equal(overlay.destruida,true);
+    frente.hwnd='41';
+    await assert.rejects(hud.destacar({termo:'configuracoes'}),/primeiro plano/);
+  } finally { hud.limpar();visao.setChamar(null); }
+});

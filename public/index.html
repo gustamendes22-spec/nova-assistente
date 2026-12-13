@@ -13,6 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="tema.css">
 <link rel="stylesheet" href="tema-modos.css">
+<link rel="stylesheet" href="nova-ferramentas-visuais.css">
 <script>try{var m=localStorage.getItem("nova.modo");if(m&&/^[a-z]+$/.test(m))document.documentElement.classList.add("modo-"+m)}catch(_){}</script>
 <script>try{if((localStorage.getItem("nova.tema")||"ouro")==="ouro")document.documentElement.classList.add("ouro")}catch(_){document.documentElement.classList.add("ouro")}</script>
 <style>
@@ -540,7 +541,7 @@ function drawOuro(C, R, hue, ry, rx, lvl){
 }
 let ORB_BK = null, orbLast = 0;
 // anima só com a janela na tela (aberta em segundo plano o navegador não pausa sozinho) e no máximo ~30 quadros/s
-window.novaAnimar = () => !document.hidden && window.__novaVisivel !== false && !window.__cerebroAberto && !window.__centralAberta;   // com o cérebro (ou a Central de Controle) da memória aberto (tela cheia), o núcleo para: não pesa
+window.novaAnimar = () => !document.hidden && window.__novaVisivel !== false && !window.__cerebroAberto && !window.__centralAberta && !window.__novaLabAberto;   // com o cérebro (ou a Central de Controle) da memória aberto (tela cheia), o núcleo para: não pesa
 // quadros por segundo conforme o momento: ela falando/ouvindo = fluido; parada = calmo; na bateria ou com
 // outro programa na frente = mais econômico (a ventoinha não dispara à toa). cfg.desempenho: auto | leve | maximo
 let orbBateria = false, orbMexeu = performance.now();
@@ -683,12 +684,19 @@ function loadVoices(){
 }
 if ('speechSynthesis' in window){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 
+let falaAtual;
+function pararFalaNova() {
+  const anterior = falaAtual;
+  window.speechSynthesis?.cancel();
+  anterior?.encerrar();
+}
 function speak(text){
   if (window.novaPresenca?.silenciosa) return Promise.resolve();
   if (window.Live && Live.on) return Promise.resolve();
   return new Promise(res => {
     if (!('speechSynthesis' in window)) return res();
-    speechSynthesis.cancel();
+    pararFalaNova();
+    window.novaUltimaFala = String(text).slice(0,8000);
     const clean = text.replace(/[*_#`>]/g,'').replace(/https?:\/\/\S+/g,'o link');
     const u = new SpeechSynthesisUtterance(clean);
     u.lang = 'pt-BR'; u.rate = +cfg.rate || 1;
@@ -697,7 +705,15 @@ function speak(text){
     const v = voices.find(v=>v.name===cfg.voice); if (v) u.voice = v;
     pauseRecognition();
     setState('speaking');
-    u.onend = u.onerror = () => { setState('idle'); resumeRecognition(); res(); };
+    const fala = { encerrar() {
+      if (falaAtual !== fala) return;
+      falaAtual = null;
+      if (state === 'speaking') setState('idle');
+      resumeRecognition();
+      res();
+    } };
+    falaAtual = fala;
+    u.onend = u.onerror = fala.encerrar;
     speechSynthesis.speak(u);
   });
 }
@@ -744,7 +760,7 @@ if (!SR){
         if (r.isFinal) pttBuf += ' ' + r[0].transcript; else interim += r[0].transcript;
       }
       heardEl.innerHTML = '<em>' + escapeHtml((pttBuf + ' ' + interim).trim()) + '</em>';
-      clearTimeout(pttTimer); pttTimer = setTimeout(pttFinish, PTT_PAUSE_MS);
+      clearTimeout(pttTimer); pttTimer = setTimeout(pttFinish, window.novaPresenca?.pausas ? 2600 : PTT_PAUSE_MS);
       return;
     }
     let interim = '', finalText = '', alts = [];
@@ -792,7 +808,7 @@ function pttFinish(){
 }
 function startListening(){
   if (!rec || (window.Live && Live.on) || window.NovaLocked) return;
-  speechSynthesis.cancel();
+  pararFalaNova();
   if (continuous){ oneShot = true; setState('listening'); return; }
   if (pttActive){ pttFinish(); return; }          // clicar de novo = "terminei"
   pttActive = true; pttBuf = '';
@@ -820,7 +836,7 @@ $('btnContinuous').onclick = () => {
 const falarAgora = () => (cfg.ouvirSempre === false && window.novaApertarFalar) ? window.novaApertarFalar() : startListening();
 $('btnTalk').onclick = falarAgora;
 cv.onclick = falarAgora;
-$('btnStop').onclick = () => { speechSynthesis.cancel(); setState('idle'); };
+$('btnStop').onclick = () => { pararFalaNova(); if(window.Live?.on)window.novaInterromper?.(); else setState('idle'); };
 document.addEventListener('keydown', e => {
   if (e.code==='Space' && !e.repeat && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable){
     e.preventDefault();
@@ -1692,6 +1708,8 @@ if (!DESK){
 <script src="nova-comunicacoes.js"></script>
 <script src="nova-nucleo.js"></script>
 <script src="nova-atalhos.js"></script>
+<script src="nova-cenarios.js"></script>
+<script src="nova-ferramentas-visuais.js"></script>
 <script src="nova-presenca.js"></script>
 <script type="module">
 const biblioteca = () => import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');

@@ -1,0 +1,72 @@
+#nova-projecoes {
+  position: absolute;
+  z-index: 8;
+  inset: 5% 4% 7%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  align-items: start;
+  gap: 10px;
+  pointer-events: none;
+}
+#nova-projecoes[hidden], .nova-cinema #nova-projecoes, body.briefing #nova-projecoes { display: none; }
+#nova-projecoes article {
+  max-width: min(100%, 245px);
+  position: relative;
+  overflow-wrap: anywhere;
+  border: 1px solid color-mix(in srgb, var(--id-destaque,#6af4ff) 65%, transparent);
+  border-left: 3px solid var(--id-destaque,#6af4ff);
+  background: linear-gradient(130deg,#0c2635f2,#09111bea);
+  border-radius: 4px 13px;
+  color: #e6f7ff;
+  padding: 10px 12px;
+  box-shadow: 0 8px 26px #0007;
+  pointer-events: auto;
+}
+#nova-projecoes article:nth-of-type(even) { justify-self: end; }
+#nova-projecoes article:nth-of-type(n+3) { grid-row: 3; }
+#nova-projecoes p { margin: 5px 0 0; font-size: 13px; }
+#nova-projecoes strong { color: var(--id-destaque,#6af4ff); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+#nova-projecoes nav { grid-column: 1 / -1; grid-row: 2; align-self: end; justify-self: center; display: flex; gap: 5px; pointer-events: auto; }
+#nova-projecoes button {
+  color: #ddfaff;
+  background: #0b2232;
+  border: 1px solid #397684;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font: 12px system-ui;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #nova-projecoes article { animation: projetar .36s ease-out both; }
+  @keyframes projetar { from { opacity: 0; transform: translateY(9px); } }
+}
+@media (max-width: 750px), (max-height: 600px) {
+  #nova-projecoes { inset: 5% 2%; }
+  #nova-projecoes article { padding: 5px 7px; }
+  #nova-projecoes p { font-size: 11px; }
+}
+#presenca .nova-sim:nth-child(2), #presenca .nova-lab { grid-column: span 2; max-height: none; }
+#presenca .nova-sim table { width: 100%; border-collapse: collapse; font-size: 12px; display: block; overflow: auto; margin-block: 10px; }
+#presenca .nova-sim :is(th,td) { border-bottom: 1px solid #23495b; padding: 6px 8px; white-space: nowrap; text-align: left; }
+#presenca .nova-resultado { font-size: 12px; margin: 6px 0; }
+#presenca .nova-resultado span { display: block; height: 5px; background: #63dbc8; border-radius: 2px; }
+#presenca .nova-resultado span.prejuizo { background: #ffb18a; }
+#presenca .nova-lab-visor {
+  position: relative;
+  height: min(54vh,450px);
+  border: 1px solid #2d5c6b;
+  border-radius: 12px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 84%,#164754,#06101c 70%);
+}
+#presenca .nova-lab .h3cv { position: absolute; inset: 0; cursor: grab; }
+#presenca .nova-lab canvas { display: block; width:100% !important; height:100% !important; }
+#presenca .nova-lab .h3top { position: absolute; z-index: 1; padding: 12px; pointer-events: none; }
+#presenca .nova-lab .lbl { display: none; }
+#presenca .nova-lab .h3top small { display: block; }
+#presenca .nova-lab .h3msg { position: absolute; z-index: 1; bottom: 12px; inset-inline: 8px; text-align: center; pointer-events: none; }
+#presenca .nova-lab-controles { display: flex; flex-wrap: wrap; gap: 5px; }
+@media (max-width: 850px) {
+  #presenca .nova-sim:nth-child(2), #presenca .nova-lab { grid-column: 1 / -1; }
+}

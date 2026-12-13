@@ -58,6 +58,23 @@ function ajustar(o, raio = 1) {
 
 /* ---------- objetos prontos ---------- */
 const PRONTOS = {
+  bancada() {
+    const g = new T.Group();
+    function peca(nome, tamanho, posicao, cor) {
+      const geo = new T.BoxGeometry(...tamanho);
+      const p = new T.Mesh(geo, matHolo(new T.Color(cor), 1.15));
+      const bordas = new T.LineSegments(new T.EdgesGeometry(geo), matLinha(.7));
+      bordas.userData.aresta = true;
+      p.add(bordas); p.name = nome; p.position.set(...posicao); g.add(p);
+    }
+    peca('Carcaça', [1.05,2.04,.09], [0,0,-.12], '#59bbff');
+    peca('Tela', [1,1.99,.05], [0,0,.18], '#69f3ff');
+    peca('Bateria', [.67,1.17,.1], [0,-.1,.015], '#afecc7');
+    peca('Placa principal', [.84,.32,.07], [0,.72,.02], '#72db9b');
+    peca('Módulo de câmeras', [.28,.28,.11], [-.28,.72,.07], '#f3ce8b');
+    peca('Conector de carga', [.28,.11,.09], [0,-.92,.025], '#f3ce8b');
+    return g;
+  },
   terra() {
     const g = new T.Group();
     const oceano = new T.Mesh(new T.SphereGeometry(0.995, 64, 48), new T.MeshBasicMaterial({ color: OURO ? '#07090c' : '#06265e', transparent: true, opacity: .72, depthWrite: true }));
@@ -182,18 +199,19 @@ function projetor() {
 }
 
 /* ---------- painel (DOM) e motor ---------- */
-function montar() {
+function montar(host = document.body) {
   if (ctx) return ctx;
   const el = document.createElement('div'); el.className = 'card holo3d';
   el.innerHTML = `<i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
     <div class="h3top"><div><div class="lbl">◈ PROJEÇÃO HOLOGRÁFICA</div><b class="h3t">carregando…</b><small class="h3s"></small></div>
       <div class="h3btn"><span data-a="girar" title="Girar / parar">⟳</span><span data-a="arame" title="Arame / sólido">◇</span><span data-a="reset" title="Centralizar">⌖</span><span class="fechar" data-a="fechar" title="Fechar">✕</span></div></div>
     <div class="h3cv"></div><div class="h3msg"></div>`;
-  document.body.appendChild(el);
+  if (host !== document.body) el.querySelector('.h3btn').hidden = true;
   const box = el.querySelector('.h3cv');
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: false });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setClearColor(0x000000, 0); renderer.toneMapping = T.NoToneMapping;
   box.appendChild(renderer.domElement);
+  host.appendChild(el);
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(40, 1, .05, 100); camera.position.set(0, .45, 4.6);
   const controls = new T.OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.minDistance = 1.6; controls.maxDistance = 12; controls.target.set(0, -.1, 0);
   const base = projetor(); scene.add(base);
@@ -201,10 +219,11 @@ function montar() {
   ctx = { el, box, renderer, scene, camera, controls, base, clock, obj: null, giro: true, arame: false, raf: 0 };
   // clientWidth ignora a animação de entrada (scale); getBoundingClientRect media o painel encolhido e a imagem ficava borrada
   const tam = () => { const w = box.clientWidth || 600, h = box.clientHeight || 600; renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix(); };
-  new ResizeObserver(tam).observe(box); tam();
+  ctx.observer = new ResizeObserver(tam); ctx.observer.observe(box); tam();
   el.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => controle(b.dataset.a)));
   const loop = () => {
     if (!ctx) return; ctx.raf = requestAnimationFrame(loop);
+    if (document.hidden || window.__novaVisivel === false) { clock.getDelta(); return; }
     const dt = Math.min(.05, clock.getDelta()), t = clock.elapsedTime;
     scene.traverse(o => { if (o.material && o.material.uniforms && o.material.uniforms.uT) o.material.uniforms.uT.value = t; });
     if (ctx.obj) { if (ctx.giro) ctx.obj.rotation.y += dt * .45; ctx.obj.position.y = Math.sin(t * 1.2) * .04; ctx.obj.traverse(o => o.userData.anima && o.userData.anima(dt, t)); }
@@ -217,8 +236,55 @@ function montar() {
 }
 function msg(t) { if (ctx) { const m = ctx.el.querySelector('.h3msg'); m.textContent = t || ''; m.style.display = t ? 'block' : 'none'; } }
 function titulo(t, s) { if (!ctx) return; ctx.el.querySelector('.h3t').textContent = t || ''; ctx.el.querySelector('.h3s').textContent = s || ''; }
+function descartar(raiz) {
+  const recursos = new Set();
+  raiz.traverse(o => {
+    if (o.geometry) recursos.add(o.geometry);
+    for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!mat) continue;
+      recursos.add(mat);
+      for (const v of Object.values(mat)) if (v?.isTexture) recursos.add(v);
+      for (const u of Object.values(mat.uniforms || {})) if (u.value?.isTexture) recursos.add(u.value);
+    }
+  });
+  for (const recurso of recursos) recurso.dispose();
+}
+
+function prepararPecas(raiz) {
+  raiz.updateMatrixWorld(true);
+  const centro = new T.Box3().setFromObject(raiz).getCenter(new T.Vector3());
+  const pecas = [];
+  // Cada malha é uma peça só quando o arquivo já contém várias malhas.
+  raiz.traverse(obj => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const meio = new T.Box3().setFromObject(obj).getCenter(new T.Vector3());
+    const dir = meio.clone().sub(centro);
+    if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1);
+    dir.normalize().multiplyScalar(.45);
+    // Converte o deslocamento para o espaço local do pai, respeitando escala e rotação.
+    const deslocamento = obj.parent.worldToLocal(meio.clone().add(dir)).sub(obj.parent.worldToLocal(meio));
+    pecas.push({obj, origem:obj.position.clone(), deslocamento, nome:obj.name || 'Malha ' + (pecas.length+1)});
+  });
+  return pecas;
+}
+
+export function partes() { return ctx?.pecas?.map(p => p.nome) || []; }
+export function separar(valor) {
+  if (!ctx?.pecas || ctx.pecas.length < 2) return;
+  for (const p of ctx.pecas) p.obj.position.copy(p.origem).addScaledVector(p.deslocamento, Math.min(2,Math.max(0,valor)));
+}
+export function isolar(indice) {
+  if (!ctx?.pecas) return;
+  ctx.pecas.forEach((p,i) => {
+    // Mantém ancestrais visíveis quando o arquivo aninha uma malha dentro de outra.
+    const selecionada = ctx.pecas[indice]?.obj;
+    p.obj.layers[indice < 0 || i === indice || !selecionada ? 'enable' : 'disable'](0);
+    p.obj.children.filter(c => c.userData.aresta).forEach(c => c.layers[indice < 0 || i === indice || !selecionada ? 'enable' : 'disable'](0));
+  });
+}
+
 function trocar(o) {
-  if (ctx.obj) { ctx.scene.remove(ctx.obj); ctx.obj.traverse(x => { x.geometry && x.geometry.dispose(); x.material && x.material.dispose && x.material.dispose(); }); }
+  if (ctx.obj) { ctx.scene.remove(ctx.obj); descartar(ctx.obj); }
   ctx.obj = o; ctx.scene.add(o); msg('');
   aplicarArame();
 }
@@ -237,7 +303,13 @@ export function controle(a) {
 }
 export function fechar() {
   if (!ctx) return; const c = ctx; ctx = null; cancelAnimationFrame(c.raf);
-  c.el.classList.add('sai'); setTimeout(() => { c.renderer.dispose(); c.el.remove(); window.__holoFechou && window.__holoFechou(); }, 450);
+  c.observer.disconnect();
+  c.controls.dispose();
+  descartar(c.scene);
+  c.renderer.dispose();
+  c.renderer.forceContextLoss();
+  c.el.remove();
+  window.__holoFechou?.();
 }
 
 const b64buf = b64 => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
@@ -295,22 +367,39 @@ async function foto3d(dataUrl) {
 
 /* ---------- entrada principal ---------- */
 // pedido: { fonte: 'pronto'|'url'|'arquivo'|'polyhaven'|'foto', nome, url, caminho, id, imagem, titulo }
-export async function abrir(p, call) {
-  montar(); ctx.giro = true; ctx.arame = false;
+export async function abrir(p, call, host) {
+  const visual = montar(host);
+  const pedido = visual.pedido = (visual.pedido || 0) + 1;
+  const vigente = () => ctx === visual && pedido === visual.pedido;
+  ctx.giro = !host; ctx.arame = false;
+  ctx.pecas = [];
   titulo(p.titulo || p.nome || 'Holograma', p.sub || '');
   msg('Projetando…');
   try {
     let o;
     if (p.fonte === 'pronto') { const k = qualPronto(p.nome); if (!k) throw new Error('Não tenho esse objeto pronto.'); o = PRONTOS[k](); if (o.isMesh) { const g = new T.Group(); g.add(o); o = g; } }
+    else if (p.fonte === 'local') {
+      if (!['glb','obj','stl','ply'].includes(p.ext) || !(p.buffer instanceof ArrayBuffer)) throw Error('Formato de laboratório inválido.');
+      if (p.ext === 'glb') {
+        const view = new DataView(p.buffer);
+        if (view.byteLength < 20 || view.getUint32(0,true) !== 0x46546c67 || view.getUint32(16,true) !== 0x4e4f534a ||
+            view.getUint32(12,true) > view.byteLength - 20) throw Error('Arquivo GLB inválido.');
+        const gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(p.buffer,20,view.getUint32(12,true))));
+        if ([...(gltf.buffers||[]), ...(gltf.images||[])].some(x=>x.uri && !/^data:/i.test(x.uri)))
+          throw Error('Use um GLB com os recursos incorporados no arquivo.');
+      }
+      o = ajustar(holografar(await parseModelo(p.ext, p.buffer)), 1.05);
+    }
     else if (p.fonte === 'url' || p.fonte === 'polyhaven' || p.fonte === 'arquivo') {
       msg(p.fonte === 'arquivo' ? 'Lendo o arquivo…' : 'Baixando o modelo 3D…');
       const r = p.fonte === 'arquivo' ? await call('arquivo_3d_ler', { caminho: p.caminho }) : p.fonte === 'polyhaven' ? await call('modelo3d_polyhaven', { id: p.id }) : await call('url_binario', { url: p.url });
+      if (!vigente()) return;
       if (r.erro || r.error) throw new Error(r.erro || r.error);
       const res = r.result || r;
       const ext = res.ext || (String(p.url || '').match(/\.(\w+)(?:\?|$)/) || [])[1] || 'glb';
       if (/^(png|jpe?g|webp|gif|bmp)$/i.test(ext)) { o = await foto3d(`data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${res.base64}`); }
       else { msg('Montando o holograma…'); o = ajustar(holografar(await parseModelo(ext, b64buf(res.base64))), 1.05); }
-      if (res.nome && !p.titulo) titulo(res.nome, p.sub || '');
+      if (vigente() && res.nome && !p.titulo) titulo(res.nome, p.sub || '');
     }
     else if (p.fonte === 'foto') {
       let dataUrl = p.imagem;
@@ -318,9 +407,11 @@ export async function abrir(p, call) {
       o = await foto3d(dataUrl);
     }
     else throw new Error('Pedido de holograma inválido.');
-    if (!ctx) return;
+    if (!vigente()) { descartar(o); return false; }
     trocar(o);
+    if (host) ctx.pecas = prepararPecas(o);
     if (o.userData.foto) ctx.giro = true;
-  } catch (e) { msg('⚠ ' + (e && e.message || e)); }
+    return true;
+  } catch (e) { if (vigente()) msg('⚠ ' + (e && e.message || e)); return false; }
 }
 export const aberto = () => !!ctx;

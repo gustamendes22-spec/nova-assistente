@@ -122,6 +122,9 @@
 
   function showLock() {
     window.NovaLocked = true;
+    window.novaUltimaFala = null;
+    window.novaPresenca?.recolherProjecao();
+    window.novaVisuais?.limparDestaque();
     window.novaAtalhos?.fechar();
     window.novaPresenca?.cancelarPesquisa();
     window.novaPresenca?.fechar();

@@ -14,6 +14,10 @@ let hudCursorT = null, hudCapt = false;
 let hudAplicado = 0;
 let tray = null, srv = null, fallbackWin = null, notchWin = null, hudWin = null, notchHidden = false, fsHidden = false;
 const extras = require('./extras');
+const destaque = require('./destaque').criarDestaque({
+  BrowserWindow, screen: () => require('electron').screen, url:() => srv.url,
+  frente:() => ({ hwnd:fgHwnd, retangulo:hudDiag.janela_da_frente?.retangulo, cheia:fsHidden })
+});
 
 /* ---------------- entalhe no topo da tela ---------------- */
 // mini = alcinha recolhida (com o navegador na frente, para não cobrir as abas); small = pílula; big = painel aberto
@@ -261,6 +265,7 @@ while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$f
       fgHwnd = fgNovo;
       if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.executeJavaScript(`window.__primeiroPlano && window.__primeiroPlano(${JSON.stringify(fgHwnd)})`, false).catch(() => {});
     }
+    destaque.conferir(fgNovo, ret);
     notchNavegador(st === 'BR');
     // a tela principal da NOVA já mostra o status: o entalhe some enquanto ela está na frente
     if (notchWin && !notchWin.isDestroyed() && !notchHidden) { const esconder = fs2 || nv; if (esconder && notchWin.isVisible()) notchWin.hide(); else if (!esconder && !notchWin.isVisible()) notchWin.showInactive(); }
@@ -554,6 +559,8 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+H', () => notchShow(notchHidden));
   // Ctrl+Alt+X fecha os avisos da tela (saída garantida quando o clique não chega no aviso)
   try { globalShortcut.register('Control+Alt+X', () => { hudFecharAvisos().catch(() => {}); }); } catch (_) {}
+  tools.TOOLS.tela_destacar = destaque.destacar;
+  tools.TOOLS.tela_limpar_destaque = destaque.limpar;
   extras.setHooks({ aviso, avisoFechar, avisoLista, foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');

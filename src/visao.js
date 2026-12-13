@@ -106,6 +106,14 @@ async function ler({ max = 140 } = {}) {
   ultimo = { janela: { ...j, ret: e.janela }, itens, textos: arr(e.textos), t: Date.now() };
   return ultimo;
 }
+async function lerDestaque() {
+  const j = await chamar('alvo_frente');
+  if (proibida(j)) throw Error('Destaques indisponíveis para esta janela.');
+  const e = await chamar('elementos_destaque', { hwnd: j.hwnd, max: 200 }, 20000);
+  if (!e.janela || String((await chamar('alvo_frente')).hwnd) !== String(j.hwnd))
+    throw Error('A janela da frente mudou. Tente de novo.');
+  return { janela: { ...j, ret:e.janela }, itens:arr(e.itens), rotulos:arr(e.rotulos) };
+}
 function resumo(l) {
   return {
     janela: `${l.janela.titulo} (${l.janela.programa})`,
@@ -221,4 +229,4 @@ async function tela_entender({ pergunta = 'O que está acontecendo nesta janela?
 }
 
 const TOOLS = { tela_ler, tela_clicar_item, tela_digitar_item, tela_teclas, tela_foto_marcada, tela_entender };
-module.exports = { _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };
+module.exports = { _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, lerDestaque, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };

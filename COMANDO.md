@@ -30,3 +30,12 @@ Alt+J → Visão aceita captura ou fotos. Arraste sobre a imagem principal para 
 Na bancada, preencha a OS, marque o checklist e cronometre o trabalho. O orçamento usa custo das peças mais horas trabalhadas, dividido por um menos a margem desejada. Baixe o laudo antes de sair. As fotos servem para conferência e não acompanham o TXT.
 
 Em Empresa selecione um banco SQLite confiável do GSM comercial. A leitura é pontual e usa a data do computador. A projeção extrapola a média diária do mês e a cobertura assume uma peça por OS paga. Para o Mercado Livre, use uma planilha de até 8 MB com Nº da venda, Estado e Total (BRL). Preserve os identificadores como texto e use uma linha por venda. A primeira ocorrência de cada ID é considerada. O painel separa os estados e informa linhas ignoradas. Confira os números antes de tomar decisões financeiras.
+
+## Projeções, laboratório e simulador
+
+- “Projetar informações” põe agenda, tarefas, sistema e agentes em volta da esfera. Na aba Projeções você escolhe os cartões. Use Atualizar para consultar dados recentes ou Recolher para voltar à esfera.
+- “Visão aumentada” abre o painel de destaque do Windows. Você também pode dizer “destaque Configurações no Windows”. Após o comando, traga o programa para a frente em quatro segundos. Controles e avisos acessíveis ganham contornos temporários que deixam os cliques passarem. “Limpar destaque” remove os contornos. Para traduzir ou comparar capturas, abra Visão no menu Alt+J.
+- “Iniciar laboratório” abre o celular didático. Selecione uma peça, separe as malhas ou use arame. O laboratório aceita GLB com recursos incorporados, OBJ, STL e PLY. Modelos com uma malha permitem rotação e zoom. As posições no celular didático são ilustrativas.
+- “Abrir simulador” compara o preço atual com o desconto e três hipóteses de volume. Informe preço, custo variável, unidades e custo fixo do mesmo período. Os números iniciais são ilustrativos.
+- Em Perfil, a opção Conversa natural orienta respostas curtas e perguntas de esclarecimento. A opção de pausa dá mais tempo na escuta pelo botão de fala. “Repete a última resposta” recupera a fala da sessão comum.
+- A seção Atalhos cinematográficos da aba Protocolos lista os comandos. “Reconstruir sessão” reabre o último painel salvo ou repõe a projeção. “Reunir a equipe” abre a Central de Controle. “Modo discreto” recolhe os painéis e silencia a voz até “protocolo normal”.

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>NOVA · Visão aumentada</title>
+<style>
+  html, body { margin: 0; overflow: hidden; pointer-events: none; background: transparent; }
+  .alvo { position: absolute; box-sizing: border-box; border: 3px solid #6af4ff; border-radius: 6px; box-shadow: 0 0 0 1px #052d40, 0 0 17px #00a9d9; }
+  .alvo b { position: absolute; top: 0; left: 0; transform: translateY(-105%); max-width: min(420px, 70vw); padding: 4px 8px; border: 1px solid #6af4ff; border-radius: 4px; background: #061a29; color: #e7fcff; font: 600 13px system-ui; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .alvo.topo b { transform: none; top: 100%; }
+</style>
+</head>
+<body>
+<script>
+  try {
+    const caixas = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+    for (const {x,y,w,h,nome} of caixas.slice(0,5)) {
+      if (![x,y,w,h].every(Number.isFinite)) continue;
+      const ret = document.createElement('div'), legenda = document.createElement('b');
+      ret.className = 'alvo' + (y < 32 ? ' topo' : '');
+      Object.assign(ret.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+      legenda.textContent = 'NOVA · ' + nome;
+      ret.append(legenda);
+      document.body.append(ret);
+    }
+  } catch {}
+</script>
+</body>
+</html>
