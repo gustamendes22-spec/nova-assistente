@@ -18,6 +18,7 @@
     { id: 'codex', titulo: 'Codex', sub: 'analisa o seu repositório no PC', extra: 'só leitura · conta do ChatGPT', ferramenta: 'codex_status', sigla: 'X', cor: 200 },
     { id: 'gpt', titulo: 'ChatGPT', sub: 'chatgpt.com · login com o Google', extra: 'abre no seu navegador', ferramenta: 'abrir_site', args: { url: 'https://chatgpt.com/' }, sigla: 'G', cor: 160 },
     { id: 'sistemas', titulo: 'Sistemas', sub: 'planejar e construir um sistema', extra: 'Claude Code + Codex · etapas', sigla: 'S', cor: 280 },
+    { id: 'aovivo', titulo: 'Ao vivo', sub: 'ver os agentes trabalhando', extra: 'núcleo · terminais', sigla: '◉', cor: 190 },
   ];
   const fecharEscolha = () => { window.__listaTrabalhoAberta = false; return push({ tipo: 'lista_fechar', id: 'trabalho' }); };
   async function painelEscolha() {
@@ -31,6 +32,7 @@
     await fecharEscolha();
     if (id === 'codex') return { aberto: o.titulo, ...(await painelCodex()) };
     if (id === 'sistemas' && window.__novaSistemas) { await window.__novaSistemas.abrir(); return { aberto: o.titulo }; }
+    if (id === 'aovivo' && window.__novaAoVivo) { await window.__novaAoVivo.abrir('nucleo'); return { aberto: 'Agentes ao vivo' }; }
     const r = await sysCall(o.ferramenta, o.args || { acao: 'abrir' });
     return { aberto: o.titulo, ...(r && r.result ? r.result : r || {}) };
   }

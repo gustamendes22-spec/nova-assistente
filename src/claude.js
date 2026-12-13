@@ -290,11 +290,13 @@ async function claude_config({ modo, modelo: m, uso, usar_api } = {}) {
 /* ---------- revisão SÓ LEITURA de uma pasta (etapas de sistema: o Claude revisa o que o Codex construiu) ---------- */
 // Lê os arquivos e roda só comandos de leitura do Git; não edita nada (sem Edit/Write, modo dontAsk nega o resto).
 const REVISAO_TOOLS = ['Read', 'Grep', 'Glob', 'LS', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git status *)', 'Bash(git show *)'].join(',');
-function rodarClaude(exe, args, prompt, dir, segundos) {
+function rodarClaude(exe, args, prompt, dir, segundos, job) {
   return new Promise(resolve => {
     const child = spawnClaude(exe, args, { cwd: dir });
-    let out = '', err = '';
-    child.stdout.on('data', d => { out += d; if (out.length > 4e6) out = out.slice(-4e6); });
+    if (job) job.child = child;
+    let out = '', err = '', resto = '';
+    child.stdout.on('data', d => { out += d; if (out.length > 4e6) out = out.slice(-4e6);
+      if (job) { resto += d; const ls = resto.split(/\r?\n/); resto = ls.pop(); for (const l of ls) { if (!l.trim()) continue; try { andamento(job, JSON.parse(l)); } catch (_) {} } } });
     child.stderr.on('data', d => { err += d; if (err.length > 1e5) err = err.slice(-1e5); });
     child.stdin.on('error', () => {}); child.stdin.end(prompt);
     const timer = setTimeout(() => { try { kill(child); } catch (_) {} resolve({ timeout: true }); }, segundos * 1000);
@@ -307,16 +309,24 @@ async function claude_revisar({ pasta, pedido, modelo: m, esforco } = {}) {
   const dir = tools.checkAllowed(await pastaDoProjeto(pasta));
   if (!fs.existsSync(dir)) throw new Error('A pasta do projeto não existe.');
   const exe = await findClaude(); if (!exe) throw new Error(NAO_INSTALADO);
-  const args = ['-p', '--output-format', 'json', '--no-session-persistence', '--permission-mode', 'dontAsk', '--tools', REVISAO_TOOLS.replace(/Bash\([^)]*\)/g, 'Bash').split(',').filter((x, i, a) => a.indexOf(x) === i).join(','),
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--permission-mode', 'dontAsk', '--tools', REVISAO_TOOLS.replace(/Bash\([^)]*\)/g, 'Bash').split(',').filter((x, i, a) => a.indexOf(x) === i).join(','),
     '--allowedTools', REVISAO_TOOLS, '--disallowedTools', SEM_SUBAGENTES + ',Edit,MultiEdit,Write,NotebookEdit',
     '--append-system-prompt', 'Você está REVISANDO o trabalho de outro agente. Não altere nenhum arquivo. Responda em português do Brasil.'];
   const mm = modelo(m); if (mm) args.push('--model', mm);
   if (ESFORCOS.includes(String(esforco || ''))) args.push('--effort', String(esforco));
   const t0 = Date.now();
-  const r = await rodarClaude(exe, args, pedido.slice(0, 40000), dir, 40 * 60);
-  if (r.timeout) throw new Error('A revisão do Claude passou de 40 minutos e foi interrompida.');
+  // a revisão também aparece na lista de tarefas (e na tela dos agentes ao vivo), passo a passo
+  const job = { id: Math.random().toString(36).slice(2, 8), tipo: 'revisao', pasta: dir, projeto: path.basename(dir), tarefa: 'Revisão (só leitura)', status: 'rodando', inicio: new Date().toISOString(), modelo: mm || undefined,
+    passos: [], arquivos: [], ultimaAcao: 'revisando', textoParcial: '', conversa: [{ de: 'nova', texto: pedido.slice(0, 20000), t: Date.now() }] };
+  jobs.unshift(job); if (jobs.length > 20) jobs.pop();
+  try { require('./ai-activity').iniciar({ id: 'claude:' + job.id, titulo: 'Revisão do Claude: ' + job.projeto, origem: 'trabalho', provedor: 'claude', modelo: mm || 'padrão da assinatura', projeto: job.projeto, pasta: dir, etapa: 'revisão', controles: [], ref: { tipo: 'claude', id: job.id } }); } catch (_) {}
+  const r = await rodarClaude(exe, args, pedido.slice(0, 40000), dir, 40 * 60, job);
+  delete job.child; job.fim = new Date().toISOString();
   const j = r.j;
-  if (!j || j.is_error || !j.result) throw new Error(erroAmigavel((j && (j.result || j.subtype)) || r.err || `código ${r.code}`));
+  const falha = r.timeout ? 'A revisão do Claude passou de 40 minutos e foi interrompida.' : (!j || j.is_error || !j.result) ? erroAmigavel((j && (j.result || j.subtype)) || r.err || `código ${r.code}`) : null;
+  job.status = falha ? 'erro' : 'concluido'; job.erro = falha || undefined; if (!falha) job.resumo = String(j.result).replace(/\s+/g, ' ').slice(0, 300);
+  try { require('./ai-activity').concluir('claude:' + job.id, { ok: !falha, erro: falha || undefined }); } catch (_) {}
+  if (falha) throw new Error(falha);
   return { texto: String(j.result).slice(0, 60000), modelo: mm || 'padrão', segundos: Math.round((Date.now() - t0) / 1000) };
 }
 

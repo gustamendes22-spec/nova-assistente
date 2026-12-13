@@ -4153,3 +4153,49 @@ test('sistema: agentes chamados com o modelo e o esforço da etapa; revisor do C
   assert.match(src, /só constrói no ramo da etapa/);
   assert.ok(!/codex_construir/.test(src.match(/TOOLS: \{[^}]*\}/)[0]), 'construir não é ferramenta solta da IA: só pelo fluxo das etapas');
 });
+
+test('agentes ao vivo: junta jobs reais, etapa, limites e terminais sem inventar nada', async () => {
+  const AV = require('../src/agentes-vivo');
+  const T0 = 1_800_000_000_000;
+  const claudeJobs = [
+    { id: 'c1', tarefa: 'Etapa 3 — Agenda do dia\nDetalhes…', projeto: 'Agenda', pasta: '/p/agenda', status: 'rodando', inicio: new Date(T0 - 60e3).toISOString(), modelo: 'opus', ultimaAcao: 'editando src/agenda.js',
+      arquivos: ['src/agenda.js'], conversa: [{ de: 'nova', texto: 'PEDIDO LONGO', t: T0 - 60e3 }, { de: 'claude', texto: 'Vou criar a agenda.\nPrimeiro os testes.', t: T0 - 50e3 }, { de: 'acao', texto: 'editando src/agenda.js', t: T0 - 5e3 }, { de: 'erro', texto: '2 testes falharam', t: T0 - 4e3 }] },
+    { id: 'c0', tipo: 'revisao', tarefa: 'Revisão (só leitura)', projeto: 'Outro', status: 'concluido', inicio: new Date(T0 - 900e3).toISOString(), fim: new Date(T0 - 800e3).toISOString(), resumo: 'APROVADO', conversa: [{ de: 'nova', texto: 'x', t: 1 }] },
+  ];
+  const codexJobs = [{ id: 'R1', tipo: 'revisar', projeto: 'Velho', status: 'erro', inicio: new Date(T0 - 2e6).toISOString(), erro: 'limite de uso', linhas: [{ t: T0 - 2e6, txt: 'exec git diff' }, { t: T0 - 2e6, txt: 'ERROR: usage limit' }] }];
+  let central = { provedores: [{ id: 'gemini', estado: 'limite', tarefas_hoje: 4 }, { id: 'groq', estado: 'processando', ativos: 1, tarefas_hoje: 9 }, { id: 'openrouter', estado: 'nao_configurado' }, { id: 'codex', estado: 'disponivel' }],
+    eventos: [{ t: T0 - 3e3, provedor: 'claude', descricao: 'editando src/agenda.js' }, { t: T0 - 1e3, exec: 'codex:R1', descricao: 'Tarefa falhou' }] };
+  const rodando = new Map([['s1', { n: 3, agora: 'editando src/agenda.js' }]]);
+  const lista = [{ id: 's1', nome: 'Agenda do Salão', etapas: [{ n: 1, status: 'aprovada' }, { n: 2, status: 'aprovada' }, { n: 3, titulo: 'Agenda do dia', status: 'construindo', constroi: 'claude', revisa: 'codex' }, { n: 4, status: 'aguardando' }] }];
+  AV._t.setDep({ claude: () => claudeJobs, codex: () => codexJobs, central: async () => central, sistemas: () => ({ rodando, lista }), agora: () => T0 });
+  const r = await AV.TOOLS.agentes_ao_vivo({});
+  const A = Object.fromEntries(r.agentes.map(a => [a.id, a]));
+  assert.equal(A.claude.estado, 'trabalhando'); assert.equal(A.claude.agora, 'editando src/agenda.js'); assert.equal(A.claude.modelo, 'opus');
+  assert.equal(A.codex.estado, 'na_fila', 'quem revisa a etapa espera a vez'); assert.match(A.codex.tarefa, /vai revisar a etapa 3/);
+  assert.equal(A.gemini.estado, 'limite'); assert.equal(A.groq.estado, 'trabalhando');
+  assert.ok(!A.openrouter, 'IA não configurada não aparece');
+  assert.equal(r.trabalhando, 2); assert.equal(r.rotulo, '2 AGENTES TRABALHANDO');
+  assert.equal(r.etapa.sistema, 'Agenda do Salão'); assert.equal(r.etapa.vez, 'claude'); assert.equal(r.etapa.aprovadas, 2); assert.equal(r.etapa.total, 4);
+  // terminais: rodando primeiro; o pedido da NOVA (item 0) não aparece; ações e erros marcados
+  assert.equal(r.terminais[0].id, 'claude:c1'); assert.equal(r.terminais[0].titulo, 'Etapa 3 — Agenda do dia');
+  assert.deepEqual(r.terminais[0].linhas.map(l => l.tipo), ['texto', 'texto', 'acao', 'erro']);
+  assert.ok(!r.terminais[0].linhas.some(l => /PEDIDO LONGO/.test(l.txt)));
+  const tx = r.terminais.find(t => t.id === 'codex:R1'); assert.equal(tx.tipo, 'revisão'); assert.equal(tx.linhas[1].tipo, 'erro'); assert.equal(tx.resumo, 'limite de uso');
+  assert.equal(r.terminais.find(t => t.id === 'claude:c0').tipo, 'revisão');
+  // pulso = atividade real dos últimos 15 s (2 linhas do Claude), nada para quem está parado
+  assert.equal(A.claude.pulso, 2); assert.equal(A.gemini.pulso, 0); assert.equal(A.groq.pulso, 3);
+  assert.equal(r.eventos[0].quem, 'codex'); assert.equal(r.eventos[1].quem, 'claude');
+  // sem nada rodando: repouso
+  AV._t.setDep({ claude: () => [], codex: () => [], central: async () => ({ provedores: [], eventos: [] }), sistemas: () => ({ rodando: new Map(), lista: [] }) });
+  const z = await AV.TOOLS.agentes_ao_vivo({});
+  assert.equal(z.rotulo, 'EM REPOUSO'); assert.equal(z.terminais.length, 0); assert.equal(z.etapa, null);
+  assert.ok(z.agentes.some(a => a.id === 'claude') && z.agentes.every(a => a.estado !== 'trabalhando'));
+});
+
+test('agentes ao vivo: o Codex guarda as linhas que escreve e a revisão do Claude vira tarefa visível', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/codex.js'), 'utf8');
+  assert.equal((src.match(/filho\.stderr\.on\('data', d => \{ guardarLinhas\(job, d\);/g) || []).length, 3, 'os três jeitos de rodar o Codex guardam as linhas');
+  const csrc = fs.readFileSync(path.join(__dirname, '..', 'src/claude.js'), 'utf8');
+  assert.match(csrc, /tipo: 'revisao'/); assert.match(csrc, /'--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--permission-mode', 'dontAsk'/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src/server.js'), 'utf8'), /require\('\.\/agentes-vivo'\)\.TOOLS/);
+});

@@ -57,7 +57,7 @@
   function pintarAviso() { const f = dlg.querySelector('footer'); if (!f || !ultimoAviso || Date.now() > ultimoAviso.ate) return; f.textContent = ultimoAviso.t; f.style.color = ultimoAviso.erro ? 'var(--sem-erro,#f77)' : 'var(--muted,#8a929c)'; }
   const tentar = fn => async (...a) => { try { await fn(...a); } catch (e) { aviso(e.message || String(e), true); } };
   function moldura(titulo, corpo, botoes = '') {
-    dlg.innerHTML = `<header><strong>${esc(titulo)}</strong>${botoes}<button data-a="config">⚙</button><button data-a="fechar">Fechar</button></header><div class="corpo">${corpo}</div><footer class="muted"></footer>`;
+    dlg.innerHTML = `<header><strong>${esc(titulo)}</strong>${botoes}<button data-a="aoVivo">◉ Ao vivo</button><button data-a="config">⚙</button><button data-a="fechar">Fechar</button></header><div class="corpo">${corpo}</div><footer class="muted"></footer>`;
     pintarAviso();
   }
 
@@ -184,6 +184,7 @@
       case 'lista': estado.id = null; return vistaLista();
       case 'novo': return vistaNovo();
       case 'config': return vistaConfig();
+      case 'aoVivo': if (window.__novaAoVivo) { pararPoll(); dlg.close(); await window.__novaAoVivo.abrir('nucleo'); } return;
       case 'comecar': { const ideia = dlg.querySelector('#snIdeia').value.trim(); if (!ideia) return aviso('Conte o sistema primeiro.', true);
         return planejar({ ideia, nome: dlg.querySelector('#snNome').value.trim(), com: (dlg.querySelector('[name=snCom]:checked') || {}).value || 'claude' }); }
       case 'enviar': { const m = dlg.querySelector('#snMsg').value.trim(); if (!m) return; return planejar({ id, mensagem: m }); }

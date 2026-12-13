@@ -14,6 +14,15 @@ const tools = require('./tools');
 const IS_WIN = process.platform === 'win32';
 let exeCache = null, exeT = 0;
 const jobs = [];   // auditorias em andamento/recentes (só na memória)
+// últimas linhas que o Codex escreveu (para a tela dos agentes ao vivo); sem cores do terminal, sem nada além do texto
+function guardarLinhas(job, d) {
+  const l = String(d).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split(/\r?\n/).map(x => x.trimEnd()).filter(x => x.trim());
+  if (!l.length) return;
+  job.linhas = job.linhas || [];
+  const t = Date.now();
+  for (const x of l) job.linhas.push({ t, txt: x.slice(0, 400) });
+  if (job.linhas.length > 300) job.linhas.splice(0, job.linhas.length - 300);
+}
 
 /* ---------- achar o Codex (mesmo instalado depois que a NOVA abriu: o PATH do processo fica velho) ---------- */
 function rodar(cmd, args, opts = {}) {
@@ -85,7 +94,7 @@ async function codex_auditar({ id } = {}) {
   const filho = spawnCodex(st.caminho, args, { cwd: dir });
   job.filho = filho;
   let err = '';
-  filho.stderr.on('data', d => { err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) { job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); try { A && A.evento('codex:' + job.id, 'task_progress', { descricao: job.agora, leve: true }); } catch (_) {} } });
+  filho.stderr.on('data', d => { guardarLinhas(job, d); err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) { job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); try { A && A.evento('codex:' + job.id, 'task_progress', { descricao: job.agora, leve: true }); } catch (_) {} } });
   filho.stdout.on('data', () => {});
   filho.stdin.on('error', () => {}); filho.stdin.end(pac.texto);
   const limite = setTimeout(() => { job.timeout = true; matar(filho); }, 40 * 60e3);
@@ -172,7 +181,7 @@ ${pedido}`;
   jobs.unshift(job); if (jobs.length > 10) jobs.pop();
   let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: 'Análise do Codex: ' + nome, origem: 'trabalho', provedor: 'codex', modelo: 'Codex CLI (conta do ChatGPT)', projeto: nome, pasta: dir, etapa: 'analise', controles: [], ref: { tipo: 'codex', id: job.id } }); } catch (_) {}
   const filho = spawnCodex(st.caminho, args, { cwd: dir }); job.filho = filho; let err = '';
-  filho.stderr.on('data', d => { err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); });
+  filho.stderr.on('data', d => { guardarLinhas(job, d); err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); });
   filho.stdout.on('data', () => {}); filho.stdin.on('error', () => {}); filho.stdin.end(prompt);
   const limite = setTimeout(() => { job.timeout = true; matar(filho); }, 40 * 60e3);
   filho.on('error', e => fimAnalise(job, '', e.message));
@@ -229,7 +238,7 @@ async function execCodex({ dir, sandbox, modelo, esforco, prompt, tipo, titulo, 
   let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: titulo || ('Codex: ' + tipo), origem: 'trabalho', provedor: 'codex', modelo: job.modelo || 'padrão do Codex', projeto: job.projeto, pasta: dir, etapa: tipo, controles: [], ref: { tipo: 'codex', id: job.id } }); } catch (_) {}
   return new Promise(resolve => {
     const filho = spawnCodex(st.caminho, argsExec({ dir, sandbox, modelo, esforco, saida }), { cwd: dir }); job.filho = filho; let err = '';
-    filho.stderr.on('data', d => { err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); });
+    filho.stderr.on('data', d => { guardarLinhas(job, d); err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); });
     filho.stdout.on('data', () => {}); filho.stdin.on('error', () => {}); filho.stdin.end(prompt);
     const limite = setTimeout(() => { job.timeout = true; matar(filho); }, minutos * 60e3);
     const acabar = (txt, erro) => {
