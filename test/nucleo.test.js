@@ -4604,7 +4604,7 @@ test('chat com os agentes: sessões com nome, Claude continua a sessão, Codex r
   // anexo: só tipos aceitos, nome seguro, fica na pasta da conversa
   const an = await CH.TOOLS.chat_anexar({ id, nome: '../../print do bug.png', base64: Buffer.from('PNG').toString('base64') });
   assert.equal(an.anexo, 'print do bug.png'); assert.ok(an.imagem); assert.ok(fs.existsSync(path.join(CH.pastaAnexos(id), 'print do bug.png')));
-  await assert.rejects(CH.TOOLS.chat_anexar({ id, nome: 'virus.exe', base64: 'QQ==' }), /não aceito/);
+  await assert.rejects(CH.TOOLS.chat_anexar({ id, nome: 'virus.exe', base64: 'QQ==' }), /Não aceito \.exe/);
   // 1ª mensagem ao Claude: nome automático, modo conversa (só a pasta de anexos, sem editar), modelo
   const e1 = await CH.TOOLS.chat_enviar({ id, agente: 'claude', texto: 'o botão salvar da caderneta não funciona, olha o print', anexos: ['print do bug.png', 'inexistente.png'] });
   assert.equal(e1.nome, 'O botão salvar da caderneta não funciona');
@@ -4780,4 +4780,39 @@ test('configurar: ▶ Ouvir nas duas vozes e as 14 vozes femininas do modo ao vi
   const ex = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-extra.js'), 'utf8');
   assert.match(ex, /window\.novaOuvirVozLive = async function/);
   assert.match(ex, /if \(Live\.on\) throw new Error\('Desligue o modo ao vivo/);
+});
+
+test('chat dos agentes: anexar PDF, Word, Excel e PowerPoint (texto extraído ao lado) e mais tipos de código', async () => {
+  const C = require('../src/chat-agentes'), Bb = require('../src/pessoal-base');
+  Bb.setBase(path.join(TMP, 'anexos-doc'));
+  const id = (await C.TOOLS.chat_criar({ lados: ['claude', 'codex'] })).sessao.id;
+  const b64 = f => fs.readFileSync(f).toString('base64');
+  const F = path.join(__dirname, 'fixtures');
+  // PDF e Word: os leitores que a NOVA já tem
+  const pdf = await C.TOOLS.chat_anexar({ id, nome: 'contrato.pdf', base64: b64(path.join(F, 'contrato.pdf')) });
+  const doc = await C.TOOLS.chat_anexar({ id, nome: 'rel.docx', base64: b64(path.join(F, 'rel.docx')) });
+  assert.equal(pdf.texto, 'contrato.pdf.txt'); assert.equal(doc.texto, 'rel.docx.txt');
+  // Excel
+  const ExcelJS = require('exceljs'), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Vendas'); ws.addRow(['Produto', 'Valor']); ws.addRow(['Filtro de óleo', 42.5]);
+  const xl = await C.TOOLS.chat_anexar({ id, nome: 'vendas.xlsx', base64: Buffer.from(await wb.xlsx.writeBuffer()).toString('base64') });
+  // PowerPoint (2 slides)
+  const JSZip = require('jszip'), z = new JSZip();
+  z.file('[Content_Types].xml', '<Types/>');
+  z.file('ppt/slides/slide2.xml', '<p:sld><a:p><a:r><a:t>Próximos passos</a:t></a:r></a:p><a:p><a:r><a:t>Lançar em março &amp; abril</a:t></a:r></a:p></p:sld>');
+  z.file('ppt/slides/slide1.xml', '<p:sld><a:p><a:r><a:t>Oficina </a:t></a:r><a:r><a:t>do Zé</a:t></a:r></a:p></p:sld>');
+  const pp = await C.TOOLS.chat_anexar({ id, nome: 'apresentacao.pptx', base64: (await z.generateAsync({ type: 'nodebuffer' })).toString('base64') });
+  const dir = path.join(Bb.base(), 'chat-anexos', id);
+  assert.match(fs.readFileSync(path.join(dir, 'vendas.xlsx.txt'), 'utf8'), /Filtro de óleo/);
+  assert.equal(fs.readFileSync(path.join(dir, 'apresentacao.pptx.txt'), 'utf8'), '--- slide 1 ---\nOficina do Zé\n\n--- slide 2 ---\nPróximos passos\nLançar em março & abril');
+  assert.ok(fs.readFileSync(path.join(dir, 'rel.docx.txt'), 'utf8').trim().length > 10);
+  // documento quebrado: guarda o arquivo e avisa
+  const ruim = await C.TOOLS.chat_anexar({ id, nome: 'quebrado.docx', base64: Buffer.from('não é um docx').toString('base64') });
+  assert.equal(ruim.texto, null); assert.match(ruim.aviso, /não consegui tirar o texto/);
+  // novos tipos de código/configuração; .doc antigo e executável continuam recusados
+  for (const n of ['estilo.css', 'App.jsx', 'Main.java', 'config.yaml', 'Program.cs']) assert.ok((await C.TOOLS.chat_anexar({ id, nome: n, base64: Buffer.from('x').toString('base64') })).anexo);
+  await assert.rejects(C.TOOLS.chat_anexar({ id, nome: 'velho.doc', base64: 'eA==' }), /salve como \.docx/);
+  await assert.rejects(C.TOOLS.chat_anexar({ id, nome: 'virus.exe', base64: 'eA==' }), /Não aceito \.exe/);
+  // o agente é avisado de onde está o texto
+  assert.equal(C._t.listaAnexos(dir, ['contrato.pdf', 'quebrado.docx', 'App.jsx']), 'contrato.pdf (texto já extraído em contrato.pdf.txt), quebrado.docx, App.jsx');
+  assert.equal(pp.texto, 'apresentacao.pptx.txt'); assert.equal(xl.texto, 'vendas.xlsx.txt');
 });

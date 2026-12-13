@@ -15,11 +15,31 @@ const B = require('./pessoal-base');
 const ARQ = 'chats-agentes';
 const AGENTES = ['claude', 'codex'];
 const NOME = { claude: 'Claude Code', codex: 'Codex' };
-const EXT_ANEXO = /\.(png|jpe?g|gif|webp|txt|log|md|json|csv|xml|html?|js|ts|py|ps1|sql)$/i;
+// imagens, documentos (viram também .txt para os dois agentes lerem) e texto/código/configuração
+const EXT_ANEXO = /\.(png|jpe?g|gif|webp|pdf|docx|xlsx|xlsm|pptx|csv|txt|log|md|markdown|rtf|srt|json|xml|html?|css|scss|less|svg|js|mjs|cjs|jsx|ts|tsx|vue|svelte|py|ipynb|ps1|bat|cmd|sh|sql|java|kt|kts|c|h|cpp|hpp|cs|go|rs|php|rb|swift|dart|lua|r|yml|yaml|toml|ini|cfg|conf|gradle|properties|gitignore|dockerfile)$/i;
+const EXT_DOC = /\.(pdf|docx|xlsx|xlsm|pptx)$/i;
 const IMAGEM = /\.(png|jpe?g|gif|webp)$/i;
-const MAX_ANEXO = 12 * 1024 * 1024;
+const MAX_ANEXO = 30 * 1024 * 1024;
 
+// texto de um documento anexado: PDF/Word/Excel pelos leitores de src/documentos.js; PowerPoint aqui (texto de cada slide)
+async function extrairDocumento(arq) {
+  if (/\.pptx$/i.test(arq)) {
+    const zip = await require('jszip').loadAsync(fs.readFileSync(arq));
+    const slides = Object.keys(zip.files).filter(f => /^ppt\/slides\/slide\d+\.xml$/.test(f)).sort((a, b) => +a.match(/\d+/)[0] - +b.match(/\d+/)[0]);
+    const dec = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    const partes = [];
+    for (const [i, f] of slides.entries()) {
+      const xml = await zip.file(f).async('string');
+      const linhas = xml.split(/<\/a:p>/).map(p => dec((p.match(/<a:t>([^<]*)<\/a:t>/g) || []).map(x => x.slice(5, -6)).join(''))).filter(x => x.trim());
+      partes.push(`--- slide ${i + 1} ---\n${linhas.join('\n')}`);
+    }
+    return partes.join('\n\n');
+  }
+  const r = await require('./documentos').extrair(arq);
+  return r && (r.texto || r.conteudo) || '';
+}
 let dep = {
+  extrair: extrairDocumento,
   claude: () => require('./claude')._chat,
   codex: () => require('./codex')._chat,
   codexJobs: () => require('./codex')._t.jobs,
@@ -115,13 +135,19 @@ async function chat_configurar({ id, agente, modelo, esforco, modo, pasta } = {}
 function nomeSeguro(nome) { const b = path.basename(String(nome || 'anexo')).replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, ' ').trim().slice(-80); return b || 'anexo'; }
 async function chat_anexar({ id, nome, base64 } = {}) {
   achar(ler(), id);
-  let n = nomeSeguro(nome); if (!EXT_ANEXO.test(n)) throw new Error('Tipo de arquivo não aceito aqui (imagens, textos, logs e códigos).');
+  let n = nomeSeguro(nome); if (!EXT_ANEXO.test(n)) throw new Error(`Não aceito ${path.extname(n) || 'esse tipo de arquivo'} aqui. Aceito imagens, PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), textos, logs e código. Para .doc/.xls antigos, salve como .docx/.xlsx.`);
   const buf = Buffer.from(String(base64 || '').replace(/^data:[^,]*,/, ''), 'base64');
-  if (!buf.length) throw new Error('Arquivo vazio.'); if (buf.length > MAX_ANEXO) throw new Error('Arquivo grande demais (máximo 12 MB).');
+  if (!buf.length) throw new Error('Arquivo vazio.'); if (buf.length > MAX_ANEXO) throw new Error('Arquivo grande demais (máximo 30 MB).');
   const dir = pastaAnexos(id); fs.mkdirSync(dir, { recursive: true });
   if (fs.existsSync(path.join(dir, n))) n = n.replace(/(\.[^.]+)$/, `-${Date.now().toString(36)}$1`);
   fs.writeFileSync(path.join(dir, n), buf);
-  return { anexo: n, imagem: IMAGEM.test(n), tamanho: buf.length };
+  // PDF/Word/Excel/PowerPoint: a NOVA tira o texto e guarda ao lado (<nome>.txt), para o Claude e o Codex lerem do mesmo jeito
+  let texto = null, aviso;
+  if (EXT_DOC.test(n)) {
+    try { const t = await dep.extrair(path.join(dir, n)); if (t && String(t).trim()) { fs.writeFileSync(path.join(dir, n + '.txt'), String(t), 'utf8'); texto = n + '.txt'; } else aviso = 'Não achei texto nesse documento (pode ser só imagem escaneada).'; }
+    catch (e) { aviso = 'Guardei o arquivo, mas não consegui tirar o texto: ' + String(e.message || e).slice(0, 160); }
+  }
+  return { anexo: n, imagem: IMAGEM.test(n), tamanho: buf.length, texto, aviso };
 }
 // "Relatar bug": foto da tela inteira na hora (só no app NOVA), guardada como anexo da conversa
 async function chat_print_tela({ id } = {}) {
@@ -132,6 +158,8 @@ async function chat_print_tela({ id } = {}) {
   if (!r || !r.__imagem) throw new Error('Não consegui tirar a foto da tela.');
   return chat_anexar({ id, nome: `tela-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.jpg`, base64: r.__imagem.data });
 }
+// "relatorio.pdf (texto em relatorio.pdf.txt)" quando a NOVA conseguiu tirar o texto
+const listaAnexos = (dir, lista) => lista.map(a => EXT_DOC.test(a) && fs.existsSync(path.join(dir, a + '.txt')) ? `${a} (texto já extraído em ${a}.txt)` : a).join(', ');
 function anexosValidos(id, lista) {
   const dir = pastaAnexos(id);
   return (Array.isArray(lista) ? lista : []).map(nomeSeguro).filter(n => fs.existsSync(path.join(dir, n))).slice(0, 10);
@@ -168,7 +196,7 @@ async function rodarClaude(s, l, texto, anexos, reg) {
   if (prev) args.push('--resume', prev);
   const mm = C.modelo(l.modelo); if (mm) args.push('--model', mm);
   if (C.ESFORCOS.includes(l.esforco)) args.push('--effort', l.esforco);
-  const prompt = texto + (anexos.length ? `\n\nAnexos desta mensagem (na pasta ${l.modo === 'pasta' ? dirAnexos : 'atual'}): ${anexos.join(', ')}. Abra e leia antes de responder.` : '');
+  const prompt = texto + (anexos.length ? `\n\nAnexos desta mensagem (na pasta ${l.modo === 'pasta' ? dirAnexos : 'atual'}): ${listaAnexos(dirAnexos, anexos)}. Abra e leia antes de responder.` : '');
   const job = { id: 'ch' + Math.random().toString(36).slice(2, 7), tipo: 'chat', pasta: cwd, projeto: s.nome || 'Conversa', tarefa: texto.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(),
     modelo: mm || undefined, passos: [], arquivos: [], ultimaAcao: 'pensando', textoParcial: '', conversa: [{ de: 'nova', texto: prompt.slice(0, 20000), t: Date.now() }] };
   C.jobs.unshift(job); if (C.jobs.length > 20) C.jobs.pop();
@@ -210,7 +238,7 @@ async function rodarCodex(s, l, texto, anexos, reg) {
   const textos = anexos.filter(a => !IMAGEM.test(a)), imagens = anexos.filter(a => IMAGEM.test(a)).map(a => path.join(dirAnexos, a));
   const prompt = INSTRUCAO(l.modo, path.basename(cwd)) + (hist ? `\n\n=== CONVERSA ATÉ AQUI ===\n${hist}\n=== FIM ===` : '') +
     `\n\nNOVA MENSAGEM DO USUÁRIO:\n${texto}` +
-    (textos.length ? `\n\nArquivos anexados (leia em ${dirAnexos}): ${textos.join(', ')}` : '') + (imagens.length ? `\n\n(${imagens.length} imagem(ns) anexada(s) a esta mensagem.)` : '');
+    (textos.length ? `\n\nArquivos anexados (leia em ${dirAnexos}): ${listaAnexos(dirAnexos, textos)}` : '') + (imagens.length ? `\n\n(${imagens.length} imagem(ns) anexada(s) a esta mensagem.)` : '');
   const t0 = Date.now();
   reg.cancelar = () => { const j = dep.codexJobs().find(x => x.status === 'rodando' && x.tipo === 'chat' && x.pasta === cwd); if (j) { j.cancelado = true; try { require('./codex').TOOLS.codex_cancelar({ id: j.id }); } catch (_) {} } };
   reg.acharJob = () => dep.codexJobs().find(x => x.tipo === 'chat' && x.pasta === cwd && Date.parse(x.inicio) >= t0 - 2000);
@@ -277,5 +305,5 @@ async function chat_cancelar({ id, agente } = {}) {
 module.exports = {
   TOOLS: { chat_print_tela, chat_sessoes, chat_criar, chat_abrir, chat_renomear, chat_fixar, chat_apagar, chat_restaurar, chat_lixeira, chat_lados, chat_configurar, chat_anexar, chat_enviar, chat_estado, chat_cancelar },
   pastaAnexos, ler, achar,
-  _t: { dentroDaNova, setRaizNova: d => { RAIZ_NOVA = path.resolve(d); }, setDep: o => { dep = { ...dep, ...o }; }, rodando, nomeAuto, historicoTexto, INSTRUCAO, esperar: async (id, agente) => { while (rodando.has(`${id}:${agente}`)) await new Promise(r => setTimeout(r, 20)); } },
+  _t: { listaAnexos, extrairDocumento, dentroDaNova, setRaizNova: d => { RAIZ_NOVA = path.resolve(d); }, setDep: o => { dep = { ...dep, ...o }; }, rodando, nomeAuto, historicoTexto, INSTRUCAO, esperar: async (id, agente) => { while (rodando.has(`${id}:${agente}`)) await new Promise(r => setTimeout(r, 20)); } },
 };

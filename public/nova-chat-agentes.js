@@ -113,7 +113,7 @@
       <div class="ca-msgs" data-msgs="${a}"></div>
       <div class="ca-comp" data-comp="${a}"><div class="ca-chips" data-chips="${a}"></div>
         <textarea data-txt="${a}" placeholder="Mensagem para o ${NOME[a]}… (Enter envia, Shift+Enter quebra linha, Ctrl+V cola um print)"></textarea>
-        <div style="display:flex;gap:6px;align-items:center"><button data-anexar="${a}" title="Anexar arquivo">📎</button><span class="ca-anx">imagens, logs e textos</span><span style="flex:1"></span>
+        <div style="display:flex;gap:6px;align-items:center"><button data-anexar="${a}" title="Anexar arquivos (ou arraste / cole com Ctrl+V)">📎 Anexar</button><span class="ca-anx">imagens, PDF, Word, Excel, PowerPoint, textos e código · arraste ou Ctrl+V</span><span style="flex:1"></span>
           <button data-cancelar="${a}" style="display:none">■ Parar</button><button class="prim" data-enviar="${a}">Enviar</button></div></div></div>`;
   }
   function principal() {
@@ -128,7 +128,7 @@
       <button data-a="apagar" title="Manda para a lixeira">🗑</button></div>
       <div class="ca-paineis">${s.lados.map((a, i) => (i ? '<div class="ca-div" title="Arraste para mudar o tamanho"></div>' : '') + painel(a)).join('')}</div>
       ${dois ? `<div class="ca-comp" style="border-top:1px solid #262c35"><div class="ca-chips" data-chips="dois"></div><div style="display:flex;gap:8px"><textarea data-txt="dois" placeholder="Perguntar aos DOIS ao mesmo tempo…" style="flex:1;min-height:44px"></textarea>
-        <div style="display:flex;flex-direction:column;gap:6px"><button data-anexar="dois">📎</button><button class="prim" data-enviar="dois">Aos dois</button></div></div></div>` : ''}`;
+        <div style="display:flex;flex-direction:column;gap:6px"><button data-anexar="dois" title="Anexar arquivos para os dois">📎</button><button class="prim" data-enviar="dois">Aos dois</button></div></div></div>` : ''}`;
     for (const a of s.lados) { st.total[a] = 0; const box = main.querySelector(`[data-msgs="${a}"]`); box.innerHTML = ''; acrescentar(a, s[a].mensagens); chips(a); }
     if (dois) chips('dois');
     ligarPainel();
@@ -193,10 +193,10 @@
   }
   async function anexarArquivos(lado, files) {
     for (const f of files) {
-      if (f.size > 12 * 1024 * 1024) { alert(`${f.name}: grande demais (máximo 12 MB).`); continue; }
+      if (f.size > 30 * 1024 * 1024) { alert(`${f.name}: grande demais (máximo 30 MB).`); continue; }
       const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result)); fr.readAsDataURL(f); });
       const nome = f.name && f.name !== 'image.png' ? f.name : `print-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.png`;
-      try { const r = await sys('chat_anexar', { id: st.sessao.id, nome, base64: b64 }); st.anexos[lado].push(r.anexo); } catch (e) { alert(e.message); }
+      try { const r = await sys('chat_anexar', { id: st.sessao.id, nome, base64: b64 }); st.anexos[lado].push(r.anexo); if (r.aviso) alert(`${r.anexo}: ${r.aviso}`); } catch (e) { alert(e.message); }
     }
     chips(lado);
   }
