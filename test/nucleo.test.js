@@ -4444,3 +4444,30 @@ test('sistema: "Ver o sistema" descobre como abrir (previa.json → iniciar.bat 
   fs.mkdirSync(path.join(p, '.nova')); fs.writeFileSync(path.join(p, '.nova/previa.json'), JSON.stringify({ comando: 'npm run dev', url: 'http://localhost:5173' }));
   r = d(p); assert.equal(r.de, '.nova/previa.json'); assert.equal(r.comando, 'npm run dev');
 });
+
+test('sistema: "seguir sozinho" aprova sem o teste manual, começa a próxima e para antes da auditoria; "aprovar sem testar" anota no caderno', { skip: !temGit && 'git não instalado' }, async () => {
+  const sn = require('../src/sistema-novo'), SE = require('../src/sistema-etapas');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
+  sn._t.setArquivo(path.join(TMP, 'sist-seguir.json'));
+  sn._t.setPerguntarClaude(async () => ({ resposta: JSON.stringify({ resposta: 'ok', pronto: true, plano: { nome: 'Caderneta', etapas: [{ titulo: 'Base', tipo: 'fundacao' }, { titulo: 'Abastecimentos' }] } }) }));
+  const { id } = await sn.TOOLS.sistema_planejar({ ideia: 'carro' });
+  const pasta = fs.mkdtempSync(path.join(TMP, 'seguir-'));
+  g(pasta, 'init', '-q', '-b', 'main'); g(pasta, 'config', 'user.email', 't@t'); g(pasta, 'config', 'user.name', 'T'); fs.writeFileSync(path.join(pasta, 'a'), '1'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'i');
+  sn._t.setDev(() => ({ projeto_criar: async () => ({ criado: true, nome: 'Caderneta', pasta }), git_commit_local: async () => { g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'p'); } }));
+  await sn.TOOLS.sistema_criar({ id });
+  let k = 0; const avisos = [];
+  SE._t.setExec({ async construir() { fs.mkdirSync(path.join(pasta, '.nova/roteiros'), { recursive: true }); fs.writeFileSync(path.join(pasta, `f${++k}`), 'x');
+      for (const n of [1, 2]) fs.writeFileSync(path.join(pasta, `.nova/roteiros/etapa-0${n}.json`), JSON.stringify([{ funcao: 'F' + n, como: 'c', esperado: 'e' }])); return { ok: true }; },
+    async testar() { return { ok: true, resumo: 'ok' }; }, async revisar() { return { ok: true, texto: '=== REVISÃO ===\nCONCLUSÃO: APROVADO\n=== FIM ===' }; }, avisar(t) { avisos.push(t); } });
+  const cfg = await SE.TOOLS.sistema_config({ seguir_sozinho: true }); assert.equal(cfg.seguir_sozinho, true);
+  await SE.TOOLS.sistema_etapa_iniciar({ id });
+  const ate = async cond => { for (let i = 0; i < 200; i++) { const p = await SE.TOOLS.sistema_painel({ id }); if (cond(p)) return p; await new Promise(r => setTimeout(r, 50)); } const q = await SE.TOOLS.sistema_painel({ id }); throw new Error('demorou: ' + JSON.stringify(q.etapas.map(e => [e.status, (e.log || []).slice(-3).map(l => l.texto)]))); };
+  const p = await ate(p => p.etapas[1].status === 'aprovada');
+  assert.equal(p.etapas[0].status, 'aprovada'); assert.equal(p.etapas[2].tipo, 'auditoria'); assert.equal(p.etapas[2].status, 'aguardando', 'para antes da auditoria');
+  assert.ok(avisos.some(a => /etapas finais/.test(a))); assert.ok(!avisos.some(a => /pronta para você testar/.test(a)), 'não pede o teste manual');
+  assert.ok(p.etapas[0].log.some(l => /Aprovada sozinha/.test(l.texto)));
+  assert.match(fs.readFileSync(path.join(pasta, 'PROJETO.md'), 'utf8'), /sem confirmar/);
+  assert.equal(g(pasta, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+  await SE.TOOLS.sistema_config({ seguir_sozinho: false });
+});

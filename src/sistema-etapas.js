@@ -226,10 +226,25 @@ async function conduzir(id, n, { corrigir, soTestar } = {}) {
     const roteiro = novo.map(r => { const a = antigo.find(x => x.funcao === r.funcao); return a && a.resultado === 'ok' && corrigir && !(corrigir.includes(r.funcao)) ? { ...r, resultado: 'ok' } : r; });
     const previa = lerJson(path.join(s.pasta, '.nova', 'previa.json'));
     parar('teste_manual', { roteiro, previa: previa && previa.comando ? { comando: String(previa.comando).slice(0, 300), url: String(previa.url || '').slice(0, 200), zerar: String(previa.zerar || '').slice(0, 300) } : null, motivo: null, discordancia: false },
-      `A etapa ${n} do ${s.nome} está pronta para você testar (${roteiro.filter(r => r.resultado !== 'ok').length} função(ões) no roteiro).`);
+      tools.getConfig().sistemaSeguirSozinho ? null : `A etapa ${n} do ${s.nome} está pronta para você testar (${roteiro.filter(r => r.resultado !== 'ok').length} função(ões) no roteiro).`);
   } catch (err) {
     parar('travada', { motivo: 'Erro na NOVA: ' + err.message }, null);
   } finally { rodando.delete(id); }
+  // "Seguir sozinho": testes automáticos e revisão passaram → aprova sem o seu teste e começa a próxima etapa
+  try { if (tools.getConfig().sistemaSeguirSozinho && (carregar(id).s.obra.etapas[n] || {}).status === 'teste_manual') await seguirSozinho(id, n); } catch (_) {}
+}
+const FINAIS = ['auditoria', 'entrega', 'lancamento'];
+async function seguirSozinho(id, n) {
+  const { s } = carregar(id);
+  try {
+    await sistema_etapa_aprovar({ id, n, mesmo_assim: true });
+    log(id, n, 'Aprovada sozinha: testes automáticos e revisão passaram (seguir sozinho ligado, sem o seu teste).');
+  } catch (e) { log(id, n, 'Não consegui aprovar sozinha: ' + e.message); exec.avisar(`A etapa ${n} do ${s.nome} precisa de você: ${e.message}`.slice(0, 200), { celular: true }); return; }
+  const d = carregar(id).s, prox = d.plano.etapas.find(e => (d.obra.etapas[e.n] || {}).status !== 'aprovada');
+  if (!prox) { exec.avisar(`O ${s.nome} terminou: todas as etapas aprovadas.`, { celular: true }); return; }
+  // para antes das etapas finais (auditoria, entrega e lançamento): essas você começa quando quiser
+  if (FINAIS.includes(prox.tipo)) { exec.avisar(`O ${s.nome} construiu todas as funções (seguindo sozinho). As etapas finais (auditoria, entrega e lançamento) esperam você.`, { celular: true }); return; }
+  try { await sistema_etapa_iniciar({ id, n: prox.n }); } catch (e) { log(id, prox.n, 'Não consegui começar sozinha: ' + e.message); exec.avisar(`Não consegui começar a etapa ${prox.n} do ${s.nome}: ${e.message}`.slice(0, 200), { celular: true }); }
 }
 
 /* ---------- ferramentas ---------- */
@@ -416,8 +431,9 @@ async function sistema_dados_zerar({ id, n, confirmado = false } = {}) {
   const r = await devM().TOOLS.terminal_executar({ pasta: s.pasta, comando: p.zerar, tempo_max: 300 });
   return { ok: !!r.ok, saida: String(r.saida || r.erros || '').slice(-1500) };
 }
-async function sistema_config({ avisar_celular, trocar_por_limite, modelos } = {}) {
+async function sistema_config({ avisar_celular, trocar_por_limite, modelos, seguir_sozinho } = {}) {
   const c = tools.getConfig();
+  if (seguir_sozinho != null) c.sistemaSeguirSozinho = !!seguir_sozinho;
   if (avisar_celular != null) c.sistemaAvisarCelular = !!avisar_celular;
   if (trocar_por_limite != null) c.sistemaTrocarPorLimite = !!trocar_por_limite;
   if (modelos && typeof modelos === 'object') {
@@ -426,7 +442,7 @@ async function sistema_config({ avisar_celular, trocar_por_limite, modelos } = {
     for (const a of ['claude', 'codex']) for (const [k, v] of Object.entries(modelos[a] || {})) if (ok(v)) (m[a] ||= {})[k] = String(v);
   }
   tools.saveConfig();
-  return { avisar_celular: !!c.sistemaAvisarCelular, trocar_por_limite: c.sistemaTrocarPorLimite !== false, modelos: SN().modelos() };
+  return { avisar_celular: !!c.sistemaAvisarCelular, trocar_por_limite: c.sistemaTrocarPorLimite !== false, seguir_sozinho: !!c.sistemaSeguirSozinho, modelos: SN().modelos() };
 }
 
 const TOOLS = { sistema_pasta_abrir, sistema_etapa_pular_revisao, sistema_etapa_iniciar, sistema_roteiro_marcar, sistema_etapa_corrigir, sistema_etapa_aprovar, sistema_etapa_cancelar, sistema_painel, sistema_previa_abrir, sistema_previa_parar, sistema_dados_zerar, sistema_config };

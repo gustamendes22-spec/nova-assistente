@@ -56,9 +56,14 @@
   const aviso = (t, erro) => { ultimoAviso = { t, erro, ate: Date.now() + 12000 }; pintarAviso(); };
   function pintarAviso() { const f = dlg.querySelector('footer'); if (!f || !ultimoAviso || Date.now() > ultimoAviso.ate) return; f.textContent = ultimoAviso.t; f.style.color = ultimoAviso.erro ? 'var(--sem-erro,#f77)' : 'var(--muted,#8a929c)'; }
   const tentar = fn => async (...a) => { try { await fn(...a); } catch (e) { aviso(e.message || String(e), true); } };
+  let tituloAntes = '';
   function moldura(titulo, corpo, botoes = '') {
+    // mesma tela redesenhada (clique, atualização automática): guarda e devolve a rolagem de cada coluna
+    const rol = titulo === tituloAntes ? [...dlg.querySelectorAll('.col, .chat')].map(x => x.scrollTop) : null;
+    tituloAntes = titulo;
     dlg.innerHTML = `<header><strong>${esc(titulo)}</strong>${botoes}<button data-a="aoVivo">◉ Ao vivo</button><button data-a="config">⚙</button><button data-a="fechar">Fechar</button></header><div class="corpo">${corpo}</div><footer class="muted"></footer>`;
     pintarAviso();
+    if (rol) [...dlg.querySelectorAll('.col, .chat')].forEach((x, i) => { if (rol[i] != null) x.scrollTop = rol[i]; });
   }
 
   /* ---------- lista ---------- */
@@ -134,7 +139,8 @@
       if (!e.falta_programa && e.ramo) bt.push(`<button data-a="pularRevisao" data-n="${e.n}" title="Vai direto para o seu teste com o código que já está salvo, sem outra revisão">⏭ Pular a revisão e testar eu mesmo</button>`);
     }
     if (e.status === 'interrompida' && !roda && e.ramo) bt.push(`<button data-a="pularRevisao" data-n="${e.n}">⏭ Pular a revisão e testar eu mesmo</button>`);
-    if (e.status === 'teste_manual') { const falta = (e.roteiro || []).filter(r => r.resultado !== 'ok').length; bt.push(`<button class="prim" data-a="aprovar" data-n="${e.n}"${falta ? ' disabled title="teste e marque todas as funções"' : ''}>Aprovar a etapa${e.portao ? ' (portão)' : ''}</button>`); }
+    if (e.status === 'teste_manual') { const falta = (e.roteiro || []).filter(r => r.resultado !== 'ok').length; bt.push(`<button class="prim" data-a="aprovar" data-n="${e.n}"${falta ? ' disabled title="teste e marque todas as funções"' : ''}>Aprovar a etapa${e.portao ? ' (portão)' : ''}</button>`);
+      if (falta) bt.push(`<button data-a="aprovarSemTeste" data-n="${e.n}" title="Os testes automáticos e a revisão já passaram; aprova sem você testar à mão">⏩ Aprovar sem testar (${falta} função(ões) sem marcar)</button>`); }
     const roteiro = e.status === 'teste_manual' || e.status === 'aprovada' ? `<div class="caixa"><b>Roteiro de teste</b> <span class="muted">— teste cada função à mão no sistema aberto</span>
       ${(e.roteiro || []).map((r, i) => `<div class="rot"><div><b>${esc(r.funcao)}</b><div class="muted">Como: ${esc(r.como)}</div><div class="muted">Deve acontecer: ${esc(r.esperado)}</div>
         ${e.status === 'teste_manual' ? `<input data-nota="${i}" placeholder="o que aconteceu (se deu problema)" value="${esc(r.nota || '')}" style="width:100%;margin-top:4px">` : r.nota ? `<div class="muted">Nota: ${esc(r.nota)}</div>` : ''}</div>
@@ -208,9 +214,10 @@
         const r = await sys('sistema_etapa_pular_revisao', { id, n }); aviso(r.aviso); return abrirSistema(id); }
       case 'testarDeNovo': { const r = await sys('sistema_etapa_iniciar', { id, n, so_testar: true }); aviso(r.aviso); await abrirSistema(id); return iniciarPoll(); }
       case 'corrigir': { const r = await sys('sistema_etapa_corrigir', { id, n, nota: (dlg.querySelector('#snCorr') || {}).value || '' }); aviso(r.aviso); await abrirSistema(id); return iniciarPoll(); }
-      case 'aprovar': case 'aprovarAssim': {
+      case 'aprovar': case 'aprovarAssim': case 'aprovarSemTeste': {
         if (a === 'aprovarAssim' && !confirm('Construtor e revisor não chegaram a acordo. Aprovar e juntar esta etapa assim mesmo?')) return;
-        const r = await sys('sistema_etapa_aprovar', { id, n, mesmo_assim: a === 'aprovarAssim' }); aviso(r.concluido ? 'Todas as etapas aprovadas!' : `Etapa ${r.aprovada} aprovada e juntada ao projeto. Próxima: ${r.proxima.titulo}.`); estado.sel = r.proxima ? r.proxima.n : n; return abrirSistema(id); }
+        if (a === 'aprovarSemTeste' && !confirm('Aprovar esta etapa sem você testar à mão? (os testes automáticos e a revisão já passaram; fica anotado no caderno do projeto)')) return;
+        const r = await sys('sistema_etapa_aprovar', { id, n, mesmo_assim: a !== 'aprovar' }); aviso(r.concluido ? 'Todas as etapas aprovadas!' : `Etapa ${r.aprovada} aprovada e juntada ao projeto. Próxima: ${r.proxima.titulo}.`); estado.sel = r.proxima ? r.proxima.n : n; return abrirSistema(id); }
       case 'previa': { const r = await sys('sistema_previa_abrir', { id, n });
         if (r.aberto) { aviso('Abri ' + (r.arquivo || 'o sistema') + ' no navegador.'); return; }
         if (r.precisa_confirmar && !confirm(`Para abrir o sistema, a NOVA vai rodar na pasta do projeto:\n\n${r.comando}${r.de ? '   (de ' + r.de + ')' : ''}\n\n${r.url ? 'e abrir ' + r.url + ' no navegador.\n\n' : r.abre_sozinho ? 'Ele mesmo abre o navegador.\n\n' : ''}Esse comando foi escrito pelo agente. Rodar?`)) return;
@@ -221,7 +228,7 @@
         const r2 = await sys('sistema_dados_zerar', { id, n, confirmado: true }); aviso(r2.ok ? 'Dados de teste recriados.' : 'Não deu certo: ' + r2.saida, !r2.ok); return; }
       case 'limparRec': await sys('codex_pesquisa_config', { limpar_recusados: true }); aviso('Pronto: a NOVA vai tentar esses modelos de novo.'); return vistaConfig();
       case 'salvarConfig': { const v = k => dlg.querySelector('#cfg_' + k).value.trim();
-        await sys('sistema_config', { avisar_celular: dlg.querySelector('#cfgCel').checked, trocar_por_limite: dlg.querySelector('#cfgLim').checked,
+        await sys('sistema_config', { seguir_sozinho: dlg.querySelector('#cfgSeguir').checked, avisar_celular: dlg.querySelector('#cfgCel').checked, trocar_por_limite: dlg.querySelector('#cfgLim').checked,
           modelos: { claude: { forte: v('cf'), medio: v('cm'), leve: v('cl') }, codex: { topo: v('xt'), forte: v('xf'), rapido: v('xr'), leve: v('xl') } } }); aviso('Configurações salvas.'); return; }
     }
   }));
@@ -234,6 +241,8 @@
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px">${campo('cf', 'Claude forte', m.claude.forte)}${campo('cm', 'Claude médio', m.claude.medio)}${campo('cl', 'Claude leve', m.claude.leve)}<span></span>
       ${campo('xt', 'Codex topo', m.codex.topo)}${campo('xf', 'Codex forte', m.codex.forte)}${campo('xr', 'Codex rápido', m.codex.rapido)}${campo('xl', 'Codex leve', m.codex.leve)}</div></div>
       ${rec.length ? `<div class="caixa"><b>Modelos que a sua conta do Codex recusou</b><div class="muted">${rec.map(esc).join(', ')} — nesses casos a NOVA usa o modelo padrão da sua conta. Troque os nomes acima pelo que aparece no comando /model do Codex.</div><button data-a="limparRec" style="margin-top:6px">Tentar esses modelos de novo</button></div>` : ''}
+      <div class="caixa"><label><input type="checkbox" id="cfgSeguir"${c.seguir_sozinho ? ' checked' : ''}> <b>Seguir sozinho</b>: quando os testes automáticos e a revisão passarem, aprovar a etapa sem o meu teste e começar a próxima</label>
+      <div class="muted">Para antes da auditoria, da entrega e do lançamento. Se algo travar, a NOVA avisa e espera você. Gasta a cota dos agentes sem pausa entre as etapas.</div></div>
       <div class="caixa"><label><input type="checkbox" id="cfgLim"${c.trocar_por_limite ? ' checked' : ''}> Se um agente bater no limite de uso, o outro continua a etapa</label><br>
       <label><input type="checkbox" id="cfgCel"${c.avisar_celular ? ' checked' : ''}> Avisar no celular (toca como chamada) quando uma etapa precisar de mim</label></div>
       <div><button class="prim" data-a="salvarConfig">Salvar</button> <button data-a="lista">Voltar</button></div></div>`);
