@@ -99,7 +99,8 @@ async function pastaDoProjeto(pasta) {
   } catch (_) {}
   return tools.resolvePath(pasta);
 }
-async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta = false } = {}) {
+const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'];
+async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta = false, modelo: modeloEtapa, esforco, origem } = {}) {
   tarefa = String(tarefa || '').trim();
   if (!tarefa) throw new Error('Diga o que o Claude deve fazer.');
   if (!pasta) throw new Error('Diga em qual pasta do projeto o Claude deve trabalhar.');
@@ -140,12 +141,15 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
   args.push('--disallowedTools', SEM_SUBAGENTES);
   if (modo === 'editar_e_testar') args.push('--allowedTools', TEST_TOOLS);
   if (prev) args.push('--resume', prev);
-  if (modelo()) args.push('--model', modelo());
+  // etapas de um sistema (src/sistema-etapas.js) escolhem o modelo e o esforço de cada etapa
+  const mod = modelo(modeloEtapa);
+  if (mod) args.push('--model', mod);
+  if (ESFORCOS.includes(String(esforco || ''))) args.push('--effort', String(esforco));
 
   const child = spawnClaude(exe, args, { cwd: dir });
 
   let soltosAntes = null; try { if (gitRaiz) soltosAntes = (await require('./dev').TOOLS.git_soltos({ pasta: gitRaiz })).arquivos; } catch (_) {}
-  const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, ponto, gitRaiz, soltosAntes, chaveSessao, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev };
+  const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, ponto, gitRaiz, soltosAntes, chaveSessao, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev, modelo: mod || undefined, origem: origem || undefined };
   jobs.unshift(job); if (jobs.length > 20) jobs.pop();
   job.child = child;
   // Central de Controle: o processo do Claude Code vira uma execução (cancelar usa o mecanismo de sempre)
@@ -283,6 +287,39 @@ async function claude_config({ modo, modelo: m, uso, usar_api } = {}) {
   return { modo: c.claudeModo, modelo: c.claudeModelo || 'padrão', uso: c.claudeUso || 'quando_pedir', chave_api_no_sistema: temChaveApi(), usando_api: !!c.claudeUsarApi };
 }
 
+/* ---------- revisão SÓ LEITURA de uma pasta (etapas de sistema: o Claude revisa o que o Codex construiu) ---------- */
+// Lê os arquivos e roda só comandos de leitura do Git; não edita nada (sem Edit/Write, modo dontAsk nega o resto).
+const REVISAO_TOOLS = ['Read', 'Grep', 'Glob', 'LS', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git status *)', 'Bash(git show *)'].join(',');
+function rodarClaude(exe, args, prompt, dir, segundos) {
+  return new Promise(resolve => {
+    const child = spawnClaude(exe, args, { cwd: dir });
+    let out = '', err = '';
+    child.stdout.on('data', d => { out += d; if (out.length > 4e6) out = out.slice(-4e6); });
+    child.stderr.on('data', d => { err += d; if (err.length > 1e5) err = err.slice(-1e5); });
+    child.stdin.on('error', () => {}); child.stdin.end(prompt);
+    const timer = setTimeout(() => { try { kill(child); } catch (_) {} resolve({ timeout: true }); }, segundos * 1000);
+    child.on('error', e => { clearTimeout(timer); resolve({ err: e.message }); });
+    child.on('close', code => { clearTimeout(timer); let j = null; try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch (_) {} resolve({ j, code, err }); });
+  });
+}
+async function claude_revisar({ pasta, pedido, modelo: m, esforco } = {}) {
+  pedido = String(pedido || '').trim(); if (!pedido) throw new Error('O que o Claude deve revisar?');
+  const dir = tools.checkAllowed(await pastaDoProjeto(pasta));
+  if (!fs.existsSync(dir)) throw new Error('A pasta do projeto não existe.');
+  const exe = await findClaude(); if (!exe) throw new Error(NAO_INSTALADO);
+  const args = ['-p', '--output-format', 'json', '--no-session-persistence', '--permission-mode', 'dontAsk', '--tools', REVISAO_TOOLS.replace(/Bash\([^)]*\)/g, 'Bash').split(',').filter((x, i, a) => a.indexOf(x) === i).join(','),
+    '--allowedTools', REVISAO_TOOLS, '--disallowedTools', SEM_SUBAGENTES + ',Edit,MultiEdit,Write,NotebookEdit',
+    '--append-system-prompt', 'Você está REVISANDO o trabalho de outro agente. Não altere nenhum arquivo. Responda em português do Brasil.'];
+  const mm = modelo(m); if (mm) args.push('--model', mm);
+  if (ESFORCOS.includes(String(esforco || ''))) args.push('--effort', String(esforco));
+  const t0 = Date.now();
+  const r = await rodarClaude(exe, args, pedido.slice(0, 40000), dir, 40 * 60);
+  if (r.timeout) throw new Error('A revisão do Claude passou de 40 minutos e foi interrompida.');
+  const j = r.j;
+  if (!j || j.is_error || !j.result) throw new Error(erroAmigavel((j && (j.result || j.subtype)) || r.err || `código ${r.code}`));
+  return { texto: String(j.result).slice(0, 60000), modelo: mm || 'padrão', segundos: Math.round((Date.now() - t0) / 1000) };
+}
+
 /* ---------- "pergunta pro Claude": qualquer assunto, pela assinatura do usuário ---------- */
 let perguntando = 0;
 async function claude_perguntar({ pergunta, contexto = '', modelo: m, pesquisar_web = false }) {
@@ -356,5 +393,5 @@ async function claude_login() {
   return { aberto: true, claude: exe, instrucoes: 'Abri um terminal com o Claude Code. Escolha entrar com a conta do Claude (assinatura Pro/Max), autorize no navegador e, quando terminar, pode fechar o terminal e pedir de novo.' };
 }
 
-const TOOLS = { claude_programar, claude_status, claude_conversa, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao, claude_login };
-module.exports = { TEST_TOOLS, TOOLS, findClaude, _t: { dicaPython, sessaoId, claudeEnv, erroAmigavel, andamento, jobs, setExe: p => { exePath = p; } } };
+const TOOLS = { claude_programar, claude_status, claude_conversa, claude_cancelar, claude_config, claude_perguntar, claude_revisar, claude_continuar_sessao, claude_login };
+module.exports = { TEST_TOOLS, TOOLS, findClaude, jobDe: id => jobs.find(j => j.id === id) || null, _t: { REVISAO_TOOLS, dicaPython, sessaoId, claudeEnv, erroAmigavel, andamento, jobs, setExe: p => { exePath = p; } } };

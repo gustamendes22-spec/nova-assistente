@@ -207,6 +207,66 @@ async function codex_cancelar({ id, tarefa } = {}) {
   j.cancelado = true; if (j.filho) matar(j.filho);
   return { cancelado: true };
 }
+/* ---------- etapas de sistema (src/sistema-etapas.js): planejar, construir e revisar, com modelo por etapa ---------- */
+// O modelo vem do plano (ex.: gpt-6.2-sol). Só nomes simples passam; o esforço vira model_reasoning_effort.
+const nomeModelo = m => /^[a-z0-9][a-z0-9._-]{1,40}$/i.test(String(m || '')) ? String(m) : '';
+const ESFORCO = ['low', 'medium', 'high', 'xhigh', 'max'];
+function argsExec({ dir, sandbox, modelo, esforco, saida }) {
+  const a = ['exec', '--sandbox', sandbox, ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never'];
+  if (nomeModelo(modelo)) a.push('-m', nomeModelo(modelo));
+  if (ESFORCO.includes(String(esforco || ''))) a.push('-c', `model_reasoning_effort="${esforco}"`);
+  a.push('-C', dir, '-o', saida, '-');
+  return a;
+}
+// roda o Codex até o fim e devolve o texto final; o job aparece no status e pode ser cancelado
+async function execCodex({ dir, sandbox, modelo, esforco, prompt, tipo, titulo, minutos = 60 }) {
+  const st = await codex_status();
+  if (!st.instalado) throw new Error(NAO_INSTALADO);
+  if (st.login === 'api' || st.login === 'nenhum') throw new Error(st.aviso);
+  const saida = path.join(os.tmpdir(), `nova-codex-${crypto.randomBytes(4).toString('hex')}.md`);
+  const job = { id: tipo[0].toUpperCase() + Date.now().toString(36), tipo, projeto: path.basename(dir), pasta: dir, status: 'rodando', inicio: new Date().toISOString(), agora: 'começando', modelo: nomeModelo(modelo) || undefined };
+  jobs.unshift(job); if (jobs.length > 10) jobs.pop();
+  let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: titulo || ('Codex: ' + tipo), origem: 'trabalho', provedor: 'codex', modelo: job.modelo || 'padrão do Codex', projeto: job.projeto, pasta: dir, etapa: tipo, controles: [], ref: { tipo: 'codex', id: job.id } }); } catch (_) {}
+  return new Promise(resolve => {
+    const filho = spawnCodex(st.caminho, argsExec({ dir, sandbox, modelo, esforco, saida }), { cwd: dir }); job.filho = filho; let err = '';
+    filho.stderr.on('data', d => { err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); });
+    filho.stdout.on('data', () => {}); filho.stdin.on('error', () => {}); filho.stdin.end(prompt);
+    const limite = setTimeout(() => { job.timeout = true; matar(filho); }, minutos * 60e3);
+    const acabar = (txt, erro) => {
+      if (job.status !== 'rodando') return; delete job.filho; job.fim = new Date().toISOString();
+      const ok = !job.cancelado && !job.timeout && !!String(txt || '').trim();
+      job.status = job.cancelado ? 'cancelado' : ok ? 'concluido' : 'erro';
+      job.erro = ok ? undefined : job.cancelado ? 'Cancelado.' : job.timeout ? `Passou de ${minutos} minutos e foi interrompido.` : amigavel(erro || 'O Codex terminou sem resposta.');
+      try { A && A.concluir('codex:' + job.id, { ok, cancelado: !!job.cancelado, erro: job.erro }); } catch (_) {}
+      resolve({ ok, texto: String(txt || '').slice(0, 80000), erro: job.erro, job: job.id, limite: /limite de uso/i.test(job.erro || '') });
+    };
+    filho.on('error', e => { clearTimeout(limite); acabar('', e.message); });
+    filho.on('close', code => { clearTimeout(limite); let txt = ''; try { txt = fs.readFileSync(saida, 'utf8'); fs.unlinkSync(saida); } catch (_) {} acabar(txt, code ? (err.trim().split('\n').slice(-3).join(' ') || `código ${code}`) : null); });
+  });
+}
+// planejamento: conversa sem acesso a projeto nenhum (pasta vazia temporária, só leitura)
+async function codex_perguntar({ pergunta, modelo, esforco } = {}) {
+  pergunta = String(pergunta || '').trim(); if (!pergunta) throw new Error('Qual é a pergunta para o Codex?');
+  const dir = path.join(os.tmpdir(), 'nova-codex-conversa'); fs.mkdirSync(dir, { recursive: true });
+  const t0 = Date.now();
+  const r = await execCodex({ dir, sandbox: 'read-only', modelo, esforco, prompt: pergunta.slice(0, 60000), tipo: 'planejar', titulo: 'Codex planejando um sistema', minutos: 15 });
+  if (!r.ok) throw new Error(r.erro);
+  return { resposta: r.texto, segundos: Math.round((Date.now() - t0) / 1000), modelo: nomeModelo(modelo) || 'padrão' };
+}
+// construir: escreve SÓ dentro da pasta do projeto (workspace-write) e só se o projeto estiver no ramo da etapa
+async function codex_construir({ pasta, tarefa, modelo, esforco, ramo } = {}) {
+  const dir = tools.checkAllowed(pasta);
+  if (ramo) { const g = await require('./dev').git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']); if (g.code !== 0 || g.out.trim() !== ramo) throw new Error(`Por segurança, o Codex só constrói no ramo da etapa (${ramo}); o projeto está em "${(g.out || '').trim() || '?'}".`); }
+  if (jobs.some(j => j.status === 'rodando' && j.pasta === dir)) throw new Error('O Codex já está trabalhando nesse projeto.');
+  return execCodex({ dir, sandbox: 'workspace-write', modelo, esforco, prompt: String(tarefa || ''), tipo: 'construir', titulo: 'Codex construindo: ' + path.basename(dir), minutos: 90 });
+}
+async function codex_revisar({ pasta, pedido, modelo, esforco } = {}) {
+  const dir = tools.checkAllowed(pasta);
+  const r = await execCodex({ dir, sandbox: 'read-only', modelo, esforco, prompt: String(pedido || ''), tipo: 'revisar', titulo: 'Codex revisando: ' + path.basename(dir), minutos: 40 });
+  if (!r.ok) { const e = new Error(r.erro); e.limite = r.limite; throw e; }
+  return { texto: r.texto };
+}
+
 const rodando = () => jobs.filter(j => j.status === 'rodando').length;
 
-module.exports = { TOOLS: { codex_status, codex_auditar, codex_analisar, codex_auditoria_status, codex_cancelar }, setRaizRelatorios, findCodex, rodando, statusCache, _t: { jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };
+module.exports = { TOOLS: { codex_status, codex_auditar, codex_analisar, codex_auditoria_status, codex_cancelar, codex_perguntar, codex_revisar }, codex_construir, setRaizRelatorios, findCodex, rodando, statusCache, _t: { argsExec, nomeModelo, jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };

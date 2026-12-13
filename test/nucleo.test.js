@@ -1164,7 +1164,9 @@ test('novo sistema: conversa de planejamento com o Claude, plano limpo, projeto 
   const r1 = await sn.TOOLS.sistema_planejar({ ideia: 'um sistema de agenda para o salão da minha tia' });
   assert.ok(r1.id && !r1.pronto); assert.strictEqual(r1.nome, 'Agenda do Salão');
   assert.deepStrictEqual(r1.plano.tecnologias.map(t => t.nome), ['Node', 'SQLite']);
-  assert.deepStrictEqual(r1.plano.etapas.map(e => e.titulo), ['Esqueleto', 'Cadastro de clientes']);
+  // as etapas do sistema + as três finais que a NOVA sempre acrescenta (auditoria, entrega, lançamento)
+  assert.deepStrictEqual(r1.plano.etapas.slice(0, 2).map(e => e.titulo), ['Esqueleto', 'Cadastro de clientes']);
+  assert.deepStrictEqual(r1.plano.etapas.map(e => e.tipo), ['fundacao', 'funcionalidade', 'auditoria', 'entrega', 'lancamento']);
   assert.match(pedidos[0], /Comece:/); assert.match(pedidos[0], /grátis/);
   resposta = { ...resposta, resposta: 'Fechado.', pronto: true };
   const r2 = await sn.TOOLS.sistema_planejar({ id: r1.id, mensagem: 'é só para ela, no computador' });
@@ -1173,14 +1175,14 @@ test('novo sistema: conversa de planejamento com o Claude, plano limpo, projeto 
   // resposta fora do formato não estraga o plano
   sn._t.setPerguntarClaude(async () => ({ resposta: 'desculpe' }));
   await assert.rejects(() => sn.TOOLS.sistema_planejar({ id: r1.id, mensagem: 'e o backup?' }), /fora do formato/);
-  assert.strictEqual((await sn.TOOLS.sistema_ver({ id: r1.id })).plano.etapas.length, 2);
+  assert.strictEqual((await sn.TOOLS.sistema_ver({ id: r1.id })).plano.etapas.length, 5);
   // criar o projeto: usa o projeto_criar do dev e escreve o plano, sem sobrescrever o que já existir
   const pasta = fs.mkdtempSync(path.join(TMP, 'sist-'));
   fs.writeFileSync(path.join(pasta, 'CLAUDE.md'), 'meu');
   const commits = [];
   sn._t.setDev(() => ({ projeto_criar: async ({ nome }) => ({ criado: true, nome, pasta }), git_commit_local: async a => { commits.push(a.mensagem); return { commit: true }; } }));
   const c = await sn.TOOLS.sistema_criar({ id: r1.id });
-  assert.ok(c.criado && c.etapas === 2);
+  assert.ok(c.criado && c.etapas === 5);
   const md = fs.readFileSync(path.join(pasta, 'PLANO.md'), 'utf8');
   assert.match(md, /# Agenda do Salão — Plano/); assert.match(md, /### Etapa 1 — Esqueleto/); assert.match(md, /\*\*Pronto quando:\*\* abre no navegador/); assert.match(md, /\*\*SQLite\*\* — grátis e local/);
   assert.strictEqual(fs.readFileSync(path.join(pasta, 'CLAUDE.md'), 'utf8'), 'meu');
@@ -1188,7 +1190,7 @@ test('novo sistema: conversa de planejamento com o Claude, plano limpo, projeto 
   assert.ok((await sn.TOOLS.sistema_criar({ id: r1.id })).ja_existia);
   await assert.rejects(() => sn.TOOLS.sistema_planejar({ id: r1.id, mensagem: 'x' }), /já foi criado/);
   const e = await sn.TOOLS.sistema_etapa({ id: r1.id, n: 2 });
-  assert.strictEqual(e.pasta, pasta); assert.match(e.tarefa, /SÓ a etapa 2 de 2: "Cadastro de clientes"/); assert.match(e.tarefa, /Não publique/);
+  assert.strictEqual(e.pasta, pasta); assert.match(e.tarefa, /SÓ a etapa 2 de 5: "Cadastro de clientes"/); assert.match(e.tarefa, /Não publique/);
   assert.deepStrictEqual((await sn.TOOLS.sistema_etapa_feita({ id: r1.id, n: 1 })).etapas_feitas, [1]);
   const l = await sn.TOOLS.sistema_listar(); assert.strictEqual(l.sistemas[0].etapas_feitas[0], 1);
   await assert.rejects(() => sn.TOOLS.sistema_apagar({ id: r1.id }), /já virou projeto/);
@@ -1211,7 +1213,7 @@ test('novo sistema: estado no GitHub (não ligado, ligado sem envio, tudo enviad
   assert.ok(!s.ligado);
   g(pasta, 'remote', 'add', 'origin', nuvem);
   s = await sn.TOOLS.sistema_github({ id });
-  assert.ok(s.ligado && !s.enviado_alguma_vez); assert.strictEqual(s.a_enviar, 1); assert.strictEqual(s.alterados, 2);   // PLANO.md e CLAUDE.md sem commit (dev simulado)
+  assert.ok(s.ligado && !s.enviado_alguma_vez); assert.strictEqual(s.a_enviar, 1); assert.strictEqual(s.alterados, 4);   // PLANO.md, CLAUDE.md, AGENTS.md e PROJETO.md sem commit (dev simulado)
   g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'plano'); g(pasta, 'push', '-q', '-u', 'origin', 'main');
   s = await sn.TOOLS.sistema_github({ id });
   assert.ok(s.enviado_alguma_vez); assert.strictEqual(s.a_enviar, 0); assert.strictEqual(s.alterados, 0);
@@ -1557,7 +1559,7 @@ test('novo sistema: plano feito no ChatGPT (texto para colar e importar o plano)
   await assert.rejects(S.TOOLS.sistema_importar_plano({ id: p.id, texto: 'ainda conversando' }), /formato certo/);
   await assert.rejects(S.TOOLS.sistema_importar_plano({ id: p.id, texto: '=== PLANO ===\n{"nome":"Estoque"}\n=== FIM DO PLANO ===' }), /sem etapas/);
   const r = await S.TOOLS.sistema_importar_plano({ id: p.id, texto: 'Aqui está:\n=== PLANO ===\n```json\n{"nome":"Estoque","resumo":"Controla produtos.","etapas":[{"titulo":"Esqueleto","pronto_quando":"abre no navegador"},{"titulo":"Cadastro"}]}\n```\n=== FIM DO PLANO ===' });
-  assert.strictEqual(r.etapas, 2);
+  assert.strictEqual(r.etapas, 5);   // 2 do plano + auditoria, entrega e lançamento
   const v = await S.TOOLS.sistema_ver({ id: p.id });
   assert.strictEqual(v.pronto, true); assert.strictEqual(v.plano.etapas[0].pronto_quando, 'abre no navegador');
   const p2 = await S.TOOLS.sistema_prompt_chatgpt({ id: p.id });                     // ajustar depois: leva o plano atual
@@ -3988,4 +3990,166 @@ test('Mercado Livre agrupa sem misturar cancelamentos e sem somar a mesma venda 
   const r=require('../public/gsm-worker').vendasML(b);
   assert.equal(r.vendas,3);assert.equal(r.repetidas,1);assert.equal(r.invalidas,1);
   assert.deepEqual(r.grupos.map(g=>g.centavos),[100350,2000]);
+});
+
+// ===== Sistemas: planejamento com Claude ou Codex, etapas alternadas, revisão cruzada, teste manual =====
+test('sistema: montagem das etapas (fundação primeiro, alternância, finais fixas, modelos e portões)', () => {
+  const S = require('../src/sistema-novo')._t;
+  const e = S.montarEtapas([{ titulo: 'Clientes' }, { titulo: 'Base', tipo: 'fundacao' }, { titulo: 'OS' }, { titulo: 'Caixa', portao: true }, { titulo: 'Fim', tipo: 'entrega' }]);
+  assert.deepStrictEqual(e.map(x => x.tipo), ['fundacao', 'funcionalidade', 'funcionalidade', 'funcionalidade', 'auditoria', 'entrega', 'lancamento']);
+  assert.deepStrictEqual(e.map(x => x.n), [1, 2, 3, 4, 5, 6, 7]);
+  assert.strictEqual(e[0].titulo, 'Base');
+  assert.deepStrictEqual(e.slice(0, 4).map(x => x.constroi), ['claude', 'codex', 'claude', 'codex']);
+  for (const x of e) assert.notStrictEqual(x.constroi, x.revisa, 'quem constrói nunca revisa');
+  assert.strictEqual(e[0].modelo, 'opus'); assert.strictEqual(e[0].modelo_revisao, 'gpt-6.3-astra'); assert.strictEqual(e[0].esforco, 'high');
+  assert.strictEqual(e[1].modelo, 'gpt-6.2-sol'); assert.strictEqual(e[6].modelo, 'gpt-6.1-terra');
+  assert.deepStrictEqual(e.map(x => x.portao), [true, false, false, true, true, true, true]);
+  assert.strictEqual(e[5].titulo, 'Fim', 'uma final que veio no plano é mantida, no lugar certo');
+  assert.ok(!e.some(x => /fable/i.test(x.modelo + x.modelo_revisao)));
+  assert.deepStrictEqual(S.montarEtapas([]), []);
+  const md = S.regrasMd({ nome: 'X', plano: { nome: 'X', resumo: 'r', tecnologias: [] } }, 'Codex');
+  assert.match(md, /PROJETO\.md/); assert.match(md, /\.nova\/roteiros\/etapa-NN\.json/); assert.match(md, /\.nova\/previa\.json/);
+});
+
+test('sistema: planejar com o Codex e editar o plano (sem mexer em etapa já começada)', async () => {
+  const sn = require('../src/sistema-novo');
+  sn._t.setArquivo(path.join(TMP, 'sist-codex.json'));
+  const pedidos = [];
+  sn._t.setPerguntarCodex(async a => { pedidos.push(a); return { resposta: JSON.stringify({ resposta: 'Quantas lojas?', pronto: false, plano: { nome: 'Estoque', etapas: [{ titulo: 'Base', tipo: 'fundacao' }, { titulo: 'Produtos' }] } }) }; });
+  sn._t.setPerguntarClaude(async () => { throw new Error('não era para chamar o Claude'); });
+  const r = await sn.TOOLS.sistema_planejar({ ideia: 'estoque da loja', com: 'codex' });
+  assert.strictEqual(r.com, 'codex'); assert.strictEqual(r.conversa.at(-1).de, 'codex');
+  assert.strictEqual(pedidos[0].modelo, 'gpt-6.3-astra'); assert.match(pedidos[0].pergunta, /quantas etapas/i);
+  const ed = await sn.TOOLS.sistema_plano_editar({ id: r.id, etapas: [{ titulo: 'Base', tipo: 'fundacao' }, { titulo: 'Produtos', constroi: 'claude', modelo: 'sonnet' }, { titulo: 'Vendas' }] });
+  assert.deepStrictEqual(ed.etapas.map(x => x.titulo).slice(0, 3), ['Base', 'Produtos', 'Vendas']);
+  assert.strictEqual(ed.etapas[1].constroi, 'claude'); assert.strictEqual(ed.etapas[1].modelo, 'sonnet'); assert.strictEqual(ed.etapas[2].constroi, 'codex');
+  // etapa já começada não pode mudar de lugar
+  const d = sn.ler(); const s = sn.achar(d, r.id); s.obra = { etapas: { 2: { status: 'aprovada' } } }; sn.gravar(d);
+  await assert.rejects(sn.TOOLS.sistema_plano_editar({ id: r.id, etapas: [{ titulo: 'Base', tipo: 'fundacao' }, { titulo: 'Outra' }] }), /já começou/);
+});
+
+test('sistema: uma etapa inteira — ramo, construção, testes, revisão cruzada com correção, roteiro, teste manual e aprovação', { skip: !temGit && 'git não instalado' }, async () => {
+  const sn = require('../src/sistema-novo'), SE = require('../src/sistema-etapas');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
+  sn._t.setArquivo(path.join(TMP, 'sist-obra.json'));
+  sn._t.setPerguntarClaude(async () => ({ resposta: JSON.stringify({ resposta: 'ok', pronto: true, plano: { nome: 'Salão', etapas: [{ titulo: 'Base do sistema', tipo: 'fundacao', pronto_quando: 'abre' }, { titulo: 'Clientes' }] } }) }));
+  const { id } = await sn.TOOLS.sistema_planejar({ ideia: 'agenda do salão', com: 'claude' });
+  const pasta = fs.mkdtempSync(path.join(TMP, 'obra-'));
+  g(pasta, 'init', '-q', '-b', 'main'); g(pasta, 'config', 'user.email', 't@t'); g(pasta, 'config', 'user.name', 'T');
+  fs.writeFileSync(path.join(pasta, 'README.md'), 'x'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'inicio');
+  sn._t.setDev(() => ({ projeto_criar: async ({ nome }) => ({ criado: true, nome, pasta }), git_commit_local: async () => { g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'plano'); return {}; } }));
+  await sn.TOOLS.sistema_criar({ id });
+  assert.ok(fs.existsSync(path.join(pasta, 'AGENTS.md')) && fs.existsSync(path.join(pasta, 'PROJETO.md')));
+  const chamadas = [], revisoes = [];
+  let revisaoN = 0, testesOk = true;
+  SE._t.setExec({
+    async construir(agente, a) {
+      chamadas.push({ agente, ramo: g(pasta, 'rev-parse', '--abbrev-ref', 'HEAD'), modelo: a.modelo, esforco: a.esforco, tarefa: a.tarefa });
+      fs.mkdirSync(path.join(pasta, '.nova', 'roteiros'), { recursive: true });
+      fs.writeFileSync(path.join(pasta, 'app.js'), '// versão ' + chamadas.length);
+      fs.writeFileSync(path.join(pasta, '.nova', 'roteiros', 'etapa-01.json'), JSON.stringify([{ funcao: 'Abrir o sistema', como: 'clique em abrir', esperado: 'tela inicial' }, { funcao: 'Entrar', como: 'login', esperado: 'painel' }]));
+      fs.writeFileSync(path.join(pasta, '.nova', 'previa.json'), JSON.stringify({ comando: 'npm start', url: 'http://localhost:3000', zerar: 'npm run seed' }));
+      return { ok: true, texto: 'RESUMO: feito' };
+    },
+    async revisar(agente, a) { revisoes.push({ agente, modelo: a.modelo, pedido: a.pedido }); revisaoN++; return { ok: true, texto: revisaoN === 1 ? '=== REVISÃO ===\nCONCLUSÃO: CORRIGIR\n- [MÉDIO] app.js: falta validar o login → validar\n- [BAIXO] README: detalhe\n=== FIM ===' : '=== REVISÃO ===\nCONCLUSÃO: APROVADO\n- [BAIXO] estilo\n=== FIM ===' }; },
+    async testar() { return { ok: testesOk, resumo: testesOk ? 'Testes passaram (3)' : '1 falhou', saida: '' }; },
+    avisar() {},
+  });
+  await assert.rejects(SE.TOOLS.sistema_etapa_iniciar({ id, n: 2 }), /etapa 1/);
+  const ini = await SE.TOOLS.sistema_etapa_iniciar({ id });
+  assert.strictEqual(ini.iniciada, 1); assert.strictEqual(ini.ramo, 'etapa-01-base-do-sistema'); assert.strictEqual(ini.constroi, 'Claude Code');
+  await SE._t.esperar(id);
+  let p = await SE.TOOLS.sistema_painel({ id });
+  const e1 = p.etapas[0];
+  assert.strictEqual(e1.status, 'teste_manual', JSON.stringify(e1.log));
+  assert.strictEqual(chamadas.length, 2, 'construiu e corrigiu uma vez');
+  assert.ok(chamadas.every(c => c.agente === 'claude' && c.ramo === 'etapa-01-base-do-sistema' && c.modelo === 'opus' && c.esforco === 'high'));
+  assert.match(chamadas[1].tarefa, /falta validar o login/); assert.ok(!/README: detalhe/.test(chamadas[1].tarefa), 'item BAIXO não vira correção');
+  assert.ok(revisoes.every(r => r.agente === 'codex' && r.modelo === 'gpt-6.3-astra'));
+  assert.match(revisoes[0].pedido, /=== REVISÃO ===/); assert.match(revisoes[0].pedido, /git diff main\.\.\.HEAD/);
+  assert.strictEqual(e1.revisao.aprovado, true); assert.strictEqual(e1.revisao.por, 'codex');
+  assert.deepStrictEqual(e1.roteiro.map(r => r.funcao), ['Abrir o sistema', 'Entrar']);
+  assert.deepStrictEqual(e1.previa, { comando: 'npm start', url: 'http://localhost:3000', zerar: 'npm run seed' });
+  assert.strictEqual(g(pasta, 'rev-parse', '--abbrev-ref', 'HEAD'), 'etapa-01-base-do-sistema');
+  assert.strictEqual(g(pasta, 'show', 'main:README.md'), 'x'); assert.throws(() => g(pasta, 'show', 'main:app.js'), 'nada no principal antes de aprovar');
+  // pré-visualização: o comando escrito pelo agente só roda depois de você ver e confirmar
+  const pv = await SE.TOOLS.sistema_previa_abrir({ id, n: 1 });
+  assert.deepStrictEqual([pv.precisa_confirmar, pv.comando], [true, 'npm start']);
+  assert.strictEqual((await SE.TOOLS.sistema_dados_zerar({ id, n: 1 })).comando, 'npm run seed');
+  // teste manual: um ok, um problema → aprovar recusa → correção só do que deu problema
+  await SE.TOOLS.sistema_roteiro_marcar({ id, n: 1, i: 0, resultado: 'ok' });
+  await SE.TOOLS.sistema_roteiro_marcar({ id, n: 1, i: 1, resultado: 'problema', nota: 'a senha errada também entra' });
+  await assert.rejects(SE.TOOLS.sistema_etapa_aprovar({ id, n: 1 }), /Faltam 1/);
+  revisaoN = 1;   // a próxima revisão aprova
+  const cr = await SE.TOOLS.sistema_etapa_corrigir({ id, n: 1 });
+  assert.strictEqual(cr.itens, 1);
+  await SE._t.esperar(id);
+  assert.match(chamadas.at(-1).tarefa, /Entrar: a senha errada também entra/);
+  p = await SE.TOOLS.sistema_painel({ id });
+  assert.strictEqual(p.etapas[0].status, 'teste_manual');
+  assert.deepStrictEqual(p.etapas[0].roteiro.map(r => r.resultado), ['ok', null], 'só o que deu problema volta para teste');
+  await SE.TOOLS.sistema_roteiro_marcar({ id, n: 1, i: 1, resultado: 'ok' });
+  const ap = await SE.TOOLS.sistema_etapa_aprovar({ id, n: 1 });
+  assert.deepStrictEqual([ap.aprovada, ap.proxima.n], [1, 2]);
+  assert.strictEqual(g(pasta, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+  assert.match(g(pasta, 'show', 'main:app.js'), /versão/);
+  assert.match(fs.readFileSync(path.join(pasta, 'PROJETO.md'), 'utf8'), /Etapa 1 aprovada pelo usuário/);
+  assert.match(g(pasta, 'log', '-1', '--format=%s'), /Etapa 1: Base do sistema \(aprovada\)/);
+  // etapa 2: o Codex constrói e o Claude revisa; se o Codex bater no limite, o Claude assume
+  chamadas.length = 0; revisoes.length = 0; revisaoN = 1;
+  const construirOrig = SE._t;   // só para clareza
+  let primeira = true;
+  SE._t.setExec({ async construir(agente, a) { chamadas.push({ agente, modelo: a.modelo, ramo: g(pasta, 'rev-parse', '--abbrev-ref', 'HEAD') }); if (agente === 'codex' && primeira) { primeira = false; return { ok: false, erro: 'A conta do ChatGPT bateu no limite de uso do Codex', limite: true }; } fs.writeFileSync(path.join(pasta, 'clientes.js'), '1'); return { ok: true, texto: '' }; } });
+  await SE.TOOLS.sistema_etapa_iniciar({ id });
+  await SE._t.esperar(id);
+  p = await SE.TOOLS.sistema_painel({ id });
+  assert.deepStrictEqual(chamadas.map(c => c.agente), ['codex', 'claude']);
+  assert.strictEqual(chamadas[1].modelo, 'opus'); assert.strictEqual(chamadas[0].ramo, 'etapa-02-clientes');
+  assert.deepStrictEqual(p.etapas[1].trocou, { de: 'codex', para: 'claude' });
+  assert.strictEqual(revisoes.at(-1).agente, 'codex', 'quem construiu (Claude) não revisa: revisa o Codex');
+  assert.strictEqual(p.etapas[1].status, 'teste_manual');
+  void construirOrig;
+});
+
+test('sistema: revisor e construtor sem acordo → você decide; testes que nunca passam travam', { skip: !temGit && 'git não instalado' }, async () => {
+  const sn = require('../src/sistema-novo'), SE = require('../src/sistema-etapas');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
+  sn._t.setArquivo(path.join(TMP, 'sist-trava.json'));
+  sn._t.setPerguntarClaude(async () => ({ resposta: JSON.stringify({ resposta: 'ok', pronto: true, plano: { nome: 'T', etapas: [{ titulo: 'Base', tipo: 'fundacao' }] } }) }));
+  const { id } = await sn.TOOLS.sistema_planejar({ ideia: 't' });
+  const pasta = fs.mkdtempSync(path.join(TMP, 'trava-'));
+  g(pasta, 'init', '-q', '-b', 'main'); g(pasta, 'config', 'user.email', 't@t'); g(pasta, 'config', 'user.name', 'T'); fs.writeFileSync(path.join(pasta, 'a'), '1'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'i');
+  sn._t.setDev(() => ({ projeto_criar: async () => ({ criado: true, nome: 'T', pasta }), git_commit_local: async () => { g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'p'); } }));
+  await sn.TOOLS.sistema_criar({ id });
+  let n = 0;
+  SE._t.setExec({ async construir() { fs.writeFileSync(path.join(pasta, 'b'), String(++n)); return { ok: true }; }, async testar() { return { ok: true, resumo: 'ok' }; },
+    async revisar() { return { ok: true, texto: '=== REVISÃO ===\nCONCLUSÃO: CORRIGIR\n- [ALTO] b: inseguro\n=== FIM ===' }; }, avisar() {} });
+  await SE.TOOLS.sistema_etapa_iniciar({ id }); await SE._t.esperar(id);
+  let e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.strictEqual(e.status, 'travada'); assert.ok(e.discordancia); assert.strictEqual(n, 3, 'construção + 2 correções');
+  await assert.rejects(SE.TOOLS.sistema_etapa_aprovar({ id, n: 1 }), /aprovar mesmo assim/);
+  const ap = await SE.TOOLS.sistema_etapa_aprovar({ id, n: 1, mesmo_assim: true });
+  assert.ok(ap.aprovada === 1 && ap.concluido === false);
+  assert.match(fs.readFileSync(path.join(pasta, 'PROJETO.md'), 'utf8'), /Etapa 1 aprovada/);
+  // revisão fora do formato também para e mostra o texto
+  assert.strictEqual(require('../src/sistema-etapas')._t.lerRevisao('tudo certo'), null);
+  const lr = require('../src/sistema-etapas')._t.lerRevisao('=== REVISÃO ===\nCONCLUSÃO: CORRIGIR\n- [BAIXO] x: y\n=== FIM ===');
+  assert.ok(lr.aprovado, 'só observações baixas não seguram a etapa');
+});
+
+test('sistema: agentes chamados com o modelo e o esforço da etapa; revisor do Claude não edita; Codex só constrói no ramo', async () => {
+  const CX = require('../src/codex');
+  const a = CX._t.argsExec({ dir: '/p', sandbox: 'workspace-write', modelo: 'gpt-6.2-sol', esforco: 'high', saida: '/o.md' });
+  assert.ok(a.includes('workspace-write'));
+  assert.deepStrictEqual(a.slice(a.indexOf('-m'), a.indexOf('-m') + 2), ['-m', 'gpt-6.2-sol']);
+  assert.ok(a.includes('model_reasoning_effort="high"'));
+  const b = CX._t.argsExec({ dir: '/p', sandbox: 'read-only', modelo: 'gpt; rm -rf /', esforco: 'turbo', saida: '/o.md' });
+  assert.ok(!b.includes('-m') && !b.some(x => /reasoning/.test(x)), 'modelo ou esforço estranho é ignorado');
+  const C = require('../src/claude');
+  assert.ok(!/Edit|Write/.test(C._t.REVISAO_TOOLS)); assert.match(C._t.REVISAO_TOOLS, /Bash\(git diff \*\)/);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/codex.js'), 'utf8');
+  assert.match(src, /só constrói no ramo da etapa/);
+  assert.ok(!/codex_construir/.test(src.match(/TOOLS: \{[^}]*\}/)[0]), 'construir não é ferramenta solta da IA: só pelo fluxo das etapas');
 });
