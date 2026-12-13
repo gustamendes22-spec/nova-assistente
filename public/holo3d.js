@@ -230,6 +230,7 @@ function montar(host = document.body) {
     if (document.hidden || window.__novaVisivel === false) { clock.getDelta(); return; }
     const dt = Math.min(.05, clock.getDelta()), t = clock.elapsedTime;
     scene.traverse(o => { if (o.material && o.material.uniforms && o.material.uniforms.uT) o.material.uniforms.uT.value = t; });
+    if (ctx.foco && ctx.foco.alvo) { const f = ctx.foco, k = 1 - Math.pow(.002, dt); f.interno.position.lerp(f.alvo.pos, k); ctx.obj.scale.lerp(f.alvo.escala, k); }
     if (ctx.obj) { if (ctx.giro) ctx.obj.rotation.y += dt * .45; ctx.obj.position.y = Math.sin(t * 1.2) * .04; ctx.obj.traverse(o => o.userData.anima && o.userData.anima(dt, t)); }
     base.userData.tk.rotation.y -= dt * .3;
     const p = base.userData.pts.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let y = p.getY(i) + dt * (.25 + (i % 7) * .04); if (y > 2.6) y = 0; p.setY(i, y); } p.needsUpdate = true;
@@ -349,9 +350,25 @@ export function partes() { return ctx?.pecas?.map(p => p.nome) || []; }
 export function separar(valor) {
   if (!ctx?.pecas || ctx.pecas.length < 2) return;
   for (const p of ctx.pecas) p.obj.position.copy(p.origem).addScaledVector(p.deslocamento, Math.min(2,Math.max(0,valor)));
+  if (ctx.isolado >= 0) enquadrar(ctx.isolado);
+}
+// enquadra o componente isolado (centro e zoom); -1 volta ao objeto inteiro
+function enquadrar(indice) {
+  const f = ctx?.foco, p = ctx?.pecas?.[indice];
+  if (!f) return;
+  if (!p || !p.obj.userData.componente) { if (f.alvo) f.alvo = { pos: f.pos.clone(), escala: f.escala.clone() }; return; }   // só desfaz um zoom que a NOVA fez
+  const g = ctx.obj, rot = g.rotation.y, pos = g.position.clone(), esc = g.scale.clone(), ip = f.interno.position.clone();
+  g.rotation.y = 0; g.position.set(0, 0, 0); g.scale.set(1, 1, 1); f.interno.position.copy(f.pos); g.updateMatrixWorld(true);
+  const caixa = new T.Box3().setFromObject(p.obj);   // em unidades do modelo, sem giro nem zoom
+  g.rotation.y = rot; g.position.copy(pos); g.scale.copy(esc); f.interno.position.copy(ip); g.updateMatrixWorld(true);
+  if (caixa.isEmpty()) return;
+  const c = caixa.getCenter(new T.Vector3()), t = caixa.getSize(new T.Vector3()), m = Math.max(t.x, t.y, t.z) || 1;
+  const fator = Math.min(14, Math.max(1, 1.25 / (m * f.escala.x)));
+  f.alvo = { pos: f.pos.clone().sub(c), escala: f.escala.clone().multiplyScalar(fator) };
 }
 export function isolar(indice) {
   if (!ctx?.pecas) return;
+  ctx.isolado = indice; enquadrar(indice);
   ctx.pecas.forEach((p,i) => {
     // Mantém ancestrais visíveis quando o arquivo aninha uma malha dentro de outra.
     const selecionada = ctx.pecas[indice]?.obj, modo = indice < 0 || i === indice || !selecionada ? 'enable' : 'disable';
@@ -376,7 +393,7 @@ export function controle(a) {
   if (a === 'girar_on') ctx.giro = true;
   if (a === 'arame') { ctx.arame = !ctx.arame; aplicarArame(); }
   if (a === 'solido') { ctx.arame = false; aplicarArame(); }
-  if (a === 'reset') { ctx.camera.position.set(0, .45, 4.6); ctx.controls.target.set(0, -.1, 0); if (ctx.obj) ctx.obj.rotation.set(0, 0, 0); }
+  if (a === 'reset') { if (ctx.foco) ctx.foco.alvo = { pos: ctx.foco.pos.clone(), escala: ctx.foco.escala.clone() }; ctx.camera.position.set(0, .45, 4.6); ctx.controls.target.set(0, -.1, 0); if (ctx.obj) ctx.obj.rotation.set(0, 0, 0); }
   if (a === 'aumentar') ctx.camera.position.multiplyScalar(.8);
   if (a === 'diminuir') ctx.camera.position.multiplyScalar(1.25);
 }
@@ -490,6 +507,7 @@ export async function abrir(p, call, host) {
     if (!vigente()) { descartar(o); return false; }
     trocar(o);
     if (host) ctx.pecas = prepararPecas(o);
+    ctx.foco = o.children[0] ? { interno: o.children[0], pos: o.children[0].position.clone(), escala: o.scale.clone(), alvo: null } : null; ctx.isolado = -1;
     if (o.userData.foto) ctx.giro = true;
     return true;
   } catch (e) { if (vigente()) msg('⚠ ' + (e && e.message || e)); return false; }
