@@ -148,6 +148,16 @@
     agente.value=rascunho3d?.agente || 'codex';
     rascunho3d=null;
     bloco.append(agente);
+    // Profissional: pesquisa na internet + um pedido por componente (public/nova-projecao-pro.js + src/projecao-pro.js)
+    const temPro=!!window.__novaProjecaoPro;
+    const qualidade=D.createElement('select');
+    qualidade.setAttribute('aria-label','Qualidade da projeção');
+    qualidade.replaceChildren(new Option('Profissional · pesquisa + componentes (10–60 min)','pro'),new Option('Rápida · sem internet (1–4 min)','rapida'));
+    const comps=D.createElement('select');
+    comps.setAttribute('aria-label','Quantos componentes no máximo');
+    comps.replaceChildren(new Option('Até 8 componentes','8'),new Option('Até 16 componentes','16'),new Option('Até 24 componentes (mais demora)','24'));
+    comps.value='16';
+    if(temPro){bloco.append(qualidade,comps);qualidade.onchange=()=>{comps.hidden=qualidade.value!=='pro';};}
     const l=texto(bloco,'Projetar ao terminar','label'), auto=D.createElement('input');
     auto.type='checkbox';auto.checked=true;l.prepend(auto);
     const acoes=D.createElement('div');acoes.className='nova-gerador-acoes';bloco.append(acoes);
@@ -157,6 +167,12 @@
     const iniciar=botao(acoes,'Gerar modelo 3D',async ()=>{
       if(!nome.value.trim())return aviso.textContent='Informe o objeto e, se souber, a versão exata.';
       if(window.NovaLocked || window.novaPresenca?.privada)return aviso.textContent='Saia do protocolo Privacidade para modelar.';
+      if(temPro && qualidade.value==='pro'){
+        try{await window.__novaProjecaoPro.iniciar({nome:nome.value,detalhes:notas.value,agente:agente.value,componentes:+comps.value,caixa:pro.caixa,carregar});
+          aviso.textContent=nomesAgente[agente.value]+' está pesquisando. Você pode fechar o Laboratório: o andamento fica salvo e avisa quando terminar.';}
+        catch(erro){aviso.textContent=erro.message;}
+        return;
+      }
       iniciar.disabled=true;
       aviso.textContent='Enviando para '+nomesAgente[agente.value]+'…';
       try {
@@ -184,9 +200,11 @@
     material.hidden=!pronto3d;
     const atual = visor3d = {atualizar,mostrar};
     atualizar(tarefa3d ? nomesAgente[tarefa3d.agente]+' está descrevendo as peças.' : '');
-    return ()=>{if(visor3d===atual)visor3d=null;};
+    const pro = temPro ? window.__novaProjecaoPro.painel(menu,carregar) : {fechar(){}};
+    return ()=>{if(visor3d===atual)visor3d=null;pro.fechar();};
   }
   function eventoModelagem(evento) {
+    if(evento.pro){addMsg(evento.texto+' Abra o Laboratório e escolha em “Minhas projeções profissionais”.','sys');return;}
     if(evento.id===tarefa3d?.id)return;
     if(evento.id===pronto3d?.id)return;
     // Depois de recarregar, ainda é possível trazer o último resultado da sessão do servidor.

@@ -289,6 +289,9 @@ function geometria(p) {
 function modeloGerado(plano) {
   const grupo = new T.Group();
   grupo.userData.modelagem = true;
+  // projeção profissional: cada componente vira um grupo (isolar e separar trabalham por componente)
+  const grupos = new Map();
+  for (const c of plano.componentes || []) { const g = new T.Group(); g.name = c.nome; g.userData.componente = c.id; grupos.set(c.id, g); grupo.add(g); }
   for (const p of plano.pecas) {
     const geo = geometria(p);
     const material = new T.MeshStandardMaterial({color:p.cor,metalness:p.metal,roughness:.48});
@@ -300,15 +303,17 @@ function modeloGerado(plano) {
     arestas.userData.aresta = true;
     arestas.visible = false;
     objeto.add(arestas);
-    grupo.add(objeto);
+    (grupos.get(p.componente) || grupo).add(objeto);
   }
+  for (const g of grupos.values()) if (!g.children.length) grupo.remove(g);
   return ajustar(grupo,1.05);
 }
 function alternarMateriais() {
   if (!ctx?.obj?.children[0]?.userData.modelagem) return false;
   const grupo = ctx.obj.children[0];
   grupo.userData.holograma = !grupo.userData.holograma;
-  for (const malha of grupo.children) {
+  const malhas = []; grupo.traverse(o => { if (o.isMesh) malhas.push(o); });
+  for (const malha of malhas) {
     if (grupo.userData.holograma) {
       malha.userData.materialOriginal ||= malha.material;
       malha.userData.materialHolo ||= matHolo(malha.userData.materialOriginal.color);
@@ -325,9 +330,10 @@ function prepararPecas(raiz) {
   raiz.updateMatrixWorld(true);
   const centro = new T.Box3().setFromObject(raiz).getCenter(new T.Vector3());
   const pecas = [];
-  // Cada malha é uma peça só quando o arquivo já contém várias malhas.
+  // Projeção profissional: as "peças" do controle são os componentes. Senão, cada malha é uma peça.
+  const comps = []; raiz.traverse(o => { if (o.userData.componente) comps.push(o); });
   raiz.traverse(obj => {
-    if (!obj.isMesh || !obj.geometry) return;
+    if (comps.length ? !obj.userData.componente : (!obj.isMesh || !obj.geometry)) return;
     const meio = new T.Box3().setFromObject(obj).getCenter(new T.Vector3());
     const dir = meio.clone().sub(centro);
     if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1);
@@ -348,9 +354,10 @@ export function isolar(indice) {
   if (!ctx?.pecas) return;
   ctx.pecas.forEach((p,i) => {
     // Mantém ancestrais visíveis quando o arquivo aninha uma malha dentro de outra.
-    const selecionada = ctx.pecas[indice]?.obj;
-    p.obj.layers[indice < 0 || i === indice || !selecionada ? 'enable' : 'disable'](0);
-    p.obj.children.filter(c => c.userData.aresta).forEach(c => c.layers[indice < 0 || i === indice || !selecionada ? 'enable' : 'disable'](0));
+    const selecionada = ctx.pecas[indice]?.obj, modo = indice < 0 || i === indice || !selecionada ? 'enable' : 'disable';
+    if (p.obj.userData.componente) { p.obj.traverse(o => o.layers[modo](0)); return; }   // componente: todas as malhas dele
+    p.obj.layers[modo](0);
+    p.obj.children.filter(c => c.userData.aresta).forEach(c => c.layers[modo](0));
   });
 }
 

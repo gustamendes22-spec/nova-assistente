@@ -1,0 +1,56 @@
+/* NOVA — pedir um TEXTO ao Claude Code ou ao Codex, sem dar acesso ao PC (pasta temporária vazia).
+   Usado pelo protótipo clicável e pelas projeções profissionais. Opcional: pesquisa na internet (web).
+   Mesmas travas de sempre: Claude pela assinatura (para se aparecer chave de API), Codex pela conta do ChatGPT. */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+// C = require('./claude')._chat (ou um falso nos testes)
+async function rodarClaudeTexto(C, prompt, { modelo, esforco, titulo = 'Tarefa', tipo = 'texto', web = false, minutos = 25, sistema = 'Você responde pela NOVA. Devolva só o que foi pedido.' } = {}, reg = {}) {
+  const exe = await C.findClaude(); if (!exe) throw new Error(C.NAO_INSTALADO);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-agente-'));
+  const ferr = web ? 'WebSearch,WebFetch' : '';
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--tools', ferr, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--setting-sources', '',
+    ...(web ? ['--allowedTools', ferr] : []), '--disallowedTools', C.SEM_SUBAGENTES, '--append-system-prompt', sistema];
+  const mm = C.modelo(modelo); if (mm) args.push('--model', mm);
+  if (C.ESFORCOS.includes(esforco)) args.push('--effort', esforco);
+  const job = { id: 'tx' + Math.random().toString(36).slice(2, 7), tipo, pasta: dir, projeto: titulo, tarefa: titulo, status: 'rodando', inicio: new Date().toISOString(),
+    modelo: mm || undefined, passos: [], arquivos: [], ultimaAcao: web ? 'pesquisando' : 'pensando', textoParcial: '' };
+  C.jobs.unshift(job); if (C.jobs.length > 20) C.jobs.pop();
+  const r = await new Promise(resolve => {
+    const child = C.spawnClaude(exe, args, { cwd: dir }); job.child = child;
+    reg.cancelar = () => { job.cancelado = true; try { C.kill(child); } catch (_) {} };
+    let resto = '', err = '', fim = null;
+    child.stdout.on('data', d => { resto += d; const ls = resto.split(/\r?\n/); resto = ls.pop();
+      for (const x of ls) { if (!x.trim()) continue; let ev; try { ev = JSON.parse(x); } catch (_) { continue; } C.andamento(job, ev); if (ev.type === 'result') fim = ev; } });
+    child.stderr.on('data', d => { err = (err + d).slice(-20000); });
+    child.stdin.on('error', () => {}); child.stdin.end(prompt);
+    const timer = setTimeout(() => { job.timeout = true; try { C.kill(child); } catch (_) {} }, minutos * 60e3);
+    child.on('error', e => { clearTimeout(timer); resolve({ erro: e.message }); });
+    child.on('close', code => { clearTimeout(timer); resolve({ fim, code, err }); });
+  });
+  delete job.child; job.fim = new Date().toISOString();
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  let erro = null;
+  if (job.apiBloqueada) erro = C.MSG_API(job.apiBloqueada);
+  else if (job.cancelado) erro = 'Cancelado.';
+  else if (job.timeout) erro = `Passou de ${minutos} minutos e foi interrompido.`;
+  else if (!r.fim || r.fim.is_error || !r.fim.result) erro = C.erroAmigavel((r.fim && (r.fim.result || r.fim.subtype)) || r.erro || r.err || `código ${r.code}`);
+  job.status = erro ? (job.cancelado ? 'cancelado' : 'erro') : 'concluido'; job.erro = erro || undefined;
+  if (erro) throw new Error(erro);
+  return { texto: String(r.fim.result), modelo: Object.keys(r.fim.modelUsage || {}).filter(k => /^[\w.-]{1,80}$/.test(k)).slice(0, 2).join(', ') || mm || 'padrão do Claude Code' };
+}
+
+// X = require('./codex')._chat (ou um falso nos testes)
+async function rodarCodexTexto(X, prompt, { modelo, esforco, titulo = 'Tarefa', tipo = 'texto', web = false, minutos = 25 } = {}, reg = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-agente-'));
+  let cancelado = false; reg.cancelar = () => { cancelado = true; };
+  try {
+    const r = await X.execCodex({ dir, sandbox: 'read-only', modelo, esforco: X.ESFORCO.includes(esforco) ? esforco : 'medium', prompt, tipo, titulo, minutos, busca: !!web });
+    if (cancelado) throw new Error('Cancelado.');
+    if (!r.ok) throw new Error(r.erro || 'O Codex não conseguiu terminar.');
+    return { texto: r.texto, modelo: r.modelo_usado || X.nomeModelo(modelo) || 'padrão da conta', aviso_modelo: r.aviso_modelo };
+  } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {} }
+}
+
+module.exports = { rodarClaudeTexto, rodarCodexTexto };

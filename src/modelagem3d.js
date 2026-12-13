@@ -12,7 +12,11 @@ const curto = (v,n) => typeof v === 'string' ? v.trim().slice(0,n) : '';
 function validar(plano) {
   if (!plano || !Array.isArray(plano.pecas) || plano.pecas.length < 2 || plano.pecas.length > 100)
     throw Error('O agente precisa devolver de 2 a 100 peças válidas.');
-  const pecas = plano.pecas.map((p,i) => {
+  const pecas = plano.pecas.map(validarPeca);
+  return { observacao:curto(plano.observacao,280), pecas };
+}
+// uma peça (também usada pelas projeções profissionais, que montam o modelo componente por componente)
+function validarPeca(p,i) {
     const nome = curto(p?.nome,80);
     if (!nome || !tipos.has(p.tipo) || !vetor(p.pos,3,-500,500) ||
         !vetor(p.dim,3,.015,500) || (p.rot != null && !vetor(p.rot,3,-360,360)) ||
@@ -30,8 +34,6 @@ function validar(plano) {
       metal:numero(p.metal,0,1) ? p.metal : .15,
       ...(p.tipo==='perfil' ? {contorno:p.contorno} : {})
     };
-  });
-  return { observacao:curto(plano.observacao,280), pecas };
 }
 
 function decodificar(texto) {
@@ -111,4 +113,4 @@ const TOOLS = criarServico({
   executar: (agente,prompt,signal) => agente==='codex' ? require('./codex').modelar(prompt,signal) :
     require('./claude').modelar(prompt,signal)
 });
-module.exports = { TOOLS, criarServico, decodificar };
+module.exports = { TOOLS, criarServico, decodificar, validarPeca, instrucoes };

@@ -4867,3 +4867,76 @@ test('Excel antigo (.xls): abas, textos com acento, números, datas, fórmulas, 
   assert.equal(a.texto, 'clientes.xls.txt');
   await assert.rejects(C.TOOLS.chat_anexar({ id, nome: 'velho.doc', base64: 'eA==' }), /Word antigo \(\.doc\), salve como \.docx/);
 });
+
+test('projeção profissional: pesquisa com fontes, componente por componente, correção de coordenadas, nova tentativa, pausa e continuar', async () => {
+  const P = require('../src/projecao-pro'), Bb = require('../src/pessoal-base');
+  Bb.setBase(path.join(TMP, 'projecoes')); P._t.reset();
+  const ficha = { nome_exato: 'Rádio Teste RT-1', nome_em_ingles: 'test radio', resumo: 'Rádio de mesa.', dimensoes_mm: [200, 120, 80], orientacao: 'alto-falante na frente',
+    componentes: [
+      { id: 'gab', nome: 'Gabinete', funcao: 'proteger', material: 'ABS', cor: '#333333', caixa: { centro: [0, 0, 0], dim: [200, 120, 80] }, detalhes: 'caixa com cantos arredondados', fontes: [0, 9] },
+      { id: 'af', nome: 'Alto-falante', material: 'papel', cor: '#111111', caixa: { centro: [-50, 0, 38], dim: [80, 80, 10] }, fontes: [1] },
+      { id: 'bot', nome: 'Botões', cor: 'azul', caixa: { centro: [60, 20, 40], dim: [40, 20, 6] } },
+      { id: 'ruim', nome: 'Sem caixa' }],
+    fontes: [{ titulo: 'Manual', url: 'https://exemplo.com/manual' }, { titulo: 'iFixit', url: 'https://www.ifixit.com/x' }, { titulo: 'golpe', url: 'javascript:alert(1)' }],
+    modelos_referencia: [{ titulo: 'Rádio', url: 'https://sketchfab.com/r', formato: 'glb', licenca: 'CC-BY' }], incertezas: ['profundidade estimada'] };
+  const chamadas = []; let tentativasBot = 0, pausar = null;
+  P._t.setDep({
+    prontos: async () => [{ fonte: 'Poly Haven', id: 'radio_01', nome: 'Radio', formato: 'polyhaven' }],
+    rodar: async (agente, prompt, op) => {
+      chamadas.push({ agente, web: op.web, comp: (prompt.match(/Modele SOMENTE o componente "([^"]+)"/) || [])[1] || 'pesquisa' });
+      if (pausar) await pausar();
+      if (op.web) return { texto: 'Pesquisei.\n```json\n' + JSON.stringify(ficha) + '\n```', modelo: 'gpt-6.2-sol' };
+      const comp = chamadas.at(-1).comp;
+      if (comp === 'Gabinete') return { texto: JSON.stringify({ pecas: [{ nome: 'casca', tipo: 'caixa', pos: [0, 0, 0], dim: [200, 120, 80], cor: '#333333', raio: 8 }, { nome: 'pé', tipo: 'cilindro', pos: [-80, -58, 0], dim: [10, 4, 10], cor: '#222222' }] }) };
+      // alto-falante em coordenadas LOCAIS (centro do componente): a NOVA corrige
+      if (comp === 'Alto-falante') return { texto: JSON.stringify({ pecas: [{ nome: 'cone', tipo: 'cilindro', pos: [0, 0, 0], dim: [76, 8, 76], rot: [90, 0, 0], cor: '#111111' }, { nome: 'aro', tipo: 'anel', pos: [0, 0, 2], dim: [80, 80, 3], cor: '#444444', metal: .7 }] }) };
+      // botões: 1ª resposta sem JSON, 2ª com peça fora da caixa (descartada)
+      tentativasBot++;
+      if (comp === 'Botões' && tentativasBot === 1) return { texto: 'Não consigo agora.' };
+      return { texto: JSON.stringify({ pecas: [{ nome: 'volume', tipo: 'cilindro', pos: [55, 20, 41], dim: [12, 5, 12], rot: [90, 0, 0], cor: '#cccccc' }, { nome: 'liga', tipo: 'caixa', pos: [68, 20, 41], dim: [8, 6, 4], cor: '#cc0000' }, { nome: 'longe', tipo: 'caixa', pos: [-90, -50, -30], dim: [5, 5, 5], cor: '#ffffff' }] }) };
+    } });
+  await assert.rejects(P.TOOLS.projecao_pro_criar({ nome: '' }), /Digite/);
+  const { id } = await P.TOOLS.projecao_pro_criar({ nome: 'rádio rt-1', agente: 'codex', componentes: 10 });
+  await assert.rejects(P.TOOLS.projecao_pro_criar({ nome: 'outro' }), /em andamento/);
+  await P._t.esperar(id);
+  let e = await P.TOOLS.projecao_pro_estado({ id });
+  assert.equal(e.estado, 'pronta', e.etapa);
+  assert.deepEqual(e.componentes.map(c => [c.id, c.estado, c.pecas]), [['gab', 'pronto', 2], ['af', 'pronto', 2], ['bot', 'pronto', 2]]);
+  assert.deepEqual(chamadas.map(c => c.comp), ['pesquisa', 'Gabinete', 'Alto-falante', 'Botões', 'Botões']);
+  assert.ok(chamadas[0].web && !chamadas[1].web, 'só a pesquisa usa a internet');
+  const a = await P.TOOLS.projecao_pro_abrir({ id });
+  assert.equal(a.titulo, 'Rádio Teste RT-1'); assert.match(a.sub, /3\/3 componentes · 6 peças · medidas 200 × 120 × 80 mm/);
+  // escala: maior lado (200 mm) = 100 unidades; alto-falante corrigido para o lugar certo (x = -50 mm → -25)
+  const cone = a.plano.pecas.find(p => p.nome === 'cone'); assert.deepEqual(cone.pos, [-25, 0, 19]); assert.equal(cone.componente, 'af');
+  assert.ok(!a.plano.pecas.some(p => p.nome === 'longe'), 'peça fora do componente é descartada');
+  assert.equal(a.ficha.componentes.find(c => c.id === 'bot').fontes.length, 0);
+  assert.deepEqual(a.ficha.fontes.map(f => f.url), ['https://exemplo.com/manual', 'https://www.ifixit.com/x'], 'URL que não é http(s) não entra');
+  assert.deepEqual(a.ficha.componentes.find(c => c.id === 'gab').fontes, [0], 'índice de fonte inexistente sai');
+  assert.equal(a.ficha.modelos_prontos[0].id, 'radio_01'); assert.equal(a.ficha.modelos_referencia[0].licenca, 'CC-BY');
+  assert.equal((await P.TOOLS.projecao_pro_listar()).itens[0].pecas, 6);
+  // refazer um componente com um pedido
+  await P.TOOLS.projecao_pro_refazer({ id, componente: 'gab', pedido: 'mais pés' }); await P._t.esperar(id);
+  assert.equal(chamadas.at(-1).comp, 'Gabinete');
+  // pausar no meio e continuar depois (o que estava pronto fica)
+  P._t.reset();
+  let liberar; pausar = () => new Promise(r => { liberar = r; });
+  const n2 = await P.TOOLS.projecao_pro_criar({ nome: 'rádio 2', agente: 'claude' });
+  await new Promise(r => setTimeout(r, 30)); liberar(); await new Promise(r => setTimeout(r, 30));
+  await P.TOOLS.projecao_pro_cancelar({ id: n2.id }); liberar(); await P._t.esperar(n2.id);
+  e = await P.TOOLS.projecao_pro_estado({ id: n2.id }); assert.equal(e.estado, 'pausada');
+  pausar = null;
+  await P.TOOLS.projecao_pro_continuar({ id: n2.id }); await P._t.esperar(n2.id);
+  e = await P.TOOLS.projecao_pro_estado({ id: n2.id }); assert.equal(e.estado, 'pronta');
+  // apagar só esconde da lista (o arquivo fica)
+  await P.TOOLS.projecao_pro_apagar({ id: n2.id });
+  assert.ok(!(await P.TOOLS.projecao_pro_listar()).itens.some(x => x.id === n2.id));
+  assert.ok(fs.existsSync(path.join(Bb.base(), 'projecoes', n2.id + '.json')));
+});
+
+test('laboratório: modo profissional ligado ao gerador 3D e visor agrupando por componente', () => {
+  const fv = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-ferramentas-visuais.js'), 'utf8');
+  assert.match(fv, /window\.__novaProjecaoPro\.iniciar\(/); assert.match(fv, /window\.__novaProjecaoPro\.painel\(menu,carregar\)/);
+  const h = fs.readFileSync(path.join(__dirname, '..', 'public', 'holo3d.js'), 'utf8');
+  assert.match(h, /g\.userData\.componente = c\.id/); assert.match(h, /if \(p\.obj\.userData\.componente\) \{ p\.obj\.traverse/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8'), /<script src="nova-projecao-pro\.js"><\/script>/);
+});

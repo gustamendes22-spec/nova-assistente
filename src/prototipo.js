@@ -7,7 +7,6 @@
    - Aprovado num sistema: vai para <projeto>/prototipo/index.html e as regras do projeto (CLAUDE.md/AGENTS.md) mandam seguir o visual.
    Chaves: "sis:<id do sistema>" (tela dos Sistemas) ou "chat:<id da conversa>" (chat dos agentes). */
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const B = require('./pessoal-base');
 
@@ -70,51 +69,12 @@ function paraTela(html) {
 
 /* ---------- geração ---------- */
 const GERANDO = new Map();   // chave -> { lados: { claude|codex: { status, erro, inicio, cancelar } } }
-async function rodarClaude(prompt, { modelo, esforco, titulo }, reg) {
-  const C = dep.claude();
-  const exe = await C.findClaude(); if (!exe) throw new Error(C.NAO_INSTALADO);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-prototipo-'));
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--tools', '', '--permission-mode', 'dontAsk', '--strict-mcp-config', '--setting-sources', '',
-    '--disallowedTools', C.SEM_SUBAGENTES, '--append-system-prompt', 'Você responde pela NOVA. Devolva só o HTML pedido.'];
-  const mm = C.modelo(modelo); if (mm) args.push('--model', mm);
-  if (C.ESFORCOS.includes(esforco)) args.push('--effort', esforco);
-  const job = { id: 'pt' + Math.random().toString(36).slice(2, 7), tipo: 'prototipo', pasta: dir, projeto: titulo, tarefa: 'Protótipo: ' + titulo, status: 'rodando', inicio: new Date().toISOString(),
-    modelo: mm || undefined, passos: [], arquivos: [], ultimaAcao: 'desenhando as telas', textoParcial: '' };
-  C.jobs.unshift(job); if (C.jobs.length > 20) C.jobs.pop();
-  const r = await new Promise(resolve => {
-    const child = C.spawnClaude(exe, args, { cwd: dir }); job.child = child;
-    reg.cancelar = () => { job.cancelado = true; try { C.kill(child); } catch (_) {} };
-    let out = '', resto = '', err = '', fim = null;
-    child.stdout.on('data', d => { out += d; if (out.length > 8e6) out = out.slice(-8e6); resto += d; const ls = resto.split(/\r?\n/); resto = ls.pop();
-      for (const x of ls) { if (!x.trim()) continue; let ev; try { ev = JSON.parse(x); } catch (_) { continue; } C.andamento(job, ev); if (ev.type === 'result') fim = ev; } });
-    child.stderr.on('data', d => { err = (err + d).slice(-20000); });
-    child.stdin.on('error', () => {}); child.stdin.end(prompt);
-    const timer = setTimeout(() => { job.timeout = true; try { C.kill(child); } catch (_) {} }, 25 * 60e3);
-    child.on('error', e => { clearTimeout(timer); resolve({ erro: e.message }); });
-    child.on('close', code => { clearTimeout(timer); resolve({ fim, code, err }); });
-  });
-  delete job.child; job.fim = new Date().toISOString();
-  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
-  let erro = null;
-  if (job.apiBloqueada) erro = C.MSG_API(job.apiBloqueada);
-  else if (job.cancelado) erro = 'Cancelado.';
-  else if (job.timeout) erro = 'Passou de 25 minutos e foi interrompido.';
-  else if (!r.fim || r.fim.is_error || !r.fim.result) erro = C.erroAmigavel((r.fim && (r.fim.result || r.fim.subtype)) || r.erro || r.err || `código ${r.code}`);
-  job.status = erro ? (job.cancelado ? 'cancelado' : 'erro') : 'concluido'; job.erro = erro || undefined;
-  if (erro) throw new Error(erro);
-  return { texto: String(r.fim.result), modelo: Object.keys(r.fim.modelUsage || {}).filter(k => /^[\w.-]{1,80}$/.test(k)).slice(0, 2).join(', ') || mm || 'padrão do Claude Code' };
-}
-async function rodarCodex(prompt, { modelo, esforco, titulo }, reg) {
-  const X = dep.codex();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-prototipo-'));
-  let cancelado = false; reg.cancelar = () => { cancelado = true; };
-  try {
-    const r = await X.execCodex({ dir, sandbox: 'read-only', modelo, esforco: X.ESFORCO.includes(esforco) ? esforco : 'medium', prompt, tipo: 'prototipo', titulo: 'Protótipo: ' + titulo, minutos: 25, busca: false });
-    if (cancelado) throw new Error('Cancelado.');
-    if (!r.ok) throw new Error(r.erro || 'O Codex não conseguiu fazer o protótipo.');
-    return { texto: r.texto, modelo: r.modelo_usado || X.nomeModelo(modelo) || 'padrão da conta', aviso_modelo: r.aviso_modelo };
-  } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {} }
-}
+// os executores ficam em src/agente-texto.js (sem ferramentas: o agente só devolve o HTML)
+const AT = require('./agente-texto');
+const rodarClaude = (prompt, { modelo, esforco, titulo }, reg) => AT.rodarClaudeTexto(dep.claude(), prompt,
+  { modelo, esforco, titulo: 'Protótipo: ' + titulo, tipo: 'prototipo', minutos: 25, sistema: 'Você responde pela NOVA. Devolva só o HTML pedido.' }, reg);
+const rodarCodex = (prompt, { modelo, esforco, titulo }, reg) => AT.rodarCodexTexto(dep.codex(), prompt,
+  { modelo, esforco, titulo: 'Protótipo: ' + titulo, tipo: 'prototipo', minutos: 25 }, reg);
 
 async function prototipo_gerar({ chave, sistema_id, descricao, titulo, agente = 'claude', modelo_claude, modelo_codex, esforco, base, pedido } = {}) {
   chave = chaveOk(chave);
