@@ -1164,7 +1164,9 @@ test('novo sistema: conversa de planejamento com o Claude, plano limpo, projeto 
   const r1 = await sn.TOOLS.sistema_planejar({ ideia: 'um sistema de agenda para o salão da minha tia' });
   assert.ok(r1.id && !r1.pronto); assert.strictEqual(r1.nome, 'Agenda do Salão');
   assert.deepStrictEqual(r1.plano.tecnologias.map(t => t.nome), ['Node', 'SQLite']);
-  assert.deepStrictEqual(r1.plano.etapas.map(e => e.titulo), ['Esqueleto', 'Cadastro de clientes']);
+  // as etapas do sistema + as três finais que a NOVA sempre acrescenta (auditoria, entrega, lançamento)
+  assert.deepStrictEqual(r1.plano.etapas.slice(0, 2).map(e => e.titulo), ['Esqueleto', 'Cadastro de clientes']);
+  assert.deepStrictEqual(r1.plano.etapas.map(e => e.tipo), ['fundacao', 'funcionalidade', 'auditoria', 'entrega', 'lancamento']);
   assert.match(pedidos[0], /Comece:/); assert.match(pedidos[0], /grátis/);
   resposta = { ...resposta, resposta: 'Fechado.', pronto: true };
   const r2 = await sn.TOOLS.sistema_planejar({ id: r1.id, mensagem: 'é só para ela, no computador' });
@@ -1173,14 +1175,14 @@ test('novo sistema: conversa de planejamento com o Claude, plano limpo, projeto 
   // resposta fora do formato não estraga o plano
   sn._t.setPerguntarClaude(async () => ({ resposta: 'desculpe' }));
   await assert.rejects(() => sn.TOOLS.sistema_planejar({ id: r1.id, mensagem: 'e o backup?' }), /fora do formato/);
-  assert.strictEqual((await sn.TOOLS.sistema_ver({ id: r1.id })).plano.etapas.length, 2);
+  assert.strictEqual((await sn.TOOLS.sistema_ver({ id: r1.id })).plano.etapas.length, 5);
   // criar o projeto: usa o projeto_criar do dev e escreve o plano, sem sobrescrever o que já existir
   const pasta = fs.mkdtempSync(path.join(TMP, 'sist-'));
   fs.writeFileSync(path.join(pasta, 'CLAUDE.md'), 'meu');
   const commits = [];
   sn._t.setDev(() => ({ projeto_criar: async ({ nome }) => ({ criado: true, nome, pasta }), git_commit_local: async a => { commits.push(a.mensagem); return { commit: true }; } }));
   const c = await sn.TOOLS.sistema_criar({ id: r1.id });
-  assert.ok(c.criado && c.etapas === 2);
+  assert.ok(c.criado && c.etapas === 5);
   const md = fs.readFileSync(path.join(pasta, 'PLANO.md'), 'utf8');
   assert.match(md, /# Agenda do Salão — Plano/); assert.match(md, /### Etapa 1 — Esqueleto/); assert.match(md, /\*\*Pronto quando:\*\* abre no navegador/); assert.match(md, /\*\*SQLite\*\* — grátis e local/);
   assert.strictEqual(fs.readFileSync(path.join(pasta, 'CLAUDE.md'), 'utf8'), 'meu');
@@ -1188,7 +1190,7 @@ test('novo sistema: conversa de planejamento com o Claude, plano limpo, projeto 
   assert.ok((await sn.TOOLS.sistema_criar({ id: r1.id })).ja_existia);
   await assert.rejects(() => sn.TOOLS.sistema_planejar({ id: r1.id, mensagem: 'x' }), /já foi criado/);
   const e = await sn.TOOLS.sistema_etapa({ id: r1.id, n: 2 });
-  assert.strictEqual(e.pasta, pasta); assert.match(e.tarefa, /SÓ a etapa 2 de 2: "Cadastro de clientes"/); assert.match(e.tarefa, /Não publique/);
+  assert.strictEqual(e.pasta, pasta); assert.match(e.tarefa, /SÓ a etapa 2 de 5: "Cadastro de clientes"/); assert.match(e.tarefa, /Não publique/);
   assert.deepStrictEqual((await sn.TOOLS.sistema_etapa_feita({ id: r1.id, n: 1 })).etapas_feitas, [1]);
   const l = await sn.TOOLS.sistema_listar(); assert.strictEqual(l.sistemas[0].etapas_feitas[0], 1);
   await assert.rejects(() => sn.TOOLS.sistema_apagar({ id: r1.id }), /já virou projeto/);
@@ -1211,7 +1213,7 @@ test('novo sistema: estado no GitHub (não ligado, ligado sem envio, tudo enviad
   assert.ok(!s.ligado);
   g(pasta, 'remote', 'add', 'origin', nuvem);
   s = await sn.TOOLS.sistema_github({ id });
-  assert.ok(s.ligado && !s.enviado_alguma_vez); assert.strictEqual(s.a_enviar, 1); assert.strictEqual(s.alterados, 2);   // PLANO.md e CLAUDE.md sem commit (dev simulado)
+  assert.ok(s.ligado && !s.enviado_alguma_vez); assert.strictEqual(s.a_enviar, 1); assert.strictEqual(s.alterados, 4);   // PLANO.md, CLAUDE.md, AGENTS.md e PROJETO.md sem commit (dev simulado)
   g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'plano'); g(pasta, 'push', '-q', '-u', 'origin', 'main');
   s = await sn.TOOLS.sistema_github({ id });
   assert.ok(s.enviado_alguma_vez); assert.strictEqual(s.a_enviar, 0); assert.strictEqual(s.alterados, 0);
@@ -1557,7 +1559,7 @@ test('novo sistema: plano feito no ChatGPT (texto para colar e importar o plano)
   await assert.rejects(S.TOOLS.sistema_importar_plano({ id: p.id, texto: 'ainda conversando' }), /formato certo/);
   await assert.rejects(S.TOOLS.sistema_importar_plano({ id: p.id, texto: '=== PLANO ===\n{"nome":"Estoque"}\n=== FIM DO PLANO ===' }), /sem etapas/);
   const r = await S.TOOLS.sistema_importar_plano({ id: p.id, texto: 'Aqui está:\n=== PLANO ===\n```json\n{"nome":"Estoque","resumo":"Controla produtos.","etapas":[{"titulo":"Esqueleto","pronto_quando":"abre no navegador"},{"titulo":"Cadastro"}]}\n```\n=== FIM DO PLANO ===' });
-  assert.strictEqual(r.etapas, 2);
+  assert.strictEqual(r.etapas, 5);   // 2 do plano + auditoria, entrega e lançamento
   const v = await S.TOOLS.sistema_ver({ id: p.id });
   assert.strictEqual(v.pronto, true); assert.strictEqual(v.plano.etapas[0].pronto_quando, 'abre no navegador');
   const p2 = await S.TOOLS.sistema_prompt_chatgpt({ id: p.id });                     // ajustar depois: leva o plano atual
@@ -4086,4 +4088,484 @@ test('modelagem encaminha ao agente selecionado e sinaliza somente resultado val
   await new Promise(r=>setImmediate(r));
   assert.equal((await tools.modelo3d_progresso({id:segundo.id})).estado,'cancelado');
   assert.equal(eventos.length,1);
+});
+
+// ===== Sistemas: planejamento com Claude ou Codex, etapas alternadas, revisão cruzada, teste manual =====
+test('sistema: montagem das etapas (fundação primeiro, alternância, finais fixas, modelos e portões)', () => {
+  const S = require('../src/sistema-novo')._t;
+  const e = S.montarEtapas([{ titulo: 'Clientes' }, { titulo: 'Base', tipo: 'fundacao' }, { titulo: 'OS' }, { titulo: 'Caixa', portao: true }, { titulo: 'Fim', tipo: 'entrega' }]);
+  assert.deepStrictEqual(e.map(x => x.tipo), ['fundacao', 'funcionalidade', 'funcionalidade', 'funcionalidade', 'auditoria', 'entrega', 'lancamento']);
+  assert.deepStrictEqual(e.map(x => x.n), [1, 2, 3, 4, 5, 6, 7]);
+  assert.strictEqual(e[0].titulo, 'Base');
+  assert.deepStrictEqual(e.slice(0, 4).map(x => x.constroi), ['claude', 'codex', 'claude', 'codex']);
+  for (const x of e) assert.notStrictEqual(x.constroi, x.revisa, 'quem constrói nunca revisa');
+  assert.strictEqual(e[0].modelo, 'opus'); assert.strictEqual(e[0].modelo_revisao, 'gpt-6.2-astra'); assert.strictEqual(e[0].esforco, 'high');
+  assert.strictEqual(e[1].modelo, 'gpt-6.2-sol'); assert.strictEqual(e[6].modelo, 'gpt-6.1-terra');
+  assert.deepStrictEqual(e.map(x => x.portao), [true, false, false, true, true, true, true]);
+  assert.strictEqual(e[5].titulo, 'Fim', 'uma final que veio no plano é mantida, no lugar certo');
+  assert.ok(!e.some(x => /fable/i.test(x.modelo + x.modelo_revisao)));
+  assert.deepStrictEqual(S.montarEtapas([]), []);
+  const md = S.regrasMd({ nome: 'X', plano: { nome: 'X', resumo: 'r', tecnologias: [] } }, 'Codex');
+  assert.match(md, /PROJETO\.md/); assert.match(md, /\.nova\/roteiros\/etapa-NN\.json/); assert.match(md, /\.nova\/previa\.json/);
+});
+
+test('sistema: planejar com o Codex e editar o plano (sem mexer em etapa já começada)', async () => {
+  const sn = require('../src/sistema-novo');
+  sn._t.setArquivo(path.join(TMP, 'sist-codex.json'));
+  const pedidos = [];
+  sn._t.setPerguntarCodex(async a => { pedidos.push(a); return { resposta: JSON.stringify({ resposta: 'Quantas lojas?', pronto: false, plano: { nome: 'Estoque', etapas: [{ titulo: 'Base', tipo: 'fundacao' }, { titulo: 'Produtos' }] } }) }; });
+  sn._t.setPerguntarClaude(async () => { throw new Error('não era para chamar o Claude'); });
+  const r = await sn.TOOLS.sistema_planejar({ ideia: 'estoque da loja', com: 'codex' });
+  assert.strictEqual(r.com, 'codex'); assert.strictEqual(r.conversa.at(-1).de, 'codex');
+  assert.strictEqual(pedidos[0].modelo, 'gpt-6.2-astra'); assert.match(pedidos[0].pergunta, /quantas etapas/i);
+  const ed = await sn.TOOLS.sistema_plano_editar({ id: r.id, etapas: [{ titulo: 'Base', tipo: 'fundacao' }, { titulo: 'Produtos', constroi: 'claude', modelo: 'sonnet' }, { titulo: 'Vendas' }] });
+  assert.deepStrictEqual(ed.etapas.map(x => x.titulo).slice(0, 3), ['Base', 'Produtos', 'Vendas']);
+  assert.strictEqual(ed.etapas[1].constroi, 'claude'); assert.strictEqual(ed.etapas[1].modelo, 'sonnet'); assert.strictEqual(ed.etapas[2].constroi, 'codex');
+  // etapa já começada não pode mudar de lugar
+  const d = sn.ler(); const s = sn.achar(d, r.id); s.obra = { etapas: { 2: { status: 'aprovada' } } }; sn.gravar(d);
+  await assert.rejects(sn.TOOLS.sistema_plano_editar({ id: r.id, etapas: [{ titulo: 'Base', tipo: 'fundacao' }, { titulo: 'Outra' }] }), /já começou/);
+});
+
+test('sistema: uma etapa inteira — ramo, construção, testes, revisão cruzada com correção, roteiro, teste manual e aprovação', { skip: !temGit && 'git não instalado' }, async () => {
+  const sn = require('../src/sistema-novo'), SE = require('../src/sistema-etapas');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
+  sn._t.setArquivo(path.join(TMP, 'sist-obra.json'));
+  sn._t.setPerguntarClaude(async () => ({ resposta: JSON.stringify({ resposta: 'ok', pronto: true, plano: { nome: 'Salão', etapas: [{ titulo: 'Base do sistema', tipo: 'fundacao', pronto_quando: 'abre' }, { titulo: 'Clientes' }] } }) }));
+  const { id } = await sn.TOOLS.sistema_planejar({ ideia: 'agenda do salão', com: 'claude' });
+  const pasta = fs.mkdtempSync(path.join(TMP, 'obra-'));
+  g(pasta, 'init', '-q', '-b', 'main'); g(pasta, 'config', 'user.email', 't@t'); g(pasta, 'config', 'user.name', 'T');
+  fs.writeFileSync(path.join(pasta, 'README.md'), 'x'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'inicio');
+  sn._t.setDev(() => ({ projeto_criar: async ({ nome }) => ({ criado: true, nome, pasta }), git_commit_local: async () => { g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'plano'); return {}; } }));
+  await sn.TOOLS.sistema_criar({ id });
+  assert.ok(fs.existsSync(path.join(pasta, 'AGENTS.md')) && fs.existsSync(path.join(pasta, 'PROJETO.md')));
+  const chamadas = [], revisoes = [];
+  let revisaoN = 0, testesOk = true;
+  SE._t.setExec({
+    async construir(agente, a) {
+      chamadas.push({ agente, ramo: g(pasta, 'rev-parse', '--abbrev-ref', 'HEAD'), modelo: a.modelo, esforco: a.esforco, tarefa: a.tarefa });
+      fs.mkdirSync(path.join(pasta, '.nova', 'roteiros'), { recursive: true });
+      fs.writeFileSync(path.join(pasta, 'app.js'), '// versão ' + chamadas.length);
+      fs.writeFileSync(path.join(pasta, '.nova', 'roteiros', 'etapa-01.json'), JSON.stringify([{ funcao: 'Abrir o sistema', como: 'clique em abrir', esperado: 'tela inicial' }, { funcao: 'Entrar', como: 'login', esperado: 'painel' }]));
+      fs.writeFileSync(path.join(pasta, '.nova', 'previa.json'), JSON.stringify({ comando: 'npm start', url: 'http://localhost:3000', zerar: 'npm run seed' }));
+      return { ok: true, texto: 'RESUMO: feito' };
+    },
+    async revisar(agente, a) { revisoes.push({ agente, modelo: a.modelo, pedido: a.pedido }); revisaoN++; return { ok: true, texto: revisaoN === 1 ? '=== REVISÃO ===\nCONCLUSÃO: CORRIGIR\n- [MÉDIO] app.js: falta validar o login → validar\n- [BAIXO] README: detalhe\n=== FIM ===' : '=== REVISÃO ===\nCONCLUSÃO: APROVADO\n- [BAIXO] estilo\n=== FIM ===' }; },
+    async testar() { return { ok: testesOk, resumo: testesOk ? 'Testes passaram (3)' : '1 falhou', saida: '' }; },
+    avisar() {},
+  });
+  await assert.rejects(SE.TOOLS.sistema_etapa_iniciar({ id, n: 2 }), /etapa 1/);
+  const ini = await SE.TOOLS.sistema_etapa_iniciar({ id });
+  assert.strictEqual(ini.iniciada, 1); assert.strictEqual(ini.ramo, 'etapa-01-base-do-sistema'); assert.strictEqual(ini.constroi, 'Claude Code');
+  await SE._t.esperar(id);
+  let p = await SE.TOOLS.sistema_painel({ id });
+  const e1 = p.etapas[0];
+  assert.strictEqual(e1.status, 'teste_manual', JSON.stringify(e1.log));
+  assert.strictEqual(chamadas.length, 2, 'construiu e corrigiu uma vez');
+  assert.ok(chamadas.every(c => c.agente === 'claude' && c.ramo === 'etapa-01-base-do-sistema' && c.modelo === 'opus' && c.esforco === 'high'));
+  assert.match(chamadas[1].tarefa, /falta validar o login/); assert.ok(!/README: detalhe/.test(chamadas[1].tarefa), 'item BAIXO não vira correção');
+  assert.ok(revisoes.every(r => r.agente === 'codex' && r.modelo === 'gpt-6.2-astra'));
+  assert.match(revisoes[0].pedido, /=== REVISÃO ===/); assert.match(revisoes[0].pedido, /git diff main\.\.\.HEAD/);
+  assert.strictEqual(e1.revisao.aprovado, true); assert.strictEqual(e1.revisao.por, 'codex');
+  assert.deepStrictEqual(e1.roteiro.map(r => r.funcao), ['Abrir o sistema', 'Entrar']);
+  assert.deepStrictEqual(e1.previa, { comando: 'npm start', url: 'http://localhost:3000', zerar: 'npm run seed' });
+  assert.strictEqual(g(pasta, 'rev-parse', '--abbrev-ref', 'HEAD'), 'etapa-01-base-do-sistema');
+  assert.strictEqual(g(pasta, 'show', 'main:README.md'), 'x'); assert.throws(() => g(pasta, 'show', 'main:app.js'), 'nada no principal antes de aprovar');
+  // pré-visualização: o comando escrito pelo agente só roda depois de você ver e confirmar
+  const pv = await SE.TOOLS.sistema_previa_abrir({ id, n: 1 });
+  assert.deepStrictEqual([pv.precisa_confirmar, pv.comando], [true, 'npm start']);
+  assert.strictEqual((await SE.TOOLS.sistema_dados_zerar({ id, n: 1 })).comando, 'npm run seed');
+  // teste manual: um ok, um problema → aprovar recusa → correção só do que deu problema
+  await SE.TOOLS.sistema_roteiro_marcar({ id, n: 1, i: 0, resultado: 'ok' });
+  await SE.TOOLS.sistema_roteiro_marcar({ id, n: 1, i: 1, resultado: 'problema', nota: 'a senha errada também entra' });
+  await assert.rejects(SE.TOOLS.sistema_etapa_aprovar({ id, n: 1 }), /Faltam 1/);
+  revisaoN = 1;   // a próxima revisão aprova
+  const cr = await SE.TOOLS.sistema_etapa_corrigir({ id, n: 1 });
+  assert.strictEqual(cr.itens, 1);
+  await SE._t.esperar(id);
+  assert.match(chamadas.at(-1).tarefa, /Entrar: a senha errada também entra/);
+  p = await SE.TOOLS.sistema_painel({ id });
+  assert.strictEqual(p.etapas[0].status, 'teste_manual');
+  assert.deepStrictEqual(p.etapas[0].roteiro.map(r => r.resultado), ['ok', null], 'só o que deu problema volta para teste');
+  await SE.TOOLS.sistema_roteiro_marcar({ id, n: 1, i: 1, resultado: 'ok' });
+  const ap = await SE.TOOLS.sistema_etapa_aprovar({ id, n: 1 });
+  assert.deepStrictEqual([ap.aprovada, ap.proxima.n], [1, 2]);
+  assert.strictEqual(g(pasta, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+  assert.match(g(pasta, 'show', 'main:app.js'), /versão/);
+  assert.match(fs.readFileSync(path.join(pasta, 'PROJETO.md'), 'utf8'), /Etapa 1 aprovada pelo usuário/);
+  assert.match(g(pasta, 'log', '-1', '--format=%s'), /Etapa 1: Base do sistema \(aprovada\)/);
+  // etapa 2: o Codex constrói e o Claude revisa; se o Codex bater no limite, o Claude assume
+  chamadas.length = 0; revisoes.length = 0; revisaoN = 1;
+  const construirOrig = SE._t;   // só para clareza
+  let primeira = true;
+  SE._t.setExec({ async construir(agente, a) { chamadas.push({ agente, modelo: a.modelo, ramo: g(pasta, 'rev-parse', '--abbrev-ref', 'HEAD') }); if (agente === 'codex' && primeira) { primeira = false; return { ok: false, erro: 'A conta do ChatGPT bateu no limite de uso do Codex', limite: true }; } fs.writeFileSync(path.join(pasta, 'clientes.js'), '1'); return { ok: true, texto: '' }; } });
+  await SE.TOOLS.sistema_etapa_iniciar({ id });
+  await SE._t.esperar(id);
+  p = await SE.TOOLS.sistema_painel({ id });
+  assert.deepStrictEqual(chamadas.map(c => c.agente), ['codex', 'claude']);
+  assert.strictEqual(chamadas[1].modelo, 'opus'); assert.strictEqual(chamadas[0].ramo, 'etapa-02-clientes');
+  assert.deepStrictEqual(p.etapas[1].trocou, { de: 'codex', para: 'claude' });
+  assert.strictEqual(revisoes.at(-1).agente, 'codex', 'quem construiu (Claude) não revisa: revisa o Codex');
+  assert.strictEqual(p.etapas[1].status, 'teste_manual');
+  void construirOrig;
+});
+
+test('sistema: revisor e construtor sem acordo → você decide; testes que nunca passam travam', { skip: !temGit && 'git não instalado' }, async () => {
+  const sn = require('../src/sistema-novo'), SE = require('../src/sistema-etapas');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
+  sn._t.setArquivo(path.join(TMP, 'sist-trava.json'));
+  sn._t.setPerguntarClaude(async () => ({ resposta: JSON.stringify({ resposta: 'ok', pronto: true, plano: { nome: 'T', etapas: [{ titulo: 'Base', tipo: 'fundacao' }] } }) }));
+  const { id } = await sn.TOOLS.sistema_planejar({ ideia: 't' });
+  const pasta = fs.mkdtempSync(path.join(TMP, 'trava-'));
+  g(pasta, 'init', '-q', '-b', 'main'); g(pasta, 'config', 'user.email', 't@t'); g(pasta, 'config', 'user.name', 'T'); fs.writeFileSync(path.join(pasta, 'a'), '1'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'i');
+  sn._t.setDev(() => ({ projeto_criar: async () => ({ criado: true, nome: 'T', pasta }), git_commit_local: async () => { g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'p'); } }));
+  await sn.TOOLS.sistema_criar({ id });
+  let n = 0;
+  SE._t.setExec({ async construir() { fs.writeFileSync(path.join(pasta, 'b'), String(++n)); return { ok: true }; }, async testar() { return { ok: true, resumo: 'ok' }; },
+    async revisar() { return { ok: true, texto: '=== REVISÃO ===\nCONCLUSÃO: CORRIGIR\n- [ALTO] b: inseguro\n=== FIM ===' }; }, avisar() {} });
+  await SE.TOOLS.sistema_etapa_iniciar({ id }); await SE._t.esperar(id);
+  let e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.strictEqual(e.status, 'travada'); assert.ok(e.discordancia); assert.strictEqual(n, 3, 'construção + 2 correções');
+  await assert.rejects(SE.TOOLS.sistema_etapa_aprovar({ id, n: 1 }), /aprovar mesmo assim/);
+  const ap = await SE.TOOLS.sistema_etapa_aprovar({ id, n: 1, mesmo_assim: true });
+  assert.ok(ap.aprovada === 1 && ap.concluido === false);
+  assert.match(fs.readFileSync(path.join(pasta, 'PROJETO.md'), 'utf8'), /Etapa 1 aprovada/);
+  // revisão fora do formato também para e mostra o texto
+  assert.strictEqual(require('../src/sistema-etapas')._t.lerRevisao('tudo certo'), null);
+  const lr = require('../src/sistema-etapas')._t.lerRevisao('=== REVISÃO ===\nCONCLUSÃO: CORRIGIR\n- [BAIXO] x: y\n=== FIM ===');
+  assert.ok(lr.aprovado, 'só observações baixas não seguram a etapa');
+});
+
+test('sistema: agentes chamados com o modelo e o esforço da etapa; revisor do Claude não edita; Codex só constrói no ramo', async () => {
+  const CX = require('../src/codex');
+  const a = CX._t.argsExec({ dir: '/p', sandbox: 'workspace-write', modelo: 'gpt-6.2-sol', esforco: 'high', saida: '/o.md' });
+  assert.ok(a.includes('workspace-write'));
+  assert.deepStrictEqual(a.slice(a.indexOf('-m'), a.indexOf('-m') + 2), ['-m', 'gpt-6.2-sol']);
+  assert.ok(a.includes('model_reasoning_effort="high"'));
+  const b = CX._t.argsExec({ dir: '/p', sandbox: 'read-only', modelo: 'gpt; rm -rf /', esforco: 'turbo', saida: '/o.md' });
+  assert.ok(!b.includes('-m') && !b.some(x => /reasoning/.test(x)), 'modelo ou esforço estranho é ignorado');
+  const C = require('../src/claude');
+  assert.ok(!/Edit|Write/.test(C._t.REVISAO_TOOLS)); assert.match(C._t.REVISAO_TOOLS, /Bash\(git diff \*\)/);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/codex.js'), 'utf8');
+  assert.match(src, /só constrói no ramo da etapa/);
+  assert.ok(!/codex_construir/.test(src.match(/TOOLS: \{[^}]*\}/)[0]), 'construir não é ferramenta solta da IA: só pelo fluxo das etapas');
+});
+
+test('agentes ao vivo: junta jobs reais, etapa, limites e terminais sem inventar nada', async () => {
+  const AV = require('../src/agentes-vivo');
+  const T0 = 1_800_000_000_000;
+  const claudeJobs = [
+    { id: 'c1', tarefa: 'Etapa 3 — Agenda do dia\nDetalhes…', projeto: 'Agenda', pasta: '/p/agenda', status: 'rodando', inicio: new Date(T0 - 60e3).toISOString(), modelo: 'opus', ultimaAcao: 'editando src/agenda.js',
+      arquivos: ['src/agenda.js'], conversa: [{ de: 'nova', texto: 'PEDIDO LONGO', t: T0 - 60e3 }, { de: 'claude', texto: 'Vou criar a agenda.\nPrimeiro os testes.', t: T0 - 50e3 }, { de: 'acao', texto: 'editando src/agenda.js', t: T0 - 5e3 }, { de: 'erro', texto: '2 testes falharam', t: T0 - 4e3 }] },
+    { id: 'c0', tipo: 'revisao', tarefa: 'Revisão (só leitura)', projeto: 'Outro', status: 'concluido', inicio: new Date(T0 - 900e3).toISOString(), fim: new Date(T0 - 800e3).toISOString(), resumo: 'APROVADO', conversa: [{ de: 'nova', texto: 'x', t: 1 }] },
+  ];
+  const codexJobs = [{ id: 'R1', tipo: 'revisar', projeto: 'Velho', status: 'erro', inicio: new Date(T0 - 2e6).toISOString(), erro: 'limite de uso', linhas: [{ t: T0 - 2e6, txt: 'exec git diff' }, { t: T0 - 2e6, txt: 'ERROR: usage limit' }] }];
+  let central = { provedores: [{ id: 'gemini', estado: 'limite', tarefas_hoje: 4 }, { id: 'groq', estado: 'processando', ativos: 1, tarefas_hoje: 9 }, { id: 'openrouter', estado: 'nao_configurado' }, { id: 'codex', estado: 'disponivel' }],
+    eventos: [{ t: T0 - 3e3, provedor: 'claude', descricao: 'editando src/agenda.js' }, { t: T0 - 1e3, exec: 'codex:R1', descricao: 'Tarefa falhou' }] };
+  const rodando = new Map([['s1', { n: 3, agora: 'editando src/agenda.js' }]]);
+  const lista = [{ id: 's1', nome: 'Agenda do Salão', etapas: [{ n: 1, status: 'aprovada' }, { n: 2, status: 'aprovada' }, { n: 3, titulo: 'Agenda do dia', status: 'construindo', constroi: 'claude', revisa: 'codex' }, { n: 4, status: 'aguardando' }] }];
+  AV._t.setDep({ claude: () => claudeJobs, codex: () => codexJobs, central: async () => central, sistemas: () => ({ rodando, lista }), agora: () => T0 });
+  const r = await AV.TOOLS.agentes_ao_vivo({});
+  const A = Object.fromEntries(r.agentes.map(a => [a.id, a]));
+  assert.equal(A.claude.estado, 'trabalhando'); assert.equal(A.claude.agora, 'editando src/agenda.js'); assert.equal(A.claude.modelo, 'opus');
+  assert.equal(A.codex.estado, 'na_fila', 'quem revisa a etapa espera a vez'); assert.match(A.codex.tarefa, /vai revisar a etapa 3/);
+  assert.equal(A.gemini.estado, 'limite'); assert.equal(A.groq.estado, 'trabalhando');
+  assert.ok(!A.openrouter, 'IA não configurada não aparece');
+  assert.equal(r.trabalhando, 2); assert.equal(r.rotulo, '2 AGENTES TRABALHANDO');
+  assert.equal(r.etapa.sistema, 'Agenda do Salão'); assert.equal(r.etapa.vez, 'claude'); assert.equal(r.etapa.aprovadas, 2); assert.equal(r.etapa.total, 4);
+  // terminais: rodando primeiro; o pedido da NOVA (item 0) não aparece; ações e erros marcados
+  assert.equal(r.terminais[0].id, 'claude:c1'); assert.equal(r.terminais[0].titulo, 'Etapa 3 — Agenda do dia');
+  assert.deepEqual(r.terminais[0].linhas.map(l => l.tipo), ['texto', 'texto', 'acao', 'erro']);
+  assert.ok(!r.terminais[0].linhas.some(l => /PEDIDO LONGO/.test(l.txt)));
+  const tx = r.terminais.find(t => t.id === 'codex:R1'); assert.equal(tx.tipo, 'revisão'); assert.equal(tx.linhas[1].tipo, 'erro'); assert.equal(tx.resumo, 'limite de uso');
+  assert.equal(r.terminais.find(t => t.id === 'claude:c0').tipo, 'revisão');
+  // pulso = atividade real dos últimos 15 s (2 linhas do Claude), nada para quem está parado
+  assert.equal(A.claude.pulso, 2); assert.equal(A.gemini.pulso, 0); assert.equal(A.groq.pulso, 3);
+  assert.equal(r.eventos[0].quem, 'codex'); assert.equal(r.eventos[1].quem, 'claude');
+  // sem nada rodando: repouso
+  AV._t.setDep({ claude: () => [], codex: () => [], central: async () => ({ provedores: [], eventos: [] }), sistemas: () => ({ rodando: new Map(), lista: [] }) });
+  const z = await AV.TOOLS.agentes_ao_vivo({});
+  assert.equal(z.rotulo, 'EM REPOUSO'); assert.equal(z.terminais.length, 0); assert.equal(z.etapa, null);
+  assert.ok(z.agentes.some(a => a.id === 'claude') && z.agentes.every(a => a.estado !== 'trabalhando'));
+});
+
+test('agentes ao vivo: o Codex guarda as linhas que escreve e a revisão do Claude vira tarefa visível', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/codex.js'), 'utf8');
+  assert.equal((src.match(/filho\.stderr\.on\('data', d => \{ guardarLinhas\(job, d\);/g) || []).length, 3, 'os três jeitos de rodar o Codex guardam as linhas');
+  const csrc = fs.readFileSync(path.join(__dirname, '..', 'src/claude.js'), 'utf8');
+  assert.match(csrc, /tipo: 'revisao'/); assert.match(csrc, /'--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--permission-mode', 'dontAsk'/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src/server.js'), 'utf8'), /require\('\.\/agentes-vivo'\)\.TOOLS/);
+});
+
+test('pesquisa pelo Codex: modelo leve com busca ao vivo, fontes separadas; ocupado/desligado volta pro jeito de sempre', async () => {
+  const C = require('../src/codex');
+  const bin = path.join(TMP, 'codex-pesq-bin'); fs.mkdirSync(bin, { recursive: true });
+  const log = path.join(TMP, 'codex-pesq-args.json');
+  fs.writeFileSync(path.join(bin, 'fake.js'), `const fs=require('fs');const a=process.argv.slice(2);
+if(a[0]==='--version'){console.log('codex-cli 0.98.0');process.exit(0)}
+if(a[0]==='login'){console.log('Logged in using ChatGPT');process.exit(0)}
+let inp='';process.stdin.on('data',d=>inp+=d);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(log)},JSON.stringify({a,inp}));
+process.stderr.write('web_search: preço cadeira salão\\n');
+const o=a[a.indexOf('-o')+1];fs.writeFileSync(o,'RESUMO: Cadeiras entre R$ 800 e R$ 2.000.\\nCONFIRMADO:\\n- Modelo X custa R$ 899 (fonte: mercadolivre.com.br)\\nCONCLUSÃO: vale pesquisar frete.\\n\\nFONTES:\\n- Cadeira X — https://www.mercadolivre.com.br/cadeira-x\\n- [Loja Y](https://lojay.com.br/p/1)\\n');});`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), '@node "%~dp0fake.js" %*\r\n');
+  else { fs.writeFileSync(path.join(bin, 'codex'), '#!/usr/bin/env node\nrequire("./fake.js")\n'); fs.chmodSync(path.join(bin, 'codex'), 0o755); }
+  const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0;
+  try {
+    await C.TOOLS.codex_status();
+    { const cf = await C.TOOLS.codex_pesquisa_config({}); assert.equal(cf.motor, 'codex', 'padrão: Codex'); assert.equal(cf.modelo, 'gpt-6-luna', 'padrão: Luna'); }
+    const r = await C.TOOLS.codex_pesquisar({ pergunta: 'preço de cadeira de salão', prompt: 'Investigue: preço de cadeira de salão' });
+    assert.ok(r.ok, r.aviso); assert.equal(r.via, 'codex'); assert.equal(r.modelo, 'gpt-6-luna');
+    const ch = JSON.parse(fs.readFileSync(log, 'utf8'));
+    assert.ok(ch.a.includes('web_search="live"'), 'busca ao vivo ligada'); assert.ok(ch.a.includes('read-only'));
+    assert.equal(ch.a[ch.a.indexOf('-m') + 1], 'gpt-6-luna'); assert.match(ch.inp, /FONTES/);
+    assert.ok(!/FONTES/.test(r.texto), 'a lista de fontes sai do texto'); assert.match(r.texto, /CONCLUSÃO/);
+    assert.deepEqual(r.links.map(l => l.url), ['https://lojay.com.br/p/1', 'https://www.mercadolivre.com.br/cadeira-x']);
+    const job = C._t.jobs.find(j => j.tipo === 'pesquisa'); assert.ok(job); assert.match(job.linhas.map(l => l.txt).join('\n'), /web_search/);
+    // o resultado entra na pesquisa da NOVA: o fato com o site citado vira CONFIRMADO, ligado à fonte
+    const P = require('../src/pesquisa'); const p = await P.TOOLS.pesquisa_criar({ pergunta: 'preço de cadeira de salão' });
+    const pr = await P.TOOLS.pesquisa_resultado({ id: p.id, texto: r.texto, fontes: r.links, via: 'Codex (gpt-6-luna)' });
+    assert.equal(pr.achados.find(a => a.tipo === 'confirmado').fontes.length, 1); assert.equal(pr.via, 'Codex (gpt-6-luna)');
+    // etapa de sistema rodando no Codex: a pesquisa NÃO passa na frente
+    const falso = { id: 'B1', tipo: 'construir', status: 'rodando' }; C._t.jobs.unshift(falso);
+    const o = await C.TOOLS.codex_pesquisar({ pergunta: 'outra coisa' }); assert.equal(o.ok, false); assert.equal(o.motivo, 'ocupado');
+    C._t.jobs.splice(C._t.jobs.indexOf(falso), 1);
+    // desligado pelo usuário: nem tenta
+    await C.TOOLS.codex_pesquisa_config({ motor: 'nova' });
+    assert.equal((await C.TOOLS.codex_pesquisar({ pergunta: 'x y z' })).motivo, 'desligado');
+    await C.TOOLS.codex_pesquisa_config({ motor: 'codex', modelo: 'gpt-6.1-terra' });
+    assert.equal((await C.TOOLS.codex_pesquisa_config({})).modelo, 'gpt-6.1-terra');
+    await assert.rejects(C.TOOLS.codex_pesquisa_config({ modelo: 'rm -rf /' }), /inválido/);
+    await C.TOOLS.codex_pesquisa_config({ modelo: '' });
+  } finally { process.env.PATH = PATH0; }
+});
+
+test('especialistas com motor e modelo escolhidos (Claude Code ou Codex), com apelidos e sem as ferramentas da NOVA', async () => {
+  const Hb = require('../src/habilidades'), E = require('../src/especialistas');
+  const pasta = path.join(TMP, 'hab-motor'); fs.mkdirSync(pasta, { recursive: true }); Hb.setDir(pasta); E._t.setArquivo(path.join(TMP, 'especialistas-motor.json'));
+  const s = await Hb.TOOLS.especialista_salvar({ nome: 'Notícias de IA', funcao: 'resumir notícias', instrucoes: 'Resuma as 5 principais notícias de IA do dia.', modelo: 'haiku' });
+  assert.equal(s.motor, 'claude'); assert.equal(s.modelo, 'haiku');
+  const txt = fs.readFileSync(path.join(pasta, s.arquivo), 'utf8'); assert.match(txt, /motor: claude/); assert.match(txt, /modelo: haiku/);
+  let l = (await E.TOOLS.especialistas_listar()).especialistas.find(x => x.arquivo === s.arquivo); assert.equal(l.motor, 'claude'); assert.equal(l.modelo, 'haiku');
+  // "passa ele pro Luna": troca o motor pelo apelido
+  const aj = await Hb.TOOLS.especialista_ajustar({ arquivo: s.arquivo, modelo: 'luna' }); assert.equal(aj.motor, 'codex'); assert.equal(aj.modelo, 'gpt-6-luna');
+  assert.ok(fs.existsSync(path.join(pasta, s.arquivo + '.anterior')));
+  // modelo inventado perigoso é recusado; nome completo de modelo é aceito
+  await assert.rejects(Hb.TOOLS.especialista_ajustar({ arquivo: s.arquivo, modelo: 'gpt; rm -rf' }), /inválido/);
+  assert.deepEqual(Hb.resolverModelo(undefined, 'claude-haiku-5-5'), { mt: 'claude', md: 'claude-haiku-5-5' });
+  // rodando: vai para o Codex com o modelo e a busca, sem ferramentas da NOVA
+  const chamadas = [];
+  E._t.setRodarFora({ codex: async a => { chamadas.push(['codex', a]); return { resposta: 'Resumo pronto (fonte: g1.globo.com)', modelo: a.modelo }; }, claude: async a => { chamadas.push(['claude', a]); return { resposta: 'ok' }; } });
+  const ini = await E.TOOLS.especialista_iniciar({ arquivo: s.arquivo }); assert.ok(ini.pode); assert.equal(ini.motor, 'codex'); assert.equal(ini.modelo, 'gpt-6-luna');
+  const r = await E.TOOLS.especialista_rodar_fora({ run: ini.run, motor: ini.motor, modelo: ini.modelo, pergunta: 'faça' });
+  assert.equal(r.texto, 'Resumo pronto (fonte: g1.globo.com)'); assert.equal(chamadas[0][0], 'codex'); assert.equal(chamadas[0][1].busca, true); assert.equal(chamadas[0][1].modelo, 'gpt-6-luna');
+  await E.TOOLS.especialista_concluir({ run: ini.run, ok: true, resultado: r.texto });
+  await assert.rejects(E.TOOLS.especialista_rodar_fora({ run: ini.run, motor: 'codex', pergunta: 'de novo' }), /não encontrada/, 'execução já concluída não roda de novo');
+  // de volta às IAs da NOVA: some o motor e o modelo
+  const v = await Hb.TOOLS.especialista_ajustar({ arquivo: s.arquivo, motor: 'nova' }); assert.equal(v.motor, 'nova'); assert.equal(v.modelo, null);
+  assert.ok(!/motor:|modelo:/.test(fs.readFileSync(path.join(pasta, s.arquivo), 'utf8')));
+  const cat = await E.TOOLS.modelos_disponiveis(); assert.deepEqual(cat.motores.map(m => m.id), ['nova', 'claude', 'codex']);
+  assert.ok(cat.motores[2].modelos.some(m => m.id === 'gpt-6-luna')); assert.ok(cat.motores[1].modelos.some(m => m.id === 'haiku'));
+  // apelido opus/haiku e nome completo de modelo Claude continuam aceitos pelo Claude Code
+  const csrc = fs.readFileSync(path.join(__dirname, '..', 'src/claude.js'), 'utf8'); assert.match(csrc, /claude-\[a-z0-9\]/);
+});
+
+test('sem API paga: Claude Code e Codex só pela assinatura/conta, com trava na hora se aparecer chave', async () => {
+  const C = require('../src/claude'), X = require('../src/codex');
+  // 1) o ambiente nunca leva chave, token, outro endereço ou Bedrock/Vertex
+  const antes = { ...process.env };
+  Object.assign(process.env, { ANTHROPIC_API_KEY: 'sk-ant-x', ANTHROPIC_AUTH_TOKEN: 't', ANTHROPIC_BASE_URL: 'https://proxy', CLAUDE_CODE_USE_BEDROCK: '1' });
+  try { const e = C._t.claudeEnv(); for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK']) assert.ok(!(k in e), k); }
+  finally { for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK']) { if (k in antes) process.env[k] = antes[k]; else delete process.env[k]; } }
+  await assert.rejects(C.TOOLS.claude_config({ usar_api: true }), /não usa a API paga/);
+  // 2) a origem da autorização é conferida no começo de cada execução
+  assert.equal(C._t.fonteApi({ type: 'system', subtype: 'init', apiKeySource: 'none' }), null);
+  assert.equal(C._t.fonteApi({ type: 'system', subtype: 'init', apiKeySource: 'ANTHROPIC_API_KEY' }), 'ANTHROPIC_API_KEY');
+  assert.equal(C._t.fonteApi({ type: 'system', subtype: 'init', apiKeySource: 'apiKeyHelper' }), 'apiKeyHelper');
+  assert.equal(C._t.fonteApi({ type: 'assistant' }), null);
+  // Claude Code falso: começa dizendo que está com chave de API (como se viesse do settings.json)
+  const bin = path.join(TMP, 'claude-api-bin'); fs.mkdirSync(bin, { recursive: true });
+  const exe = path.join(bin, 'claude');
+  fs.writeFileSync(exe, `#!/usr/bin/env node
+const src=process.env.FAKE_SRC||'none';let i='';process.stdin.on('data',d=>i+=d);process.stdin.on('end',()=>{
+console.log(JSON.stringify({type:'system',subtype:'init',apiKeySource:src}));
+setTimeout(()=>{console.log(JSON.stringify({type:'result',is_error:false,result:'GASTOU',total_cost_usd:1}));process.exit(0)},400);});`);
+  fs.chmodSync(exe, 0o755);
+  if (process.platform === 'win32') return;   // o Claude falso é um script de Linux; a lógica já foi conferida acima
+  C._t.setExe(exe);
+  const pasta = path.join(ROOT, 'proj-api'); fs.mkdirSync(pasta, { recursive: true });
+  process.env.FAKE_SRC = 'apiKeyHelper';
+  try {
+    await assert.rejects(C.TOOLS.claude_perguntar({ pergunta: 'oi' }), /CHAVE DE API \(apiKeyHelper\)/);
+    await assert.rejects(C.TOOLS.claude_revisar({ pasta, pedido: 'revise' }), /CHAVE DE API/);
+    process.env.FAKE_SRC = 'none';
+    assert.equal((await C.TOOLS.claude_perguntar({ pergunta: 'oi' })).resposta, 'GASTOU', 'pela assinatura passa normal');
+    assert.ok(!('custo_api_usd' in (await C.TOOLS.claude_perguntar({ pergunta: 'oi' }))));
+  } finally { delete process.env.FAKE_SRC; C._t.setExe(null); }
+  // 3) Codex: toda execução força o login do ChatGPT e roda sem as chaves da OpenAI
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/codex.js'), 'utf8');
+  assert.equal((src.match(/'--color', 'never', \.\.\.SO_CONTA/g) || []).length, 3, 'auditoria, análise e execução: todas com forced_login_method');
+  assert.ok(X._t.argsExec({ dir: '/x', sandbox: 'read-only', saida: '/o' }).includes('forced_login_method="chatgpt"'));
+  assert.match(src, /delete e\.OPENAI_API_KEY; delete e\.CODEX_API_KEY; delete e\.OPENAI_BASE_URL/);
+});
+
+test('Claude Code no Windows: as liberações de teste valem também para a ferramenta PowerShell (sem liberar nada perigoso)', () => {
+  const t = require('../src/claude')._t.TEST_TOOLS.split(',');
+  for (const r of ['Bash(npm *)', 'PowerShell(npm *)', 'PowerShell(node *)', 'PowerShell(python *)', 'PowerShell(git diff *)', 'PowerShell(Get-Command *)', 'Bash(where.exe *)']) assert.ok(t.includes(r), r);
+  assert.ok(!t.some(r => /\b(rm|del|Remove-Item|rmdir|format|curl|Invoke-WebRequest|git push|git reset)\b/i.test(r)), 'nada de apagar, baixar ou publicar');
+});
+
+test('sistema: falta um programa no PC (npm) → trava na hora, sem gastar correções; "Testar de novo" não refaz o código', { skip: !temGit && 'git não instalado' }, async () => {
+  const sn = require('../src/sistema-novo'), SE = require('../src/sistema-etapas');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
+  sn._t.setArquivo(path.join(TMP, 'sist-falta.json'));
+  sn._t.setPerguntarClaude(async () => ({ resposta: JSON.stringify({ resposta: 'ok', pronto: true, plano: { nome: 'Caderneta', etapas: [{ titulo: 'Base', tipo: 'fundacao' }] } }) }));
+  const { id } = await sn.TOOLS.sistema_planejar({ ideia: 'carro' });
+  const pasta = fs.mkdtempSync(path.join(TMP, 'falta-'));
+  g(pasta, 'init', '-q', '-b', 'main'); g(pasta, 'config', 'user.email', 't@t'); g(pasta, 'config', 'user.name', 'T'); fs.writeFileSync(path.join(pasta, 'a'), '1'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'i');
+  sn._t.setDev(() => ({ projeto_criar: async () => ({ criado: true, nome: 'Caderneta', pasta }), git_commit_local: async () => { g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'p'); } }));
+  await sn.TOOLS.sistema_criar({ id });
+  let construcoes = 0, temNode = false, avisos = [];
+  SE._t.setExec({ async construir() { fs.writeFileSync(path.join(pasta, 'b'), String(++construcoes)); return { ok: true }; },
+    // a mensagem como chega do Windows, com os acentos quebrados
+    async testar() { return temNode ? { ok: true, resumo: 'Testes passaram (3)' } : { ok: false, resumo: "Os testes não chegaram a rodar (código 1): 'npm' n�o � reconhecido como um comando interno", saida: '' }; },
+    async revisar() { return { ok: true, texto: '=== REVISÃO ===\nCONCLUSÃO: APROVADO\n=== FIM ===' }; }, avisar(t) { avisos.push(t); } });
+  await SE.TOOLS.sistema_etapa_iniciar({ id }); await SE._t.esperar(id);
+  let e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.equal(e.status, 'travada'); assert.equal(construcoes, 1, 'não pediu correção ao agente');
+  assert.equal(e.falta_programa, 'Node.js'); assert.match(e.motivo, /Falta instalar o Node\.js/); assert.match(e.motivo, /winget install OpenJS\.NodeJS\.LTS/); assert.ok(!/�/.test(e.motivo), 'mensagem limpa');
+  assert.ok(avisos.some(a => /falta instalar o Node\.js/.test(a)));
+  // instalou o Node: testa de novo sem o agente refazer nada
+  temNode = true;
+  await assert.rejects(SE.TOOLS.sistema_etapa_iniciar({ id, n: 1, so_testar: true }).then(() => SE._t.esperar(id)).then(() => SE.TOOLS.sistema_etapa_iniciar({ id, n: 1, so_testar: true })), /esperando o seu teste/, "testar de novo de novo é recusado");
+  e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.equal(e.status, 'teste_manual'); assert.equal(construcoes, 1, 'o código não foi refeito'); assert.equal(e.falta_programa, null);
+});
+
+test('Codex: modelo que a conta do ChatGPT recusa → refaz na hora com o padrão da conta e não tenta mais', async () => {
+  const C = require('../src/codex');
+  const bin = path.join(TMP, 'codex-recusa-bin'); fs.mkdirSync(bin, { recursive: true });
+  const log = path.join(TMP, 'codex-recusa.log');
+  fs.writeFileSync(path.join(bin, 'fake.js'), `const fs=require('fs');const a=process.argv.slice(2);
+if(a[0]==='--version'){console.log('codex-cli 0.173.0');process.exit(0)}
+if(a[0]==='login'){console.log('Logged in using ChatGPT');process.exit(0)}
+let inp='';process.stdin.on('data',d=>inp+=d);process.stdin.on('end',()=>{const m=a.includes('-m')?a[a.indexOf('-m')+1]:'';fs.appendFileSync(${JSON.stringify(log)},(m||'padrao')+'\\n');
+if(m==='gpt-6.3-astra'){process.stderr.write("warning: Model metadata for \`gpt-6.3-astra\` not found.\\nERROR: The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.\\n");process.exit(1)}
+fs.writeFileSync(a[a.indexOf('-o')+1],'=== REVISÃO ===\\nCONCLUSÃO: APROVADO\\n=== FIM ===');});`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), '@node "%~dp0fake.js" %*\r\n');
+  else { fs.writeFileSync(path.join(bin, 'codex'), '#!/usr/bin/env node\nrequire("./fake.js")\n'); fs.chmodSync(path.join(bin, 'codex'), 0o755); }
+  const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0;
+  const pasta = path.join(ROOT, 'proj-recusa'); fs.mkdirSync(pasta, { recursive: true });
+  try {
+    await C.TOOLS.codex_pesquisa_config({ limpar_recusados: true });
+    const r = await C.TOOLS.codex_revisar({ pasta, pedido: 'revise', modelo: 'gpt-6.3-astra' });
+    assert.match(r.texto, /APROVADO/); assert.match(r.aviso_modelo, /gpt-6\.3-astra não é aceito/);
+    assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['gpt-6.3-astra', 'padrao'], 'tentou o pedido e refez sem -m');
+    assert.deepEqual((await C.TOOLS.codex_pesquisa_config({})).modelos_recusados, ['gpt-6.3-astra']);
+    // da próxima vez nem tenta o recusado
+    fs.writeFileSync(log, '');
+    await C.TOOLS.codex_revisar({ pasta, pedido: 'revise', modelo: 'gpt-6.3-astra' });
+    assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['padrao']);
+    // outro erro qualquer NÃO troca o modelo
+    assert.ok(!C._t.RECUSA_MODELO.test('ERROR: usage limit reached'));
+    await C.TOOLS.codex_pesquisa_config({ limpar_recusados: true });
+    assert.deepEqual((await C.TOOLS.codex_pesquisa_config({})).modelos_recusados, []);
+  } finally { process.env.PATH = PATH0; }
+});
+
+test('sistemas: plano antigo com gpt-6.3-astra passa a usar o modelo atual (gpt-6.2-astra)', () => {
+  const sn = require('../src/sistema-novo');
+  const arq = path.join(TMP, 'sist-antigo.json');
+  fs.writeFileSync(arq, JSON.stringify({ sistemas: [{ id: 'S1', plano: { etapas: [{ n: 1, modelo: 'opus', modelo_revisao: 'gpt-6.3-astra' }, { n: 2, modelo: 'gpt-6.3-astra', modelo_revisao: 'opus' }] } }] }));
+  sn._t.setArquivo(arq);
+  const e = sn.ler().sistemas[0].plano.etapas;
+  assert.equal(e[0].modelo_revisao, 'gpt-6.2-astra'); assert.equal(e[1].modelo, 'gpt-6.2-astra'); assert.equal(e[0].modelo, 'opus');
+  assert.equal(sn.MODELOS_PADRAO.codex.topo, 'gpt-6.2-astra'); assert.equal(sn.MODELOS_PADRAO.codex.leve, 'gpt-6-luna');
+});
+
+test('sistema: "Testar de novo" continua a contagem de rodadas e "Pular a revisão" vai direto para o seu teste', { skip: !temGit && 'git não instalado' }, async () => {
+  const sn = require('../src/sistema-novo'), SE = require('../src/sistema-etapas');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
+  sn._t.setArquivo(path.join(TMP, 'sist-pular.json'));
+  sn._t.setPerguntarClaude(async () => ({ resposta: JSON.stringify({ resposta: 'ok', pronto: true, plano: { nome: 'Caderneta', etapas: [{ titulo: 'Base', tipo: 'fundacao' }] } }) }));
+  const { id } = await sn.TOOLS.sistema_planejar({ ideia: 'carro' });
+  const pasta = fs.mkdtempSync(path.join(TMP, 'pular-'));
+  g(pasta, 'init', '-q', '-b', 'main'); g(pasta, 'config', 'user.email', 't@t'); g(pasta, 'config', 'user.name', 'T'); fs.writeFileSync(path.join(pasta, 'a'), '1'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'i');
+  sn._t.setDev(() => ({ projeto_criar: async () => ({ criado: true, nome: 'Caderneta', pasta }), git_commit_local: async () => { g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'p'); } }));
+  await sn.TOOLS.sistema_criar({ id });
+  let construcoes = 0, revisoes = 0, cancelaRevisao = false;
+  SE._t.setExec({
+    async construir() { fs.mkdirSync(path.join(pasta, '.nova/roteiros'), { recursive: true }); fs.writeFileSync(path.join(pasta, '.nova/roteiros/etapa-01.json'), JSON.stringify([{ funcao: 'Cadastrar carro', como: 'clique', esperado: 'aparece' }]));
+      fs.writeFileSync(path.join(pasta, 'b'), String(++construcoes)); return { ok: true }; },
+    async testar() { return { ok: true, resumo: 'Testes passaram' }; },
+    async revisar() { revisoes++; if (cancelaRevisao) return { ok: false, erro: 'Cancelado' }; return { ok: true, texto: '=== REVISÃO ===\nCONCLUSÃO: CORRIGIR\n- [MÉDIO] x: y → z\n=== FIM ===' }; },
+    avisar() {} });
+  // rodada 0 → corrige (1) → corrige (2) → a 3ª revisão é cortada (como ao fechar a NOVA)
+  let rev = 0; const revOrig = { ok: true, texto: '=== REVISÃO ===\nCONCLUSÃO: CORRIGIR\n- [MÉDIO] x: y → z\n=== FIM ===' };
+  SE._t.setExec({ async revisar() { revisoes++; return ++rev >= 3 ? { ok: false, erro: 'Cancelado' } : revOrig; } });
+  await SE.TOOLS.sistema_etapa_iniciar({ id }); await SE._t.esperar(id);
+  let e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.equal(e.status, 'travada'); assert.match(e.motivo, /não aconteceu: Cancelado/); assert.equal(construcoes, 3);
+  // "Testar de novo": a revisão pede correção de novo, mas a contagem continua → para para você decidir (sem rebuild)
+  rev = 0;
+  await SE.TOOLS.sistema_etapa_iniciar({ id, n: 1, so_testar: true }); await SE._t.esperar(id);
+  e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.equal(e.status, 'travada'); assert.ok(e.discordancia, 'não recomeça as rodadas'); assert.equal(construcoes, 3, 'nenhuma construção a mais');
+  // pular a revisão: direto para o teste, com o roteiro e sem chamar revisor
+  const antes = revisoes;
+  const p = await SE.TOOLS.sistema_etapa_pular_revisao({ id, n: 1 });
+  assert.equal(p.funcoes, 1); assert.equal(revisoes, antes);
+  e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.equal(e.status, 'teste_manual'); assert.equal(e.roteiro[0].funcao, 'Cadastrar carro'); assert.ok(e.log.some(l => /pulou a revisão/.test(l.texto)));
+  await assert.rejects(SE.TOOLS.sistema_etapa_pular_revisao({ id, n: 1 }), /que parou/);
+  await SE.TOOLS.sistema_roteiro_marcar({ id, n: 1, i: 0, resultado: 'ok' });
+  await SE.TOOLS.sistema_etapa_aprovar({ id, n: 1 });
+  assert.match(fs.readFileSync(path.join(pasta, 'PROJETO.md'), 'utf8'), /última revisão pulada pelo usuário/);
+});
+
+test('sistema: "Ver o sistema" descobre como abrir (previa.json → iniciar.bat → npm start → index.html)', () => {
+  const SE = require('../src/sistema-etapas'), d = SE._t.descobrirPrevia;
+  const p = fs.mkdtempSync(path.join(TMP, 'abrir-'));
+  assert.equal(d(p), null);
+  fs.writeFileSync(path.join(p, 'index.html'), '<h1>oi</h1>');
+  assert.deepEqual(d(p), { arquivo: 'index.html', de: 'index.html' });
+  fs.writeFileSync(path.join(p, 'package.json'), JSON.stringify({ scripts: { start: 'node src/servidor.js' } }));
+  fs.mkdirSync(path.join(p, 'src')); fs.writeFileSync(path.join(p, 'src/servidor.js'), "app.listen(3210); console.log('http://127.0.0.1:3210/')");
+  let r = d(p); assert.equal(r.comando, 'npm start'); assert.equal(r.url, 'http://127.0.0.1:3210/');
+  // o iniciar.bat da Caderneta: ele mesmo abre o navegador → a NOVA não abre outra aba
+  fs.writeFileSync(path.join(p, 'iniciar.bat'), '@echo off\r\ncall npm install\r\nstart "" http://127.0.0.1:3210/\r\nnode src\\servidor.js\r\n');
+  r = d(p); assert.equal(r.de, 'iniciar.bat'); assert.equal(r.comando, '"iniciar.bat"'); assert.equal(r.abre_sozinho, true); assert.equal(r.url, '');
+  fs.writeFileSync(path.join(p, 'iniciar.bat'), '@echo off\r\nnode src\\servidor.js\r\n');
+  r = d(p); assert.equal(r.abre_sozinho, false); assert.equal(r.url, 'http://127.0.0.1:3210/', 'acha o endereço no código');
+  fs.mkdirSync(path.join(p, '.nova')); fs.writeFileSync(path.join(p, '.nova/previa.json'), JSON.stringify({ comando: 'npm run dev', url: 'http://localhost:5173' }));
+  r = d(p); assert.equal(r.de, '.nova/previa.json'); assert.equal(r.comando, 'npm run dev');
+});
+
+test('sistema: "seguir sozinho" aprova sem o teste manual, começa a próxima e para antes da auditoria; "aprovar sem testar" anota no caderno', { skip: !temGit && 'git não instalado' }, async () => {
+  const sn = require('../src/sistema-novo'), SE = require('../src/sistema-etapas');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
+  sn._t.setArquivo(path.join(TMP, 'sist-seguir.json'));
+  sn._t.setPerguntarClaude(async () => ({ resposta: JSON.stringify({ resposta: 'ok', pronto: true, plano: { nome: 'Caderneta', etapas: [{ titulo: 'Base', tipo: 'fundacao' }, { titulo: 'Abastecimentos' }] } }) }));
+  const { id } = await sn.TOOLS.sistema_planejar({ ideia: 'carro' });
+  const pasta = fs.mkdtempSync(path.join(TMP, 'seguir-'));
+  g(pasta, 'init', '-q', '-b', 'main'); g(pasta, 'config', 'user.email', 't@t'); g(pasta, 'config', 'user.name', 'T'); fs.writeFileSync(path.join(pasta, 'a'), '1'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'i');
+  sn._t.setDev(() => ({ projeto_criar: async () => ({ criado: true, nome: 'Caderneta', pasta }), git_commit_local: async () => { g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'p'); } }));
+  await sn.TOOLS.sistema_criar({ id });
+  let k = 0; const avisos = [];
+  SE._t.setExec({ async construir() { fs.mkdirSync(path.join(pasta, '.nova/roteiros'), { recursive: true }); fs.writeFileSync(path.join(pasta, `f${++k}`), 'x');
+      for (const n of [1, 2]) fs.writeFileSync(path.join(pasta, `.nova/roteiros/etapa-0${n}.json`), JSON.stringify([{ funcao: 'F' + n, como: 'c', esperado: 'e' }])); return { ok: true }; },
+    async testar() { return { ok: true, resumo: 'ok' }; }, async revisar() { return { ok: true, texto: '=== REVISÃO ===\nCONCLUSÃO: APROVADO\n=== FIM ===' }; }, avisar(t) { avisos.push(t); } });
+  const cfg = await SE.TOOLS.sistema_config({ seguir_sozinho: true }); assert.equal(cfg.seguir_sozinho, true);
+  await SE.TOOLS.sistema_etapa_iniciar({ id });
+  const ate = async cond => { for (let i = 0; i < 200; i++) { const p = await SE.TOOLS.sistema_painel({ id }); if (cond(p)) return p; await new Promise(r => setTimeout(r, 50)); } const q = await SE.TOOLS.sistema_painel({ id }); throw new Error('demorou: ' + JSON.stringify(q.etapas.map(e => [e.status, (e.log || []).slice(-3).map(l => l.texto)]))); };
+  const p = await ate(p => p.etapas[1].status === 'aprovada');
+  assert.equal(p.etapas[0].status, 'aprovada'); assert.equal(p.etapas[2].tipo, 'auditoria'); assert.equal(p.etapas[2].status, 'aguardando', 'para antes da auditoria');
+  assert.ok(avisos.some(a => /etapas finais/.test(a))); assert.ok(!avisos.some(a => /pronta para você testar/.test(a)), 'não pede o teste manual');
+  assert.ok(p.etapas[0].log.some(l => /Aprovada sozinha/.test(l.texto)));
+  assert.match(fs.readFileSync(path.join(pasta, 'PROJETO.md'), 'utf8'), /sem confirmar/);
+  assert.equal(g(pasta, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+  await SE.TOOLS.sistema_config({ seguir_sozinho: false });
 });

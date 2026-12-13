@@ -571,6 +571,8 @@ app.whenReady().then(async () => {
   telegram.start();
   // sincronia com o celular (só liga se já foi pareado; servidor próprio, cifrado)
   try { require('./sincronia').start(); } catch (e) { console.error('sincronia:', e.message); }
+  // etapas de sistema que estavam rodando quando a NOVA fechou ficam "interrompidas" (dá para retomar)
+  try { require('./sistema-etapas').aoIniciar(); } catch (_) {}
   // vigias: e-mail (somente leitura, pela conexão do Gmail que já existe) e páginas da internet
   const vigias = require('./vigias');
   vigias.setHooks({ hud: it => extras.TOOLS.hud_popup(it), emailListar: a => require('./email').TOOLS.email_listar(a) });

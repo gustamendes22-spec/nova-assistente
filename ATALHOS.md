@@ -1,6 +1,6 @@
 # NOVA • Atalhos
 
-Versão 3.0.0. Nenhuma IA local, dependência nova ou alteração do atualizador.
+Versão 3.3.0. Nenhuma IA local, dependência nova ou alteração do atualizador.
 
 ## Testar no Windows
 
@@ -16,4 +16,4 @@ Versão 3.0.0. Nenhuma IA local, dependência nova ou alteração do atualizador
 - **Visão** captura um quadro da janela escolhida, encerra o compartilhamento e permite revisar antes de enviar ao Gemini. Não compartilhe senhas nem dados de clientes.
 - **Studio** produz textos, roteiros e briefings. Visão e Studio usam a configuração atual do Gemini, sujeitos à cota da conta. Não executam ferramentas nem publicam conteúdo.
 
-Para instalar no Windows, baixe NOVA-Setup-3.0.0.exe na página de versões do GitHub. O ZIP contém o código-fonte.
+Para instalar no Windows, baixe NOVA-Setup-3.3.0.exe na página de versões do GitHub. O ZIP contém o código-fonte.

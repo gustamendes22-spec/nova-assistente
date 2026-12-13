@@ -49,17 +49,28 @@ function bashSemJanela(env) {
   ].filter(Boolean);
   return (bashCache = cand.find(c => { try { return fs.existsSync(c); } catch (_) { return false; } }) || null);
 }
+// tudo que faria o Claude Code cobrar fora da assinatura (chave de API, token, outro endereço, Bedrock/Vertex/Foundry)
+const VARS_API = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
 function claudeEnv() {
   const env = { ...process.env };
-  if (!cfg().claudeUsarApi) { delete env.ANTHROPIC_API_KEY; delete env.ANTHROPIC_AUTH_TOKEN; }
+  for (const k of VARS_API) delete env[k];   // sempre: a NOVA só usa a assinatura (a opção antiga "usar API" não vale mais)
   const b = bashSemJanela(env);
   if (b) env.CLAUDE_CODE_GIT_BASH_PATH = b;
   else if (env.CLAUDE_CODE_GIT_BASH_PATH && !/bash\.exe$/i.test(env.CLAUDE_CODE_GIT_BASH_PATH)) delete env.CLAUDE_CODE_GIT_BASH_PATH;   // atalho com janela: melhor deixar o Claude procurar
   return env;
 }
 function temChaveApi() { return !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN); }
+// 2ª trava, na hora: o Claude Code diz no começo de cada execução de onde veio a autorização (apiKeySource).
+// Assinatura = "none". Qualquer chave (variável, apiKeyHelper do settings.json…) → a NOVA para na hora.
+function fonteApi(ev) {
+  if (!ev || ev.type !== 'system' || ev.subtype !== 'init' || ev.apiKeySource == null) return null;
+  const f = String(ev.apiKeySource);
+  return /^(none|oauth|claude\.?ai|subscription)$/i.test(f) ? null : f;
+}
+const MSG_API = f => `Parei o Claude Code: ele ia usar uma CHAVE DE API (${f}), que é cobrada à parte. A NOVA só usa a sua assinatura. Tire a chave do Claude Code (apiKeyHelper ou "env" no arquivo .claude\\settings.json) e entre de novo pela conta com "claude /login".`;
 const MODELOS = ['sonnet', 'opus', 'haiku'];
-function modelo(m) { m = String(m || cfg().claudeModelo || '').toLowerCase(); return MODELOS.includes(m) ? m : ''; }
+// apelidos (opus/sonnet/haiku) ou o nome completo de um modelo Claude (ex.: claude-haiku-5-5)
+function modelo(m) { m = String(m || cfg().claudeModelo || '').toLowerCase(); return MODELOS.includes(m) || /^claude-[a-z0-9][a-z0-9.\-]{2,40}$/.test(m) ? m : ''; }
 function spawnClaude(exe, args, opts) {
   const useShell = IS_WIN && /\.cmd$/i.test(exe);
   const spawnArgs = useShell ? args.map(a => a === '' ? '""' : /[\s(),*"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a) : args;
@@ -80,8 +91,13 @@ const VENV = ['.venv', 'venv'].flatMap(d => [`${d}\\Scripts\\python`, `${d}\\Scr
 function dicaPython(dir) {
   try { const py = require('./dev')._t.pythonDoProjeto(dir); if (!py) return ''; return `Python deste projeto: use exatamente "${py.exe}" com caminho relativo (ex.: ${py.exe} -m ${py.pytest ? 'pytest -q' : 'unittest discover -s tests -v'}); não use o caminho completo nem "cd" antes, senão o comando é bloqueado.`; } catch (_) { return ''; }
 }
-const TEST_TOOLS = ['Bash(npm *)', 'Bash(npx *)', 'Bash(node *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(python *)', 'Bash(python3 *)', 'Bash(py *)', 'Bash(pip *)',
-  'Bash(pytest *)', 'Bash(dotnet *)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)', ...VENV].join(',');
+const TEST_BASE = ['Bash(npm *)', 'Bash(npx *)', 'Bash(node *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(python *)', 'Bash(python3 *)', 'Bash(py *)', 'Bash(pip *)',
+  'Bash(pytest *)', 'Bash(dotnet *)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)', ...VENV,
+  // só para descobrir o que está instalado (leitura)
+  'Bash(where *)', 'Bash(where.exe *)', 'Bash(which *)', 'Bash(node --version)', 'Bash(npm --version)', 'Bash(python --version)', 'Bash(py --version)'];
+// no Windows o Claude Code também roda comandos pela ferramenta PowerShell: as MESMAS liberações valem para ela
+// (sem isso, "npm test" pelo PowerShell ficava pedindo aprovação e a etapa não conseguia testar)
+const TEST_TOOLS = [...TEST_BASE, ...TEST_BASE.map(r => r.replace(/^Bash\(/, 'PowerShell(')), 'PowerShell(Get-Command *)'].join(',');
 
 /* Uma sessão só: a NOVA não usa mais agentes (revisor, segurança…), que multiplicavam o gasto do limite.
    A ferramenta interna "Task" (subagentes) também fica desligada em toda execução. Auditoria agora é com o ChatGPT
@@ -99,7 +115,8 @@ async function pastaDoProjeto(pasta) {
   } catch (_) {}
   return tools.resolvePath(pasta);
 }
-async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta = false } = {}) {
+const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'];
+async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta = false, modelo: modeloEtapa, esforco, origem } = {}) {
   tarefa = String(tarefa || '').trim();
   if (!tarefa) throw new Error('Diga o que o Claude deve fazer.');
   if (!pasta) throw new Error('Diga em qual pasta do projeto o Claude deve trabalhar.');
@@ -140,12 +157,15 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
   args.push('--disallowedTools', SEM_SUBAGENTES);
   if (modo === 'editar_e_testar') args.push('--allowedTools', TEST_TOOLS);
   if (prev) args.push('--resume', prev);
-  if (modelo()) args.push('--model', modelo());
+  // etapas de um sistema (src/sistema-etapas.js) escolhem o modelo e o esforço de cada etapa
+  const mod = modelo(modeloEtapa);
+  if (mod) args.push('--model', mod);
+  if (ESFORCOS.includes(String(esforco || ''))) args.push('--effort', String(esforco));
 
   const child = spawnClaude(exe, args, { cwd: dir });
 
   let soltosAntes = null; try { if (gitRaiz) soltosAntes = (await require('./dev').TOOLS.git_soltos({ pasta: gitRaiz })).arquivos; } catch (_) {}
-  const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, ponto, gitRaiz, soltosAntes, chaveSessao, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev };
+  const job = { id: Math.random().toString(36).slice(2, 8), pasta: dir, projeto, ponto, gitRaiz, soltosAntes, chaveSessao, tarefa: tarefa.slice(0, 300), status: 'rodando', inicio: new Date().toISOString(), modo, continuou: !!prev, modelo: mod || undefined, origem: origem || undefined };
   jobs.unshift(job); if (jobs.length > 20) jobs.pop();
   job.child = child;
   // Central de Controle: o processo do Claude Code vira uma execução (cancelar usa o mecanismo de sempre)
@@ -177,6 +197,8 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
 // eventos do stream-json → o que o Claude está fazendo agora (para o painel ao vivo)
 const ROTULO = { Read: 'lendo', Edit: 'editando', MultiEdit: 'editando', Write: 'criando', Bash: 'rodando', Grep: 'procurando', Glob: 'procurando arquivos', LS: 'listando', TodoWrite: 'planejando', WebSearch: 'pesquisando', WebFetch: 'lendo página', Task: 'delegando' };
 function andamento(job, ev) {
+  const api = fonteApi(ev);
+  if (api && !job.apiBloqueada) { job.apiBloqueada = api; job.ultimaAcao = 'parado: chave de API'; try { if (job.child) kill(job.child); } catch (_) {} return; }
   if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
     for (const c of ev.message.content) {
       if (c.type === 'text' && c.text) { job.textoParcial = String(c.text).slice(-400); conversa(job, 'claude', String(c.text)); }
@@ -233,6 +255,7 @@ async function finish(job, j, errMsg, code) {
 }
 async function finish2(job, j, errMsg, code) {
   if (job.cancelado) { job.status = 'cancelado'; return; }
+  if (job.apiBloqueada) { job.status = 'erro'; job.erro = MSG_API(job.apiBloqueada); tools.pushEvent('claude', job.erro, { id: job.id, ok: false }); return; }
   const text = j && typeof j.result === 'string' ? j.result : '';
   if (j && j.session_id) { (cfg().claudeSessions ||= {})[job.chaveSessao || job.pasta.toLowerCase()] = j.session_id; tools.saveConfig(); }
   if (j && typeof j.total_cost_usd === 'number') job.custo_usd = +j.total_cost_usd.toFixed(3);
@@ -278,9 +301,54 @@ async function claude_config({ modo, modelo: m, uso, usar_api } = {}) {
   if (modo != null) { if (!['editar', 'editar_e_testar', 'auto'].includes(modo)) throw new Error('Modo inválido.'); c.claudeModo = modo; }
   if (m != null) c.claudeModelo = MODELOS.includes(String(m).toLowerCase()) ? String(m).toLowerCase() : '';
   if (uso != null) c.claudeUso = ['desligado', 'quando_pedir', 'automatico'].includes(uso) ? uso : 'quando_pedir';
-  if (usar_api != null) c.claudeUsarApi = !!usar_api;
+  if (usar_api) throw new Error('A NOVA não usa a API paga do Claude: só a sua assinatura.');
+  delete c.claudeUsarApi;
   tools.saveConfig();
-  return { modo: c.claudeModo, modelo: c.claudeModelo || 'padrão', uso: c.claudeUso || 'quando_pedir', chave_api_no_sistema: temChaveApi(), usando_api: !!c.claudeUsarApi };
+  return { modo: c.claudeModo, modelo: c.claudeModelo || 'padrão', uso: c.claudeUso || 'quando_pedir', chave_api_no_sistema: temChaveApi(), usando_api: false, aviso_chave: temChaveApi() ? 'Há uma chave de API do Claude no Windows; a NOVA a retira antes de abrir o Claude Code.' : undefined };
+}
+
+/* ---------- revisão SÓ LEITURA de uma pasta (etapas de sistema: o Claude revisa o que o Codex construiu) ---------- */
+// Lê os arquivos e roda só comandos de leitura do Git; não edita nada (sem Edit/Write, modo dontAsk nega o resto).
+const REVISAO_TOOLS = ['Read', 'Grep', 'Glob', 'LS', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git status *)', 'Bash(git show *)'].join(',');
+function rodarClaude(exe, args, prompt, dir, segundos, job) {
+  return new Promise(resolve => {
+    const child = spawnClaude(exe, args, { cwd: dir });
+    if (job) job.child = child;
+    let out = '', err = '', resto = '', api = null;
+    child.stdout.on('data', d => { out += d; if (out.length > 4e6) out = out.slice(-4e6);
+      resto += d; const ls = resto.split(/\r?\n/); resto = ls.pop();
+      for (const l of ls) { if (!l.trim()) continue; let ev; try { ev = JSON.parse(l); } catch (_) { continue; } const f = fonteApi(ev); if (f && !api) { api = f; try { kill(child); } catch (_) {} } if (job) andamento(job, ev); } });
+    child.stderr.on('data', d => { err += d; if (err.length > 1e5) err = err.slice(-1e5); });
+    child.stdin.on('error', () => {}); child.stdin.end(prompt);
+    const timer = setTimeout(() => { try { kill(child); } catch (_) {} resolve({ timeout: true }); }, segundos * 1000);
+    child.on('error', e => { clearTimeout(timer); resolve({ err: e.message }); });
+    child.on('close', code => { clearTimeout(timer); let j = null; try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch (_) {} resolve({ j, code, err, api }); });
+  });
+}
+async function claude_revisar({ pasta, pedido, modelo: m, esforco } = {}) {
+  pedido = String(pedido || '').trim(); if (!pedido) throw new Error('O que o Claude deve revisar?');
+  const dir = tools.checkAllowed(await pastaDoProjeto(pasta));
+  if (!fs.existsSync(dir)) throw new Error('A pasta do projeto não existe.');
+  const exe = await findClaude(); if (!exe) throw new Error(NAO_INSTALADO);
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--permission-mode', 'dontAsk', '--tools', REVISAO_TOOLS.replace(/Bash\([^)]*\)/g, 'Bash').split(',').filter((x, i, a) => a.indexOf(x) === i).join(','),
+    '--allowedTools', REVISAO_TOOLS, '--disallowedTools', SEM_SUBAGENTES + ',Edit,MultiEdit,Write,NotebookEdit',
+    '--append-system-prompt', 'Você está REVISANDO o trabalho de outro agente. Não altere nenhum arquivo. Responda em português do Brasil.'];
+  const mm = modelo(m); if (mm) args.push('--model', mm);
+  if (ESFORCOS.includes(String(esforco || ''))) args.push('--effort', String(esforco));
+  const t0 = Date.now();
+  // a revisão também aparece na lista de tarefas (e na tela dos agentes ao vivo), passo a passo
+  const job = { id: Math.random().toString(36).slice(2, 8), tipo: 'revisao', pasta: dir, projeto: path.basename(dir), tarefa: 'Revisão (só leitura)', status: 'rodando', inicio: new Date().toISOString(), modelo: mm || undefined,
+    passos: [], arquivos: [], ultimaAcao: 'revisando', textoParcial: '', conversa: [{ de: 'nova', texto: pedido.slice(0, 20000), t: Date.now() }] };
+  jobs.unshift(job); if (jobs.length > 20) jobs.pop();
+  try { require('./ai-activity').iniciar({ id: 'claude:' + job.id, titulo: 'Revisão do Claude: ' + job.projeto, origem: 'trabalho', provedor: 'claude', modelo: mm || 'padrão da assinatura', projeto: job.projeto, pasta: dir, etapa: 'revisão', controles: [], ref: { tipo: 'claude', id: job.id } }); } catch (_) {}
+  const r = await rodarClaude(exe, args, pedido.slice(0, 40000), dir, 40 * 60, job);
+  delete job.child; job.fim = new Date().toISOString();
+  const j = r.j;
+  const falha = r.api ? MSG_API(r.api) : r.timeout ? 'A revisão do Claude passou de 40 minutos e foi interrompida.' : (!j || j.is_error || !j.result) ? erroAmigavel((j && (j.result || j.subtype)) || r.err || `código ${r.code}`) : null;
+  job.status = falha ? 'erro' : 'concluido'; job.erro = falha || undefined; if (!falha) job.resumo = String(j.result).replace(/\s+/g, ' ').slice(0, 300);
+  try { require('./ai-activity').concluir('claude:' + job.id, { ok: !falha, erro: falha || undefined }); } catch (_) {}
+  if (falha) throw new Error(falha);
+  return { texto: String(j.result).slice(0, 60000), modelo: mm || 'padrão', segundos: Math.round((Date.now() - t0) / 1000) };
 }
 
 /* ---------- "pergunta pro Claude": qualquer assunto, pela assinatura do usuário ---------- */
@@ -295,7 +363,7 @@ async function claude_perguntar({ pergunta, contexto = '', modelo: m, pesquisar_
   const dir = path.join(electronUserData(), 'claude-perguntas');
   fs.mkdirSync(dir, { recursive: true });
   const ferramentas = pesquisar_web ? 'WebSearch,WebFetch' : '';
-  const args = ['-p', '--output-format', 'json', '--no-session-persistence', '--tools', ferramentas, '--max-turns', pesquisar_web ? '8' : '2',
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--tools', ferramentas, '--max-turns', pesquisar_web ? '8' : '2',
     '--append-system-prompt', 'Você está respondendo a um pedido que chegou pela NOVA, a assistente pessoal do usuário no Windows. Responda em português do Brasil, direto ao ponto e bem organizado. Não há arquivos nem ferramentas além das liberadas; trabalhe só com o que foi enviado.'];
   if (pesquisar_web) args.push('--allowedTools', ferramentas);
   if (modelagem) args.push('--strict-mcp-config','--setting-sources','');
@@ -306,23 +374,23 @@ async function claude_perguntar({ pergunta, contexto = '', modelo: m, pesquisar_
   try {
     const r = await new Promise(resolve => {
       const env = modelagem ? claudeEnv() : undefined;
-      if (env) {
-        for (const k of ['ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','ANTHROPIC_BASE_URL','ANTHROPIC_CUSTOM_HEADERS',
-          'CLAUDE_CODE_USE_BEDROCK','CLAUDE_CODE_USE_VERTEX','CLAUDE_CODE_USE_FOUNDRY']) delete env[k];
-      }
+      if (env) delete env.ANTHROPIC_CUSTOM_HEADERS;
       const child = spawnClaude(exe, args, { cwd: dir, ...(env ? {env} : {}) });
-      let out = '', err = '';
+      let out = '', err = '', resto = '', api = null;
       const cancelar = () => { try {kill(child);} catch (_) {} resolve({cancelado:true}); };
       const limpar = () => {clearTimeout(timer);modelagem?.removeEventListener('abort',cancelar);};
-      child.stdout.on('data', d => { out += d; if (out.length > 4e6) out = out.slice(-4e6); });
+      child.stdout.on('data', d => { out += d; if (out.length > 4e6) out = out.slice(-4e6);
+        resto += d; const ls = resto.split(/\r?\n/); resto = ls.pop();
+        for (const l of ls) { if (api || !l.trim()) continue; try { const f = fonteApi(JSON.parse(l)); if (f) { api = f; kill(child); } } catch (_) {} } });
       child.stderr.on('data', d => { err += d; if (err.length > 1e5) err = err.slice(-1e5); });
       child.stdin.on('error', () => {}); child.stdin.end(prompt);
       const timer = setTimeout(() => { limpar(); try { kill(child); } catch (_) {} resolve({ timeout: true }); }, (pesquisar_web ? 300 : 180) * 1000);
       modelagem?.addEventListener('abort',cancelar,{once:true});
       if(modelagem?.aborted)cancelar();
       child.on('error', e => { limpar(); resolve({ err: e.message }); });
-      child.on('close', code => { limpar(); let j = null; try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch (_) {} resolve({ j, code, err }); });
+      child.on('close', code => { limpar(); let j = null; try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch (_) {} resolve({ j, code, err, api }); });
     });
+    if (r.api) throw Error(MSG_API(r.api));
     if (r.cancelado) throw Error('Cancelado.');
     if (r.timeout) throw new Error('O Claude demorou demais para responder e eu cancelei.');
     const j = r.j;
@@ -336,8 +404,7 @@ async function claude_perguntar({ pergunta, contexto = '', modelo: m, pesquisar_
       throw Error(erroAmigavel(detalhe));
     }
     const modelosUsados = modelagem ? Object.keys(j.modelUsage || {}).filter(k=>/^[\w.-]{1,100}$/.test(k)).slice(0,4) : [];
-    return { resposta: String(j.result).slice(0, 30000), modelo: modelosUsados.join(', ') || mm || 'padrão do Claude Code', segundos: Math.round((Date.now() - t0) / 1000),
-      ...(!modelagem && cfg().claudeUsarApi && typeof j.total_cost_usd === 'number' ? { custo_api_usd: +j.total_cost_usd.toFixed(3) } : {}) };
+    return { resposta: String(j.result).slice(0, 30000), modelo: modelosUsados.join(', ') || mm || 'padrão do Claude Code', segundos: Math.round((Date.now() - t0) / 1000) };
   } finally { perguntando--; }
 }
 function electronUserData() {
@@ -376,6 +443,6 @@ async function claude_login() {
   return { aberto: true, claude: exe, instrucoes: 'Abri um terminal com o Claude Code. Escolha entrar com a conta do Claude (assinatura Pro/Max), autorize no navegador e, quando terminar, pode fechar o terminal e pedir de novo.' };
 }
 
-const TOOLS = { claude_programar, claude_status, claude_conversa, claude_cancelar, claude_config, claude_perguntar, claude_continuar_sessao, claude_login };
 const modelar = (pergunta,signal) => claude_perguntar({pergunta},signal);
-module.exports = { modelar, TEST_TOOLS, TOOLS, findClaude, _t: { dicaPython, sessaoId, claudeEnv, erroAmigavel, andamento, jobs, setExe: p => { exePath = p; } } };
+const TOOLS = { claude_programar, claude_status, claude_conversa, claude_cancelar, claude_config, claude_perguntar, claude_revisar, claude_continuar_sessao, claude_login };
+module.exports = { modelar, TEST_TOOLS, TOOLS, findClaude, jobDe: id => jobs.find(j => j.id === id) || null, _t: { fonteApi, claudeEnv, TEST_TOOLS, REVISAO_TOOLS, dicaPython, sessaoId, claudeEnv, erroAmigavel, andamento, jobs, setExe: p => { exePath = p; } } };

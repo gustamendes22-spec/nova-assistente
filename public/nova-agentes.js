@@ -225,8 +225,52 @@ ${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.b
     abrirDet0(d, silencioso);
     if (silencioso) $('escDetC').scrollTop = sc;
   }
+  // motor + modelo: as IAs da NOVA (grátis) ou o Claude Code / Codex com o modelo escolhido (lista + "qualquer outro")
+  async function catalogo() { if (!S.modelos) try { S.modelos = await sys('modelos_disponiveis', {}); } catch (_) { S.modelos = { motores: [] }; } return S.modelos; }
+  const CAMPO = 'background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(var(--id-clara-rgb),.22);border-radius:8px;padding:6px 8px;font-size:12px';
+  function campoMotor(motor, modelo) {
+    const cat = S.modelos || { motores: [] }, m = cat.motores.find(x => x.id === motor);
+    return `<select id="escMotor" style="${CAMPO}">${cat.motores.map(x => `<option value="${x.id}"${x.id === motor ? ' selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>
+      ${motor === 'nova' ? '' : `<input id="escModelo" list="escModelos" value="${esc(modelo || '')}" placeholder="modelo (vazio = padrão)" style="${CAMPO};width:190px"><datalist id="escModelos">${(m ? m.modelos : []).map(o => `<option value="${esc(o.id)}">${esc(o.nome)}</option>`).join('')}</datalist>`}`;
+  }
+  function ligarMotor(chave) {
+    const sm = $('escMotor'), im = $('escModelo');
+    const foco = x => { if (!x) return; x.onfocus = () => { S.focoAg = true; }; x.onblur = () => { S.focoAg = false; }; };
+    foco(sm); foco(im);
+    if (sm) sm.onchange = () => { S.mot = sm.value; S.mod = ''; S.motDe = chave; abrirDet(S.det, true); };
+    if (im) im.oninput = () => { S.mod = im.value; S.motDe = chave; };
+  }
+  const NOTA_MOTOR = 'IAs da NOVA: grátis e usam as ferramentas da NOVA (abrir apps, arquivos…). Claude Code ou Codex: usam a sua assinatura e o modelo escolhido; fazem conversa e pesquisa na web, sem as ferramentas da NOVA.';
   function abrirDet0(d, silencioso) {
+    if (d.tipo === 'novo' && silencioso && S.det && S.det.tipo === 'novo') return;   // não apaga o que está sendo digitado
     S.det = d; const c = $('escDetC');
+    if (d.tipo === 'novo') {
+      const mot = S.motDe === 'novo' && S.mot ? S.mot : 'nova', mod = S.motDe === 'novo' ? S.mod || '' : '';
+      const v = S.novo || {};
+      c.innerHTML = `<h3>＋ Novo especialista</h3>
+        <div class="esc-grade" style="align-items:center"><span>Nome</span><input id="enNome" value="${esc(v.nome || '')}" placeholder="ex.: Vigia de preços" style="${CAMPO}">
+          <span>Função</span><input id="enFun" value="${esc(v.funcao || '')}" placeholder="em 1 frase" style="${CAMPO}">
+          <span>Chama com</span><input id="enFr" value="${esc(v.frases || '')}" placeholder="frases separadas por ; (vazio = o nome)" style="${CAMPO}">
+          <span>Agenda</span><input id="enAg" value="${esc(v.agenda || '')}" placeholder="vazio = só quando chamar · ex.: todo dia 08:00" style="${CAMPO}">
+          <span>Pesquisa</span><select id="enNiv" style="${CAMPO}">${['rapida', 'profunda', 'exaustiva'].map(n => `<option value="${n}"${(v.nivel || 'rapida') === n ? ' selected' : ''}>${NIVROT[n] || n}</option>`).join('')}</select></div>
+        <h4>O que ele faz</h4><textarea id="enIns" rows="6" style="${CAMPO};width:100%;box-sizing:border-box" placeholder="Descreva com as suas palavras: o que procurar, onde, como avisar…">${esc(v.instrucoes || '')}</textarea>
+        <h4>Quem executa</h4><div class="esc-linha">${campoMotor(mot, mod)}</div><div class="esc-nota">${NOTA_MOTOR}</div>
+        <div class="esc-linha" style="margin-top:8px"><button class="cb conf" id="enCriar">Criar especialista</button></div><div class="esc-nota" id="enErro" style="color:var(--sem-erro)"></div>`;
+      const guarda = () => { S.novo = { nome: $('enNome').value, funcao: $('enFun').value, frases: $('enFr').value, agenda: $('enAg').value, nivel: $('enNiv').value, instrucoes: $('enIns').value }; };
+      c.querySelectorAll('input,textarea,select').forEach(x => { x.addEventListener('input', guarda); x.addEventListener('focus', () => { S.focoAg = true; }); x.addEventListener('blur', () => { S.focoAg = false; }); });
+      ligarMotor('novo');
+      const sm = $('escMotor'); if (sm) sm.onchange = () => { guarda(); S.mot = sm.value; S.mod = ''; S.motDe = 'novo'; abrirDet0({ tipo: 'novo' }); };
+      $('enCriar').onclick = async () => {
+        guarda(); const n = S.novo, motor = ($('escMotor') || {}).value || 'nova', modelo = ($('escModelo') || {}).value || '';
+        try {
+          const r = await sys('especialista_salvar', { nome: n.nome, funcao: n.funcao, frases: n.frases || undefined, agenda: n.agenda, nivel: n.nivel, instrucoes: n.instrucoes, motor, modelo });
+          S.novo = null; S.mot = null; S.mod = null; S.motDe = null;
+          try { await window.__novaHab.carregar(); } catch (_) {}
+          await carregar(); abrirDet({ tipo: 'esp', id: r.arquivo });
+        } catch (e) { $('enErro').textContent = '⚠ ' + e.message; }
+      };
+      $('escDet').classList.add('on'); return;
+    }
     if (d.tipo === 'esp') {
       const e = S.l.find(x => x.arquivo === d.id); if (!e) { fecharDet(); return; }
       const st = estado(e), t = e.trabalhando;
@@ -236,12 +280,14 @@ ${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.b
         <div class="esc-grade"><span>Função</span><span>${esc(e.funcao || '—')}</span><span>Chama com</span><span>${esc((e.frases || []).join(' · '))}</span>
           <span>Agenda</span><span>${esc(e.agenda || 'só quando você chamar')}</span><span>Próxima</span><span>${e.pausado ? 'pausado' : e.proxima ? dia(e.proxima) : '—'}</span>
           <span>Hoje</span><span>${e.hoje} de ${e.limite_dia} execuções</span><span>Pesquisa</span><span>${NIVROT[e.nivel] || NIVROT.rapida}${e.limite_buscas ? ' · até ' + e.limite_buscas + ' buscas' : ''}</span>${e.fontes ? `<span>Fontes</span><span>${esc(e.fontes)}</span>` : ''}
-          <span>Ferramentas</span><span>${esc((e.ferramentas || []).join(', ') || 'as da NOVA')}</span></div>
+          <span>Ferramentas</span><span>${e.motor && e.motor !== 'nova' ? `nenhuma da NOVA (roda no ${e.motor === 'claude' ? 'Claude Code' : 'Codex'}: conversa e pesquisa na web)` : esc((e.ferramentas || []).join(', ') || 'as da NOVA')}</span></div>
         <div class="esc-linha">${t ? botao('parar:' + e.arquivo, '■ Parar', '■ Confirmar: parar') : botao('rodar:' + e.arquivo, '▶ Executar agora', '▶ Confirmar: executar')}${botao('pausa:' + e.arquivo, e.pausado ? '▶ Retomar' : '⏸ Pausar', e.pausado ? 'Confirmar: retomar' : 'Confirmar: pausar')}
 </div>
         <h4>Nível da pesquisa</h4><div class="esc-linha">${['rapida', 'profunda', 'exaustiva'].map(n => (e.nivel || 'rapida') === n ? `<button class="cb conf" disabled>● ${n === 'rapida' ? 'Rápida' : n === 'profunda' ? 'Profunda' : 'Exaustiva'}</button>` : botao('niv:' + n + ':' + e.arquivo, n === 'rapida' ? 'Rápida' : n === 'profunda' ? 'Profunda' : 'Exaustiva', 'Confirmar: ' + n)).join('')}</div>
         <div class="esc-nota">Rápida: uma busca e resposta curta. Profunda: plano, até ~19 buscas (com conferência) e relatório completo em arquivo. Exaustiva: até ~31 buscas, mais verificação; pode levar meia hora e gasta mais da cota grátis.</div>
         ${(() => { const rs = (S.inv || []).filter(x => x.especialista && x.especialista.arquivo === e.arquivo).slice(0, 5); return rs.length ? `<h4>Relatórios deste especialista</h4>${rs.map(x => `<div class="esc-linha"><button class="cb" data-vinv="${esc(x.id)}">📄 ${dia(x.criado)} · ${x.status === 'concluida' ? 'concluído' : x.status === 'em_andamento' ? 'em andamento' : '⚠ incompleto'}</button></div>`).join('')}` : ''; })()}
+        <h4>Quem executa</h4><div class="esc-linha">${campoMotor(S.motDe === e.arquivo && S.mot ? S.mot : (e.motor || 'nova'), S.motDe === e.arquivo && S.mod != null ? S.mod : (e.modelo || ''))}${botao('mot:' + e.arquivo, 'Salvar', 'Confirmar: salvar')}</div>
+        <div class="esc-nota">Agora: ${e.motor === 'claude' ? 'Claude Code' : e.motor === 'codex' ? 'Codex' : 'IAs da NOVA'}${e.modelo ? ' · ' + esc(e.modelo) : e.motor && e.motor !== 'nova' ? ' · modelo padrão' : ''}. ${NOTA_MOTOR}</div>
         <h4>Agenda</h4><div class="esc-linha"><input id="escAg" value="${esc(e.agenda || '')}" placeholder="ex.: todo dia 08:00 · dias úteis 9h · a cada 3 horas" style="flex:1;min-width:200px;background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(var(--id-clara-rgb),.22);border-radius:8px;padding:6px 8px;font-size:12px">${botao('ag:' + e.arquivo, 'Salvar agenda', 'Confirmar: salvar')}</div>
         <div class="esc-nota">Deixe vazio para ele rodar só quando você chamar.</div>
         <h4>Instruções</h4><div class="esc-nota">${esc(e.instrucoes || '')}</div>
@@ -250,6 +296,7 @@ ${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.b
         <h4>Último relatório</h4>${ult ? `<div class="esc-nota">${dia(ult.quando)} · ${ult.ok === false ? '⚠ falhou' : 'concluído'}${ult.fim ? ' em ' + dur(Date.parse(ult.fim) - Date.parse(ult.quando)) : ''}</div><div class="esc-rel">${esc(ult.resultado || '')}</div>${(ult.fontes || []).length ? `<div class="esc-nota">Fontes: ${esc(ult.fontes.join(' · '))}</div>` : ''}` : '<div class="esc-nota">Ainda não rodou.</div>'}`;
       const ag = $('escAg'); if (ag) { if (S.agenda != null && S.agendaDe === e.arquivo) ag.value = S.agenda; ag.oninput = () => { S.agenda = ag.value; S.agendaDe = e.arquivo; }; if (S.focoAg) { ag.focus(); ag.setSelectionRange(ag.value.length, ag.value.length); } ag.onfocus = () => { S.focoAg = true; }; ag.onblur = () => { S.focoAg = false; }; }
       c.querySelectorAll('[data-vinv]').forEach(b => b.onclick = () => abrirDet({ tipo: 'inv', id: b.dataset.vinv }));
+      ligarMotor(e.arquivo);
       c.querySelectorAll('[data-b]').forEach(b => b.onclick = () => {
         const [acao, arq] = b.dataset.b.split(/:(.+)/);
         clicar(b.dataset.b, async () => {
@@ -259,6 +306,7 @@ ${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.b
           else if (acao === 'rodar') { if (!window.__especialistas) throw new Error('Especialistas indisponíveis.'); window.__especialistas.executar({ arquivo: arq }, 'manual'); await new Promise(r => setTimeout(r, 900)); }
           else if (acao === 'pausa') await sys('especialista_pausar', { arquivo: arq, pausado: !e.pausado });
           else if (acao === 'niv') { const [nv, arq2] = arq.split(/:(.+)/); await sys('especialista_ajustar', { arquivo: arq2, nivel: nv }); try { await window.__novaHab.carregar(); } catch (_) {} }
+          else if (acao === 'mot') { const motor = ($('escMotor') || {}).value || 'nova', modelo = motor === 'nova' ? '' : (($('escModelo') || {}).value || ''); await sys('especialista_ajustar', { arquivo: arq, motor, modelo }); try { await window.__novaHab.carregar(); } catch (_) {} S.mot = null; S.mod = null; S.motDe = null; }
           else if (acao === 'prof') { await sys('especialista_ajustar', { arquivo: arq, profundo: !e.profundo }); try { await window.__novaHab.carregar(); } catch (_) {} }
         });
       });
@@ -324,6 +372,7 @@ ${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.b
   function fecharDet() { S.det = null; $('escDet').classList.remove('on'); }
 
   function abrir(o) {
+    catalogo();
     if (window.novaCentral && window.novaCentral.aberta) try { window.novaCentral.fechar(); } catch (_) {}
     for (const el of document.querySelectorAll('.side.open')) if (el.id !== 'drawer') el.classList.remove('open');
     S.aberto = true; window.__centralAberta = true; raiz.classList.add('on');
@@ -333,7 +382,7 @@ ${x.busca_atual ? 'Busca atual: ' + esc(x.busca_atual) + '\n' : ''}Buscas: ${x.b
   }
   function fechar() { S.aberto = false; window.__centralAberta = false; raiz.classList.remove('on'); clearInterval(S.t); fecharDet(); }
   $('escX').onclick = fechar; $('escDetX').onclick = fecharDet;
-  $('escNovo').onclick = () => { fechar(); const i = document.getElementById('textInput') || document.querySelector('#chatInput, textarea, input[type=text]'); if (i) { i.value = 'cria um especialista que todo dia às 8h '; i.focus(); } };
+  $('escNovo').onclick = async () => { await catalogo(); S.motDe = 'novo'; S.mot = S.mot || 'nova'; abrirDet0({ tipo: 'novo' }); };
   $('escAbas').querySelectorAll('button').forEach(b => b.onclick = () => { S.aba = b.dataset.a; $('escAbas').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); renderBaixo(); });
   addEventListener('keydown', e => { if (S.aberto && e.key === 'Escape') { if (S.det) fecharDet(); else fechar(); } });
   addEventListener('resize', () => { if (S.aberto) renderPalco(); });

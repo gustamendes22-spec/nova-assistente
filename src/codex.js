@@ -14,6 +14,15 @@ const tools = require('./tools');
 const IS_WIN = process.platform === 'win32';
 let exeCache = null, exeT = 0;
 const jobs = [];   // auditorias em andamento/recentes (só na memória)
+// últimas linhas que o Codex escreveu (para a tela dos agentes ao vivo); sem cores do terminal, sem nada além do texto
+function guardarLinhas(job, d) {
+  const l = String(d).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split(/\r?\n/).map(x => x.trimEnd()).filter(x => x.trim());
+  if (!l.length) return;
+  job.linhas = job.linhas || [];
+  const t = Date.now();
+  for (const x of l) job.linhas.push({ t, txt: x.slice(0, 400) });
+  if (job.linhas.length > 300) job.linhas.splice(0, job.linhas.length - 300);
+}
 
 /* ---------- achar o Codex (mesmo instalado depois que a NOVA abriu: o PATH do processo fica velho) ---------- */
 function rodar(cmd, args, opts = {}) {
@@ -37,6 +46,8 @@ async function findCodex(forcar) {
   exeCache = null; return null;
 }
 // nunca a API paga: as chaves da OpenAI saem do ambiente do processo do Codex
+// 3ª trava: em toda execução o Codex é obrigado a usar o login do ChatGPT (se estiver com chave de API, ele recusa)
+const SO_CONTA = ['-c', 'forced_login_method="chatgpt"'];
 function ambiente() { const e = { ...process.env }; delete e.OPENAI_API_KEY; delete e.CODEX_API_KEY; delete e.OPENAI_BASE_URL; return e; }
 function spawnCodex(exe, args, opts) {
   const shell = IS_WIN && /\.cmd$/i.test(exe);
@@ -78,14 +89,14 @@ async function codex_auditar({ id } = {}) {
   const saida = path.join(os.tmpdir(), `nova-codex-${crypto.randomBytes(4).toString('hex')}.md`);
   // no Windows, sem escolher uma sandbox o Codex recusa TODO comando ("blocked by policy"), até ler arquivo:
   // a "unelevated" não precisa de administrador e continua só leitura
-  const args = ['exec', '--sandbox', 'read-only', ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', '-C', dir, '-o', saida, '-'];
+  const args = ['exec', '--sandbox', 'read-only', ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', ...SO_CONTA, '-C', dir, '-o', saida, '-'];
   const job = { id: 'X' + Date.now().toString(36), tarefa: id, projeto: t.projeto, pasta: dir, status: 'rodando', inicio: new Date().toISOString(), agora: 'lendo o projeto' };
   jobs.unshift(job); if (jobs.length > 10) jobs.pop();
   let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: 'Auditoria do Codex: ' + t.titulo, origem: 'trabalho', provedor: 'codex', modelo: 'Codex CLI (conta do ChatGPT)', projeto: t.projeto, pasta: dir, etapa: 'auditoria', controles: [], ref: { tipo: 'codex', id: job.id }, descricao: 'Codex auditando (só leitura)' }); } catch (_) {}
   const filho = spawnCodex(st.caminho, args, { cwd: dir });
   job.filho = filho;
   let err = '';
-  filho.stderr.on('data', d => { err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) { job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); try { A && A.evento('codex:' + job.id, 'task_progress', { descricao: job.agora, leve: true }); } catch (_) {} } });
+  filho.stderr.on('data', d => { guardarLinhas(job, d); err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) { job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); try { A && A.evento('codex:' + job.id, 'task_progress', { descricao: job.agora, leve: true }); } catch (_) {} } });
   filho.stdout.on('data', () => {});
   filho.stdin.on('error', () => {}); filho.stdin.end(pac.texto);
   const limite = setTimeout(() => { job.timeout = true; matar(filho); }, 40 * 60e3);
@@ -167,12 +178,12 @@ Nunca mostre senhas, chaves ou tokens que encontrar: só diga em que arquivo est
 PEDIDO DO USUÁRIO:
 ${pedido}`;
   const saida = path.join(os.tmpdir(), `nova-codex-${crypto.randomBytes(4).toString('hex')}.md`);
-  const args = ['exec', '--sandbox', 'read-only', ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', '-C', dir, '-o', saida, '-'];
+  const args = ['exec', '--sandbox', 'read-only', ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', ...SO_CONTA, '-C', dir, '-o', saida, '-'];
   const job = { id: 'A' + Date.now().toString(36), tipo: 'analise', tarefa: null, projeto: nome, pasta: dir, status: 'rodando', inicio: new Date().toISOString(), agora: 'lendo o projeto' };
   jobs.unshift(job); if (jobs.length > 10) jobs.pop();
   let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: 'Análise do Codex: ' + nome, origem: 'trabalho', provedor: 'codex', modelo: 'Codex CLI (conta do ChatGPT)', projeto: nome, pasta: dir, etapa: 'analise', controles: [], ref: { tipo: 'codex', id: job.id } }); } catch (_) {}
   const filho = spawnCodex(st.caminho, args, { cwd: dir }); job.filho = filho; let err = '';
-  filho.stderr.on('data', d => { err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); });
+  filho.stderr.on('data', d => { guardarLinhas(job, d); err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); });
   filho.stdout.on('data', () => {}); filho.stdin.on('error', () => {}); filho.stdin.end(prompt);
   const limite = setTimeout(() => { job.timeout = true; matar(filho); }, 40 * 60e3);
   filho.on('error', e => fimAnalise(job, '', e.message));
@@ -207,6 +218,128 @@ async function codex_cancelar({ id, tarefa } = {}) {
   j.cancelado = true; if (j.filho) matar(j.filho);
   return { cancelado: true };
 }
+/* ---------- etapas de sistema (src/sistema-etapas.js): planejar, construir e revisar, com modelo por etapa ---------- */
+// O modelo vem do plano (ex.: gpt-6.2-sol). Só nomes simples passam; o esforço vira model_reasoning_effort.
+const nomeModelo = m => /^[a-z0-9][a-z0-9._-]{1,40}$/i.test(String(m || '')) ? String(m) : '';
+const ESFORCO = ['low', 'medium', 'high', 'xhigh', 'max'];
+function argsExec({ dir, sandbox, modelo, esforco, saida, busca }) {
+  const a = ['exec', '--sandbox', sandbox, ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', ...SO_CONTA];
+  // busca na web AO VIVO (ferramenta do próprio Codex, separada da sandbox: os comandos continuam sem internet)
+  if (busca) a.push('-c', 'web_search="live"');
+  if (nomeModelo(modelo)) a.push('-m', nomeModelo(modelo));
+  if (ESFORCO.includes(String(esforco || ''))) a.push('-c', `model_reasoning_effort="${esforco}"`);
+  a.push('-C', dir, '-o', saida, '-');
+  return a;
+}
+// roda o Codex até o fim e devolve o texto final; o job aparece no status e pode ser cancelado
+// modelo que a conta do ChatGPT não aceita ("not supported when using Codex with a ChatGPT account", "metadata not found"…):
+// a NOVA refaz NA HORA com o modelo padrão da conta, guarda o recusado (não tenta de novo) e avisa
+const RECUSA_MODELO = /model is not supported|model .{0,60}(?:not found|does not exist|not available)|unknown model|invalid model|unsupported model/i;
+function modelosRecusados() { const c = tools.getConfig() || {}; return Array.isArray(c.codexModelosRecusados) ? c.codexModelosRecusados : []; }
+async function execCodex(o) {
+  const pedido = nomeModelo(o.modelo);
+  if (pedido && modelosRecusados().includes(pedido)) {
+    const r = await execCodex1({ ...o, modelo: undefined });
+    return { ...r, modelo_usado: 'padrão da conta', aviso_modelo: `O modelo ${pedido} não é aceito pela sua conta no Codex; usei o padrão da conta.` };
+  }
+  const r = await execCodex1(o);
+  const job = jobs.find(j => j.id === r.job);
+  const textoErro = `${r.erro || ''}\n${job && job.linhas ? job.linhas.slice(-40).map(l => l.txt).join('\n') : ''}`;
+  if (!r.ok && pedido && !r.limite && RECUSA_MODELO.test(textoErro)) {
+    const c = tools.getConfig(); c.codexModelosRecusados = [...new Set([...modelosRecusados(), pedido])].slice(-20); try { tools.saveConfig(); } catch (_) {}
+    try { require('./ai-activity').evento('codex:' + r.job, 'task_progress', { descricao: `Modelo ${pedido} recusado pela conta; refazendo com o padrão` }); } catch (_) {}
+    const r2 = await execCodex1({ ...o, modelo: undefined });
+    return { ...r2, modelo_usado: 'padrão da conta', aviso_modelo: `O modelo ${pedido} não é aceito pela sua conta no Codex; refiz com o modelo padrão da conta. Troque o nome em Sistemas › ⚙ se quiser outro.` };
+  }
+  return { ...r, modelo_usado: pedido || 'padrão da conta' };
+}
+async function execCodex1({ dir, sandbox, modelo, esforco, prompt, tipo, titulo, minutos = 60, busca }) {
+  const st = await codex_status();
+  if (!st.instalado) throw new Error(NAO_INSTALADO);
+  if (st.login === 'api' || st.login === 'nenhum') throw new Error(st.aviso);
+  const saida = path.join(os.tmpdir(), `nova-codex-${crypto.randomBytes(4).toString('hex')}.md`);
+  const job = { id: tipo[0].toUpperCase() + Date.now().toString(36), tipo, projeto: path.basename(dir), pasta: dir, status: 'rodando', inicio: new Date().toISOString(), agora: 'começando', modelo: nomeModelo(modelo) || undefined };
+  jobs.unshift(job); if (jobs.length > 10) jobs.pop();
+  let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: titulo || ('Codex: ' + tipo), origem: 'trabalho', provedor: 'codex', modelo: job.modelo || 'padrão do Codex', projeto: job.projeto, pasta: dir, etapa: tipo, controles: [], ref: { tipo: 'codex', id: job.id } }); } catch (_) {}
+  return new Promise(resolve => {
+    const filho = spawnCodex(st.caminho, argsExec({ dir, sandbox, modelo, esforco, saida, busca }), { cwd: dir }); job.filho = filho; let err = '';
+    filho.stderr.on('data', d => { guardarLinhas(job, d); err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); });
+    filho.stdout.on('data', () => {}); filho.stdin.on('error', () => {}); filho.stdin.end(prompt);
+    const limite = setTimeout(() => { job.timeout = true; matar(filho); }, minutos * 60e3);
+    const acabar = (txt, erro) => {
+      if (job.status !== 'rodando') return; delete job.filho; job.fim = new Date().toISOString();
+      const ok = !job.cancelado && !job.timeout && !!String(txt || '').trim();
+      job.status = job.cancelado ? 'cancelado' : ok ? 'concluido' : 'erro';
+      job.erro = ok ? undefined : job.cancelado ? 'Cancelado.' : job.timeout ? `Passou de ${minutos} minutos e foi interrompido.` : amigavel(erro || 'O Codex terminou sem resposta.');
+      try { A && A.concluir('codex:' + job.id, { ok, cancelado: !!job.cancelado, erro: job.erro }); } catch (_) {}
+      resolve({ ok, texto: String(txt || '').slice(0, 80000), erro: job.erro, job: job.id, limite: /limite de uso/i.test(job.erro || '') });
+    };
+    filho.on('error', e => { clearTimeout(limite); acabar('', e.message); });
+    filho.on('close', code => { clearTimeout(limite); let txt = ''; try { txt = fs.readFileSync(saida, 'utf8'); fs.unlinkSync(saida); } catch (_) {} acabar(txt, code ? (err.trim().split('\n').slice(-3).join(' ') || `código ${code}`) : null); });
+  });
+}
+// planejamento: conversa sem acesso a projeto nenhum (pasta vazia temporária, só leitura)
+async function codex_perguntar({ pergunta, modelo, esforco, busca, titulo } = {}) {
+  pergunta = String(pergunta || '').trim(); if (!pergunta) throw new Error('Qual é a pergunta para o Codex?');
+  const dir = path.join(os.tmpdir(), 'nova-codex-conversa'); fs.mkdirSync(dir, { recursive: true });
+  const t0 = Date.now();
+  const r = await execCodex({ dir, sandbox: 'read-only', modelo, esforco, prompt: pergunta.slice(0, 60000), tipo: 'planejar', titulo: titulo ? String(titulo).slice(0, 120) : 'Codex planejando um sistema', minutos: 15, busca: !!busca });
+  if (!r.ok) throw new Error(r.erro);
+  return { resposta: r.texto, segundos: Math.round((Date.now() - t0) / 1000), modelo: r.modelo_usado === 'padrão da conta' ? 'padrão da conta' : nomeModelo(modelo) || 'padrão', aviso_modelo: r.aviso_modelo };
+}
+/* ---------- PESQUISA pelo Codex (poupa as cotas grátis do Groq/Gemini) ----------
+   Modelo leve (Luna) com a busca da web ao vivo, só leitura, numa pasta vazia: o Codex não vê nada do PC.
+   Nunca passa na frente de uma etapa de sistema: com o Codex construindo/revisando, devolve ok:false e a NOVA
+   pesquisa do jeito de sempre. Também devolve ok:false (sem erro) quando está desligado, sem login ou no limite. */
+const PESQUISA_PADRAO = 'gpt-6-luna';
+function linksDe(texto) {
+  const out = [], vistos = new Set();
+  const add = (titulo, url) => { url = String(url).replace(/[).,;\]>]+$/, ''); if (!/^https?:\/\//i.test(url) || vistos.has(url)) return; vistos.add(url); out.push({ titulo: String(titulo || '').replace(/[*_`]/g, '').trim().slice(0, 160), url }); };
+  for (const m of String(texto).matchAll(/\[([^\]]{1,200})\]\((https?:\/\/[^)\s]+)\)/g)) add(m[1], m[2]);
+  for (const m of String(texto).matchAll(/(?:^|\n)\s*[-*\d.)]*\s*([^\n]{0,160}?)\s*[—–-]\s*(https?:\/\/\S+)/g)) add(m[1], m[2]);
+  for (const m of String(texto).matchAll(/https?:\/\/[^\s)\]>"']+/g)) add('', m[0]);
+  return out.slice(0, 20);
+}
+async function codex_pesquisar({ pergunta, prompt, modelo } = {}) {
+  const c = tools.getConfig() || {};
+  if (c.pesquisaMotor === 'nova') return { ok: false, motivo: 'desligado' };
+  const q = String(pergunta || prompt || '').trim(); if (q.length < 3) throw new Error('O que pesquisar?');
+  if (jobs.some(j => j.status === 'rodando' && ['construir', 'revisar'].includes(j.tipo))) return { ok: false, motivo: 'ocupado', aviso: 'O Codex está numa etapa de sistema; pesquisei do jeito de sempre.' };
+  if (jobs.filter(j => j.status === 'rodando' && j.tipo === 'pesquisa').length >= 2) return { ok: false, motivo: 'ocupado', aviso: 'Já tem pesquisas rodando no Codex.' };
+  let st; try { st = await statusCache(); } catch (_) {}
+  if (!st || !st.instalado || st.login === 'api' || st.login === 'nenhum') return { ok: false, motivo: 'indisponivel', aviso: st && st.aviso };
+  const mod = nomeModelo(modelo || c.pesquisaCodexModelo) || PESQUISA_PADRAO;
+  const dir = path.join(os.tmpdir(), 'nova-codex-pesquisa'); fs.mkdirSync(dir, { recursive: true });
+  const texto = String(prompt || q).slice(0, 20000) + '\n\nUse a busca na web (resultados atuais). Não leia nem rode nada na pasta: ela está vazia de propósito.' +
+    '\nNo FIM da resposta, acrescente a seção FONTES: uma por linha, no formato "- título — https://endereço". Liste só páginas que você realmente abriu ou viu na busca.';
+  const t0 = Date.now();
+  const r = await execCodex({ dir, sandbox: 'read-only', modelo: mod, esforco: 'low', prompt: texto, tipo: 'pesquisa', titulo: 'Pesquisa: ' + q.slice(0, 100), minutos: 10, busca: true });
+  if (!r.ok) return { ok: false, motivo: r.limite ? 'limite' : 'erro', aviso: r.erro };
+  const corte = r.texto.search(/\n\s*#*\s*\**FONTES\**\s*:?\s*\**\s*\n/i);
+  return { ok: true, texto: (corte > 0 ? r.texto.slice(0, corte) : r.texto).trim(), links: linksDe(corte > 0 ? r.texto.slice(corte) : r.texto), modelo: r.modelo_usado === 'padrão da conta' ? 'padrão da conta' : mod, aviso_modelo: r.aviso_modelo, segundos: Math.round((Date.now() - t0) / 1000), via: 'codex' };
+}
+async function codex_pesquisa_config({ motor, modelo, limpar_recusados } = {}) {
+  const c = tools.getConfig();
+  if (limpar_recusados) { c.codexModelosRecusados = []; tools.saveConfig(); }
+  if (motor != null) { if (!['codex', 'nova'].includes(motor)) throw new Error('Use codex ou nova.'); c.pesquisaMotor = motor; }
+  if (modelo != null) { const m = nomeModelo(modelo); if (modelo && !m) throw new Error('Nome de modelo inválido.'); c.pesquisaCodexModelo = m || ''; }
+  if (motor != null || modelo != null) tools.saveConfig();
+  return { motor: c.pesquisaMotor === 'nova' ? 'nova' : 'codex', modelo: c.pesquisaCodexModelo || PESQUISA_PADRAO, modelos_recusados: modelosRecusados() };
+}
+// construir: escreve SÓ dentro da pasta do projeto (workspace-write) e só se o projeto estiver no ramo da etapa
+async function codex_construir({ pasta, tarefa, modelo, esforco, ramo } = {}) {
+  const dir = tools.checkAllowed(pasta);
+  if (ramo) { const g = await require('./dev').git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']); if (g.code !== 0 || g.out.trim() !== ramo) throw new Error(`Por segurança, o Codex só constrói no ramo da etapa (${ramo}); o projeto está em "${(g.out || '').trim() || '?'}".`); }
+  if (jobs.some(j => j.status === 'rodando' && j.pasta === dir)) throw new Error('O Codex já está trabalhando nesse projeto.');
+  return execCodex({ dir, sandbox: 'workspace-write', modelo, esforco, prompt: String(tarefa || ''), tipo: 'construir', titulo: 'Codex construindo: ' + path.basename(dir), minutos: 90 });
+}
+async function codex_revisar({ pasta, pedido, modelo, esforco } = {}) {
+  const dir = tools.checkAllowed(pasta);
+  const r = await execCodex({ dir, sandbox: 'read-only', modelo, esforco, prompt: String(pedido || ''), tipo: 'revisar', titulo: 'Codex revisando: ' + path.basename(dir), minutos: 40 });
+  if (!r.ok) { const e = new Error(r.erro); e.limite = r.limite; throw e; }
+  return { texto: r.texto, aviso_modelo: r.aviso_modelo };
+}
+
 const rodando = () => jobs.filter(j => j.status === 'rodando').length;
 
 async function modelar(prompt, signal) {
@@ -216,10 +349,10 @@ async function modelar(prompt, signal) {
   if (signal?.aborted) throw Error('Cancelado.');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'nova-modelagem-'));
   try {
-    const args = ['--ask-for-approval','never','exec','--ignore-user-config','--ephemeral','--sandbox','read-only',
+    const args = ['--ask-for-approval','never',...SO_CONTA,'exec','--ignore-user-config','--ephemeral','--sandbox','read-only',
       '--disable','shell_tool','--disable','apps','--disable','hooks','--disable','multi_agent_v2',
       ...(IS_WIN ? ['-c','windows.sandbox="unelevated"'] : []),
-      '--skip-git-repo-check','--color','never','-o','modelo.json','-'];
+      '-c','web_search="disabled"','--skip-git-repo-check','--color','never','-o','modelo.json','-'];
     await new Promise((resolve,reject) => {
       const child = spawnCodex(st.caminho,args,{cwd:dir});
       let abortado = false, stderr = '', expirou = false;
@@ -253,4 +386,4 @@ async function modelar(prompt, signal) {
   } finally {fs.rmSync(dir,{recursive:true,force:true});}
 }
 
-module.exports = { modelar, TOOLS: { codex_status, codex_auditar, codex_analisar, codex_auditoria_status, codex_cancelar }, setRaizRelatorios, findCodex, rodando, statusCache, _t: { jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };
+module.exports = { modelar, TOOLS: { codex_status, codex_auditar, codex_analisar, codex_auditoria_status, codex_cancelar, codex_perguntar, codex_revisar, codex_pesquisar, codex_pesquisa_config }, codex_construir, setRaizRelatorios, findCodex, rodando, statusCache, _t: { argsExec, nomeModelo, linksDe, RECUSA_MODELO, modelosRecusados, jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };

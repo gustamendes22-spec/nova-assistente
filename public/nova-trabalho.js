@@ -17,11 +17,13 @@
     { id: 'claude', titulo: 'Claude', sub: 'claude.ai · sua conta', extra: 'abre aqui na NOVA', ferramenta: 'claude_janela', sigla: 'C', cor: 18 },
     { id: 'codex', titulo: 'Codex', sub: 'analisa o seu repositório no PC', extra: 'só leitura · conta do ChatGPT', ferramenta: 'codex_status', sigla: 'X', cor: 200 },
     { id: 'gpt', titulo: 'ChatGPT', sub: 'chatgpt.com · login com o Google', extra: 'abre no seu navegador', ferramenta: 'abrir_site', args: { url: 'https://chatgpt.com/' }, sigla: 'G', cor: 160 },
+    { id: 'sistemas', titulo: 'Sistemas', sub: 'planejar e construir um sistema', extra: 'Claude Code + Codex · etapas', sigla: 'S', cor: 280 },
+    { id: 'aovivo', titulo: 'Ao vivo', sub: 'ver os agentes trabalhando', extra: 'núcleo · terminais', sigla: '◉', cor: 190 },
   ];
   const fecharEscolha = () => { window.__listaTrabalhoAberta = false; return push({ tipo: 'lista_fechar', id: 'trabalho' }); };
   async function painelEscolha() {
     window.__listaTrabalhoAberta = true;
-    await push({ tipo: 'lista', id: 'trabalho', icone: '🛠', rotulo: '◈ MODO TRABALHO', titulo: 'Com quem vamos trabalhar?', sub: 'clique ou diga “Claude”, “Codex” ou “ChatGPT”',
+    await push({ tipo: 'lista', id: 'trabalho', icone: '🛠', rotulo: '◈ MODO TRABALHO', titulo: 'Com quem vamos trabalhar?', sub: 'clique ou diga “Claude”, “Codex”, “ChatGPT” ou “Sistemas”',
       grade: true, grande: true, itens: OPCOES.map((o, i) => ({ n: i + 1, titulo: o.titulo, sub: o.sub, sigla: o.sigla, cor: o.cor, extra: o.extra, cmd: 'trabalho_abrir', dados: { id: o.id } })),
       rodape: 'Claude abre na NOVA · Codex lê o repositório no PC · ChatGPT abre no navegador' });
   }
@@ -29,6 +31,8 @@
     const o = OPCOES.find(x => x.id === id); if (!o) throw new Error('Escolha Claude, Codex ou ChatGPT.');
     await fecharEscolha();
     if (id === 'codex') return { aberto: o.titulo, ...(await painelCodex()) };
+    if (id === 'sistemas' && window.__novaSistemas) { await window.__novaSistemas.abrir(); return { aberto: o.titulo }; }
+    if (id === 'aovivo' && window.__novaAoVivo) { await window.__novaAoVivo.abrir('nucleo'); return { aberto: 'Agentes ao vivo' }; }
     const r = await sysCall(o.ferramenta, o.args || { acao: 'abrir' });
     return { aberto: o.titulo, ...(r && r.result ? r.result : r || {}) };
   }
@@ -45,7 +49,7 @@
   }
   LOCAL_TOOLS.modo_trabalho = async () => { await painelEscolha(); return { na_tela: true, opcoes: OPCOES.map(o => o.titulo), instrucao: 'Pergunte em uma frase curta se ele quer trabalhar com o Claude, o Codex ou o ChatGPT.' }; };
   TOOL_DECLS.push({ name: 'modo_trabalho', description: 'Abre o MODO TRABALHO: mostra três opções grandes, Claude, Codex ou ChatGPT, para ele escolher com qual vai trabalhar. Use quando ele disser "vamos trabalhar", "bora trabalhar", "modo trabalho", "vamos programar".', parameters: { type: 'OBJECT', properties: {} } });
-  LOCAL_TOOLS.trabalhar_com = async a => { const t = tira(a && a.ia); return abrirSite(/codex/.test(t) ? 'codex' : /gpt|chat|openai/.test(t) ? 'gpt' : 'claude'); };
+  LOCAL_TOOLS.trabalhar_com = async a => { const t = tira(a && a.ia); return abrirSite(/sistema/.test(t) ? 'sistemas' : /codex/.test(t) ? 'codex' : /gpt|chat|openai/.test(t) ? 'gpt' : 'claude'); };
   TOOL_DECLS.push({ name: 'trabalhar_com', description: 'No modo trabalho, abre a IA escolhida: Claude (janela da NOVA), Codex (confere o Codex CLI para analisar o repositório) ou ChatGPT (abre no navegador do PC).', parameters: { type: 'OBJECT', properties: { ia: { type: 'STRING', enum: ['claude', 'codex', 'chatgpt'] } }, required: ['ia'] } });
   LOCAL_TOOLS.gpt_janela = a => sysCall('gpt_janela', a || {});
   TOOL_DECLS.push({ name: 'gpt_janela', description: 'Abre (ou fecha) o site do ChatGPT (chatgpt.com, com a conta dele) numa janela da NOVA no meio da tela. Com texto: abre uma conversa nova com o texto já escrito para ELE conferir e enviar.', parameters: { type: 'OBJECT', properties: { acao: { type: 'STRING', description: 'abrir | fechar' }, texto: { type: 'STRING', description: 'pergunta (opcional)' } } } });
