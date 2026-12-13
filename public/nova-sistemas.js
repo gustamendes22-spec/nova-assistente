@@ -105,7 +105,7 @@
         ${(pl.funcionalidades_v1 || []).length ? '<div style="margin-top:6px">' + pl.funcionalidades_v1.map(f => '• ' + esc(f)).join('<br>') + '</div>' : ''}</div>
         <div class="caixa"><b>Etapas</b> <span class="muted">(${etapas.length}${etapas.some(e => ['auditoria', 'entrega', 'lancamento'].includes(e.tipo)) ? ' · as 3 últimas (auditoria, entrega e lançamento) são da NOVA e só rodam se você começar' : ' · a NOVA acrescenta auditoria, entrega e lançamento no fim'})</span>
         <table><tr><th>#</th><th>Etapa</th><th>Tipo</th><th>Constrói / modelo</th><th>Revisa</th><th>Portão</th><th></th></tr><tbody id="snEt">${linhasPlano(etapas)}</tbody></table>
-        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button data-a="addEtapa">+ Etapa</button><button data-a="salvarPlano">Salvar alterações</button><button class="prim" data-a="aprovarPlano"${etapas.length ? '' : ' disabled'}>Aprovar plano e criar o projeto</button></div></div></div>`,
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button data-a="addEtapa">+ Etapa</button><button data-a="salvarPlano">Salvar alterações</button><button data-a="prototipo" title="Uma página clicável de como o sistema vai ficar, antes de construir">🖼 ${p.prototipo ? `Protótipo (v${p.prototipo.n} aprovada)` : 'Ver um protótipo antes'}</button><button class="prim" data-a="aprovarPlano"${etapas.length ? '' : ' disabled'}>Aprovar plano e criar o projeto</button></div></div></div>`,
       '<button data-a="lista">← Sistemas</button>');
     const ch = dlg.querySelector('#snChat'); ch.scrollTop = ch.scrollHeight;
   }
@@ -120,7 +120,7 @@
       <div style="flex:1;min-width:0"><div>${esc(e.titulo)}</div><div class="muted">${TIPO[e.tipo] || ''} · ${NOME[e.constroi]} constrói · ${NOME[e.revisa]} revisa${e.portao ? ' · portão' : ''}</div></div><span class="chip" style="color:${COR[e.status]}">${esc(e.status_texto)}</span></div>`).join('');
     const e = p.etapas[sel - 1] || p.etapas[0];
     const pct = Math.round(100 * p.aprovadas / Math.max(1, p.total));
-    const topo = `${p.abrir ? `<button class="prim" data-a="previa" title="Abre o sistema como ele está agora (${esc(p.abrir.de)})">▶ Ver o sistema</button>` : `<button data-a="previa" title="Ainda não achei como abrir">▶ Ver o sistema</button>`}${p.previa_rodando ? '<button data-a="pararPrevia">■ Fechar o sistema</button>' : ''}<button data-a="pasta">📁 Pasta</button>`;
+    const topo = `${p.abrir ? `<button class="prim" data-a="previa" title="Abre o sistema como ele está agora (${esc(p.abrir.de)})">▶ Ver o sistema</button>` : `<button data-a="previa" title="Ainda não achei como abrir">▶ Ver o sistema</button>`}${p.previa_rodando ? '<button data-a="pararPrevia">■ Fechar o sistema</button>' : ''}<button data-a="pasta">📁 Pasta</button><button data-a="prototipo">🖼 Protótipo</button>`;
     moldura(p.nome.toUpperCase(), `
       <div class="col" style="flex:.85"><div class="caixa"><div class="muted">${p.aprovadas} de ${p.total} etapas aprovadas</div><div class="barra"><i style="width:${pct}%"></i></div><div class="muted" style="margin-top:6px">${esc(p.pasta || '')}</div></div>${lista}</div>
       <div class="col" style="flex:1.15">${detalheEtapa(p, e)}</div>`,
@@ -195,6 +195,8 @@
     }
     switch (a) {
       case 'fechar': pararPoll(); dlg.close(); return;
+      case 'prototipo': if (estado.vista === 'planejar') try { await sys('sistema_plano_editar', { id, etapas: lerTabela() }); } catch (_) {}
+        return window.__novaPrototipo && window.__novaPrototipo.abrir({ chave: 'sis:' + id, sistema_id: id, titulo: (estado.painel && estado.painel.nome) || 'Sistema', aoAprovar: () => { if (estado.vista === 'planejar') abrirSistema(id); } });
       case 'lista': estado.id = null; return vistaLista();
       case 'novo': return vistaNovo();
       case 'config': return vistaConfig();

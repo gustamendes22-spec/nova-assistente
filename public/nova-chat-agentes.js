@@ -123,6 +123,7 @@
     main.innerHTML = `<div class="ca-top"><input class="nome" id="caNome" value="${esc(s.nome)}" title="Clique para renomear">
       <button data-a="fixar">${s.fixada ? '📌 Fixada' : '📌 Fixar'}</button>
       ${!s.lados.includes('claude') ? '<button data-abrir-lado="claude">+ Claude</button>' : ''}${!s.lados.includes('codex') ? '<button data-abrir-lado="codex">+ Codex</button>' : ''}
+      <button data-a="prototipo" title="O agente faz uma página clicável de como ficaria o que vocês estão conversando">🖼 Protótipo</button>
       <button data-a="bug" title="Monta uma mensagem com o print da tela e o registro da NOVA">🐞 Relatar bug</button>
       <button data-a="apagar" title="Manda para a lixeira">🗑</button></div>
       <div class="ca-paineis">${s.lados.map((a, i) => (i ? '<div class="ca-div" title="Arraste para mudar o tamanho"></div>' : '') + painel(a)).join('')}</div>
@@ -264,6 +265,13 @@
       if (!st.sessao) return;
       const s = st.sessao;
       if (ds.a === 'fixar') { await sys('chat_fixar', { id: s.id, fixada: !s.fixada }); s.fixada = !s.fixada; principal(); return carregarLista(); }
+      if (ds.a === 'prototipo') {
+        // o que foi conversado vira a descrição do protótipo (as mensagens mais novas primeiro, até ~12 mil letras)
+        const r = await sys('chat_abrir', { id: s.id }); let txt = '', tam = 0;
+        const msgs = s.lados.flatMap(a => (r[a].mensagens || []).map(m => ({ ...m, ag: a }))).filter(m => m.de !== 'sistema').sort((x, y) => String(y.t || y.criado || '').localeCompare(String(x.t || x.criado || '')));
+        for (const m of msgs) { const t = `${m.de === 'voce' ? 'GUSTAVO' : (m.ag === 'codex' ? 'CODEX' : 'CLAUDE')}: ${m.texto}\n\n`; if (tam + t.length > 12000) break; txt = t + txt; tam += t.length; }
+        return window.__novaPrototipo && window.__novaPrototipo.abrir({ chave: 'chat:' + s.id, titulo: s.nome || 'Conversa', descricao: txt ? 'Faça o protótipo do que foi combinado nesta conversa:\n\n' + txt : '' });
+      }
       if (ds.a === 'apagar') { if (!confirm(`Mandar "${s.nome || 'esta conversa'}" para a lixeira?`)) return; await sys('chat_apagar', { id: s.id }); st.sessao = null; principal(); return carregarLista(); }
       if (ds.a === 'bug') return relatarBug();
       if (ds.abrirLado) { const r = await sys('chat_lados', { id: s.id, lados: [...s.lados, ds.abrirLado] }); s.lados = ['claude', 'codex'].filter(x => r.lados.includes(x)); return principal(); }

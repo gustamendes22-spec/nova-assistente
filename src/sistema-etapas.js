@@ -365,7 +365,7 @@ async function sistema_painel({ id } = {}) {
   const ab = s.pasta ? descobrirPrevia(s.pasta) : null;
   return { abrir: ab ? { de: ab.de, comando: ab.comando || null, arquivo: ab.arquivo || null } : null, previa_rodando: previas.has(id),
     id: s.id, nome: s.nome, pasta: s.pasta, com: s.com || 'claude', pronto: s.pronto, plano: s.plano, conversa: s.conversa, etapas, atual: atual ? atual.n : null,
-    rodando: ctrl ? { n: ctrl.n, agora: ctrl.agora } : null, aprovadas: etapas.filter(e => e.status === 'aprovada').length, total: etapas.length, previa_aberta: previas.has(id) };
+    rodando: ctrl ? { n: ctrl.n, agora: ctrl.agora } : null, aprovadas: etapas.filter(e => e.status === 'aprovada').length, total: etapas.length, previa_aberta: previas.has(id), prototipo: s.prototipo ? { n: s.prototipo.n, agente: s.prototipo.agente } : null };
 }
 
 /* ---------- pré-visualização (abrir o sistema para testar) ---------- */

@@ -4713,3 +4713,59 @@ test('chat dos agentes: a pasta em que a NOVA roda nunca vira pasta de trabalho 
   assert.ok(!C._t.dentroDaNova(path.join(TMP, 'outro-projeto')));
   C._t.setRaizNova(path.join(__dirname, '..'));
 });
+
+test('protótipo clicável: Claude e Codex sem ferramentas, versões, refazer a partir de uma versão, isolado na tela, aprovado vai para o projeto', async () => {
+  const P = require('../src/prototipo'), Bb = require('../src/pessoal-base'), sn = require('../src/sistema-novo');
+  Bb.setBase(path.join(TMP, 'proto-pessoal')); sn._t.setArquivo(path.join(TMP, 'proto-sistemas.json'));
+  const { EventEmitter } = require('events'); const C = require('../src/claude')._chat, X = require('../src/codex')._chat;
+  const pagina = t => `Aqui está:\n\`\`\`html\n<!DOCTYPE html><html><head><title>${t}</title></head><body><h1>${t}</h1></body></html>\n\`\`\`\nPronto.`;
+  let argsClaude = null, promptClaude = '', promptCodex = '', optsCodex = null;
+  P._t.setDep({
+    claude: () => ({ ...C, findClaude: async () => '/f', kill() {}, spawnClaude: (exe, args) => { argsClaude = args; const ch = new EventEmitter(); ch.stdout = new EventEmitter(); ch.stderr = new EventEmitter();
+      ch.stdin = { on() {}, end(p) { promptClaude = p; setImmediate(() => { ch.stdout.emit('data', JSON.stringify({ type: 'result', is_error: false, result: pagina('Oficina v-claude'), modelUsage: { 'claude-opus-5-5': {} } }) + '\n'); ch.emit('close', 0); }); } }; return ch; } }),
+    codex: () => ({ ...X, execCodex: async o => { optsCodex = o; promptCodex = o.prompt; return { ok: true, texto: pagina('Oficina v-codex'), modelo_usado: o.modelo || 'gpt-6.2-sol' }; } }),
+  });
+  const ds = { sistemas: [{ id: 'S1', nome: 'Oficina', ideia: 'controle de oficina', conversa: [], plano: { nome: 'Oficina', resumo: 'Ordens de serviço', funcionalidades_v1: ['cadastrar carro'], telas: ['Ordens', 'Clientes'], dados: [], etapas: [], tecnologias: [] } }] };
+  sn.gravar(ds);
+  await assert.rejects(P.TOOLS.prototipo_gerar({ chave: '../x' }), /inválido/);
+  // os dois, cada um uma versão
+  await P.TOOLS.prototipo_gerar({ chave: 'sis:S1', agente: 'os_dois', modelo_codex: 'gpt-6.2-sol' }); await P._t.esperar('sis:S1');
+  let l = await P.TOOLS.prototipo_listar({ chave: 'sis:S1' });
+  assert.equal(l.versoes.length, 2); assert.deepEqual(l.versoes.map(v => v.agente).sort(), ['claude', 'codex']);
+  // Claude sem ferramentas e sem configurações do usuário; Codex só leitura, sem busca
+  assert.equal(argsClaude[argsClaude.indexOf('--tools') + 1], ''); assert.ok(argsClaude.includes('--strict-mcp-config')); assert.equal(argsClaude[argsClaude.indexOf('--setting-sources') + 1], '');
+  assert.equal(optsCodex.sandbox, 'read-only'); assert.equal(optsCodex.busca, false);
+  assert.match(promptClaude, /Telas:\n- Ordens\n- Clientes/); assert.match(promptCodex, /NADA externo/);
+  // a tela recebe com CSP (sem internet) e o localStorage de mentira; o HTML veio sem a explicação em volta
+  const vc = l.versoes.find(v => v.agente === 'codex');
+  const tela = await P.TOOLS.prototipo_ver({ chave: 'sis:S1', n: vc.n });
+  assert.match(tela.html, /^<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'/); assert.ok(!/Pronto\./.test(tela.html));
+  // nova versão a partir da do Codex, com o pedido
+  await assert.rejects(P.TOOLS.prototipo_gerar({ chave: 'sis:S1', base: 99, pedido: 'x' }), /não existe/);
+  await P.TOOLS.prototipo_gerar({ chave: 'sis:S1', agente: 'claude', base: vc.n, pedido: 'botão salvar embaixo' }); await P._t.esperar('sis:S1');
+  assert.match(promptClaude, /PROTÓTIPO ATUAL/); assert.match(promptClaude, /Oficina v-codex/); assert.match(promptClaude, /botão salvar embaixo/);
+  l = await P.TOOLS.prototipo_listar({ chave: 'sis:S1' }); assert.equal(l.versoes[0].n, 3); assert.equal(l.versoes[0].de, vc.n);
+  // HTML quebrado não vira versão
+  P._t.setDep({ codex: () => ({ ...X, execCodex: async () => ({ ok: true, texto: 'desculpe, não consegui' }) }) });
+  await P.TOOLS.prototipo_gerar({ chave: 'sis:S1', agente: 'codex' }); await P._t.esperar('sis:S1');
+  l = await P.TOOLS.prototipo_listar({ chave: 'sis:S1' }); assert.equal(l.versoes.length, 3); assert.match(l.gerando.codex.erro, /página HTML completa/);
+  // aprovar antes do projeto: vai junto quando o projeto é criado, e as regras mandam seguir o visual
+  await P.TOOLS.prototipo_aprovar({ chave: 'sis:S1', n: 3 });
+  const s1 = sn.achar(sn.ler(), 'S1'); assert.equal(s1.prototipo.n, 3);
+  assert.match(sn._t.regrasMd(s1, 'Codex'), /prototipo\/index\.html/);
+  const proj = path.join(ROOT, 'proj-proto'); fs.mkdirSync(proj, { recursive: true });
+  sn._t.setDev(() => ({ projeto_criar: async () => ({ pasta: proj, nome: 'Oficina' }), git_commit_local: async () => ({}) }));
+  sn.gravar({ sistemas: [{ ...s1, plano: { ...s1.plano, etapas: [{ titulo: 'base', tipo: 'fundacao' }] } }] });
+  await sn.TOOLS.sistema_criar({ id: 'S1' });
+  assert.match(fs.readFileSync(path.join(proj, 'prototipo', 'index.html'), 'utf8'), /Oficina v-claude/);
+  assert.match(fs.readFileSync(path.join(proj, 'CLAUDE.md'), 'utf8'), /prototipo\/index\.html/);
+  // aprovar outra depois: o anterior do projeto não é apagado
+  await P.TOOLS.prototipo_aprovar({ chave: 'sis:S1', n: vc.n });
+  const arqs = fs.readdirSync(path.join(proj, 'prototipo'));
+  assert.equal(arqs.length, 2); assert.match(fs.readFileSync(path.join(proj, 'prototipo', 'index.html'), 'utf8'), /Oficina v-codex/);
+  // conversa do chat também tem protótipo, pela descrição
+  P._t.setDep({ codex: () => ({ ...X, execCodex: async o => ({ ok: true, texto: pagina('Chat'), modelo_usado: 'x' }) }) });
+  await assert.rejects(P.TOOLS.prototipo_gerar({ chave: 'chat:c1', agente: 'codex' }), /Descreva/);
+  await P.TOOLS.prototipo_gerar({ chave: 'chat:c1', agente: 'codex', descricao: 'tela de login' }); await P._t.esperar('chat:c1');
+  assert.equal((await P.TOOLS.prototipo_listar({ chave: 'chat:c1' })).versoes.length, 1);
+});

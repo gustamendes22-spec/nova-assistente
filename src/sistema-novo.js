@@ -213,6 +213,7 @@ function planoMd(s) {
   const nomeA = a => a === 'codex' ? 'Codex' : 'Claude Code';
   if (p.etapas.length) { L.push('## Etapas de construção', ''); p.etapas.forEach((e, i) => L.push(`### Etapa ${i + 1} — ${e.titulo}`, '', e.descricao || '', ...(e.pronto_quando ? ['', `**Pronto quando:** ${e.pronto_quando}`] : []), ...(e.constroi ? ['', `_Constrói: ${nomeA(e.constroi)} (${e.modelo}) · revisa: ${nomeA(e.revisa)} (${e.modelo_revisao})${e.portao ? ' · portão: o usuário aprova' : ''}_`] : []), '')); }
   sec('Riscos', p.riscos);
+  if (s.prototipo) L.push('## Protótipo aprovado', '', `O visual aprovado está em \`prototipo/index.html\` (versão ${s.prototipo.n}). As telas devem seguir ele.`, '');
   L.push('---', `Planejado pela NOVA em ${new Date().toLocaleDateString('pt-BR')}.`, '');
   return L.join('\n');
 }
@@ -223,7 +224,8 @@ function regrasMd(s, para) {
     '## Regras', '', '- Responda em português do Brasil.', '- Tecnologias do plano: ' + (p.tecnologias.map(t => t.nome).join(', ') || 'as do PLANO.md') + '. Não troque sem perguntar.',
     '- Nada de serviços pagos nem chaves/senhas no código (use .env, que já está no .gitignore).', '- Cada etapa termina com testes automáticos rodando e passando; diga exatamente o que foi validado.',
     '- Não publique (push/deploy) e não apague dados sem autorização. Trabalhe só no ramo da etapa.', '- Não reescreva o que já funciona; mudanças pequenas.',
-    '- Dados de teste são sempre inventados; nunca dados reais de clientes.', '',
+    '- Dados de teste são sempre inventados; nunca dados reais de clientes.',
+    ...(s.prototipo ? ['- O visual aprovado pelo usuário está em **prototipo/index.html** (abra no navegador): siga as telas, a navegação, os textos e o estilo dele. Se precisar mudar algo, diga o motivo.'] : []), '',
     '## Ao terminar uma etapa', '', '- Atualize o **PROJETO.md** (seção da etapa): o que foi feito, decisões, o que ficou pendente.',
     '- Escreva o roteiro de teste manual em `.nova/roteiros/etapa-NN.json` (NN com 2 dígitos): `[{"funcao":"…","como":"passo a passo na tela","esperado":"o que deve acontecer"}]`.',
     '- Mantenha `.nova/previa.json` com o jeito de abrir o sistema para testar: `{"comando":"…","url":"http://localhost:…","zerar":"comando que recria os dados de teste (opcional)"}`.', '',
@@ -246,6 +248,7 @@ async function sistema_criar({ id, pasta_base } = {}) {
   escrever('AGENTS.md', regrasMd(s, 'Codex'));
   escrever('PROJETO.md', cadernoMd(s));
   try { fs.mkdirSync(path.join(r.pasta, '.nova', 'roteiros'), { recursive: true }); } catch (_) {}
+  if (s.prototipo && fs.existsSync(s.prototipo.arquivo)) try { require('./prototipo').copiarParaProjeto(r.pasta, s.prototipo.arquivo); } catch (_) {}
   try { await dev().git_commit_local({ pasta: r.pasta, mensagem: 'Plano do sistema (feito pela NOVA)' }); } catch (_) {}
   s.pasta = r.pasta; s.nome = r.nome; s.criado_projeto = new Date().toISOString();
   gravar(d);
