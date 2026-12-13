@@ -91,8 +91,13 @@ const VENV = ['.venv', 'venv'].flatMap(d => [`${d}\\Scripts\\python`, `${d}\\Scr
 function dicaPython(dir) {
   try { const py = require('./dev')._t.pythonDoProjeto(dir); if (!py) return ''; return `Python deste projeto: use exatamente "${py.exe}" com caminho relativo (ex.: ${py.exe} -m ${py.pytest ? 'pytest -q' : 'unittest discover -s tests -v'}); não use o caminho completo nem "cd" antes, senão o comando é bloqueado.`; } catch (_) { return ''; }
 }
-const TEST_TOOLS = ['Bash(npm *)', 'Bash(npx *)', 'Bash(node *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(python *)', 'Bash(python3 *)', 'Bash(py *)', 'Bash(pip *)',
-  'Bash(pytest *)', 'Bash(dotnet *)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)', ...VENV].join(',');
+const TEST_BASE = ['Bash(npm *)', 'Bash(npx *)', 'Bash(node *)', 'Bash(pnpm *)', 'Bash(yarn *)', 'Bash(python *)', 'Bash(python3 *)', 'Bash(py *)', 'Bash(pip *)',
+  'Bash(pytest *)', 'Bash(dotnet *)', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)', ...VENV,
+  // só para descobrir o que está instalado (leitura)
+  'Bash(where *)', 'Bash(where.exe *)', 'Bash(which *)', 'Bash(node --version)', 'Bash(npm --version)', 'Bash(python --version)', 'Bash(py --version)'];
+// no Windows o Claude Code também roda comandos pela ferramenta PowerShell: as MESMAS liberações valem para ela
+// (sem isso, "npm test" pelo PowerShell ficava pedindo aprovação e a etapa não conseguia testar)
+const TEST_TOOLS = [...TEST_BASE, ...TEST_BASE.map(r => r.replace(/^Bash\(/, 'PowerShell(')), 'PowerShell(Get-Command *)'].join(',');
 
 /* Uma sessão só: a NOVA não usa mais agentes (revisor, segurança…), que multiplicavam o gasto do limite.
    A ferramenta interna "Task" (subagentes) também fica desligada em toda execução. Auditoria agora é com o ChatGPT
@@ -423,4 +428,4 @@ async function claude_login() {
 }
 
 const TOOLS = { claude_programar, claude_status, claude_conversa, claude_cancelar, claude_config, claude_perguntar, claude_revisar, claude_continuar_sessao, claude_login };
-module.exports = { TEST_TOOLS, TOOLS, findClaude, jobDe: id => jobs.find(j => j.id === id) || null, _t: { fonteApi, claudeEnv, REVISAO_TOOLS, dicaPython, sessaoId, claudeEnv, erroAmigavel, andamento, jobs, setExe: p => { exePath = p; } } };
+module.exports = { TEST_TOOLS, TOOLS, findClaude, jobDe: id => jobs.find(j => j.id === id) || null, _t: { fonteApi, claudeEnv, TEST_TOOLS, REVISAO_TOOLS, dicaPython, sessaoId, claudeEnv, erroAmigavel, andamento, jobs, setExe: p => { exePath = p; } } };

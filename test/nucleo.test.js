@@ -4310,3 +4310,9 @@ setTimeout(()=>{console.log(JSON.stringify({type:'result',is_error:false,result:
   assert.ok(X._t.argsExec({ dir: '/x', sandbox: 'read-only', saida: '/o' }).includes('forced_login_method="chatgpt"'));
   assert.match(src, /delete e\.OPENAI_API_KEY; delete e\.CODEX_API_KEY; delete e\.OPENAI_BASE_URL/);
 });
+
+test('Claude Code no Windows: as liberações de teste valem também para a ferramenta PowerShell (sem liberar nada perigoso)', () => {
+  const t = require('../src/claude')._t.TEST_TOOLS.split(',');
+  for (const r of ['Bash(npm *)', 'PowerShell(npm *)', 'PowerShell(node *)', 'PowerShell(python *)', 'PowerShell(git diff *)', 'PowerShell(Get-Command *)', 'Bash(where.exe *)']) assert.ok(t.includes(r), r);
+  assert.ok(!t.some(r => /\b(rm|del|Remove-Item|rmdir|format|curl|Invoke-WebRequest|git push|git reset)\b/i.test(r)), 'nada de apagar, baixar ou publicar');
+});
