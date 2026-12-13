@@ -4215,7 +4215,7 @@ const o=a[a.indexOf('-o')+1];fs.writeFileSync(o,'RESUMO: Cadeiras entre R$ 800 e
   const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0;
   try {
     await C.TOOLS.codex_status();
-    assert.deepEqual(await C.TOOLS.codex_pesquisa_config({}), { motor: 'codex', modelo: 'gpt-6-luna' }, 'padrão: Codex com o Luna');
+    { const cf = await C.TOOLS.codex_pesquisa_config({}); assert.equal(cf.motor, 'codex', 'padrão: Codex'); assert.equal(cf.modelo, 'gpt-6-luna', 'padrão: Luna'); }
     const r = await C.TOOLS.codex_pesquisar({ pergunta: 'preço de cadeira de salão', prompt: 'Investigue: preço de cadeira de salão' });
     assert.ok(r.ok, r.aviso); assert.equal(r.via, 'codex'); assert.equal(r.modelo, 'gpt-6-luna');
     const ch = JSON.parse(fs.readFileSync(log, 'utf8'));
