@@ -127,6 +127,10 @@
     if (['aguardando', 'interrompida', 'cancelada'].includes(e.status) && e.n === p.atual) bt.push(`<button class="prim" data-a="iniciar" data-n="${e.n}">${e.status === 'aguardando' ? 'Começar a etapa' : 'Retomar a etapa'}</button>`);
     if (roda) bt.push(`<button data-a="cancelar">Cancelar</button>`);
     if (e.status === 'travada' && e.discordancia) bt.push(`<button class="prim" data-a="aprovarAssim" data-n="${e.n}">Aprovar mesmo assim</button>`);
+    if (e.status === 'travada' && !roda) {
+      bt.push(`<button class="${e.falta_programa ? 'prim' : ''}" data-a="testarDeNovo" data-n="${e.n}" title="Roda os testes de novo sem refazer o código (use depois de instalar o que faltava)">↻ Testar de novo</button>`);
+      bt.push(`<button data-a="iniciar" data-n="${e.n}" title="O agente constrói a etapa de novo">Começar a etapa de novo</button>`);
+    }
     if (e.status === 'teste_manual') { const falta = (e.roteiro || []).filter(r => r.resultado !== 'ok').length; bt.push(`<button class="prim" data-a="aprovar" data-n="${e.n}"${falta ? ' disabled title="teste e marque todas as funções"' : ''}>Aprovar a etapa${e.portao ? ' (portão)' : ''}</button>`); }
     const roteiro = e.status === 'teste_manual' || e.status === 'aprovada' ? `<div class="caixa"><b>Roteiro de teste</b> <span class="muted">— teste cada função à mão no sistema aberto</span>
       ${(e.roteiro || []).map((r, i) => `<div class="rot"><div><b>${esc(r.funcao)}</b><div class="muted">Como: ${esc(r.como)}</div><div class="muted">Deve acontecer: ${esc(r.esperado)}</div>
@@ -134,6 +138,7 @@
         <div>${e.status === 'teste_manual' ? `<button data-marca="${i}" data-r="ok" class="${r.resultado === 'ok' ? 'prim' : ''}">✓ Funcionou</button><br><button data-marca="${i}" data-r="problema" style="margin-top:4px${r.resultado === 'problema' ? ';border-color:var(--sem-erro,#f77)' : ''}">✗ Deu problema</button>` : r.resultado === 'ok' ? '<span class="ok">✓</span>' : '<span class="pb">—</span>'}</div></div>`).join('')}
       ${e.status === 'teste_manual' ? `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${e.previa ? `<button data-a="previa" data-n="${e.n}">▶ Abrir o sistema</button><button data-a="pararPrevia">■ Parar</button>${e.previa.zerar ? `<button data-a="zerar" data-n="${e.n}">Zerar dados de teste</button>` : ''}` : '<span class="muted">Esta etapa não disse como abrir o sistema.</span>'}</div>
         <textarea id="snCorr" rows="2" placeholder="Outro ajuste que você quer (opcional)" style="margin-top:8px"></textarea><button data-a="corrigir" data-n="${e.n}">Pedir correção</button>` : ''}</div>` : '';
+    const corrTravada = e.status === 'travada' && !roda ? `<div class="caixa"><b>Pedir uma correção ao ${NOME[e.constroi]}</b><textarea id="snCorr" rows="2" placeholder="O que ele deve ajustar" style="margin-top:6px"></textarea><button data-a="corrigir" data-n="${e.n}" style="margin-top:6px">Pedir correção</button></div>` : '';
     const rev = e.revisao ? `<div class="caixa"><b>Revisão do ${NOME[e.revisao.por]}</b>: ${e.revisao.aprovado ? 'aprovado' : 'pediu correções'}${(e.revisao.itens || []).map(i => `<div class="muted">[${esc(i.gravidade)}] ${esc(i.texto)}</div>`).join('')}</div>` : '';
     return `<div class="caixa"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>Etapa ${e.n} — ${esc(e.titulo)}</b><span class="chip" style="color:${COR[e.status]}">${esc(e.status_texto)}</span></div>
       <div class="muted">${esc(e.descricao)}</div>${e.pronto_quando ? `<div class="muted">Pronto quando: ${esc(e.pronto_quando)}</div>` : ''}
@@ -142,7 +147,7 @@
       ${e.motivo ? `<div style="color:var(--sem-erro,#f77);margin-top:6px">${esc(e.motivo)}</div>` : ''}
       ${roda && p.rodando.agora ? `<div class="muted">Agora: ${esc(p.rodando.agora)}</div>` : ''}
       <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${bt.join('')}</div></div>
-      ${roteiro}${rev}${(e.log || []).length ? `<div class="caixa"><b>Andamento</b><div class="log">${e.log.map(l => new Date(l.t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '  ' + esc(l.texto)).join('\n')}</div></div>` : ''}`;
+      ${roteiro}${corrTravada}${rev}${(e.log || []).length ? `<div class="caixa"><b>Andamento</b><div class="log">${e.log.map(l => new Date(l.t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '  ' + esc(l.texto)).join('\n')}</div></div>` : ''}`;
   }
 
   /* ---------- abrir e atualizar ---------- */
@@ -194,6 +199,7 @@
       case 'aprovarPlano': await sys('sistema_plano_editar', { id, etapas: lerTabela() }); aviso('Criando o projeto…'); { const r = await sys('sistema_criar', { id }); aviso('Projeto criado em ' + r.pasta + '. Agora é começar a etapa 1.'); } return abrirSistema(id);
       case 'iniciar': { const r = await sys('sistema_etapa_iniciar', { id, n }); aviso(`${r.constroi} começou a etapa ${r.iniciada} (${r.modelo}); depois o ${r.revisa} revisa.`); await abrirSistema(id); return iniciarPoll(); }
       case 'cancelar': await sys('sistema_etapa_cancelar', { id }); aviso('Cancelando…'); return;
+      case 'testarDeNovo': { const r = await sys('sistema_etapa_iniciar', { id, n, so_testar: true }); aviso(r.aviso); await abrirSistema(id); return iniciarPoll(); }
       case 'corrigir': { const r = await sys('sistema_etapa_corrigir', { id, n, nota: (dlg.querySelector('#snCorr') || {}).value || '' }); aviso(r.aviso); await abrirSistema(id); return iniciarPoll(); }
       case 'aprovar': case 'aprovarAssim': {
         if (a === 'aprovarAssim' && !confirm('Construtor e revisor não chegaram a acordo. Aprovar e juntar esta etapa assim mesmo?')) return;

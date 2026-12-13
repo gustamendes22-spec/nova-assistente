@@ -4316,3 +4316,31 @@ test('Claude Code no Windows: as liberações de teste valem também para a ferr
   for (const r of ['Bash(npm *)', 'PowerShell(npm *)', 'PowerShell(node *)', 'PowerShell(python *)', 'PowerShell(git diff *)', 'PowerShell(Get-Command *)', 'Bash(where.exe *)']) assert.ok(t.includes(r), r);
   assert.ok(!t.some(r => /\b(rm|del|Remove-Item|rmdir|format|curl|Invoke-WebRequest|git push|git reset)\b/i.test(r)), 'nada de apagar, baixar ou publicar');
 });
+
+test('sistema: falta um programa no PC (npm) → trava na hora, sem gastar correções; "Testar de novo" não refaz o código', { skip: !temGit && 'git não instalado' }, async () => {
+  const sn = require('../src/sistema-novo'), SE = require('../src/sistema-etapas');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
+  sn._t.setArquivo(path.join(TMP, 'sist-falta.json'));
+  sn._t.setPerguntarClaude(async () => ({ resposta: JSON.stringify({ resposta: 'ok', pronto: true, plano: { nome: 'Caderneta', etapas: [{ titulo: 'Base', tipo: 'fundacao' }] } }) }));
+  const { id } = await sn.TOOLS.sistema_planejar({ ideia: 'carro' });
+  const pasta = fs.mkdtempSync(path.join(TMP, 'falta-'));
+  g(pasta, 'init', '-q', '-b', 'main'); g(pasta, 'config', 'user.email', 't@t'); g(pasta, 'config', 'user.name', 'T'); fs.writeFileSync(path.join(pasta, 'a'), '1'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'i');
+  sn._t.setDev(() => ({ projeto_criar: async () => ({ criado: true, nome: 'Caderneta', pasta }), git_commit_local: async () => { g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'p'); } }));
+  await sn.TOOLS.sistema_criar({ id });
+  let construcoes = 0, temNode = false, avisos = [];
+  SE._t.setExec({ async construir() { fs.writeFileSync(path.join(pasta, 'b'), String(++construcoes)); return { ok: true }; },
+    // a mensagem como chega do Windows, com os acentos quebrados
+    async testar() { return temNode ? { ok: true, resumo: 'Testes passaram (3)' } : { ok: false, resumo: "Os testes não chegaram a rodar (código 1): 'npm' n�o � reconhecido como um comando interno", saida: '' }; },
+    async revisar() { return { ok: true, texto: '=== REVISÃO ===\nCONCLUSÃO: APROVADO\n=== FIM ===' }; }, avisar(t) { avisos.push(t); } });
+  await SE.TOOLS.sistema_etapa_iniciar({ id }); await SE._t.esperar(id);
+  let e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.equal(e.status, 'travada'); assert.equal(construcoes, 1, 'não pediu correção ao agente');
+  assert.equal(e.falta_programa, 'Node.js'); assert.match(e.motivo, /Falta instalar o Node\.js/); assert.match(e.motivo, /winget install OpenJS\.NodeJS\.LTS/); assert.ok(!/�/.test(e.motivo), 'mensagem limpa');
+  assert.ok(avisos.some(a => /falta instalar o Node\.js/.test(a)));
+  // instalou o Node: testa de novo sem o agente refazer nada
+  temNode = true;
+  await assert.rejects(SE.TOOLS.sistema_etapa_iniciar({ id, n: 1, so_testar: true }).then(() => SE._t.esperar(id)).then(() => SE.TOOLS.sistema_etapa_iniciar({ id, n: 1, so_testar: true })), /esperando o seu teste/, "testar de novo de novo é recusado");
+  e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.equal(e.status, 'teste_manual'); assert.equal(construcoes, 1, 'o código não foi refeito'); assert.equal(e.falta_programa, null);
+});

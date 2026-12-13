@@ -147,7 +147,25 @@ async function construirComTroca(id, e, s, tarefa, rotulo) {
   }
   return { ...r, agente };
 }
-async function conduzir(id, n, { corrigir } = {}) {
+// teste que nem rodou porque FALTA UM PROGRAMA no PC (npm, python…): não é defeito do código, não adianta o agente corrigir
+const PROGRAMAS = [
+  [/^(npm|npx|node|pnpm|yarn)$/i, 'Node.js', 'winget install OpenJS.NodeJS.LTS'],
+  [/^(python3?|py|pip3?|pytest)$/i, 'Python', 'winget install Python.Python.3.12'],
+  [/^dotnet$/i, '.NET SDK', 'winget install Microsoft.DotNet.SDK.8'],
+  [/^git$/i, 'Git', 'winget install Git.Git'],
+];
+function faltaPrograma(texto) {
+  const t = String(texto || '');
+  // Windows em português (com ou sem os acentos quebrados), em inglês, e Linux/macOS
+  const m = t.match(/['"‘’]?([\w.-]+)['"‘’]?\s+n\S{0,3}o\s+\S{0,3}\s*reconhecido como um comando/i) || t.match(/['"‘’]([\w.-]+)['"‘’]\s+is not recognized as/i)
+    || t.match(/(?:^|\s)([\w.-]+): (?:command )?not found/i) || t.match(/spawn ([\w.-]+) ENOENT/i);
+  if (!m) return null;
+  const cmd = m[1].replace(/\.(exe|cmd|bat)$/i, '');
+  const p = PROGRAMAS.find(([re]) => re.test(cmd));
+  return { comando: cmd, programa: p ? p[1] : cmd, instalar: p ? p[2] : null };
+}
+const msgFalta = f => `Falta instalar o ${f.programa} neste PC: o comando "${f.comando}" não existe, então os testes nem rodaram (não é erro do código).${f.instalar ? ` Instale no PowerShell com: ${f.instalar}.` : ''} Depois feche e abra a NOVA e clique em "Testar de novo".`;
+async function conduzir(id, n, { corrigir, soTestar } = {}) {
   let { s } = carregar(id);
   const e = s.plano.etapas[n - 1];
   const ctrl = { n, pasta: s.pasta, agora: '', cancelado: false };
@@ -155,8 +173,9 @@ async function conduzir(id, n, { corrigir } = {}) {
   const parar = (status, extra, aviso) => { estado(id, n, status, extra); if (aviso) exec.avisar(aviso, { celular: true }); };
   try {
     const rodadaIni = corrigir ? (s.obra.etapas[n].rodada || 0) : 0;
-    let motivo = corrigir || null, rodada = rodadaIni, revisorAgente = e.revisa;
+    let motivo = corrigir || null, rodada = rodadaIni, revisorAgente = e.revisa, pular = !!soTestar;
     for (;;) {
+     if (pular) { pular = false; log(id, n, 'Testando de novo, sem refazer o código.'); } else {
       // 1) construir ou corrigir
       estado(id, n, motivo ? 'corrigindo' : 'construindo', { rodada });
       log(id, n, motivo ? `${nomeAgente(e.constroi)} corrigindo (rodada ${rodada}).` : `${nomeAgente(e.constroi)} construindo com ${e.modelo}.`);
@@ -165,9 +184,13 @@ async function conduzir(id, n, { corrigir } = {}) {
       if (!r.ok) return parar('travada', { motivo: r.erro || 'O agente não terminou.' }, `A etapa ${n} do ${s.nome} parou: ${String(r.erro || '').slice(0, 140)}`);
       if (r.agente !== e.constroi) revisorAgente = r.agente === 'claude' ? 'codex' : 'claude';
       await commitar(s.pasta, `Etapa ${n}: ${e.titulo}${motivo ? ` (correção ${rodada})` : ''} — feito pelo ${nomeAgente(r.agente)}`);
+     }
       // 2) testes automáticos
       estado(id, n, 'testando');
       const t = await exec.testar(s.pasta);
+      const falta = !t.ok && faltaPrograma(`${t.resumo}\n${t.saida}`);
+      if (falta) { const msg = msgFalta(falta); log(id, n, msg); salvarEtapa(id, n, x => { x.testes = { ok: false, resumo: `Não rodaram: falta o ${falta.programa}` }; });
+        return parar('travada', { motivo: msg, falta_programa: falta.programa }, `A etapa ${n} do ${s.nome} parou: falta instalar o ${falta.programa} no PC.`); }
       log(id, n, 'Testes: ' + (t.resumo || (t.ok ? 'passaram' : 'falharam')));
       salvarEtapa(id, n, x => { x.testes = { ok: t.ok, resumo: t.resumo, sem_testes: !!t.semTestes }; });
       if (ctrl.cancelado) return parar('cancelada', {}, null);
@@ -206,7 +229,7 @@ async function conduzir(id, n, { corrigir } = {}) {
 }
 
 /* ---------- ferramentas ---------- */
-async function sistema_etapa_iniciar({ id, n } = {}) {
+async function sistema_etapa_iniciar({ id, n, so_testar } = {}) {
   const { s } = carregar(id);
   if (!s.pasta) throw new Error('Crie o projeto primeiro (aprove o plano).');
   if (rodando.has(id)) throw new Error('Já tem uma etapa deste sistema em andamento.');
@@ -229,7 +252,14 @@ async function sistema_etapa_iniciar({ id, n } = {}) {
     if (r.code !== 0) throw new Error('Não consegui criar o ramo da etapa: ' + (r.err || r.out || '').slice(0, 200));
     const { d, s: s2 } = carregar(id); s2.obra.principal = principal; SN().gravar(d);
   }
-  estado(id, n, 'construindo', { ramo, inicio: new Date().toISOString(), rodada: 0, roteiro: [], revisao: null, motivo: null });
+  // "Testar de novo": a etapa travou porque faltava um programa (ou você corrigiu algo à mão) e o código já está salvo no ramo
+  if (so_testar) {
+    if (st !== 'travada') throw new Error('"Testar de novo" é só para uma etapa que travou.');
+    estado(id, n, 'testando', { motivo: null, falta_programa: null, discordancia: false });
+    conduzir(id, n, { soTestar: true });
+    return { iniciada: n, titulo: e.titulo, ramo, so_testar: true, aviso: 'Rodando os testes de novo, sem refazer o código.' };
+  }
+  estado(id, n, 'construindo', { ramo, inicio: new Date().toISOString(), rodada: 0, roteiro: [], revisao: null, motivo: null, falta_programa: null, discordancia: false });
   conduzir(id, n);   // segue em segundo plano
   return { iniciada: n, titulo: e.titulo, ramo, constroi: nomeAgente(e.constroi), modelo: e.modelo, revisa: nomeAgente(e.revisa), aviso: 'A etapa está em andamento em segundo plano. Eu aviso quando estiver pronta para você testar.' };
 }
@@ -295,7 +325,7 @@ function aoIniciar() {
 async function sistema_painel({ id } = {}) {
   const { s } = carregar(id);
   const ctrl = rodando.get(id);
-  const etapas = (s.plano ? s.plano.etapas : []).map(e => { const x = s.obra.etapas[e.n] || {}; return { ...e, status: x.status || 'aguardando', status_texto: ESTADOS[x.status || 'aguardando'], ramo: x.ramo, rodada: x.rodada, testes: x.testes, revisao: x.revisao, roteiro: x.roteiro, previa: x.previa, motivo: x.motivo, discordancia: x.discordancia, trocou: x.trocou, log: (x.log || []).slice(-12) }; });
+  const etapas = (s.plano ? s.plano.etapas : []).map(e => { const x = s.obra.etapas[e.n] || {}; return { ...e, status: x.status || 'aguardando', status_texto: ESTADOS[x.status || 'aguardando'], ramo: x.ramo, rodada: x.rodada, testes: x.testes, revisao: x.revisao, roteiro: x.roteiro, previa: x.previa, motivo: x.motivo, discordancia: x.discordancia, falta_programa: x.falta_programa || null, trocou: x.trocou, log: (x.log || []).slice(-12) }; });
   const atual = etapas.find(e => e.status !== 'aprovada');
   return { id: s.id, nome: s.nome, pasta: s.pasta, com: s.com || 'claude', pronto: s.pronto, plano: s.plano, conversa: s.conversa, etapas, atual: atual ? atual.n : null,
     rodando: ctrl ? { n: ctrl.n, agora: ctrl.agora } : null, aprovadas: etapas.filter(e => e.status === 'aprovada').length, total: etapas.length, previa_aberta: previas.has(id) };
@@ -344,4 +374,4 @@ async function sistema_config({ avisar_celular, trocar_por_limite, modelos } = {
 }
 
 const TOOLS = { sistema_etapa_iniciar, sistema_roteiro_marcar, sistema_etapa_corrigir, sistema_etapa_aprovar, sistema_etapa_cancelar, sistema_painel, sistema_previa_abrir, sistema_previa_parar, sistema_dados_zerar, sistema_config };
-module.exports = { TOOLS, aoIniciar, _t: { setExec: o => { exec = { ...exec, ...o }; }, lerRevisao, tarefaConstruir, pedidoRevisao, ramoDe, rodando, esperar: id => new Promise(ok => { const t = setInterval(() => { if (!rodando.has(id)) { clearInterval(t); ok(); } }, 20); }) } };
+module.exports = { TOOLS, aoIniciar, _t: { faltaPrograma, setExec: o => { exec = { ...exec, ...o }; }, lerRevisao, tarefaConstruir, pedidoRevisao, ramoDe, rodando, esperar: id => new Promise(ok => { const t = setInterval(() => { if (!rodando.has(id)) { clearInterval(t); ok(); } }, 20); }) } };
