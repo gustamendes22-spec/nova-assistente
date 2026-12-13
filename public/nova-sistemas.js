@@ -130,7 +130,9 @@
     if (e.status === 'travada' && !roda) {
       bt.push(`<button class="${e.falta_programa ? 'prim' : ''}" data-a="testarDeNovo" data-n="${e.n}" title="Roda os testes de novo sem refazer o código (use depois de instalar o que faltava)">↻ Testar de novo</button>`);
       bt.push(`<button data-a="iniciar" data-n="${e.n}" title="O agente constrói a etapa de novo">Começar a etapa de novo</button>`);
+      if (!e.falta_programa && e.ramo) bt.push(`<button data-a="pularRevisao" data-n="${e.n}" title="Vai direto para o seu teste com o código que já está salvo, sem outra revisão">⏭ Pular a revisão e testar eu mesmo</button>`);
     }
+    if (e.status === 'interrompida' && !roda && e.ramo) bt.push(`<button data-a="pularRevisao" data-n="${e.n}">⏭ Pular a revisão e testar eu mesmo</button>`);
     if (e.status === 'teste_manual') { const falta = (e.roteiro || []).filter(r => r.resultado !== 'ok').length; bt.push(`<button class="prim" data-a="aprovar" data-n="${e.n}"${falta ? ' disabled title="teste e marque todas as funções"' : ''}>Aprovar a etapa${e.portao ? ' (portão)' : ''}</button>`); }
     const roteiro = e.status === 'teste_manual' || e.status === 'aprovada' ? `<div class="caixa"><b>Roteiro de teste</b> <span class="muted">— teste cada função à mão no sistema aberto</span>
       ${(e.roteiro || []).map((r, i) => `<div class="rot"><div><b>${esc(r.funcao)}</b><div class="muted">Como: ${esc(r.como)}</div><div class="muted">Deve acontecer: ${esc(r.esperado)}</div>
@@ -199,6 +201,10 @@
       case 'aprovarPlano': await sys('sistema_plano_editar', { id, etapas: lerTabela() }); aviso('Criando o projeto…'); { const r = await sys('sistema_criar', { id }); aviso('Projeto criado em ' + r.pasta + '. Agora é começar a etapa 1.'); } return abrirSistema(id);
       case 'iniciar': { const r = await sys('sistema_etapa_iniciar', { id, n }); aviso(`${r.constroi} começou a etapa ${r.iniciada} (${r.modelo}); depois o ${r.revisa} revisa.`); await abrirSistema(id); return iniciarPoll(); }
       case 'cancelar': await sys('sistema_etapa_cancelar', { id }); aviso('Cancelando…'); return;
+      case 'pularRevisao': {
+        const pend = (estado.painel && estado.painel.etapas[n - 1] && estado.painel.etapas[n - 1].revisao && estado.painel.etapas[n - 1].revisao.itens || []).filter(i => /ALTO/i.test(i.gravidade)).length;
+        if (pend && !confirm(`A última revisão apontou ${pend} problema(s) ALTO. Se a correção seguinte já cuidou disso, pode pular.\n\nPular a revisão e ir direto para o seu teste?`)) return;
+        const r = await sys('sistema_etapa_pular_revisao', { id, n }); aviso(r.aviso); return abrirSistema(id); }
       case 'testarDeNovo': { const r = await sys('sistema_etapa_iniciar', { id, n, so_testar: true }); aviso(r.aviso); await abrirSistema(id); return iniciarPoll(); }
       case 'corrigir': { const r = await sys('sistema_etapa_corrigir', { id, n, nota: (dlg.querySelector('#snCorr') || {}).value || '' }); aviso(r.aviso); await abrirSistema(id); return iniciarPoll(); }
       case 'aprovar': case 'aprovarAssim': {

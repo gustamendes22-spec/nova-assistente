@@ -4385,3 +4385,44 @@ test('sistemas: plano antigo com gpt-6.3-astra passa a usar o modelo atual (gpt-
   assert.equal(e[0].modelo_revisao, 'gpt-6.2-astra'); assert.equal(e[1].modelo, 'gpt-6.2-astra'); assert.equal(e[0].modelo, 'opus');
   assert.equal(sn.MODELOS_PADRAO.codex.topo, 'gpt-6.2-astra'); assert.equal(sn.MODELOS_PADRAO.codex.leve, 'gpt-6-luna');
 });
+
+test('sistema: "Testar de novo" continua a contagem de rodadas e "Pular a revisão" vai direto para o seu teste', { skip: !temGit && 'git não instalado' }, async () => {
+  const sn = require('../src/sistema-novo'), SE = require('../src/sistema-etapas');
+  const { execFileSync } = require('child_process');
+  const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).trim();
+  sn._t.setArquivo(path.join(TMP, 'sist-pular.json'));
+  sn._t.setPerguntarClaude(async () => ({ resposta: JSON.stringify({ resposta: 'ok', pronto: true, plano: { nome: 'Caderneta', etapas: [{ titulo: 'Base', tipo: 'fundacao' }] } }) }));
+  const { id } = await sn.TOOLS.sistema_planejar({ ideia: 'carro' });
+  const pasta = fs.mkdtempSync(path.join(TMP, 'pular-'));
+  g(pasta, 'init', '-q', '-b', 'main'); g(pasta, 'config', 'user.email', 't@t'); g(pasta, 'config', 'user.name', 'T'); fs.writeFileSync(path.join(pasta, 'a'), '1'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'i');
+  sn._t.setDev(() => ({ projeto_criar: async () => ({ criado: true, nome: 'Caderneta', pasta }), git_commit_local: async () => { g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'p'); } }));
+  await sn.TOOLS.sistema_criar({ id });
+  let construcoes = 0, revisoes = 0, cancelaRevisao = false;
+  SE._t.setExec({
+    async construir() { fs.mkdirSync(path.join(pasta, '.nova/roteiros'), { recursive: true }); fs.writeFileSync(path.join(pasta, '.nova/roteiros/etapa-01.json'), JSON.stringify([{ funcao: 'Cadastrar carro', como: 'clique', esperado: 'aparece' }]));
+      fs.writeFileSync(path.join(pasta, 'b'), String(++construcoes)); return { ok: true }; },
+    async testar() { return { ok: true, resumo: 'Testes passaram' }; },
+    async revisar() { revisoes++; if (cancelaRevisao) return { ok: false, erro: 'Cancelado' }; return { ok: true, texto: '=== REVISÃO ===\nCONCLUSÃO: CORRIGIR\n- [MÉDIO] x: y → z\n=== FIM ===' }; },
+    avisar() {} });
+  // rodada 0 → corrige (1) → corrige (2) → a 3ª revisão é cortada (como ao fechar a NOVA)
+  let rev = 0; const revOrig = { ok: true, texto: '=== REVISÃO ===\nCONCLUSÃO: CORRIGIR\n- [MÉDIO] x: y → z\n=== FIM ===' };
+  SE._t.setExec({ async revisar() { revisoes++; return ++rev >= 3 ? { ok: false, erro: 'Cancelado' } : revOrig; } });
+  await SE.TOOLS.sistema_etapa_iniciar({ id }); await SE._t.esperar(id);
+  let e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.equal(e.status, 'travada'); assert.match(e.motivo, /não aconteceu: Cancelado/); assert.equal(construcoes, 3);
+  // "Testar de novo": a revisão pede correção de novo, mas a contagem continua → para para você decidir (sem rebuild)
+  rev = 0;
+  await SE.TOOLS.sistema_etapa_iniciar({ id, n: 1, so_testar: true }); await SE._t.esperar(id);
+  e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.equal(e.status, 'travada'); assert.ok(e.discordancia, 'não recomeça as rodadas'); assert.equal(construcoes, 3, 'nenhuma construção a mais');
+  // pular a revisão: direto para o teste, com o roteiro e sem chamar revisor
+  const antes = revisoes;
+  const p = await SE.TOOLS.sistema_etapa_pular_revisao({ id, n: 1 });
+  assert.equal(p.funcoes, 1); assert.equal(revisoes, antes);
+  e = (await SE.TOOLS.sistema_painel({ id })).etapas[0];
+  assert.equal(e.status, 'teste_manual'); assert.equal(e.roteiro[0].funcao, 'Cadastrar carro'); assert.ok(e.log.some(l => /pulou a revisão/.test(l.texto)));
+  await assert.rejects(SE.TOOLS.sistema_etapa_pular_revisao({ id, n: 1 }), /que parou/);
+  await SE.TOOLS.sistema_roteiro_marcar({ id, n: 1, i: 0, resultado: 'ok' });
+  await SE.TOOLS.sistema_etapa_aprovar({ id, n: 1 });
+  assert.match(fs.readFileSync(path.join(pasta, 'PROJETO.md'), 'utf8'), /última revisão pulada pelo usuário/);
+});

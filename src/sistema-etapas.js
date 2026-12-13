@@ -172,7 +172,8 @@ async function conduzir(id, n, { corrigir, soTestar } = {}) {
   rodando.set(id, ctrl);
   const parar = (status, extra, aviso) => { estado(id, n, status, extra); if (aviso) exec.avisar(aviso, { celular: true }); };
   try {
-    const rodadaIni = corrigir ? (s.obra.etapas[n].rodada || 0) : 0;
+    // correção pedida ou "Testar de novo": continua a contagem de rodadas (não recomeça do zero)
+    const rodadaIni = corrigir || soTestar ? (s.obra.etapas[n].rodada || 0) : 0;
     let motivo = corrigir || null, rodada = rodadaIni, revisorAgente = e.revisa, pular = !!soTestar;
     for (;;) {
      if (pular) { pular = false; log(id, n, 'Testando de novo, sem refazer o código.'); } else {
@@ -211,6 +212,7 @@ async function conduzir(id, n, { corrigir, soTestar } = {}) {
       if (!lida) return parar('travada', { motivo: 'O revisor respondeu fora do formato.', revisao: { texto: String(rv.texto).slice(0, 8000) } }, null);
       salvarEtapa(id, n, x => { x.revisao = { aprovado: lida.aprovado, itens: lida.itens, por: revisorAgente, t: Date.now() }; });
       log(id, n, lida.aprovado ? 'Revisão: aprovado' + (lida.itens.length ? ` (${lida.itens.length} observação(ões) leve(s))` : '') : `Revisão: ${lida.itens.length} ponto(s) para corrigir.`);
+      salvarEtapa(id, n, x => { x.rodada = rodada; });
       if (!lida.aprovado) {
         if (rodada >= MAX_RODADAS) return parar('travada', { motivo: `O revisor ainda pede correções depois de ${MAX_RODADAS} rodadas. Você decide: aprovar mesmo assim, pedir outra correção ou cancelar.`, discordancia: true }, `A etapa ${n} do ${s.nome} precisa da sua decisão (construtor e revisor não chegaram a acordo).`);
         rodada++; motivo = 'O revisor pediu estas correções:\n' + lida.itens.filter(i => i.gravidade !== 'BAIXO').map(i => `- [${i.gravidade}] ${i.texto}`).join('\n'); continue;
@@ -301,7 +303,7 @@ async function sistema_etapa_aprovar({ id, n, mesmo_assim = false } = {}) {
   // caderno: a NOVA marca a etapa como aprovada (no ramo, antes de juntar)
   try {
     const f = path.join(dir, 'PROJETO.md');
-    const linha = `\n> Etapa ${n} aprovada pelo usuário em ${new Date().toLocaleString('pt-BR')}${falta.length ? ` (aprovada com ${falta.length} item(ns) do roteiro sem confirmar)` : ''}. Construída pelo ${nomeAgente((x.trocou && x.trocou.para) || e.constroi)}, revisada pelo ${nomeAgente(x.revisao && x.revisao.por || e.revisa)}.\n`;
+    const linha = `\n> Etapa ${n} aprovada pelo usuário em ${new Date().toLocaleString('pt-BR')}${falta.length ? ` (aprovada com ${falta.length} item(ns) do roteiro sem confirmar)` : ''}. Construída pelo ${nomeAgente((x.trocou && x.trocou.para) || e.constroi)}, ${x.revisao_pulada ? 'última revisão pulada pelo usuário' : 'revisada pelo ' + nomeAgente(x.revisao && x.revisao.por || e.revisa)}.\n`;
     fs.appendFileSync(f, linha); await commitar(dir, `Caderno: etapa ${n} aprovada`);
   } catch (_) {}
   const c = await g(dir, ['checkout', principal]);
@@ -312,6 +314,22 @@ async function sistema_etapa_aprovar({ id, n, mesmo_assim = false } = {}) {
   const prox = s.plano.etapas[n];
   exec.avisar(prox ? `Etapa ${n} do ${s.nome} aprovada. Próxima: ${prox.titulo}.` : `${s.nome}: todas as etapas aprovadas!`);
   return { aprovada: n, proxima: prox ? { n: prox.n, titulo: prox.titulo } : null, concluido: !prox };
+}
+// "Já revisei / pular": vai direto para o SEU teste com o código que já está salvo no ramo (sem gastar outra revisão)
+async function sistema_etapa_pular_revisao({ id, n } = {}) {
+  if (rodando.has(id)) throw new Error('Essa etapa está rodando agora; cancele antes ou espere terminar.');
+  const { s } = carregar(id);
+  n = Math.floor(+n || 0);
+  const e = s.plano && s.plano.etapas[n - 1]; if (!e) throw new Error('Essa etapa não existe.');
+  const x = s.obra.etapas[n] || {};
+  if (!['travada', 'interrompida'].includes(x.status)) throw new Error('Só dá para pular a revisão de uma etapa que parou (precisa de você ou interrompida).');
+  if (x.falta_programa) throw new Error(`Antes, instale o ${x.falta_programa} e use "Testar de novo": os testes nem rodaram.`);
+  if (!x.ramo) throw new Error('Essa etapa ainda não foi construída.');
+  const roteiro = roteiroDe(s, e);
+  const previa = lerJson(path.join(s.pasta, '.nova', 'previa.json'));
+  log(id, n, 'Você pulou a revisão e foi direto para o seu teste.');
+  estado(id, n, 'teste_manual', { roteiro, previa: previa && previa.comando ? { comando: String(previa.comando).slice(0, 300), url: String(previa.url || '').slice(0, 200), zerar: String(previa.zerar || '').slice(0, 300) } : null, motivo: null, discordancia: false, revisao_pulada: true });
+  return { pronta_para_testar: n, titulo: e.titulo, funcoes: roteiro.length, aviso: roteiro.length ? `Pronto: ${roteiro.length} função(ões) no roteiro para você testar.` : 'Pronto, mas o agente não deixou roteiro de teste para esta etapa: teste o que achar importante e aprove.' };
 }
 async function sistema_etapa_cancelar({ id } = {}) {
   const ctrl = rodando.get(id); if (!ctrl) throw new Error('Nenhuma etapa deste sistema em andamento.');
@@ -375,5 +393,5 @@ async function sistema_config({ avisar_celular, trocar_por_limite, modelos } = {
   return { avisar_celular: !!c.sistemaAvisarCelular, trocar_por_limite: c.sistemaTrocarPorLimite !== false, modelos: SN().modelos() };
 }
 
-const TOOLS = { sistema_etapa_iniciar, sistema_roteiro_marcar, sistema_etapa_corrigir, sistema_etapa_aprovar, sistema_etapa_cancelar, sistema_painel, sistema_previa_abrir, sistema_previa_parar, sistema_dados_zerar, sistema_config };
+const TOOLS = { sistema_etapa_pular_revisao, sistema_etapa_iniciar, sistema_roteiro_marcar, sistema_etapa_corrigir, sistema_etapa_aprovar, sistema_etapa_cancelar, sistema_painel, sistema_previa_abrir, sistema_previa_parar, sistema_dados_zerar, sistema_config };
 module.exports = { TOOLS, aoIniciar, _t: { faltaPrograma, setExec: o => { exec = { ...exec, ...o }; }, lerRevisao, tarefaConstruir, pedidoRevisao, ramoDe, rodando, esperar: id => new Promise(ok => { const t = setInterval(() => { if (!rodando.has(id)) { clearInterval(t); ok(); } }, 20); }) } };
