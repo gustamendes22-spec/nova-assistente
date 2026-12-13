@@ -347,18 +347,49 @@ async function sistema_painel({ id } = {}) {
   const ctrl = rodando.get(id);
   const etapas = (s.plano ? s.plano.etapas : []).map(e => { const x = s.obra.etapas[e.n] || {}; return { ...e, status: x.status || 'aguardando', status_texto: ESTADOS[x.status || 'aguardando'], ramo: x.ramo, rodada: x.rodada, testes: x.testes, revisao: x.revisao, roteiro: x.roteiro, previa: x.previa, motivo: x.motivo, discordancia: x.discordancia, falta_programa: x.falta_programa || null, trocou: x.trocou, log: (x.log || []).slice(-12) }; });
   const atual = etapas.find(e => e.status !== 'aprovada');
-  return { id: s.id, nome: s.nome, pasta: s.pasta, com: s.com || 'claude', pronto: s.pronto, plano: s.plano, conversa: s.conversa, etapas, atual: atual ? atual.n : null,
+  const ab = s.pasta ? descobrirPrevia(s.pasta) : null;
+  return { abrir: ab ? { de: ab.de, comando: ab.comando || null, arquivo: ab.arquivo || null } : null, previa_rodando: previas.has(id),
+    id: s.id, nome: s.nome, pasta: s.pasta, com: s.com || 'claude', pronto: s.pronto, plano: s.plano, conversa: s.conversa, etapas, atual: atual ? atual.n : null,
     rodando: ctrl ? { n: ctrl.n, agora: ctrl.agora } : null, aprovadas: etapas.filter(e => e.status === 'aprovada').length, total: etapas.length, previa_aberta: previas.has(id) };
 }
 
 /* ---------- pré-visualização (abrir o sistema para testar) ---------- */
 const previas = new Map();   // id → processo
+/* Como abrir o sistema para VER como ele está. Ordem: o que a etapa informou (.nova/previa.json) → um iniciar.bat
+   (ou start/abrir) → "npm start" do package.json → um index.html solto. Só lê arquivos da pasta do projeto. */
+const URL_LOCAL = /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d{2,5})?(?:\/[\w\-./]*)?/i;
+function lerTexto(f, max = 200000) { try { const st = fs.statSync(f); if (!st.isFile() || st.size > max) return ''; return fs.readFileSync(f, 'utf8'); } catch (_) { return ''; } }
+function urlNoProjeto(pasta, extras = []) {
+  const cands = [...extras, 'package.json', 'README.md', 'PROJETO.md', 'server.js', 'app.js', 'index.js', 'src/servidor.js', 'src/server.js', 'src/app.js', 'src/index.js', 'src/config.js', '.env.example'];
+  for (const c of cands) { const m = lerTexto(path.join(pasta, c)).match(URL_LOCAL); if (m) return m[0].replace(/[.)]+$/, ''); }
+  return '';
+}
+function descobrirPrevia(pasta) {
+  if (!pasta) return null;
+  const pj = lerJson(path.join(pasta, '.nova', 'previa.json'));
+  if (pj && pj.comando) return { comando: String(pj.comando).slice(0, 300), url: String(pj.url || '').slice(0, 200), zerar: String(pj.zerar || '').slice(0, 300), de: '.nova/previa.json' };
+  for (const b of ['iniciar.bat', 'iniciar.cmd', 'start.bat', 'abrir.bat', 'iniciar.sh']) {
+    const f = path.join(pasta, b); const txt = lerTexto(f); if (!txt) continue;
+    const abreSozinho = /\bstart\s+(?:""\s+)?["']?https?:|explorer(?:\.exe)?\s+["']?https?:|\b(?:xdg-)?open\s+["']?https?:/i.test(txt);
+    return { comando: process.platform === 'win32' || !b.endsWith('.sh') ? `"${b}"` : `sh ./${b}`, url: abreSozinho ? '' : (txt.match(URL_LOCAL) || [urlNoProjeto(pasta)])[0] || '', zerar: '', de: b, abre_sozinho: abreSozinho };
+  }
+  const pk = lerJson(path.join(pasta, 'package.json'));
+  if (pk && pk.scripts && pk.scripts.start) return { comando: 'npm start', url: urlNoProjeto(pasta), zerar: '', de: 'package.json (npm start)' };
+  for (const h of ['index.html', 'public/index.html', 'dist/index.html']) if (fs.existsSync(path.join(pasta, h))) return { arquivo: h, de: h };
+  return null;
+}
 async function sistema_previa_abrir({ id, n, confirmado = false } = {}) {
   const { s } = carregar(id);
   const x = s.obra.etapas[+n] || {};
-  const p = x.previa; if (!p || !p.comando) throw new Error('Esta etapa não informou como abrir o sistema (.nova/previa.json). Peça a correção dizendo isso.');
+  const p = x.previa && x.previa.comando ? x.previa : descobrirPrevia(s.pasta);
+  if (!p) throw new Error('Não achei como abrir este sistema (nem .nova/previa.json, nem iniciar.bat, nem "npm start", nem index.html). Peça ao agente: "deixe um iniciar.bat que abra o sistema".');
+  if (p.arquivo) {   // página solta: só abre o arquivo (de dentro da pasta do projeto) no navegador
+    const f = path.resolve(s.pasta, p.arquivo); if (!f.startsWith(path.resolve(s.pasta) + path.sep)) throw new Error('Arquivo fora da pasta do projeto.');
+    try { await require('electron').shell.openPath(f); } catch (_) {}
+    return { aberto: true, arquivo: p.arquivo };
+  }
   // o comando foi escrito por um agente: só roda depois que você vê e confirma
-  if (!confirmado) return { precisa_confirmar: true, comando: p.comando, url: p.url || null, pasta: s.pasta };
+  if (!confirmado) return { precisa_confirmar: true, comando: p.comando, url: p.url || null, pasta: s.pasta, de: p.de || null, abre_sozinho: !!p.abre_sozinho };
   sistema_previa_parar({ id });
   const filho = spawn(p.comando, { cwd: s.pasta, shell: true, windowsHide: false, env: { ...process.env, NOVA_PREVIA: '1' } });
   filho.on('error', () => previas.delete(id)); filho.on('exit', () => previas.delete(id));
@@ -367,6 +398,11 @@ async function sistema_previa_abrir({ id, n, confirmado = false } = {}) {
     setTimeout(() => { try { require('electron').shell.openExternal(p.url); } catch (_) {} }, 4000);
   }
   return { aberto: true, comando: p.comando, url: p.url || null };
+}
+async function sistema_pasta_abrir({ id } = {}) {
+  const { s } = carregar(id); if (!s.pasta) throw new Error('O projeto ainda não foi criado.');
+  try { await require('electron').shell.openPath(s.pasta); } catch (_) {}
+  return { aberta: s.pasta };
 }
 function sistema_previa_parar({ id } = {}) {
   const f = previas.get(id); if (!f) return { parado: false };
@@ -393,5 +429,5 @@ async function sistema_config({ avisar_celular, trocar_por_limite, modelos } = {
   return { avisar_celular: !!c.sistemaAvisarCelular, trocar_por_limite: c.sistemaTrocarPorLimite !== false, modelos: SN().modelos() };
 }
 
-const TOOLS = { sistema_etapa_pular_revisao, sistema_etapa_iniciar, sistema_roteiro_marcar, sistema_etapa_corrigir, sistema_etapa_aprovar, sistema_etapa_cancelar, sistema_painel, sistema_previa_abrir, sistema_previa_parar, sistema_dados_zerar, sistema_config };
-module.exports = { TOOLS, aoIniciar, _t: { faltaPrograma, setExec: o => { exec = { ...exec, ...o }; }, lerRevisao, tarefaConstruir, pedidoRevisao, ramoDe, rodando, esperar: id => new Promise(ok => { const t = setInterval(() => { if (!rodando.has(id)) { clearInterval(t); ok(); } }, 20); }) } };
+const TOOLS = { sistema_pasta_abrir, sistema_etapa_pular_revisao, sistema_etapa_iniciar, sistema_roteiro_marcar, sistema_etapa_corrigir, sistema_etapa_aprovar, sistema_etapa_cancelar, sistema_painel, sistema_previa_abrir, sistema_previa_parar, sistema_dados_zerar, sistema_config };
+module.exports = { TOOLS, aoIniciar, _t: { descobrirPrevia, faltaPrograma, setExec: o => { exec = { ...exec, ...o }; }, lerRevisao, tarefaConstruir, pedidoRevisao, ramoDe, rodando, esperar: id => new Promise(ok => { const t = setInterval(() => { if (!rodando.has(id)) { clearInterval(t); ok(); } }, 20); }) } };

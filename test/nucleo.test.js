@@ -4426,3 +4426,21 @@ test('sistema: "Testar de novo" continua a contagem de rodadas e "Pular a revis�
   await SE.TOOLS.sistema_etapa_aprovar({ id, n: 1 });
   assert.match(fs.readFileSync(path.join(pasta, 'PROJETO.md'), 'utf8'), /última revisão pulada pelo usuário/);
 });
+
+test('sistema: "Ver o sistema" descobre como abrir (previa.json → iniciar.bat → npm start → index.html)', () => {
+  const SE = require('../src/sistema-etapas'), d = SE._t.descobrirPrevia;
+  const p = fs.mkdtempSync(path.join(TMP, 'abrir-'));
+  assert.equal(d(p), null);
+  fs.writeFileSync(path.join(p, 'index.html'), '<h1>oi</h1>');
+  assert.deepEqual(d(p), { arquivo: 'index.html', de: 'index.html' });
+  fs.writeFileSync(path.join(p, 'package.json'), JSON.stringify({ scripts: { start: 'node src/servidor.js' } }));
+  fs.mkdirSync(path.join(p, 'src')); fs.writeFileSync(path.join(p, 'src/servidor.js'), "app.listen(3210); console.log('http://127.0.0.1:3210/')");
+  let r = d(p); assert.equal(r.comando, 'npm start'); assert.equal(r.url, 'http://127.0.0.1:3210/');
+  // o iniciar.bat da Caderneta: ele mesmo abre o navegador → a NOVA não abre outra aba
+  fs.writeFileSync(path.join(p, 'iniciar.bat'), '@echo off\r\ncall npm install\r\nstart "" http://127.0.0.1:3210/\r\nnode src\\servidor.js\r\n');
+  r = d(p); assert.equal(r.de, 'iniciar.bat'); assert.equal(r.comando, '"iniciar.bat"'); assert.equal(r.abre_sozinho, true); assert.equal(r.url, '');
+  fs.writeFileSync(path.join(p, 'iniciar.bat'), '@echo off\r\nnode src\\servidor.js\r\n');
+  r = d(p); assert.equal(r.abre_sozinho, false); assert.equal(r.url, 'http://127.0.0.1:3210/', 'acha o endereço no código');
+  fs.mkdirSync(path.join(p, '.nova')); fs.writeFileSync(path.join(p, '.nova/previa.json'), JSON.stringify({ comando: 'npm run dev', url: 'http://localhost:5173' }));
+  r = d(p); assert.equal(r.de, '.nova/previa.json'); assert.equal(r.comando, 'npm run dev');
+});

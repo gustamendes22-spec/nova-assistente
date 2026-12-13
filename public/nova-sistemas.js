@@ -115,10 +115,11 @@
       <div style="flex:1;min-width:0"><div>${esc(e.titulo)}</div><div class="muted">${TIPO[e.tipo] || ''} · ${NOME[e.constroi]} constrói · ${NOME[e.revisa]} revisa${e.portao ? ' · portão' : ''}</div></div><span class="chip" style="color:${COR[e.status]}">${esc(e.status_texto)}</span></div>`).join('');
     const e = p.etapas[sel - 1] || p.etapas[0];
     const pct = Math.round(100 * p.aprovadas / Math.max(1, p.total));
+    const topo = `${p.abrir ? `<button class="prim" data-a="previa" title="Abre o sistema como ele está agora (${esc(p.abrir.de)})">▶ Ver o sistema</button>` : `<button data-a="previa" title="Ainda não achei como abrir">▶ Ver o sistema</button>`}${p.previa_rodando ? '<button data-a="pararPrevia">■ Fechar o sistema</button>' : ''}<button data-a="pasta">📁 Pasta</button>`;
     moldura(p.nome.toUpperCase(), `
       <div class="col" style="flex:.85"><div class="caixa"><div class="muted">${p.aprovadas} de ${p.total} etapas aprovadas</div><div class="barra"><i style="width:${pct}%"></i></div><div class="muted" style="margin-top:6px">${esc(p.pasta || '')}</div></div>${lista}</div>
       <div class="col" style="flex:1.15">${detalheEtapa(p, e)}</div>`,
-      '<button data-a="lista">← Sistemas</button>');
+      topo + '<button data-a="lista">← Sistemas</button>');
   }
   function detalheEtapa(p, e) {
     if (!e) return '';
@@ -138,7 +139,7 @@
       ${(e.roteiro || []).map((r, i) => `<div class="rot"><div><b>${esc(r.funcao)}</b><div class="muted">Como: ${esc(r.como)}</div><div class="muted">Deve acontecer: ${esc(r.esperado)}</div>
         ${e.status === 'teste_manual' ? `<input data-nota="${i}" placeholder="o que aconteceu (se deu problema)" value="${esc(r.nota || '')}" style="width:100%;margin-top:4px">` : r.nota ? `<div class="muted">Nota: ${esc(r.nota)}</div>` : ''}</div>
         <div>${e.status === 'teste_manual' ? `<button data-marca="${i}" data-r="ok" class="${r.resultado === 'ok' ? 'prim' : ''}">✓ Funcionou</button><br><button data-marca="${i}" data-r="problema" style="margin-top:4px${r.resultado === 'problema' ? ';border-color:var(--sem-erro,#f77)' : ''}">✗ Deu problema</button>` : r.resultado === 'ok' ? '<span class="ok">✓</span>' : '<span class="pb">—</span>'}</div></div>`).join('')}
-      ${e.status === 'teste_manual' ? `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${e.previa ? `<button data-a="previa" data-n="${e.n}">▶ Abrir o sistema</button><button data-a="pararPrevia">■ Parar</button>${e.previa.zerar ? `<button data-a="zerar" data-n="${e.n}">Zerar dados de teste</button>` : ''}` : '<span class="muted">Esta etapa não disse como abrir o sistema.</span>'}</div>
+      ${e.status === 'teste_manual' ? `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${e.previa || p.abrir ? `<button data-a="previa" data-n="${e.n}">▶ Abrir o sistema</button><button data-a="pararPrevia">■ Parar</button>${e.previa && e.previa.zerar ? `<button data-a="zerar" data-n="${e.n}">Zerar dados de teste</button>` : ''}` : '<span class="muted">Ainda não achei como abrir este sistema (sem iniciar.bat, npm start ou index.html).</span>'}</div>
         <textarea id="snCorr" rows="2" placeholder="Outro ajuste que você quer (opcional)" style="margin-top:8px"></textarea><button data-a="corrigir" data-n="${e.n}">Pedir correção</button>` : ''}</div>` : '';
     const corrTravada = e.status === 'travada' && !roda ? `<div class="caixa"><b>Pedir uma correção ao ${NOME[e.constroi]}</b><textarea id="snCorr" rows="2" placeholder="O que ele deve ajustar" style="margin-top:6px"></textarea><button data-a="corrigir" data-n="${e.n}" style="margin-top:6px">Pedir correção</button></div>` : '';
     const rev = e.revisao ? `<div class="caixa"><b>Revisão do ${NOME[e.revisao.por]}</b>: ${e.revisao.aprovado ? 'aprovado' : 'pediu correções'}${(e.revisao.itens || []).map(i => `<div class="muted">[${esc(i.gravidade)}] ${esc(i.texto)}</div>`).join('')}</div>` : '';
@@ -211,9 +212,11 @@
         if (a === 'aprovarAssim' && !confirm('Construtor e revisor não chegaram a acordo. Aprovar e juntar esta etapa assim mesmo?')) return;
         const r = await sys('sistema_etapa_aprovar', { id, n, mesmo_assim: a === 'aprovarAssim' }); aviso(r.concluido ? 'Todas as etapas aprovadas!' : `Etapa ${r.aprovada} aprovada e juntada ao projeto. Próxima: ${r.proxima.titulo}.`); estado.sel = r.proxima ? r.proxima.n : n; return abrirSistema(id); }
       case 'previa': { const r = await sys('sistema_previa_abrir', { id, n });
-        if (r.precisa_confirmar && !confirm(`Para abrir o sistema, a NOVA vai rodar na pasta do projeto:\n\n${r.comando}\n\n${r.url ? 'e abrir ' + r.url + ' no navegador.\n\n' : ''}Esse comando foi escrito pelo agente. Rodar?`)) return;
-        const r2 = await sys('sistema_previa_abrir', { id, n, confirmado: true }); aviso('Sistema aberto' + (r2.url ? ' em ' + r2.url : '') + '. Teste cada função do roteiro.'); return; }
-      case 'pararPrevia': await sys('sistema_previa_parar', { id }); aviso('Sistema fechado.'); return;
+        if (r.aberto) { aviso('Abri ' + (r.arquivo || 'o sistema') + ' no navegador.'); return; }
+        if (r.precisa_confirmar && !confirm(`Para abrir o sistema, a NOVA vai rodar na pasta do projeto:\n\n${r.comando}${r.de ? '   (de ' + r.de + ')' : ''}\n\n${r.url ? 'e abrir ' + r.url + ' no navegador.\n\n' : r.abre_sozinho ? 'Ele mesmo abre o navegador.\n\n' : ''}Esse comando foi escrito pelo agente. Rodar?`)) return;
+        const r2 = await sys('sistema_previa_abrir', { id, n, confirmado: true }); aviso('Sistema aberto' + (r2.url ? ' em ' + r2.url : '') + '. Teste cada função do roteiro.'); return abrirSistema(id); }
+      case 'pararPrevia': await sys('sistema_previa_parar', { id }); aviso('Sistema fechado.'); return abrirSistema(id);
+      case 'pasta': await sys('sistema_pasta_abrir', { id }); aviso('Abri a pasta do projeto.'); return;
       case 'zerar': { const r = await sys('sistema_dados_zerar', { id, n }); if (r.precisa_confirmar && !confirm('Recriar os dados de teste com:\n\n' + r.comando + '\n\nRodar?')) return;
         const r2 = await sys('sistema_dados_zerar', { id, n, confirmado: true }); aviso(r2.ok ? 'Dados de teste recriados.' : 'Não deu certo: ' + r2.saida, !r2.ok); return; }
       case 'limparRec': await sys('codex_pesquisa_config', { limpar_recusados: true }); aviso('Pronto: a NOVA vai tentar esses modelos de novo.'); return vistaConfig();
