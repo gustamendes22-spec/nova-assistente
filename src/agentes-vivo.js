@@ -40,8 +40,8 @@ function linhasClaude(j, max) {
   return out.slice(-max);
 }
 const linhasCodex = (j, max) => (j.linhas || []).slice(-max).map(l => ({ t: l.t, tipo: /^(error|erro|✗)/i.test(l.txt) ? 'erro' : /^(exec|\$|›|>)/.test(l.txt) ? 'acao' : 'texto', txt: l.txt }));
-const TIPO_CLAUDE = { revisao: 'revisão' };
-const TIPO_CODEX = { construir: 'construção', revisar: 'revisão', perguntar: 'planejamento', planejar: 'conversa', pesquisa: 'pesquisa', analise: 'análise', auditoria: 'auditoria' };
+const TIPO_CLAUDE = { revisao: 'revisão', chat: 'conversa' };
+const TIPO_CODEX = { construir: 'construção', revisar: 'revisão', perguntar: 'planejamento', planejar: 'conversa', chat: 'conversa', pesquisa: 'pesquisa', analise: 'análise', auditoria: 'auditoria' };
 
 function terminais(max = 6, linhas = 80) {
   const t = [];

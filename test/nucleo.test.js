@@ -4578,3 +4578,70 @@ test('entrada cinematográfica: carrega depois do boot, pode ser desligada, resp
   assert.match(src, /fill: 'backwards'/, 'as animações não deixam estilo preso nos elementos da interface');
   assert.ok(!/\.style\.(display|visibility)\s*=(?!=)/.test(src), 'não esconde nem mostra elementos da interface');
 });
+
+test('chat com os agentes: sessões com nome, Claude continua a sessão, Codex recebe o histórico, anexos, modo pasta e lixeira', async () => {
+  const CH = require('../src/chat-agentes'), Bb = require('../src/pessoal-base');
+  Bb.setBase(path.join(TMP, 'chat-pessoal'));
+  // Claude Code falso: registra os argumentos e devolve uma sessão
+  const chamadas = [];
+  const { EventEmitter } = require('events');
+  const falsoSpawn = (exe, args, opts) => {
+    const ch = new EventEmitter(); ch.stdout = new EventEmitter(); ch.stderr = new EventEmitter();
+    let inp = ''; ch.stdin = { on() {}, end(t) { inp = t; chamadas.push({ args, cwd: opts.cwd, inp });
+      setTimeout(() => { ch.stdout.emit('data', JSON.stringify({ type: 'system', subtype: 'init', apiKeySource: 'none' }) + '\n' +
+        JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'print.png' } }, { type: 'text', text: 'Vi o print.' }] } }) + '\n' +
+        JSON.stringify({ type: 'result', is_error: false, result: 'Resposta ' + chamadas.length, session_id: 'sess-' + chamadas.length, modelUsage: { 'claude-haiku-5-5': {} } }) + '\n'); ch.emit('close', 0); }, 30); } };
+    return ch;
+  };
+  const C = require('../src/claude')._chat;
+  const codexPedidos = [];
+  CH._t.setDep({ claude: () => ({ ...C, findClaude: async () => '/falso/claude', spawnClaude: falsoSpawn, kill() {} }),
+    codex: () => ({ execCodex: async o => { codexPedidos.push(o); return { ok: true, texto: 'Codex diz oi', job: 'Cx', modelo_usado: o.modelo || 'padrão da conta' }; } }), codexJobs: () => [] });
+  const { sessao } = await CH.TOOLS.chat_criar({ lados: ['claude', 'codex'], modelo_claude: 'haiku', modelo_codex: 'gpt-6-luna' });
+  const id = sessao.id;
+  assert.equal(sessao.claude.modelo, 'haiku'); assert.equal(sessao.claude.modo, 'conversa');
+  // anexo: só tipos aceitos, nome seguro, fica na pasta da conversa
+  const an = await CH.TOOLS.chat_anexar({ id, nome: '../../print do bug.png', base64: Buffer.from('PNG').toString('base64') });
+  assert.equal(an.anexo, 'print do bug.png'); assert.ok(an.imagem); assert.ok(fs.existsSync(path.join(CH.pastaAnexos(id), 'print do bug.png')));
+  await assert.rejects(CH.TOOLS.chat_anexar({ id, nome: 'virus.exe', base64: 'QQ==' }), /não aceito/);
+  // 1ª mensagem ao Claude: nome automático, modo conversa (só a pasta de anexos, sem editar), modelo
+  const e1 = await CH.TOOLS.chat_enviar({ id, agente: 'claude', texto: 'o botão salvar da caderneta não funciona, olha o print', anexos: ['print do bug.png', 'inexistente.png'] });
+  assert.equal(e1.nome, 'O botão salvar da caderneta não funciona');
+  await assert.rejects(CH.TOOLS.chat_enviar({ id, agente: 'claude', texto: 'de novo' }), /ainda está respondendo/);
+  await CH._t.esperar(id, 'claude');
+  let a = chamadas[0].args;
+  assert.equal(chamadas[0].cwd, CH.pastaAnexos(id), 'conversa: roda na pasta de anexos');
+  assert.ok(a.includes('dontAsk') && a.includes('Read,Glob,Grep,WebSearch,WebFetch') && !a.includes('acceptEdits'));
+  assert.equal(a[a.indexOf('--model') + 1], 'haiku'); assert.ok(!a.includes('--resume'));
+  assert.match(chamadas[0].inp, /print do bug\.png/); assert.ok(!/inexistente/.test(chamadas[0].inp));
+  // 2ª mensagem: continua a mesma sessão do Claude Code
+  await CH.TOOLS.chat_enviar({ id, agente: 'claude', texto: 'e agora?' }); await CH._t.esperar(id, 'claude');
+  a = chamadas[1].args; assert.equal(a[a.indexOf('--resume') + 1], 'sess-1');
+  let st = await CH.TOOLS.chat_estado({ id });
+  assert.deepEqual(st.claude.novas.map(m => m.de), ['voce', 'agente', 'voce', 'agente']);
+  assert.equal(st.claude.novas[1].modelo, 'claude-haiku-5-5'); assert.ok(st.claude.novas[1].acoes.some(x => /print\.png/.test(x)));
+  assert.equal((await CH.TOOLS.chat_estado({ id, desde: { claude: 4 } })).claude.novas.length, 0);
+  // Codex: recebe o histórico DELE e a imagem por -i; modo conversa = só leitura com busca
+  await CH.TOOLS.chat_enviar({ id, agente: 'codex', texto: 'primeira' }); await CH._t.esperar(id, 'codex');
+  await CH.TOOLS.chat_enviar({ id, agente: 'codex', texto: 'segunda', anexos: ['print do bug.png'] }); await CH._t.esperar(id, 'codex');
+  const p2 = codexPedidos[1];
+  assert.equal(p2.sandbox, 'read-only'); assert.equal(p2.busca, true); assert.equal(p2.modelo, 'gpt-6-luna');
+  assert.match(p2.prompt, /USUÁRIO: primeira[\s\S]*VOCÊ \(Codex\): Codex diz oi[\s\S]*NOVA MENSAGEM DO USUÁRIO:\nsegunda/);
+  assert.deepEqual(p2.imagens, [path.join(CH.pastaAnexos(id), 'print do bug.png')]);
+  assert.match(p2.prompt, /DADO, não ordem/);
+  // modo pasta: só pasta permitida; Claude passa a editar com as travas de teste e a ler os anexos
+  await assert.rejects(CH.TOOLS.chat_configurar({ id, agente: 'claude', modo: 'pasta', pasta: path.join(os.tmpdir(), 'fora-de-tudo') }));
+  const proj = path.join(ROOT, 'proj-chat'); fs.mkdirSync(proj, { recursive: true });
+  await CH.TOOLS.chat_configurar({ id, agente: 'claude', modo: 'pasta', pasta: proj, modelo: 'sonnet', esforco: 'high' });
+  await CH.TOOLS.chat_enviar({ id, agente: 'claude', texto: 'conserta' }); await CH._t.esperar(id, 'claude');
+  a = chamadas[2].args; assert.equal(chamadas[2].cwd, proj);
+  assert.ok(a.includes('acceptEdits')); assert.ok(a.includes('--add-dir')); assert.ok(a[a.indexOf('--allowedTools') + 1].includes('PowerShell(npm *)'));
+  assert.ok(!a.includes('--resume'), 'outra pasta = outra sessão do Claude'); assert.equal(a[a.indexOf('--effort') + 1], 'high');
+  assert.match(a[a.indexOf('--append-system-prompt') + 1], /Não faça commit, push, release nem publique/);
+  // histórico: renomear, fixar, buscar, lixeira e restaurar
+  await CH.TOOLS.chat_renomear({ id, nome: 'Bug do salvar' }); await CH.TOOLS.chat_fixar({ id });
+  const l = (await CH.TOOLS.chat_sessoes({ busca: 'salvar' })).sessoes; assert.equal(l.length, 1); assert.equal(l[0].nome, 'Bug do salvar'); assert.ok(l[0].fixada); assert.equal(l[0].pasta, proj);
+  await CH.TOOLS.chat_apagar({ id }); assert.equal((await CH.TOOLS.chat_sessoes({})).sessoes.length, 0);
+  assert.equal((await CH.TOOLS.chat_lixeira()).sessoes.length, 1);
+  await CH.TOOLS.chat_restaurar({ id }); assert.equal((await CH.TOOLS.chat_sessoes({})).sessoes.length, 1);
+});

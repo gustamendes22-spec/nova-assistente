@@ -445,4 +445,6 @@ async function claude_login() {
 
 const modelar = (pergunta,signal) => claude_perguntar({pergunta},signal);
 const TOOLS = { claude_programar, claude_status, claude_conversa, claude_cancelar, claude_config, claude_perguntar, claude_revisar, claude_continuar_sessao, claude_login };
-module.exports = { modelar, TEST_TOOLS, TOOLS, findClaude, jobDe: id => jobs.find(j => j.id === id) || null, _t: { fonteApi, claudeEnv, TEST_TOOLS, REVISAO_TOOLS, dicaPython, sessaoId, claudeEnv, erroAmigavel, andamento, jobs, setExe: p => { exePath = p; } } };
+// para o chat com o Claude Code (src/chat-agentes.js): os mesmos pedaços seguros (ambiente sem chave, trava do apiKeySource, passo a passo)
+const _chat = { spawnClaude, andamento, fonteApi, MSG_API, modelo, SEM_SUBAGENTES, TEST_TOOLS, ESFORCOS, erroAmigavel, kill, findClaude, jobs, NAO_INSTALADO };
+module.exports = { _chat, modelar, TEST_TOOLS, TOOLS, findClaude, jobDe: id => jobs.find(j => j.id === id) || null, _t: { fonteApi, claudeEnv, TEST_TOOLS, REVISAO_TOOLS, dicaPython, sessaoId, claudeEnv, erroAmigavel, andamento, jobs, setExe: p => { exePath = p; } } };

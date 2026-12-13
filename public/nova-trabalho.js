@@ -14,8 +14,10 @@
      Duas opções grandes: Claude ou ChatGPT. A escolhida abre o site, na conta dele, no painel da NOVA no meio da tela
      (src/claudejanela.js). A NOVA não lê nem digita nesses sites. */
   const OPCOES = [
-    { id: 'claude', titulo: 'Claude', sub: 'claude.ai · sua conta', extra: 'abre aqui na NOVA', ferramenta: 'claude_janela', sigla: 'C', cor: 18 },
-    { id: 'codex', titulo: 'Codex', sub: 'analisa o seu repositório no PC', extra: 'só leitura · conta do ChatGPT', ferramenta: 'codex_status', sigla: 'X', cor: 200 },
+    { id: 'claude', titulo: 'Claude Code', sub: 'chat · Opus, Sonnet ou Haiku', extra: 'sua assinatura · conversa ou projeto', sigla: 'C', cor: 18 },
+    { id: 'codex', titulo: 'Codex', sub: 'chat · Sol, Astra, Terra ou Luna', extra: 'conta do ChatGPT · conversa ou projeto', sigla: 'X', cor: 200 },
+    { id: 'dois', titulo: 'Os dois', sub: 'tela dividida · Claude + Codex', extra: 'perguntar aos dois · um revisa o outro', sigla: '⇄', cor: 110 },
+    { id: 'claudesite', titulo: 'claude.ai', sub: 'o site, na sua conta', extra: 'abre aqui na NOVA', ferramenta: 'claude_janela', sigla: 'c', cor: 30 },
     { id: 'gpt', titulo: 'ChatGPT', sub: 'chatgpt.com · login com o Google', extra: 'abre no seu navegador', ferramenta: 'abrir_site', args: { url: 'https://chatgpt.com/' }, sigla: 'G', cor: 160 },
     { id: 'sistemas', titulo: 'Sistemas', sub: 'planejar e construir um sistema', extra: 'Claude Code + Codex · etapas', sigla: 'S', cor: 280 },
     { id: 'aovivo', titulo: 'Ao vivo', sub: 'ver os agentes trabalhando', extra: 'núcleo · terminais', sigla: '◉', cor: 190 },
@@ -23,13 +25,15 @@
   const fecharEscolha = () => { window.__listaTrabalhoAberta = false; return push({ tipo: 'lista_fechar', id: 'trabalho' }); };
   async function painelEscolha() {
     window.__listaTrabalhoAberta = true;
-    await push({ tipo: 'lista', id: 'trabalho', icone: '🛠', rotulo: '◈ MODO TRABALHO', titulo: 'Com quem vamos trabalhar?', sub: 'clique ou diga “Claude”, “Codex”, “ChatGPT” ou “Sistemas”',
+    await push({ tipo: 'lista', id: 'trabalho', icone: '🛠', rotulo: '◈ MODO TRABALHO', titulo: 'Com quem vamos trabalhar?', sub: 'clique ou diga “Claude”, “Codex”, “os dois”, “ChatGPT” ou “Sistemas”',
       grade: true, grande: true, itens: OPCOES.map((o, i) => ({ n: i + 1, titulo: o.titulo, sub: o.sub, sigla: o.sigla, cor: o.cor, extra: o.extra, cmd: 'trabalho_abrir', dados: { id: o.id } })),
-      rodape: 'Claude abre na NOVA · Codex lê o repositório no PC · ChatGPT abre no navegador' });
+      rodape: 'Claude Code e Codex: chat na NOVA pela sua assinatura · tela dividida com os dois · ChatGPT abre no navegador' });
   }
   async function abrirSite(id) {
     const o = OPCOES.find(x => x.id === id); if (!o) throw new Error('Escolha Claude, Codex ou ChatGPT.');
     await fecharEscolha();
+    // Claude / Codex / os dois: a tela de chat da NOVA (public/nova-chat-agentes.js)
+    if (['claude', 'codex', 'dois'].includes(id) && window.__novaChatAgentes) { await window.__novaChatAgentes.abrir({ lados: id === 'dois' ? ['claude', 'codex'] : [id] }); return { aberto: o.titulo, instrucao: 'Diga em uma frase que a tela de chat está aberta.' }; }
     if (id === 'codex') return { aberto: o.titulo, ...(await painelCodex()) };
     if (id === 'sistemas' && window.__novaSistemas) { await window.__novaSistemas.abrir(); return { aberto: o.titulo }; }
     if (id === 'aovivo' && window.__novaAoVivo) { await window.__novaAoVivo.abrir('nucleo'); return { aberto: 'Agentes ao vivo' }; }
@@ -49,7 +53,7 @@
   }
   LOCAL_TOOLS.modo_trabalho = async () => { await painelEscolha(); return { na_tela: true, opcoes: OPCOES.map(o => o.titulo), instrucao: 'Pergunte em uma frase curta se ele quer trabalhar com o Claude, o Codex ou o ChatGPT.' }; };
   TOOL_DECLS.push({ name: 'modo_trabalho', description: 'Abre o MODO TRABALHO: mostra três opções grandes, Claude, Codex ou ChatGPT, para ele escolher com qual vai trabalhar. Use quando ele disser "vamos trabalhar", "bora trabalhar", "modo trabalho", "vamos programar".', parameters: { type: 'OBJECT', properties: {} } });
-  LOCAL_TOOLS.trabalhar_com = async a => { const t = tira(a && a.ia); return abrirSite(/sistema/.test(t) ? 'sistemas' : /codex/.test(t) ? 'codex' : /gpt|chat|openai/.test(t) ? 'gpt' : 'claude'); };
+  LOCAL_TOOLS.trabalhar_com = async a => { const t = tira(a && a.ia); return abrirSite(/sistema/.test(t) ? 'sistemas' : /dois|ambos|dividid/.test(t) ? 'dois' : /claude\.ai|site/.test(t) ? 'claudesite' : /codex/.test(t) ? 'codex' : /gpt|chatgpt|openai/.test(t) ? 'gpt' : 'claude'); };
   TOOL_DECLS.push({ name: 'trabalhar_com', description: 'No modo trabalho, abre a IA escolhida: Claude (janela da NOVA), Codex (confere o Codex CLI para analisar o repositório) ou ChatGPT (abre no navegador do PC).', parameters: { type: 'OBJECT', properties: { ia: { type: 'STRING', enum: ['claude', 'codex', 'chatgpt'] } }, required: ['ia'] } });
   LOCAL_TOOLS.gpt_janela = a => sysCall('gpt_janela', a || {});
   TOOL_DECLS.push({ name: 'gpt_janela', description: 'Abre (ou fecha) o site do ChatGPT (chatgpt.com, com a conta dele) numa janela da NOVA no meio da tela. Com texto: abre uma conversa nova com o texto já escrito para ELE conferir e enviar.', parameters: { type: 'OBJECT', properties: { acao: { type: 'STRING', description: 'abrir | fechar' }, texto: { type: 'STRING', description: 'pergunta (opcional)' } } } });
