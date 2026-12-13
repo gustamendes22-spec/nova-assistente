@@ -46,6 +46,8 @@ async function findCodex(forcar) {
   exeCache = null; return null;
 }
 // nunca a API paga: as chaves da OpenAI saem do ambiente do processo do Codex
+// 3ª trava: em toda execução o Codex é obrigado a usar o login do ChatGPT (se estiver com chave de API, ele recusa)
+const SO_CONTA = ['-c', 'forced_login_method="chatgpt"'];
 function ambiente() { const e = { ...process.env }; delete e.OPENAI_API_KEY; delete e.CODEX_API_KEY; delete e.OPENAI_BASE_URL; return e; }
 function spawnCodex(exe, args, opts) {
   const shell = IS_WIN && /\.cmd$/i.test(exe);
@@ -87,7 +89,7 @@ async function codex_auditar({ id } = {}) {
   const saida = path.join(os.tmpdir(), `nova-codex-${crypto.randomBytes(4).toString('hex')}.md`);
   // no Windows, sem escolher uma sandbox o Codex recusa TODO comando ("blocked by policy"), até ler arquivo:
   // a "unelevated" não precisa de administrador e continua só leitura
-  const args = ['exec', '--sandbox', 'read-only', ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', '-C', dir, '-o', saida, '-'];
+  const args = ['exec', '--sandbox', 'read-only', ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', ...SO_CONTA, '-C', dir, '-o', saida, '-'];
   const job = { id: 'X' + Date.now().toString(36), tarefa: id, projeto: t.projeto, pasta: dir, status: 'rodando', inicio: new Date().toISOString(), agora: 'lendo o projeto' };
   jobs.unshift(job); if (jobs.length > 10) jobs.pop();
   let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: 'Auditoria do Codex: ' + t.titulo, origem: 'trabalho', provedor: 'codex', modelo: 'Codex CLI (conta do ChatGPT)', projeto: t.projeto, pasta: dir, etapa: 'auditoria', controles: [], ref: { tipo: 'codex', id: job.id }, descricao: 'Codex auditando (só leitura)' }); } catch (_) {}
@@ -176,7 +178,7 @@ Nunca mostre senhas, chaves ou tokens que encontrar: só diga em que arquivo est
 PEDIDO DO USUÁRIO:
 ${pedido}`;
   const saida = path.join(os.tmpdir(), `nova-codex-${crypto.randomBytes(4).toString('hex')}.md`);
-  const args = ['exec', '--sandbox', 'read-only', ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', '-C', dir, '-o', saida, '-'];
+  const args = ['exec', '--sandbox', 'read-only', ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', ...SO_CONTA, '-C', dir, '-o', saida, '-'];
   const job = { id: 'A' + Date.now().toString(36), tipo: 'analise', tarefa: null, projeto: nome, pasta: dir, status: 'rodando', inicio: new Date().toISOString(), agora: 'lendo o projeto' };
   jobs.unshift(job); if (jobs.length > 10) jobs.pop();
   let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: 'Análise do Codex: ' + nome, origem: 'trabalho', provedor: 'codex', modelo: 'Codex CLI (conta do ChatGPT)', projeto: nome, pasta: dir, etapa: 'analise', controles: [], ref: { tipo: 'codex', id: job.id } }); } catch (_) {}
@@ -221,7 +223,7 @@ async function codex_cancelar({ id, tarefa } = {}) {
 const nomeModelo = m => /^[a-z0-9][a-z0-9._-]{1,40}$/i.test(String(m || '')) ? String(m) : '';
 const ESFORCO = ['low', 'medium', 'high', 'xhigh', 'max'];
 function argsExec({ dir, sandbox, modelo, esforco, saida, busca }) {
-  const a = ['exec', '--sandbox', sandbox, ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never'];
+  const a = ['exec', '--sandbox', sandbox, ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never', ...SO_CONTA];
   // busca na web AO VIVO (ferramenta do próprio Codex, separada da sandbox: os comandos continuam sem internet)
   if (busca) a.push('-c', 'web_search="live"');
   if (nomeModelo(modelo)) a.push('-m', nomeModelo(modelo));

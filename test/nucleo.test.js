@@ -4271,3 +4271,42 @@ test('especialistas com motor e modelo escolhidos (Claude Code ou Codex), com ap
   // apelido opus/haiku e nome completo de modelo Claude continuam aceitos pelo Claude Code
   const csrc = fs.readFileSync(path.join(__dirname, '..', 'src/claude.js'), 'utf8'); assert.match(csrc, /claude-\[a-z0-9\]/);
 });
+
+test('sem API paga: Claude Code e Codex só pela assinatura/conta, com trava na hora se aparecer chave', async () => {
+  const C = require('../src/claude'), X = require('../src/codex');
+  // 1) o ambiente nunca leva chave, token, outro endereço ou Bedrock/Vertex
+  const antes = { ...process.env };
+  Object.assign(process.env, { ANTHROPIC_API_KEY: 'sk-ant-x', ANTHROPIC_AUTH_TOKEN: 't', ANTHROPIC_BASE_URL: 'https://proxy', CLAUDE_CODE_USE_BEDROCK: '1' });
+  try { const e = C._t.claudeEnv(); for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK']) assert.ok(!(k in e), k); }
+  finally { for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK']) { if (k in antes) process.env[k] = antes[k]; else delete process.env[k]; } }
+  await assert.rejects(C.TOOLS.claude_config({ usar_api: true }), /não usa a API paga/);
+  // 2) a origem da autorização é conferida no começo de cada execução
+  assert.equal(C._t.fonteApi({ type: 'system', subtype: 'init', apiKeySource: 'none' }), null);
+  assert.equal(C._t.fonteApi({ type: 'system', subtype: 'init', apiKeySource: 'ANTHROPIC_API_KEY' }), 'ANTHROPIC_API_KEY');
+  assert.equal(C._t.fonteApi({ type: 'system', subtype: 'init', apiKeySource: 'apiKeyHelper' }), 'apiKeyHelper');
+  assert.equal(C._t.fonteApi({ type: 'assistant' }), null);
+  // Claude Code falso: começa dizendo que está com chave de API (como se viesse do settings.json)
+  const bin = path.join(TMP, 'claude-api-bin'); fs.mkdirSync(bin, { recursive: true });
+  const exe = path.join(bin, 'claude');
+  fs.writeFileSync(exe, `#!/usr/bin/env node
+const src=process.env.FAKE_SRC||'none';let i='';process.stdin.on('data',d=>i+=d);process.stdin.on('end',()=>{
+console.log(JSON.stringify({type:'system',subtype:'init',apiKeySource:src}));
+setTimeout(()=>{console.log(JSON.stringify({type:'result',is_error:false,result:'GASTOU',total_cost_usd:1}));process.exit(0)},400);});`);
+  fs.chmodSync(exe, 0o755);
+  if (process.platform === 'win32') return;   // o Claude falso é um script de Linux; a lógica já foi conferida acima
+  C._t.setExe(exe);
+  const pasta = path.join(ROOT, 'proj-api'); fs.mkdirSync(pasta, { recursive: true });
+  process.env.FAKE_SRC = 'apiKeyHelper';
+  try {
+    await assert.rejects(C.TOOLS.claude_perguntar({ pergunta: 'oi' }), /CHAVE DE API \(apiKeyHelper\)/);
+    await assert.rejects(C.TOOLS.claude_revisar({ pasta, pedido: 'revise' }), /CHAVE DE API/);
+    process.env.FAKE_SRC = 'none';
+    assert.equal((await C.TOOLS.claude_perguntar({ pergunta: 'oi' })).resposta, 'GASTOU', 'pela assinatura passa normal');
+    assert.ok(!('custo_api_usd' in (await C.TOOLS.claude_perguntar({ pergunta: 'oi' }))));
+  } finally { delete process.env.FAKE_SRC; C._t.setExe(null); }
+  // 3) Codex: toda execução força o login do ChatGPT e roda sem as chaves da OpenAI
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/codex.js'), 'utf8');
+  assert.equal((src.match(/'--color', 'never', \.\.\.SO_CONTA/g) || []).length, 3, 'auditoria, análise e execução: todas com forced_login_method');
+  assert.ok(X._t.argsExec({ dir: '/x', sandbox: 'read-only', saida: '/o' }).includes('forced_login_method="chatgpt"'));
+  assert.match(src, /delete e\.OPENAI_API_KEY; delete e\.CODEX_API_KEY; delete e\.OPENAI_BASE_URL/);
+});
