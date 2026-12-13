@@ -4576,5 +4576,5 @@ test('entrada cinematográfica: carrega depois do boot, pode ser desligada, resp
   const src = fs.readFileSync(path.join(__dirname, '..', 'public/nova-entrada.js'), 'utf8');
   assert.match(src, /cfg\.entrada === 'off'/); assert.match(src, /prefers-reduced-motion/); assert.match(src, /Escape/);
   assert.match(src, /fill: 'backwards'/, 'as animações não deixam estilo preso nos elementos da interface');
-  assert.ok(!/\.style\.(display|visibility)\s*=/.test(src.replace(/boot\.style\.display/g, '')), 'não esconde nem mostra elementos da interface');
+  assert.ok(!/\.style\.(display|visibility)\s*=(?!=)/.test(src), 'não esconde nem mostra elementos da interface');
 });
