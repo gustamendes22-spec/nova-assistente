@@ -306,6 +306,44 @@
       return pick || LIVE_FALLBACK;
     } catch (_) { return LIVE_FALLBACK; }
   }
+  /* ▶ Ouvir uma voz do Live (Configurar): uma conexão curta só para ela dizer uma frase. O áudio fica guardado na memória,
+     então ouvir de novo a mesma voz não gasta cota. Não mexe no Live de verdade (conexão e AudioContext próprios). */
+  const amostrasLive = {};
+  window.novaOuvirVozLive = async function (voz, frase) {
+    if (!cfg.key) throw new Error('Para ouvir as vozes do modo ao vivo, cole sua chave do Gemini em Configurar.');
+    if (Live.on) throw new Error('Desligue o modo ao vivo para ouvir as outras vozes.');
+    const chave = voz + '|' + frase;
+    if (!amostrasLive[chave]) amostrasLive[chave] = new Promise(async (ok, falha) => {
+      const partes = []; let fim = false;
+      const ws = new WebSocket(window.novaLiveUrl ? await window.novaLiveUrl() : WS_URL(cfg.key));
+      const t = setTimeout(() => { try { ws.close(); } catch (_) {} if (!fim) falha(new Error('O Gemini demorou para responder. Tente de novo.')); }, 25000);
+      const model = await liveModelName();
+      ws.onopen = () => ws.send(JSON.stringify({ setup: { model: 'models/' + model,
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voz } } } },
+        systemInstruction: { parts: [{ text: 'Você só lê em voz alta, em português do Brasil, com naturalidade e simpatia, exatamente a frase que receber. Não acrescente nada nem responda a ela.' }] } } }));
+      ws.onmessage = async ev => {
+        let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch (_) { return; }
+        if (m.setupComplete) ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: 'Leia: ' + frase }] }], turnComplete: true } }));
+        const sc = m.serverContent;
+        if (sc) {
+          for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) partes.push(bytesFromB64(p.inlineData.data));
+          if (sc.turnComplete) { fim = true; clearTimeout(t); try { ws.close(); } catch (_) {} partes.length ? ok(partes) : falha(new Error('A voz não veio. Tente de novo.')); }
+        }
+      };
+      ws.onclose = ev => { clearTimeout(t); if (!fim) falha(new Error('Não consegui ouvir essa voz' + (ev.reason ? ': ' + ev.reason : '.'))); };
+      ws.onerror = () => {};
+    });
+    let partes;
+    try { partes = await amostrasLive[chave]; } catch (e) { delete amostrasLive[chave]; throw e; }
+    const total = partes.reduce((n, u) => n + Math.floor(u.length / 2), 0);
+    const ctx = new AudioContext({ sampleRate: 24000 }), buf = ctx.createBuffer(1, total, 24000), ch = buf.getChannelData(0);
+    let i = 0; for (const u of partes) { const a = new Int16Array(u.buffer, u.byteOffset, Math.floor(u.length / 2)); for (let k = 0; k < a.length; k++) ch[i++] = a[k] / 0x8000; }
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+    const fecharCtx = () => { if (ctx.state !== 'closed') ctx.close().catch(() => {}); };
+    if (window.novaOuvirVozLive.parar) window.novaOuvirVozLive.parar();
+    window.novaOuvirVozLive.parar = () => { try { src.stop(); } catch (_) {} fecharCtx(); window.novaOuvirVozLive.parar = null; };
+    return new Promise(res => { src.onended = () => { fecharCtx(); res(); }; src.start(); });
+  };
   function b64FromBytes(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   function bytesFromB64(b) { const s = atob(b); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
 

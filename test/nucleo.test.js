@@ -4769,3 +4769,15 @@ test('protótipo clicável: Claude e Codex sem ferramentas, versões, refazer a 
   await P.TOOLS.prototipo_gerar({ chave: 'chat:c1', agente: 'codex', descricao: 'tela de login' }); await P._t.esperar('chat:c1');
   assert.equal((await P.TOOLS.prototipo_listar({ chave: 'chat:c1' })).versoes.length, 1);
 });
+
+test('configurar: ▶ Ouvir nas duas vozes e as 14 vozes femininas do modo ao vivo', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /<script src="nova-vozes\.js"><\/script>/);
+  assert.ok(html.includes('id="ouvirVoz"') && html.includes('id="ouvirVozLive"'));
+  const fem = html.match(/<optgroup label="Femininas">([\s\S]*?)<\/optgroup>/)[1].match(/<option /g).length;
+  assert.equal(fem, 14);
+  for (const v of ['Kore', 'Aoede', 'Leda', 'Puck', 'Charon', 'Fenrir', 'Orus']) assert.ok(html.includes(`value="${v}"`), v);   // as que já existiam continuam
+  const ex = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-extra.js'), 'utf8');
+  assert.match(ex, /window\.novaOuvirVozLive = async function/);
+  assert.match(ex, /if \(Live\.on\) throw new Error\('Desligue o modo ao vivo/);
+});

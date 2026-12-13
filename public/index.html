@@ -313,7 +313,7 @@
     <input id="cfgCity" placeholder="São Paulo">
 
     <label>Voz</label>
-    <select id="cfgVoice"></select>
+    <div class="vozLinha"><select id="cfgVoice"></select><button type="button" class="vozOuvir" id="ouvirVoz" title="Ouvir esta voz">▶ Ouvir</button></div>
 
     <label>Velocidade da fala</label>
     <input id="cfgRate" type="range" min="0.7" max="1.5" step="0.05">
@@ -322,11 +322,11 @@
     <div class="check"><input type="checkbox" id="cfgProactive"><span>Modo proativo (resumo do dia, avisos e sugestões)</span></div>
 
     <label>Voz do Modo Live</label>
-    <select id="cfgLiveVoice">
-      <option value="Kore">Kore (feminina, firme)</option><option value="Aoede">Aoede (feminina, leve)</option><option value="Leda">Leda (feminina, jovem)</option>
-      <option value="Zephyr">Zephyr (feminina, clara)</option><option value="Puck">Puck (masculina, animada)</option><option value="Charon">Charon (masculina, grave)</option>
-      <option value="Fenrir">Fenrir (masculina, intensa)</option><option value="Orus">Orus (masculina, firme)</option>
-    </select>
+    <div class="vozLinha"><select id="cfgLiveVoice">
+      <optgroup label="Femininas"><option value="Kore">Kore (firme)</option><option value="Aoede">Aoede (leve)</option><option value="Leda">Leda (jovem)</option><option value="Zephyr">Zephyr (brilhante)</option><option value="Autonoe">Autonoe (brilhante)</option><option value="Callirrhoe">Callirrhoe (tranquila)</option><option value="Despina">Despina (suave)</option><option value="Erinome">Erinome (clara)</option><option value="Laomedeia">Laomedeia (animada)</option><option value="Achernar">Achernar (macia)</option><option value="Gacrux">Gacrux (madura)</option><option value="Pulcherrima">Pulcherrima (direta)</option><option value="Vindemiatrix">Vindemiatrix (gentil)</option><option value="Sulafat">Sulafat (calorosa)</option></optgroup>
+      <optgroup label="Masculinas"><option value="Puck">Puck (animada)</option><option value="Charon">Charon (grave)</option><option value="Fenrir">Fenrir (intensa)</option><option value="Orus">Orus (firme)</option></optgroup>
+    </select><button type="button" class="vozOuvir" id="ouvirVozLive" title="Ouvir esta voz (usa um pouquinho da cota grátis do Gemini na primeira vez)">▶ Ouvir</button></div>
+    <div class="vozDica" id="vozLiveDica"></div>
 
     <div id="claudeBox" style="display:none">
       <label>Claude Code (programação) — o que ele pode fazer sozinho</label>
@@ -1679,6 +1679,7 @@ if (!DESK){
 <script src="nova-chat-agentes.js"></script>
 <script src="nova-chat-publicar.js"></script>
 <script src="nova-prototipo.js"></script>
+<script src="nova-vozes.js"></script>
 <script src="nova-estudo.js"></script>
 <script src="nova-docs.js"></script>
 <script src="nova-cerebro.js"></script>
