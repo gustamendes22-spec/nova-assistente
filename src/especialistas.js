@@ -53,7 +53,7 @@ async function especialistas_listar() {
     const ult = ex[ex.length - 1];
     const base = d.agendados[e.arquivo] || Date.now();
     const p = e.agenda ? proxima(e.agenda, Math.max(base, Date.now() - 60e3)) : null;
-    return { arquivo: e.arquivo, nome: e.nome, funcao: e.funcao, frases: e.frases, agenda: e.agenda || null, ferramentas: e.ferramentas, limite_dia: e.limite_dia, pausado: !!d.pausados[e.arquivo], profundo: !!e.profundo, nivel: e.nivel || 'rapida', limite_buscas: e.limite_buscas || null, fontes: e.fontes || '', trabalhando: progresso[e.arquivo] || null,
+    return { arquivo: e.arquivo, nome: e.nome, funcao: e.funcao, frases: e.frases, agenda: e.agenda || null, ferramentas: e.ferramentas, limite_dia: e.limite_dia, pausado: !!d.pausados[e.arquivo], profundo: !!e.profundo, nivel: e.nivel || 'rapida', motor: e.motor || 'nova', modelo: e.modelo || null, limite_buscas: e.limite_buscas || null, fontes: e.fontes || '', trabalhando: progresso[e.arquivo] || null,
       hoje: ex.filter(x => diaLocal(x.quando) === hoje).length, ultima: ult ? { quando: ult.quando, ok: ult.ok, origem: ult.origem, resultado: ult.resultado } : null,
       proxima: p ? (p.em ? new Date(p.em).toISOString() : new Date((d.agendados[e.arquivo] || Date.now()) + p.intervalo).toISOString()) : null, instrucoes: e.instrucoes };
   }) };
@@ -75,7 +75,7 @@ async function especialista_iniciar({ arquivo, nome, origem = 'manual' } = {}) {
   try { require('./ai-activity').iniciar({ id: run.id, titulo: e.nome + (e.funcao ? ' — ' + e.funcao : ''), objetivo: e.instrucoes, origem: 'especialista', especialista: { arquivo: e.arquivo, nome: e.nome },
     dono: 'tela', etapa: run.origem === 'agendado' ? 'execução agendada' : 'execução manual', descricao: `Especialista ${e.nome} iniciado (${run.origem})` }); } catch (_) {}
   progresso[e.arquivo] = { run: run.id, desde: run.quando, etapa: 'começando', passo: 0, total: 0 };
-  return { pode: true, run: run.id, arquivo: e.arquivo, nome: e.nome, funcao: e.funcao, instrucoes: e.instrucoes, ferramentas: e.ferramentas, profundo: !!e.profundo, nivel: e.nivel || 'rapida', limite_buscas: e.limite_buscas || null, fontes: e.fontes || '', execucoes_hoje: n + 1, limite_dia: e.limite_dia };
+  return { pode: true, run: run.id, arquivo: e.arquivo, nome: e.nome, funcao: e.funcao, instrucoes: e.instrucoes, ferramentas: e.ferramentas, profundo: !!e.profundo, nivel: e.nivel || 'rapida', motor: e.motor || 'nova', modelo: e.modelo || null, limite_buscas: e.limite_buscas || null, fontes: e.fontes || '', execucoes_hoje: n + 1, limite_dia: e.limite_dia };
 }
 async function especialista_concluir({ run, ok = true, resultado = '', fontes, relatorio } = {}) {
   const d = ler(), r = d.execucoes.find(x => x.id === run); if (!r) throw new Error('Execução não encontrada.');
@@ -104,6 +104,34 @@ async function especialista_pausar({ arquivo, nome, pausado = true } = {}) {
 async function especialista_historico({ arquivo, limite = 20 } = {}) {
   const d = ler(); return { execucoes: d.execucoes.filter(x => !arquivo || x.arquivo === arquivo).slice(-Math.max(1, Math.min(100, +limite || 20))).reverse() };
 }
+/* ---------- especialista com motor próprio (Claude Code ou Codex, com o modelo escolhido) ----------
+   Roda só como conversa/pesquisa: sem acesso a pastas do PC e sem as ferramentas da NOVA (abrir app, mandar
+   mensagem…). Usa a assinatura do usuário (Claude) ou a conta do ChatGPT (Codex); nada de API paga. */
+let rodarFora = {
+  claude: a => require('./claude').TOOLS.claude_perguntar(a),
+  codex: a => require('./codex').TOOLS.codex_perguntar(a),
+};
+async function especialista_rodar_fora({ run, motor, modelo, pergunta, pesquisar = true } = {}) {
+  const d = ler(), r = d.execucoes.find(x => x.id === run); if (!r || r.ok != null) throw new Error('Execução não encontrada.');
+  const mt = H().motorDe(motor), md = H().modeloDe(modelo);
+  if (mt === 'nova') throw new Error('Este especialista roda nas IAs da NOVA.');
+  if (progresso[r.arquivo]) Object.assign(progresso[r.arquivo], { etapa: `${mt === 'claude' ? 'Claude Code' : 'Codex'}${md ? ' (' + md + ')' : ''} trabalhando`, atualizado: new Date().toISOString() });
+  try { require('./ai-activity').evento(run, 'task_progress', { descricao: `Rodando no ${mt === 'claude' ? 'Claude Code' : 'Codex'}${md ? ' · ' + md : ''}` }); } catch (_) {}
+  const t0 = Date.now();
+  if (mt === 'claude') { const x = await rodarFora.claude({ pergunta, modelo: md || undefined, pesquisar_web: !!pesquisar }); return { texto: x.resposta || x.texto || '', motor: mt, modelo: md || 'padrão', segundos: Math.round((Date.now() - t0) / 1000) }; }
+  const x = await rodarFora.codex({ pergunta, modelo: md || undefined, esforco: 'low', busca: !!pesquisar, titulo: 'Especialista: ' + r.nome });
+  return { texto: x.resposta || '', motor: mt, modelo: x.modelo || md || 'padrão', segundos: Math.round((Date.now() - t0) / 1000) };
+}
+// os modelos que dá para escolher (os nomes do Codex/Claude seguem o que está em Sistemas › ⚙, que dá para atualizar)
+async function modelos_disponiveis() {
+  let m = { claude: { forte: 'opus', medio: 'sonnet', leve: 'haiku' }, codex: { topo: 'gpt-6.3-astra', forte: 'gpt-6.2-sol', rapido: 'gpt-6.1-terra', leve: 'gpt-6-luna' } };
+  try { m = require('./sistema-novo').modelos(); } catch (_) {}
+  return { motores: [
+    { id: 'nova', nome: 'IAs da NOVA (grátis)', modelos: [{ id: '', nome: 'automático (Groq/Gemini)' }] },
+    { id: 'claude', nome: 'Claude Code (sua assinatura)', modelos: [{ id: m.claude.forte, nome: m.claude.forte + ' · mais forte' }, { id: m.claude.medio, nome: m.claude.medio + ' · equilibrado' }, { id: m.claude.leve, nome: m.claude.leve + ' · leve e rápido' }] },
+    { id: 'codex', nome: 'Codex (conta do ChatGPT)', modelos: [{ id: m.codex.topo, nome: m.codex.topo + ' · topo' }, { id: m.codex.forte, nome: m.codex.forte + ' · dia a dia' }, { id: m.codex.rapido, nome: m.codex.rapido + ' · rápido' }, { id: m.codex.leve, nome: m.codex.leve + ' · leve' }] },
+  ], outro: 'Dá para digitar qualquer outro nome de modelo (letras, números, ponto e hífen).' };
+}
 // apagar um especialista: o arquivo (e a cópia .anterior) vão para a Lixeira — dá para recuperar. O histórico de
 // execuções e os relatórios salvos em Documentos\NOVA Relatórios continuam. Não apaga um que está trabalhando.
 async function especialista_apagar({ arquivo, nome } = {}) {
@@ -130,5 +158,5 @@ async function especialistas_devidos({ agora } = {}) {
   return { devidos: out };
 }
 
-module.exports = { TOOLS: { especialista_apagar, especialistas_listar, especialista_iniciar, especialista_concluir, especialista_progresso, especialista_pausar, especialista_historico, especialistas_devidos },
-  _t: { proxima, setArquivo: f => { ARQ = f; } } };
+module.exports = { TOOLS: { especialista_rodar_fora, modelos_disponiveis, especialista_apagar, especialistas_listar, especialista_iniciar, especialista_concluir, especialista_progresso, especialista_pausar, especialista_historico, especialistas_devidos },
+  _t: { proxima, setArquivo: f => { ARQ = f; }, setRodarFora: o => { rodarFora = { ...rodarFora, ...o }; } } };

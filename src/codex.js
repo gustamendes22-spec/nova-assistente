@@ -220,15 +220,17 @@ async function codex_cancelar({ id, tarefa } = {}) {
 // O modelo vem do plano (ex.: gpt-6.2-sol). Só nomes simples passam; o esforço vira model_reasoning_effort.
 const nomeModelo = m => /^[a-z0-9][a-z0-9._-]{1,40}$/i.test(String(m || '')) ? String(m) : '';
 const ESFORCO = ['low', 'medium', 'high', 'xhigh', 'max'];
-function argsExec({ dir, sandbox, modelo, esforco, saida }) {
+function argsExec({ dir, sandbox, modelo, esforco, saida, busca }) {
   const a = ['exec', '--sandbox', sandbox, ...(IS_WIN ? ['-c', 'windows.sandbox="unelevated"'] : []), '--skip-git-repo-check', '--color', 'never'];
+  // busca na web AO VIVO (ferramenta do próprio Codex, separada da sandbox: os comandos continuam sem internet)
+  if (busca) a.push('-c', 'web_search="live"');
   if (nomeModelo(modelo)) a.push('-m', nomeModelo(modelo));
   if (ESFORCO.includes(String(esforco || ''))) a.push('-c', `model_reasoning_effort="${esforco}"`);
   a.push('-C', dir, '-o', saida, '-');
   return a;
 }
 // roda o Codex até o fim e devolve o texto final; o job aparece no status e pode ser cancelado
-async function execCodex({ dir, sandbox, modelo, esforco, prompt, tipo, titulo, minutos = 60 }) {
+async function execCodex({ dir, sandbox, modelo, esforco, prompt, tipo, titulo, minutos = 60, busca }) {
   const st = await codex_status();
   if (!st.instalado) throw new Error(NAO_INSTALADO);
   if (st.login === 'api' || st.login === 'nenhum') throw new Error(st.aviso);
@@ -237,7 +239,7 @@ async function execCodex({ dir, sandbox, modelo, esforco, prompt, tipo, titulo, 
   jobs.unshift(job); if (jobs.length > 10) jobs.pop();
   let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: titulo || ('Codex: ' + tipo), origem: 'trabalho', provedor: 'codex', modelo: job.modelo || 'padrão do Codex', projeto: job.projeto, pasta: dir, etapa: tipo, controles: [], ref: { tipo: 'codex', id: job.id } }); } catch (_) {}
   return new Promise(resolve => {
-    const filho = spawnCodex(st.caminho, argsExec({ dir, sandbox, modelo, esforco, saida }), { cwd: dir }); job.filho = filho; let err = '';
+    const filho = spawnCodex(st.caminho, argsExec({ dir, sandbox, modelo, esforco, saida, busca }), { cwd: dir }); job.filho = filho; let err = '';
     filho.stderr.on('data', d => { guardarLinhas(job, d); err += d; if (err.length > 2e5) err = err.slice(-2e5); const l = String(d).trim().split(/\r?\n/).filter(Boolean).pop(); if (l) job.agora = l.replace(/\x1b\[[0-9;]*m/g, '').slice(0, 140); });
     filho.stdout.on('data', () => {}); filho.stdin.on('error', () => {}); filho.stdin.end(prompt);
     const limite = setTimeout(() => { job.timeout = true; matar(filho); }, minutos * 60e3);
@@ -254,13 +256,51 @@ async function execCodex({ dir, sandbox, modelo, esforco, prompt, tipo, titulo, 
   });
 }
 // planejamento: conversa sem acesso a projeto nenhum (pasta vazia temporária, só leitura)
-async function codex_perguntar({ pergunta, modelo, esforco } = {}) {
+async function codex_perguntar({ pergunta, modelo, esforco, busca, titulo } = {}) {
   pergunta = String(pergunta || '').trim(); if (!pergunta) throw new Error('Qual é a pergunta para o Codex?');
   const dir = path.join(os.tmpdir(), 'nova-codex-conversa'); fs.mkdirSync(dir, { recursive: true });
   const t0 = Date.now();
-  const r = await execCodex({ dir, sandbox: 'read-only', modelo, esforco, prompt: pergunta.slice(0, 60000), tipo: 'planejar', titulo: 'Codex planejando um sistema', minutos: 15 });
+  const r = await execCodex({ dir, sandbox: 'read-only', modelo, esforco, prompt: pergunta.slice(0, 60000), tipo: 'planejar', titulo: titulo ? String(titulo).slice(0, 120) : 'Codex planejando um sistema', minutos: 15, busca: !!busca });
   if (!r.ok) throw new Error(r.erro);
   return { resposta: r.texto, segundos: Math.round((Date.now() - t0) / 1000), modelo: nomeModelo(modelo) || 'padrão' };
+}
+/* ---------- PESQUISA pelo Codex (poupa as cotas grátis do Groq/Gemini) ----------
+   Modelo leve (Luna) com a busca da web ao vivo, só leitura, numa pasta vazia: o Codex não vê nada do PC.
+   Nunca passa na frente de uma etapa de sistema: com o Codex construindo/revisando, devolve ok:false e a NOVA
+   pesquisa do jeito de sempre. Também devolve ok:false (sem erro) quando está desligado, sem login ou no limite. */
+const PESQUISA_PADRAO = 'gpt-6-luna';
+function linksDe(texto) {
+  const out = [], vistos = new Set();
+  const add = (titulo, url) => { url = String(url).replace(/[).,;\]>]+$/, ''); if (!/^https?:\/\//i.test(url) || vistos.has(url)) return; vistos.add(url); out.push({ titulo: String(titulo || '').replace(/[*_`]/g, '').trim().slice(0, 160), url }); };
+  for (const m of String(texto).matchAll(/\[([^\]]{1,200})\]\((https?:\/\/[^)\s]+)\)/g)) add(m[1], m[2]);
+  for (const m of String(texto).matchAll(/(?:^|\n)\s*[-*\d.)]*\s*([^\n]{0,160}?)\s*[—–-]\s*(https?:\/\/\S+)/g)) add(m[1], m[2]);
+  for (const m of String(texto).matchAll(/https?:\/\/[^\s)\]>"']+/g)) add('', m[0]);
+  return out.slice(0, 20);
+}
+async function codex_pesquisar({ pergunta, prompt, modelo } = {}) {
+  const c = tools.getConfig() || {};
+  if (c.pesquisaMotor === 'nova') return { ok: false, motivo: 'desligado' };
+  const q = String(pergunta || prompt || '').trim(); if (q.length < 3) throw new Error('O que pesquisar?');
+  if (jobs.some(j => j.status === 'rodando' && ['construir', 'revisar'].includes(j.tipo))) return { ok: false, motivo: 'ocupado', aviso: 'O Codex está numa etapa de sistema; pesquisei do jeito de sempre.' };
+  if (jobs.filter(j => j.status === 'rodando' && j.tipo === 'pesquisa').length >= 2) return { ok: false, motivo: 'ocupado', aviso: 'Já tem pesquisas rodando no Codex.' };
+  let st; try { st = await statusCache(); } catch (_) {}
+  if (!st || !st.instalado || st.login === 'api' || st.login === 'nenhum') return { ok: false, motivo: 'indisponivel', aviso: st && st.aviso };
+  const mod = nomeModelo(modelo || c.pesquisaCodexModelo) || PESQUISA_PADRAO;
+  const dir = path.join(os.tmpdir(), 'nova-codex-pesquisa'); fs.mkdirSync(dir, { recursive: true });
+  const texto = String(prompt || q).slice(0, 20000) + '\n\nUse a busca na web (resultados atuais). Não leia nem rode nada na pasta: ela está vazia de propósito.' +
+    '\nNo FIM da resposta, acrescente a seção FONTES: uma por linha, no formato "- título — https://endereço". Liste só páginas que você realmente abriu ou viu na busca.';
+  const t0 = Date.now();
+  const r = await execCodex({ dir, sandbox: 'read-only', modelo: mod, esforco: 'low', prompt: texto, tipo: 'pesquisa', titulo: 'Pesquisa: ' + q.slice(0, 100), minutos: 10, busca: true });
+  if (!r.ok) return { ok: false, motivo: r.limite ? 'limite' : 'erro', aviso: r.erro };
+  const corte = r.texto.search(/\n\s*#*\s*\**FONTES\**\s*:?\s*\**\s*\n/i);
+  return { ok: true, texto: (corte > 0 ? r.texto.slice(0, corte) : r.texto).trim(), links: linksDe(corte > 0 ? r.texto.slice(corte) : r.texto), modelo: mod, segundos: Math.round((Date.now() - t0) / 1000), via: 'codex' };
+}
+async function codex_pesquisa_config({ motor, modelo } = {}) {
+  const c = tools.getConfig();
+  if (motor != null) { if (!['codex', 'nova'].includes(motor)) throw new Error('Use codex ou nova.'); c.pesquisaMotor = motor; }
+  if (modelo != null) { const m = nomeModelo(modelo); if (modelo && !m) throw new Error('Nome de modelo inválido.'); c.pesquisaCodexModelo = m || ''; }
+  if (motor != null || modelo != null) tools.saveConfig();
+  return { motor: c.pesquisaMotor === 'nova' ? 'nova' : 'codex', modelo: c.pesquisaCodexModelo || PESQUISA_PADRAO };
 }
 // construir: escreve SÓ dentro da pasta do projeto (workspace-write) e só se o projeto estiver no ramo da etapa
 async function codex_construir({ pasta, tarefa, modelo, esforco, ramo } = {}) {
@@ -278,4 +318,4 @@ async function codex_revisar({ pasta, pedido, modelo, esforco } = {}) {
 
 const rodando = () => jobs.filter(j => j.status === 'rodando').length;
 
-module.exports = { TOOLS: { codex_status, codex_auditar, codex_analisar, codex_auditoria_status, codex_cancelar, codex_perguntar, codex_revisar }, codex_construir, setRaizRelatorios, findCodex, rodando, statusCache, _t: { argsExec, nomeModelo, jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };
+module.exports = { TOOLS: { codex_status, codex_auditar, codex_analisar, codex_auditoria_status, codex_cancelar, codex_perguntar, codex_revisar, codex_pesquisar, codex_pesquisa_config }, codex_construir, setRaizRelatorios, findCodex, rodando, statusCache, _t: { argsExec, nomeModelo, linksDe, jobs, fim, ultimoStatus: () => ultimo, setExe: p => { exeCache = p; exeT = Date.now(); }, amigavel } };

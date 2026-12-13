@@ -46,15 +46,19 @@
     let r = { pesquisas: [], grupos: {}, em_andamento: 0 };
     try { r = await sys('pesquisa_listar', { salvas: filtro.salvas || undefined, texto: filtro.texto || undefined, ...(filtro.grupo.startsWith('📁 ') ? { projeto: filtro.grupo.slice(2) } : filtro.grupo.startsWith('# ') ? { assunto: filtro.grupo.slice(2) } : {}) }); } catch (e) { c.innerHTML = '⚠ ' + esc(e.message); return; }
     const semBusca = !window.novaGrounded;
+    let motor = { motor: 'nova', modelo: '' }; try { motor = await sys('codex_pesquisa_config', {}); } catch (_) {}
     c.innerHTML = `<div class="caixa"><h4>NOVA INVESTIGAÇÃO</h4><textarea id="pqQ" placeholder="O que você quer investigar? (ex.: qual banco de dados é melhor para um ERP pequeno, comparando custo e segurança)"></textarea>
       <div class="linha"><input type="text" id="pqAss" placeholder="assunto (opcional)" style="flex:1"><input type="text" id="pqProj" placeholder="projeto (opcional)" value="${esc(pj)}" style="flex:1"><button class="pri" id="pqIr">🔭 Pesquisar</button></div>
-      <div class="sub">${semBusca ? '⚠ A pesquisa na internet não está disponível nesta tela.' : 'Fontes reais (Google pelo Gemini; sem cota, a busca da própria NOVA). Confirmado = tem fonte; o resto aparece como hipótese.'}</div></div>
+      <div class="sub">${semBusca ? '⚠ A pesquisa na internet não está disponível nesta tela.' : 'Fontes reais. Confirmado = tem fonte; o resto aparece como hipótese.'}</div>
+      <div class="linha sub">Quem pesquisa: <span class="chip ${motor.motor === 'codex' ? 'on' : ''}" data-motor="codex">Codex · ${esc(motor.modelo)}</span><span class="chip ${motor.motor === 'nova' ? 'on' : ''}" data-motor="nova">IAs da NOVA (Gemini/Groq)</span>
+        <span>${motor.motor === 'codex' ? 'usa a cota do ChatGPT; se o Codex estiver ocupado, vai pelas IAs da NOVA' : 'usa as cotas grátis'}</span></div></div>
       ${rodando.size ? `<div class="caixa"><h4>EM ANDAMENTO</h4>${[...rodando].map(q => `<div class="sub"><span class="girando">◌</span> ${esc(q)}</div>`).join('')}</div>` : ''}
       <div class="linha"><input type="text" id="pqBusca" placeholder="procurar no histórico" value="${esc(filtro.texto)}" style="flex:1"><span class="chip ${filtro.salvas ? 'on' : ''}" id="pqSalvas">★ salvas</span>
         <span class="chip ${!filtro.grupo ? 'on' : ''}" data-g="">todas</span>${Object.entries(r.grupos).map(([g, n]) => `<span class="chip ${filtro.grupo === g ? 'on' : ''}" data-g="${esc(g)}">${esc(g)} · ${n}</span>`).join('')}</div>
       <div class="caixa"><h4>HISTÓRICO (${r.pesquisas.length})${marcadas.size ? ` · <button id="pqCmp">⚖ Comparar ${marcadas.size}</button> <button id="pqRelM">📄 Relatório das marcadas</button>` : ''}</h4>
         ${r.pesquisas.map(p => `<div class="it" data-id="${p.id}"><input type="checkbox" class="pqMk" value="${p.id}" ${marcadas.has(p.id) ? 'checked' : ''} title="marcar para comparar"><span style="flex:1">${p.salva ? '★ ' : ''}${esc(p.pergunta)}<br><span class="sub">${quando(p.criado)} · ${p.estado === 'concluida' ? `${p.fontes} fonte(s) · ${p.confirmados} confirmado(s) · ${p.hipoteses} hipótese(s)` : p.estado === 'falhou' ? '⚠ falhou' : 'em andamento'}${p.projeto ? ' · 📁 ' + esc(p.projeto) : ''}${p.assunto ? ' · # ' + esc(p.assunto) : ''}</span></span></div>`).join('') || '<div class="sub">Nenhuma pesquisa ainda.</div>'}</div>`;
     $('pqIr').onclick = pesquisar;
+    c.querySelectorAll('[data-motor]').forEach(x => x.onclick = async () => { try { await sys('codex_pesquisa_config', { motor: x.dataset.motor }); } catch (e) { fala(e.message); } lista(); });
     $('pqQ').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) pesquisar(); };
     let bt = null; $('pqBusca').oninput = e => { clearTimeout(bt); bt = setTimeout(() => { filtro.texto = e.target.value.trim(); lista(); }, 350); };
     $('pqSalvas').onclick = () => { filtro.salvas = !filtro.salvas; lista(); };
@@ -75,7 +79,15 @@
       'Responda EXATAMENTE neste formato, em português do Brasil:\nRESUMO: (2 frases)\nCONFIRMADO:\n- (fato com fonte)\nHIPÓTESES:\n- (o que é provável mas não confirmado)\nLACUNAS:\n- (o que não encontrei)\nCONCLUSÃO: (a sua conclusão, curta)';
     (async () => {
       let res;
-      try { const r = await window.novaGrounded(prompt, 150000, q); res = await sys('pesquisa_resultado', { id: p.id, texto: r.text, fontes: r.links || [], via: r.via }); fala(`Pesquisa pronta: ${res.resumo || q}`.slice(0, 260)); }
+      try {
+        // 1º o Codex (modelo leve, busca ao vivo: poupa as cotas grátis); ocupado, sem login ou no limite → o jeito de sempre
+        let r = null, nota = '';
+        try { const c = await sys('codex_pesquisar', { pergunta: q, prompt }); if (c.ok) r = { text: c.texto, links: c.links, via: 'Codex (' + c.modelo + ')' }; else if (c.aviso && c.motivo !== 'desligado') nota = c.aviso; } catch (e) { nota = e.message; }
+        if (!r) r = await window.novaGrounded(prompt, 150000, q);
+        res = await sys('pesquisa_resultado', { id: p.id, texto: r.text, fontes: r.links || [], via: r.via });
+        if (nota) try { addMsg('ℹ Pesquisa: ' + nota.slice(0, 200), 'sys'); } catch (_) {}
+        fala(`Pesquisa pronta: ${res.resumo || q}`.slice(0, 260));
+      }
       catch (e) { res = await sys('pesquisa_resultado', { id: p.id, erro: e.message }).catch(() => null); fala('A pesquisa falhou: ' + e.message); }
       rodando.delete(q);
       if (aba.classList.contains('open')) { if (res && res.estado === 'concluida') ver(p.id); else lista(); }

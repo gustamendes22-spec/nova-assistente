@@ -4199,3 +4199,75 @@ test('agentes ao vivo: o Codex guarda as linhas que escreve e a revisão do Clau
   assert.match(csrc, /tipo: 'revisao'/); assert.match(csrc, /'--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--permission-mode', 'dontAsk'/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src/server.js'), 'utf8'), /require\('\.\/agentes-vivo'\)\.TOOLS/);
 });
+
+test('pesquisa pelo Codex: modelo leve com busca ao vivo, fontes separadas; ocupado/desligado volta pro jeito de sempre', async () => {
+  const C = require('../src/codex');
+  const bin = path.join(TMP, 'codex-pesq-bin'); fs.mkdirSync(bin, { recursive: true });
+  const log = path.join(TMP, 'codex-pesq-args.json');
+  fs.writeFileSync(path.join(bin, 'fake.js'), `const fs=require('fs');const a=process.argv.slice(2);
+if(a[0]==='--version'){console.log('codex-cli 0.98.0');process.exit(0)}
+if(a[0]==='login'){console.log('Logged in using ChatGPT');process.exit(0)}
+let inp='';process.stdin.on('data',d=>inp+=d);process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(log)},JSON.stringify({a,inp}));
+process.stderr.write('web_search: preço cadeira salão\\n');
+const o=a[a.indexOf('-o')+1];fs.writeFileSync(o,'RESUMO: Cadeiras entre R$ 800 e R$ 2.000.\\nCONFIRMADO:\\n- Modelo X custa R$ 899 (fonte: mercadolivre.com.br)\\nCONCLUSÃO: vale pesquisar frete.\\n\\nFONTES:\\n- Cadeira X — https://www.mercadolivre.com.br/cadeira-x\\n- [Loja Y](https://lojay.com.br/p/1)\\n');});`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'codex.cmd'), '@node "%~dp0fake.js" %*\r\n');
+  else { fs.writeFileSync(path.join(bin, 'codex'), '#!/usr/bin/env node\nrequire("./fake.js")\n'); fs.chmodSync(path.join(bin, 'codex'), 0o755); }
+  const PATH0 = process.env.PATH; process.env.PATH = bin + path.delimiter + PATH0;
+  try {
+    await C.TOOLS.codex_status();
+    assert.deepEqual(await C.TOOLS.codex_pesquisa_config({}), { motor: 'codex', modelo: 'gpt-6-luna' }, 'padrão: Codex com o Luna');
+    const r = await C.TOOLS.codex_pesquisar({ pergunta: 'preço de cadeira de salão', prompt: 'Investigue: preço de cadeira de salão' });
+    assert.ok(r.ok, r.aviso); assert.equal(r.via, 'codex'); assert.equal(r.modelo, 'gpt-6-luna');
+    const ch = JSON.parse(fs.readFileSync(log, 'utf8'));
+    assert.ok(ch.a.includes('web_search="live"'), 'busca ao vivo ligada'); assert.ok(ch.a.includes('read-only'));
+    assert.equal(ch.a[ch.a.indexOf('-m') + 1], 'gpt-6-luna'); assert.match(ch.inp, /FONTES/);
+    assert.ok(!/FONTES/.test(r.texto), 'a lista de fontes sai do texto'); assert.match(r.texto, /CONCLUSÃO/);
+    assert.deepEqual(r.links.map(l => l.url), ['https://lojay.com.br/p/1', 'https://www.mercadolivre.com.br/cadeira-x']);
+    const job = C._t.jobs.find(j => j.tipo === 'pesquisa'); assert.ok(job); assert.match(job.linhas.map(l => l.txt).join('\n'), /web_search/);
+    // o resultado entra na pesquisa da NOVA: o fato com o site citado vira CONFIRMADO, ligado à fonte
+    const P = require('../src/pesquisa'); const p = await P.TOOLS.pesquisa_criar({ pergunta: 'preço de cadeira de salão' });
+    const pr = await P.TOOLS.pesquisa_resultado({ id: p.id, texto: r.texto, fontes: r.links, via: 'Codex (gpt-6-luna)' });
+    assert.equal(pr.achados.find(a => a.tipo === 'confirmado').fontes.length, 1); assert.equal(pr.via, 'Codex (gpt-6-luna)');
+    // etapa de sistema rodando no Codex: a pesquisa NÃO passa na frente
+    const falso = { id: 'B1', tipo: 'construir', status: 'rodando' }; C._t.jobs.unshift(falso);
+    const o = await C.TOOLS.codex_pesquisar({ pergunta: 'outra coisa' }); assert.equal(o.ok, false); assert.equal(o.motivo, 'ocupado');
+    C._t.jobs.splice(C._t.jobs.indexOf(falso), 1);
+    // desligado pelo usuário: nem tenta
+    await C.TOOLS.codex_pesquisa_config({ motor: 'nova' });
+    assert.equal((await C.TOOLS.codex_pesquisar({ pergunta: 'x y z' })).motivo, 'desligado');
+    await C.TOOLS.codex_pesquisa_config({ motor: 'codex', modelo: 'gpt-6.1-terra' });
+    assert.equal((await C.TOOLS.codex_pesquisa_config({})).modelo, 'gpt-6.1-terra');
+    await assert.rejects(C.TOOLS.codex_pesquisa_config({ modelo: 'rm -rf /' }), /inválido/);
+    await C.TOOLS.codex_pesquisa_config({ modelo: '' });
+  } finally { process.env.PATH = PATH0; }
+});
+
+test('especialistas com motor e modelo escolhidos (Claude Code ou Codex), com apelidos e sem as ferramentas da NOVA', async () => {
+  const Hb = require('../src/habilidades'), E = require('../src/especialistas');
+  const pasta = path.join(TMP, 'hab-motor'); fs.mkdirSync(pasta, { recursive: true }); Hb.setDir(pasta); E._t.setArquivo(path.join(TMP, 'especialistas-motor.json'));
+  const s = await Hb.TOOLS.especialista_salvar({ nome: 'Notícias de IA', funcao: 'resumir notícias', instrucoes: 'Resuma as 5 principais notícias de IA do dia.', modelo: 'haiku' });
+  assert.equal(s.motor, 'claude'); assert.equal(s.modelo, 'haiku');
+  const txt = fs.readFileSync(path.join(pasta, s.arquivo), 'utf8'); assert.match(txt, /motor: claude/); assert.match(txt, /modelo: haiku/);
+  let l = (await E.TOOLS.especialistas_listar()).especialistas.find(x => x.arquivo === s.arquivo); assert.equal(l.motor, 'claude'); assert.equal(l.modelo, 'haiku');
+  // "passa ele pro Luna": troca o motor pelo apelido
+  const aj = await Hb.TOOLS.especialista_ajustar({ arquivo: s.arquivo, modelo: 'luna' }); assert.equal(aj.motor, 'codex'); assert.equal(aj.modelo, 'gpt-6-luna');
+  assert.ok(fs.existsSync(path.join(pasta, s.arquivo + '.anterior')));
+  // modelo inventado perigoso é recusado; nome completo de modelo é aceito
+  await assert.rejects(Hb.TOOLS.especialista_ajustar({ arquivo: s.arquivo, modelo: 'gpt; rm -rf' }), /inválido/);
+  assert.deepEqual(Hb.resolverModelo(undefined, 'claude-haiku-5-5'), { mt: 'claude', md: 'claude-haiku-5-5' });
+  // rodando: vai para o Codex com o modelo e a busca, sem ferramentas da NOVA
+  const chamadas = [];
+  E._t.setRodarFora({ codex: async a => { chamadas.push(['codex', a]); return { resposta: 'Resumo pronto (fonte: g1.globo.com)', modelo: a.modelo }; }, claude: async a => { chamadas.push(['claude', a]); return { resposta: 'ok' }; } });
+  const ini = await E.TOOLS.especialista_iniciar({ arquivo: s.arquivo }); assert.ok(ini.pode); assert.equal(ini.motor, 'codex'); assert.equal(ini.modelo, 'gpt-6-luna');
+  const r = await E.TOOLS.especialista_rodar_fora({ run: ini.run, motor: ini.motor, modelo: ini.modelo, pergunta: 'faça' });
+  assert.equal(r.texto, 'Resumo pronto (fonte: g1.globo.com)'); assert.equal(chamadas[0][0], 'codex'); assert.equal(chamadas[0][1].busca, true); assert.equal(chamadas[0][1].modelo, 'gpt-6-luna');
+  await E.TOOLS.especialista_concluir({ run: ini.run, ok: true, resultado: r.texto });
+  await assert.rejects(E.TOOLS.especialista_rodar_fora({ run: ini.run, motor: 'codex', pergunta: 'de novo' }), /não encontrada/, 'execução já concluída não roda de novo');
+  // de volta às IAs da NOVA: some o motor e o modelo
+  const v = await Hb.TOOLS.especialista_ajustar({ arquivo: s.arquivo, motor: 'nova' }); assert.equal(v.motor, 'nova'); assert.equal(v.modelo, null);
+  assert.ok(!/motor:|modelo:/.test(fs.readFileSync(path.join(pasta, s.arquivo), 'utf8')));
+  const cat = await E.TOOLS.modelos_disponiveis(); assert.deepEqual(cat.motores.map(m => m.id), ['nova', 'claude', 'codex']);
+  assert.ok(cat.motores[2].modelos.some(m => m.id === 'gpt-6-luna')); assert.ok(cat.motores[1].modelos.some(m => m.id === 'haiku'));
+  // apelido opus/haiku e nome completo de modelo Claude continuam aceitos pelo Claude Code
+  const csrc = fs.readFileSync(path.join(__dirname, '..', 'src/claude.js'), 'utf8'); assert.match(csrc, /claude-\[a-z0-9\]/);
+});

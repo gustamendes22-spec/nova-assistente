@@ -59,7 +59,8 @@ function claudeEnv() {
 }
 function temChaveApi() { return !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN); }
 const MODELOS = ['sonnet', 'opus', 'haiku'];
-function modelo(m) { m = String(m || cfg().claudeModelo || '').toLowerCase(); return MODELOS.includes(m) ? m : ''; }
+// apelidos (opus/sonnet/haiku) ou o nome completo de um modelo Claude (ex.: claude-haiku-5-5)
+function modelo(m) { m = String(m || cfg().claudeModelo || '').toLowerCase(); return MODELOS.includes(m) || /^claude-[a-z0-9][a-z0-9.\-]{2,40}$/.test(m) ? m : ''; }
 function spawnClaude(exe, args, opts) {
   const useShell = IS_WIN && /\.cmd$/i.test(exe);
   const spawnArgs = useShell ? args.map(a => a === '' ? '""' : /[\s(),*"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a) : args;
