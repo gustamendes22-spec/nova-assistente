@@ -98,7 +98,7 @@
         <div class="muted">Conversando com o ${esc(NOME[p.com] || 'Claude Code')}. <button data-a="trocar">Trocar para ${p.com === 'codex' ? 'o Claude Code' : 'o Codex'}</button></div></div>
       <div class="col" style="flex:1.1"><div class="caixa"><b>${esc(pl.nome || p.nome || '')}</b><div class="muted">${esc(pl.resumo || '')}</div>
         ${(pl.funcionalidades_v1 || []).length ? '<div style="margin-top:6px">' + pl.funcionalidades_v1.map(f => '• ' + esc(f)).join('<br>') + '</div>' : ''}</div>
-        <div class="caixa"><b>Etapas</b> <span class="muted">(${etapas.length}; a NOVA acrescenta auditoria, entrega e lançamento no fim)</span>
+        <div class="caixa"><b>Etapas</b> <span class="muted">(${etapas.length}${etapas.some(e => ['auditoria', 'entrega', 'lancamento'].includes(e.tipo)) ? ' · as 3 últimas (auditoria, entrega e lançamento) são da NOVA e só rodam se você começar' : ' · a NOVA acrescenta auditoria, entrega e lançamento no fim'})</span>
         <table><tr><th>#</th><th>Etapa</th><th>Tipo</th><th>Constrói / modelo</th><th>Revisa</th><th>Portão</th><th></th></tr><tbody id="snEt">${linhasPlano(etapas)}</tbody></table>
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button data-a="addEtapa">+ Etapa</button><button data-a="salvarPlano">Salvar alterações</button><button class="prim" data-a="aprovarPlano"${etapas.length ? '' : ' disabled'}>Aprovar plano e criar o projeto</button></div></div></div>`,
       '<button data-a="lista">← Sistemas</button>');
