@@ -10,7 +10,50 @@
   const bytes = b => { const s = atob(b); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
   const send = o => { try { L.ws && L.ws.readyState === 1 && L.ws.send(JSON.stringify(o)); } catch (_) {} };
   const aviso = t => { L.legenda = t; L.mudou && L.mudou(); };
-  let ultimaFala = 0, fimT = null;
+  const escuta = window.NovaEscuta.criarJanela();
+  let ultimaFala = 0, fimT = null, vozDeChamada;
+  function fecharEscuta() {
+    escuta.fechar();
+    if (L.audioEnviado) send({ realtimeInput: { audioStreamEnd: true } });
+    L.audioEnviado = false;
+    if (L.ok && !falando()) { L.estado = 'espera'; L.nivel = 0; aviso('Em espera. Clique em Falar ou chame pelo nome.'); }
+  }
+  function abrirEscuta() {
+    if (!L.ok) return;
+    if (falando()) calar();
+    escuta.abrir(Date.now());
+    L.estado = 'ouvindo'; marcarFala(); aviso('Pode falar.');
+  }
+  function desligarReconhecedor() {
+    if (!vozDeChamada) return;
+    const r = vozDeChamada; vozDeChamada = null; r.onend = null;
+    try { r.abort(); } catch (_) {}
+  }
+  function chamarPeloNome() {
+    if (L.atencao === 'livre' || vozDeChamada) return;
+    const Voz = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Voz) return;
+    const r = vozDeChamada = new Voz();
+    r.lang = 'pt-BR'; r.continuous = true;
+    r.onresult = ev => {
+      if (!L.ok) return;
+      for (let i=ev.resultIndex;i<ev.results.length;i++) {
+        if (!ev.results[i].isFinal) continue;
+        const pedido = window.NovaEscuta.chamado(ev.results[i][0].transcript,L.nome);
+        if (pedido === null) continue;
+        if (/^(pausa|pause|pare)[.!?]?$/i.test(pedido)) { calar(); fecharEscuta(); return; }
+        if (!pedido) abrirEscuta();
+        else if (!escuta.ativa(Date.now()) || falando()) {
+          calar(); fecharEscuta(); marcarFala();
+          send({ clientContent:{ turns:[{ role:'user', parts:[{ text:pedido }] }], turnComplete:true } });
+        }
+        return;
+      }
+    };
+    r.onend = () => setTimeout(() => { if (L.on && vozDeChamada === r) { try { r.start(); } catch (_) {} } },400);
+    r.onerror = e => { if (['not-allowed','service-not-allowed','network'].includes(e.error)) desligarReconhecedor(); };
+    try { r.start(); } catch (_) { desligarReconhecedor(); }
+  }
   function marcarFala() { ultimaFala = Date.now(); }
   function vigiaSilencio() {
     clearInterval(fimT);
@@ -18,16 +61,24 @@
   }
 
   async function microfone() {
-    L.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    if (!L.on) { stream.getTracks().forEach(t => t.stop()); return; }
+    L.stream = stream;
     const ctx = L.micCtx = new AudioContext({ sampleRate: 16000 });
     const src = ctx.createMediaStreamSource(L.stream);
     const envia = f32 => {
+      if (!L.on || !L.ok) return;
+      if (L.atencao !== 'livre' && (!escuta.ativa(Date.now()) || falando())) {
+        if (!escuta.ativa(Date.now()) && (L.audioEnviado || L.estado === 'ouvindo')) fecharEscuta();
+        return;
+      }
       let soma = 0; const i16 = new Int16Array(f32.length);
       for (let i = 0; i < f32.length; i++) { const v = Math.max(-1, Math.min(1, f32[i])); i16[i] = v * 0x7fff; soma += v * v; }
       const rms = Math.sqrt(soma / f32.length);
       if (!falando()) { L.nivel = Math.min(1, rms * 12); if (rms > 0.02) marcarFala(); }
       // enquanto ela fala, o som dela não volta pelo microfone (a não ser que você fale alto para interromper)
       const mudo = falando() && rms < 0.08;
+      L.audioEnviado = true;
       send({ realtimeInput: { audio: { data: b64(new Uint8Array((mudo ? new Int16Array(i16.length) : i16).buffer)), mimeType: 'audio/pcm;rate=16000' } } });
     };
     try {
@@ -49,7 +100,7 @@
     const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination);
     L.nextT = Math.max(ctx.currentTime + 0.03, L.nextT); s.start(L.nextT); L.nextT += buf.duration;
     L.fontes.push(s); L.estado = 'falando'; L.nivel = Math.min(1, Math.sqrt(soma / Math.max(1, i16.length)) * 5); marcarFala(); L.mudou && L.mudou();
-    s.onended = () => { L.fontes = L.fontes.filter(x => x !== s); if (!L.fontes.length && L.on) { L.estado = 'ouvindo'; L.nivel = 0; L.mudou && L.mudou(); } };
+    s.onended = () => { L.fontes = L.fontes.filter(x => x !== s); if (!L.fontes.length && L.on) { L.estado = L.atencao === 'livre' || escuta.ativa(Date.now()) ? 'ouvindo' : 'espera'; L.nivel = 0; L.mudou && L.mudou(); } };
   }
   function calar() { (L.fontes || []).forEach(s => { try { s.stop(); } catch (_) {} }); L.fontes = []; if (L.playCtx) L.nextT = L.playCtx.currentTime; }
   function limparAudio() {
@@ -63,21 +114,29 @@
   let txtEla = '', txtEu = '';
   async function aoMensagem(ev) {
     let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch (_) { return; }
-    if (m.setupComplete) { L.ok = true; L.tentativas = 0; L.estado = 'ouvindo'; marcarFala(); aviso('Pode falar.'); vigiaSilencio(); return; }
+    if (m.setupComplete) { L.ok = true; L.tentativas = 0; abrirEscuta(); chamarPeloNome(); vigiaSilencio(); return; }
     const sc = m.serverContent;
     if (sc) {
       if (sc.interrupted) calar();
+      if (L.atencao === 'cada' && L.audioEnviado && (sc.modelTurn || sc.outputTranscription)) fecharEscuta();
       (sc.modelTurn && sc.modelTurn.parts || []).forEach(p => { if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) tocar(p.inlineData.data); });
       if (sc.inputTranscription && sc.inputTranscription.text) { txtEu += sc.inputTranscription.text; L.ouvido = txtEu.trim(); marcarFala(); L.mudou && L.mudou(); }
       if (sc.outputTranscription && sc.outputTranscription.text) { txtEla += sc.outputTranscription.text; L.legenda = txtEla.trim(); L.mudou && L.mudou(); }
-      if (sc.turnComplete) { txtEla = ''; txtEu = ''; }
+      if (sc.turnComplete) {
+        if (L.atencao === 'chamar' && (txtEu || txtEla)) {
+          const restante = L.playCtx ? Math.max(0, L.nextT-L.playCtx.currentTime) : 0;
+          escuta.abrir(Date.now(),8000+restante*1000);
+        }
+        txtEla = ''; txtEu = '';
+      }
     }
     if (m.toolCall && m.toolCall.functionCalls) {
       L.estado = 'pensando'; L.mudou && L.mudou();
       const resp = [];
       for (const f of m.toolCall.functionCalls) {
         let r;
-        if (f.name === 'encerrar_conversa') { r = { ok: true }; setTimeout(parar, 2500); }
+        if (f.name === 'abrir_cotacao_itens') r = await window.roboSys('ui_comando',{cmd:'cotacao',dados:f.args || {}}).catch(e=>({erro:e.message}));
+        else if (f.name === 'encerrar_conversa') { r = { ok: true }; setTimeout(parar, 2500); }
         else { try { r = await window.roboSys('robo_executar', { nome: f.name, args: f.args || {} }); } catch (e) { r = { erro: e.message }; } }
         resp.push({ id: f.id, name: f.name, response: r && typeof r === 'object' ? r : { resultado: r } });
       }
@@ -98,13 +157,17 @@
     L.on = true; L.ok = false; L.estado = 'pensando'; aviso('Ligando o modo ao vivo…');
     try {
       const c = await window.roboSys('robo_live_config', {});
+      L.nome = c.nome; L.atencao = window.NovaEscuta.modo(c.atencao);
       if (!L.stream) await microfone();
-      const ws = L.ws = new WebSocket(await url());
+      if (!L.on) return;
+      const destino = await url();
+      if (!L.on) return;
+      const ws = L.ws = new WebSocket(destino);
       ws.onopen = () => send({ setup: {
         model: 'models/' + c.modelo,
         generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: c.voz || 'Kore' } } } },
         systemInstruction: { parts: [{ text: c.sistema + ' Quando ele se despedir ("tchau", "valeu, é só isso"), responda curto e chame encerrar_conversa.' }] },
-        tools: [{ functionDeclarations: c.ferramentas.concat([{ name: 'encerrar_conversa', description: 'Desliga o modo ao vivo (ele se despediu).', parameters: { type: 'OBJECT', properties: {} } }]) }],
+        tools: [{ functionDeclarations: c.ferramentas.concat([{ name:'abrir_cotacao_itens', description:'Abre a NOVA completa na tela de cotação de produtos quando o usuário pede para cotar. Informe a lista ou pedido.', parameters:{ type:'OBJECT', properties:{ pedido:{type:'STRING'}, agente:{type:'STRING',enum:['codex','claude']} } } }, { name: 'encerrar_conversa', description: 'Desliga o modo ao vivo (ele se despediu).', parameters: { type: 'OBJECT', properties: {} } }]) }],
         inputAudioTranscription: {}, outputAudioTranscription: {},
         realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 700 } },
         contextWindowCompression: { slidingWindow: {} },
@@ -125,10 +188,11 @@
     L.mudou && L.mudou();
   }
   function parar() {
+    desligarReconhecedor(); escuta.fechar(); L.audioEnviado = false;
     L.on = false; L.ok = false; L.estado = 'off'; L.nivel = 0; L.tentativas = 0; clearInterval(fimT);
     try { L.ws && L.ws.close(); } catch (_) {} L.ws = null;
     limparAudio(); txtEla = ''; txtEu = ''; L.ouvido = '';
     L.mudou && L.mudou();
   }
-  L.iniciar = () => iniciar(false); L.parar = parar; L.alternar = () => (L.on ? parar() : iniciar(false));
+  L.iniciar = () => iniciar(false); L.parar = parar; L.alternar = () => (L.on ? (L.estado === 'espera' ? abrirEscuta() : parar()) : iniciar(false));
 })();

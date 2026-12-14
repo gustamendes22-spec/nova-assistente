@@ -354,26 +354,82 @@
 
   const filtroNivel = () => ['desligado', 'normal', 'forte'].includes(cfg.liveFiltro) ? cfg.liveFiltro : 'normal';
   window.novaFiltroNivel = filtroNivel;
+  const escuta = window.NovaEscuta.criarJanela();
+  const modoAtencao = () => window.NovaEscuta.modo(cfg.liveAtencao);
+  const comChamada = () => modoAtencao() !== 'livre';
+  function mostrarEscuta(ativa) {
+    const btn = $('btnLiveEscuta');
+    btn.hidden = !Live.on || !comChamada();
+    btn.textContent = ativa ? '⏸ Voltar à espera' : '🎙 Abrir escuta';
+    btn.setAttribute('aria-pressed', String(ativa));
+    if (Live.on && Live.__setupOk && comChamada() && !falandoAgora()) {
+      setState(ativa ? 'listening' : 'idle', ativa ? 'Live ouvindo' : 'Live em espera');
+    }
+  }
+  function fecharEscuta() {
+    escuta.fechar();
+    Live.seguirConversa = false;
+    if (Live.audioEnviado) send({ realtimeInput: { audioStreamEnd: true } });
+    Live.audioEnviado = false;
+    if (Live.gate) { Live.gate.antes = []; Live.gate.aberto = false; Live.gate.ate = 0; }
+    mostrarEscuta(false);
+  }
+  function abrirEscuta() {
+    if (!Live.on || !Live.__setupOk || window.NovaLocked || window.novaPresenca?.privada) return;
+    if (!comChamada()) { if (falandoAgora()) interromperNova(); return; }
+    if (falandoAgora()) interromperNova();
+    Live.pausaTurno = false;
+    escuta.abrir(Date.now());
+    Live.seguirConversa = modoAtencao() === 'chamar';
+    mostrarEscuta(true);
+  }
+  function pausaSolicitada() {
+    const emTurno = Live.audioEnviado || Live.awaiting || falandoAgora();
+    if (falandoAgora()) interromperNova();
+    fecharEscuta();
+    Live.pausaTurno = !!emTurno;
+    Live.waitSince = 0;
+    Live.awaiting = false;
+  }
+  $('btnLiveEscuta').onclick = () => escuta.ativa(Date.now()) ? pausaSolicitada() : abrirEscuta();
+  window.novaLiveEscutar = abrirEscuta;
+  window.novaLiveAtencaoMudou = () => {
+    if (!Live.on) return;
+    fecharEscuta();
+    iniciarInterrupcao();
+  };
   async function startMic() {
-    Live.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-    Live.micCtx = new AudioContext({ sampleRate: 16000 });
+    const ws = Live.ws;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    if (!Live.on || ws !== Live.ws) { stream.getTracks().forEach(t => t.stop()); return false; }
+    Live.stream = stream;
+    const micCtx = Live.micCtx = new AudioContext({ sampleRate: 16000 });
     const code = `class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('pcm-cap',P);`;
-    await Live.micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+    const workletUrl = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+    try { await micCtx.audioWorklet.addModule(workletUrl); }
+    finally { URL.revokeObjectURL(workletUrl); }
+    if (!Live.on || ws !== Live.ws || Live.micCtx !== micCtx) return false;
     const src = Live.micCtx.createMediaStreamSource(Live.stream);
     const node = new AudioWorkletNode(Live.micCtx, 'pcm-cap');
     const mute = Live.micCtx.createGain(); mute.gain.value = 0;
     src.connect(node); node.connect(mute); mute.connect(Live.micCtx.destination);
     let chunks = [], n = 0;
     const gate = Live.gate = { piso: 0.002, aberto: false, ate: 0, antes: [], abriu: 0 };
-    const envia = pcm => send({ realtimeInput: { audio: { data: b64FromBytes(new Uint8Array(pcm.buffer)), mimeType: 'audio/pcm;rate=16000' } } });
+    const envia = pcm => { Live.audioEnviado = true; send({ realtimeInput: { audio: { data: b64FromBytes(new Uint8Array(pcm.buffer)), mimeType: 'audio/pcm;rate=16000' } } }); };
     node.port.onmessage = e => {
+      if (!Live.on || Live.micCtx !== micCtx) return;
+      if (comChamada() && (!escuta.ativa(Date.now()) || window.NovaLocked || window.novaPresenca?.privada)) {
+        if (Live.audioEnviado || gate.aberto) fecharEscuta();
+        chunks = []; n = 0;
+        return;
+      }
       chunks.push(e.data); n += e.data.length;
       if (n < 1600) return;                                  // ~100 ms
       const pcm = new Int16Array(n); let o = 0, soma = 0;
       for (const c of chunks) for (let i = 0; i < c.length; i++) { const v = Math.max(-1, Math.min(1, c[i])); soma += v * v; pcm[o++] = v < 0 ? v * 0x8000 : v * 0x7fff; }
       chunks = []; n = 0;
       const nivel = filtroNivel();
-      if (nivel === 'desligado') return envia(pcm);
+      if (nivel === 'desligado' && !comChamada()) return envia(pcm);
       // portão de ruído: só passa som bem acima do ruído de fundo (TV, ventilador, teclado); o resto vira silêncio
       const rms = Math.sqrt(soma / pcm.length), agora = Date.now();
       const falandoNova = falandoAgora();
@@ -394,16 +450,41 @@
     };
     Live.playCtx = new AudioContext({ sampleRate: 24000 });
     Live.nextT = 0; Live.sources = []; Live.cortado = false;
+    return true;
   }
   // interromper a NOVA só com o nome dela ou "para/espera/chega" (outras pessoas falando não cortam a explicação)
   function iniciarInterrupcao() {
     pararInterrupcao();
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR || filtroNivel() === 'desligado') return;
+    if (!SR || (filtroNivel() === 'desligado' && !comChamada())) return;
     const nome = norm(cfg.name || 'nova');
     const CORTA = new RegExp(`\\b(${nome}|pare|para ai|espera|espere|chega|silencio|cala a boca|perai|pera ai|stop)\\b`);
-    const r = new SR(); r.lang = 'pt-BR'; r.continuous = true; r.interimResults = true;
+    const r = new SR(); r.lang = 'pt-BR'; r.continuous = true; r.interimResults = !comChamada();
     r.onresult = ev => {
+      if (!Live.on || Live.interr !== r) return;
+      if (comChamada()) {
+        if (window.NovaLocked || window.novaPresenca?.privada) return;
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          if (!ev.results[i].isFinal) continue;
+          const pedido = window.NovaEscuta.chamado(ev.results[i][0].transcript, cfg.name);
+          if (pedido === null) continue;
+          if (/^(pausa|pause|feche a escuta|volte a espera|pare)([.!?]|$)/.test(norm(pedido))) {
+            pausaSolicitada();
+          } else if (pedido) {
+            const jaOuvindo = escuta.ativa(Date.now()) && !falandoAgora();
+            if (window.novaCapturarCotacao?.(pedido)) { pausaSolicitada(); return; }
+            if (jaOuvindo) return; // o Gemini já recebeu o áudio deste turno
+            if (falandoAgora()) interromperNova();
+            fecharEscuta();
+            Live.seguirConversa = modoAtencao() === 'chamar';
+            Live.cortado = false; Live.pausaTurno = false;
+            window.liveSendText(pedido);
+            mostrarEscuta(escuta.ativa(Date.now()));
+          } else abrirEscuta();
+          return;
+        }
+        return;
+      }
       if (!falandoAgora()) return;
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         // só o começo da frase (ela mesma falando gera frases longas) e com voz forte perto do microfone
@@ -412,14 +493,19 @@
       }
     };
     r.onend = () => { if (Live.on && Live.interr === r) setTimeout(() => { if (Live.on && Live.interr === r) { try { r.start(); } catch (_) {} } }, 250); };
-    r.onerror = () => {};
+    r.onerror = e => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        pararInterrupcao();
+        if (comChamada()) addMsg('O reconhecimento do nome está indisponível. Use Abrir escuta no Live.', 'sys');
+      }
+    };
     Live.interr = r; try { r.start(); } catch (_) {}
   }
   function pararInterrupcao() { const r = Live.interr; Live.interr = null; if (r) { r.onend = null; try { r.abort(); } catch (_) {} } }
   function interromperNova() {
     Live.cortado = true; clearTimeout(Live.cortadoT); Live.cortadoT = setTimeout(() => { Live.cortado = false; }, 6000);   // nunca fica mudo por mais que isso
     stopPlayback();
-    if (Live.gate) { Live.gate.aberto = true; Live.gate.ate = Date.now() + 1500; (Live.gate.antes || []).forEach(p => send({ realtimeInput: { audio: { data: b64FromBytes(new Uint8Array(p.buffer)), mimeType: 'audio/pcm;rate=16000' } } })); }
+    if (Live.gate && !comChamada()) { Live.gate.aberto = true; Live.gate.ate = Date.now() + 1500; (Live.gate.antes || []).forEach(p => send({ realtimeInput: { audio: { data: b64FromBytes(new Uint8Array(p.buffer)), mimeType: 'audio/pcm;rate=16000' } } })); }
   }
   window.novaInterromper = interromperNova;
   function falandoAgora() {
@@ -541,8 +627,13 @@
       Live.__setupOk = true;
       window.novaDiag && window.novaDiag('live-conectou');
       Live.reconnects = 0;
-      try { await startMic(); } catch (e) { addMsg('Microfone indisponível: ' + e.message, 'sys'); return liveStop(); }
-      setState('listening', 'Ao vivo'); Live.last = Date.now();
+      try { if (!await startMic()) return; } catch (e) { if (!Live.on) return; addMsg('Microfone indisponível: ' + e.message, 'sys'); return liveStop(); }
+      Live.last = Date.now();
+      if (comChamada()) {
+        if (Live.auto && Live.firstText === '') abrirEscuta();
+        mostrarEscuta(escuta.ativa(Date.now()));
+        iniciarInterrupcao();
+      } else setState('listening', 'Ao vivo');
       // reconectou porque o Live tinha travado: reenvia o último pedido
       if (Live.retryText) {
         const t = Live.retryText; Live.retryText = null; Live.pendingHello = false; Live.firstText = null;
@@ -553,23 +644,46 @@
       if (Live.auto) {
         if (Live.reconnects === 0 && Live.firstText != null) {
           const t = Live.firstText; Live.firstText = null; Live.pendingHello = false;
-          if (t) { addMsg(t, 'user'); send({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); }
+          if (t) { Live.seguirConversa = modoAtencao() === 'chamar'; addMsg(t, 'user'); send({ clientContent: { turns: [{ role: 'user', parts: [{ text: t }] }], turnComplete: true } }); }
           else send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `[O usuário acabou de te chamar pelo nome. Responda só algo bem curto como "Sim?" ou "Pode falar".]` }] }], turnComplete: true } });
         }
         return;
       }
-      addMsg('⚡ Modo Live conectado. Pode falar normalmente — dá para me interromper.', 'sys');
-      if (Live.pendingHello) { Live.pendingHello = false; window.liveAnnounce(`Cumprimente ${cfg.user || 'o usuário'} rapidamente e diga que o modo ao vivo está ativo.`); }
+      addMsg(comChamada() ? 'Live em espera. Chame pelo nome ou clique em Abrir escuta.' : '⚡ Modo Live conectado. Pode falar normalmente.', 'sys');
+      if (Live.pendingHello && !comChamada()) { Live.pendingHello = false; window.liveAnnounce(`Cumprimente ${cfg.user || 'o usuário'} rapidamente e diga que o modo ao vivo está ativo.`); }
       return;
     }
     const sc = m.serverContent;
+    if (Live.pausaTurno) {
+      if (m.toolCall?.functionCalls) send({ toolResponse: { functionResponses: m.toolCall.functionCalls.map(f => ({
+        id: f.id, name: f.name, response: { pausado: true }
+      })) } });
+      if (sc?.turnComplete) { uB = bB = null; uT = bT = ''; Live.pausaTurno = false; mostrarEscuta(false); }
+      if (sc || m.toolCall) return;
+    }
     if (sc) {
       if (sc.interrupted) { stopPlayback(); liveTurnDone(); }
       if (sc.interrupted || sc.turnComplete) Live.cortado = false;
-      if (sc.inputTranscription && sc.inputTranscription.text) { Live.cortado = false; window.novaFalaDoUsuario && window.novaFalaDoUsuario(); liveUser(sc.inputTranscription.text); }
+      if (sc.inputTranscription && sc.inputTranscription.text) {
+        if (modoAtencao() === 'chamar') escuta.prolongar(Date.now(), 10000);
+        Live.cortado = false; window.novaFalaDoUsuario && window.novaFalaDoUsuario(); liveUser(sc.inputTranscription.text); }
+      if (comChamada() && (Live.audioEnviado || escuta.ativa(Date.now())) && (sc.modelTurn || sc.outputTranscription)) {
+        const seguir = Live.seguirConversa && modoAtencao() === 'chamar';
+        fecharEscuta();
+        Live.seguirConversa = seguir;
+      }
       if (sc.outputTranscription && sc.outputTranscription.text) liveBot(sc.outputTranscription.text);
       for (const p of (sc.modelTurn && sc.modelTurn.parts) || []) if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) play(p.inlineData.data);
-      if (sc.turnComplete) liveTurnDone();
+      if (sc.turnComplete) {
+        liveTurnDone();
+        if (comChamada()) {
+          if (Live.seguirConversa && !window.NovaLocked && !window.novaPresenca?.privada) {
+            const restante = Live.playCtx ? Math.max(0, Live.nextT - Live.playCtx.currentTime) : 0;
+            escuta.abrir(Date.now(), 8000 + restante * 1000);
+          }
+          mostrarEscuta(escuta.ativa(Date.now()));
+        }
+      }
     }
     if (m.toolCall && m.toolCall.functionCalls) handleToolCalls(m.toolCall.functionCalls);
     if (m.sessionResumptionUpdate) { const u = m.sessionResumptionUpdate; if (u.resumable && u.newHandle) { Live.retomada = { h: u.newHandle, t: Date.now() }; try { localStorage.setItem('nova.liveRetomada', JSON.stringify(Live.retomada)); } catch (_) {} } }
@@ -600,8 +714,11 @@
     $('btnLive').textContent = '⚡ Live: on'; $('btnLive').classList.add('live-on');
     setState('thinking', 'Conectando ao vivo');
     const model = await liveModelName();
+    if (!Live.on) return;
     Live.__setupOk = false;
-    const ws = Live.ws = new WebSocket(window.novaLiveUrl ? await window.novaLiveUrl() : WS_URL(cfg.key));
+    const url = window.novaLiveUrl ? await window.novaLiveUrl() : WS_URL(cfg.key);
+    if (!Live.on) return;
+    const ws = Live.ws = new WebSocket(url);
     ws.onopen = () => send({ setup: {
       model: 'models/' + model,
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.liveVoice || 'Kore' } } } },
@@ -615,8 +732,9 @@
       // retomada: a conexão do Live renova a cada ~10 min; com o "handle" a conversa continua de onde parou (vale 2 h)
       ...(Live.semRetomada ? {} : { sessionResumption: retomadaValida() ? { handle: Live.retomada.h } : {} }),
     } });
-    ws.onmessage = onMessage;
+    ws.onmessage = ev => { if (Live.on && Live.ws === ws) return onMessage(ev); };
     ws.onclose = ev => {
+      if (Live.ws !== ws) return;
       window.novaDiag && window.novaDiag('live-fechou', ev.code + ' ' + (ev.reason || ''));
       cleanupAudio();
       if (!Live.on) return;
@@ -640,6 +758,11 @@
     ws.onerror = () => {};
   }
   function cleanupAudio() {
+    escuta.fechar();
+    Live.seguirConversa = false;
+    Live.audioEnviado = false;
+    Live.pausaTurno = false;
+    Live.__setupOk = false;
     pararInterrupcao();
     stopPlayback();
     try { Live.stream && Live.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
@@ -651,6 +774,7 @@
     Live.on = false; Live.reconnects = 0; Live.auto = false; Live.bye = false; Live.firstText = null; Live.awaiting = false; Live.busyTools = false; Live.nTools = 0; Live.waitSince = 0; Live.retryText = null;
     try { Live.ws && Live.ws.close(); } catch (_) {}
     cleanupAudio(); liveTurnDone();
+    mostrarEscuta(false);
     $('btnLive').textContent = '⚡ Live: off'; $('btnLive').classList.remove('live-on');
     setState('idle');
   }
@@ -695,6 +819,7 @@
     setTimeout(() => { try { rec.start(); } catch (_) {} setState('idle'); }, 400);
   }
   setInterval(() => {
+    if (Live.on && comChamada() && !escuta.ativa(Date.now()) && !$('btnLiveEscuta').hidden && $('btnLiveEscuta').getAttribute('aria-pressed') === 'true') fecharEscuta();
     if (!Live.on || !Live.auto) return;
     if (falandoAgora() || pendingConfirm || Live.busyTools) { Live.last = Date.now(); return; }
     // o usuário falou e a resposta ainda não veio, ou a conexão está se refazendo: espera mais um pouco
@@ -707,7 +832,7 @@
   // ou "Falar" no entalhe) liga o Live só para a conversa; depois de um tempo em silêncio ele desliga e o microfone também
   window.novaApertarFalar = () => {
     if (window.NovaLocked) { window.novaPedidoBloqueada && window.novaPedidoBloqueada(''); return; }   // confere o rosto e depois abre o Live
-    if (Live.on) { liveStop(); addMsg('Modo Live desligado.', 'sys'); setState('idle'); return; }
+    if (Live.on) { if (comChamada()) abrirEscuta(); else { liveStop(); setState('idle'); } return; }
     if (!cfg.key) { startListening(); return; }   // sem a chave do Gemini não há Live: escuta uma frase pelo modo normal
     Live.auto = true; Live.bye = false; Live.firstText = ''; Live.last = Date.now();
     liveStart();

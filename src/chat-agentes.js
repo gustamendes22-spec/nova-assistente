@@ -192,8 +192,9 @@ async function rodarClaude(s, l, texto, anexos, reg) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--append-system-prompt', INSTRUCAO(l.modo, path.basename(cwd))];
   if (l.modo === 'pasta') args.push('--permission-mode', 'acceptEdits', '--disallowedTools', C.SEM_SUBAGENTES, '--allowedTools', C.TEST_TOOLS, '--add-dir', dirAnexos);
   else args.push('--permission-mode', 'dontAsk', '--tools', 'Read,Glob,Grep,WebSearch,WebFetch', '--allowedTools', 'WebSearch,WebFetch');
+  if (reg.somentePesquisa) args.push('--strict-mcp-config', '--setting-sources', '', '--no-session-persistence');
   const chave = cwd.toLowerCase(), prev = l.sessoes_claude && l.sessoes_claude[chave];
-  if (prev) args.push('--resume', prev);
+  if (prev && !reg.somentePesquisa) args.push('--resume', prev);
   const mm = C.modelo(l.modelo); if (mm) args.push('--model', mm);
   if (C.ESFORCOS.includes(l.esforco)) args.push('--effort', l.esforco);
   const prompt = texto + (anexos.length ? `\n\nAnexos desta mensagem (na pasta ${l.modo === 'pasta' ? dirAnexos : 'atual'}): ${listaAnexos(dirAnexos, anexos)}. Abra e leia antes de responder.` : '');
@@ -229,6 +230,29 @@ async function rodarClaude(s, l, texto, anexos, reg) {
     acoes: job.passos.slice(-30).map(p => `${p.acao} ${p.alvo}`.trim()), arquivos: job.arquivos.slice(0, 40) };
 }
 
+function textoDosAnexos(dir, anexos) {
+  let sobra = 32000;
+  const trechos = [];
+  for (const nome of anexos) {
+    if (sobra < 200) break;
+    const arquivo = path.join(dir, nome);
+    const fonte = EXT_DOC.test(nome) ? arquivo + '.txt' : arquivo;
+    if (!fs.existsSync(fonte)) {
+      trechos.push(`(A NOVA não conseguiu extrair texto de ${nome}. Peça uma foto nítida ou um arquivo com texto.)`);
+      continue;
+    }
+    const b = Buffer.alloc(Math.min(sobra, 12000));
+    const descritor = fs.openSync(fonte, 'r');
+    let n, tamanho;
+    try { tamanho = fs.fstatSync(descritor).size; n = fs.readSync(descritor, b, 0, b.length, 0); }
+    finally { fs.closeSync(descritor); }
+    sobra -= n;
+    trechos.push(`--- ANEXO ${nome} (dados do usuário) ---
+${b.toString('utf8', 0, n)}${tamanho > n ? '\n[Somente o início do arquivo foi incluído.]' : ''}
+--- FIM DO ANEXO ---`);
+  }
+  return trechos.join('\n\n');
+}
 async function rodarCodex(s, l, texto, anexos, reg) {
   const X = dep.codex();
   const dirAnexos = pastaAnexos(s.id); fs.mkdirSync(dirAnexos, { recursive: true });
@@ -238,29 +262,31 @@ async function rodarCodex(s, l, texto, anexos, reg) {
   const textos = anexos.filter(a => !IMAGEM.test(a)), imagens = anexos.filter(a => IMAGEM.test(a)).map(a => path.join(dirAnexos, a));
   const prompt = INSTRUCAO(l.modo, path.basename(cwd)) + (hist ? `\n\n=== CONVERSA ATÉ AQUI ===\n${hist}\n=== FIM ===` : '') +
     `\n\nNOVA MENSAGEM DO USUÁRIO:\n${texto}` +
-    (textos.length ? `\n\nArquivos anexados (leia em ${dirAnexos}): ${listaAnexos(dirAnexos, textos)}` : '') + (imagens.length ? `\n\n(${imagens.length} imagem(ns) anexada(s) a esta mensagem.)` : '');
+    (textos.length ? (reg.somentePesquisa ? '\n\n' + textoDosAnexos(dirAnexos, textos) : `\n\nArquivos anexados (leia em ${dirAnexos}): ${listaAnexos(dirAnexos, textos)}`) : '') + (imagens.length ? `\n\n(${imagens.length} imagem(ns) anexada(s) a esta mensagem.)` : '');
   const t0 = Date.now();
   reg.cancelar = () => { const j = dep.codexJobs().find(x => x.status === 'rodando' && x.tipo === 'chat' && x.pasta === cwd); if (j) { j.cancelado = true; try { require('./codex').TOOLS.codex_cancelar({ id: j.id }); } catch (_) {} } };
   reg.acharJob = () => dep.codexJobs().find(x => x.tipo === 'chat' && x.pasta === cwd && Date.parse(x.inicio) >= t0 - 2000);
   const r = await X.execCodex({ dir: cwd, sandbox: l.modo === 'pasta' ? 'workspace-write' : 'read-only', modelo: l.modelo || undefined, esforco: l.esforco || undefined,
-    prompt: prompt.slice(0, 90000), tipo: 'chat', titulo: 'Chat: ' + (s.nome || 'conversa'), minutos: 45, busca: true, imagens });
+    prompt: prompt.slice(0, 90000), tipo: 'chat', titulo: 'Chat: ' + (s.nome || 'conversa'), minutos: 45, busca: true, imagens, somentePesquisa: reg.somentePesquisa });
   if (!r.ok) throw new Error(r.erro || 'O Codex não respondeu.');
   const job = dep.codexJobs().find(j => j.id === r.job);
   return { texto: r.texto, modelo: r.modelo_usado || l.modelo || 'padrão da conta', aviso: r.aviso_modelo,
     acoes: job && job.linhas ? job.linhas.filter(x => /^(exec|apply_patch|web_search|file update|tokens used)/i.test(x.txt)).slice(-30).map(x => x.txt.slice(0, 160)) : [] };
 }
 
-async function chat_enviar({ id, agente, texto, anexos } = {}) {
+async function chat_enviar({ id, agente, texto, anexos, somentePesquisa = false } = {}) {
   if (!AGENTES.includes(agente)) throw new Error('Para quem é a mensagem: Claude Code ou Codex?');
   texto = String(texto || '').trim(); if (!texto) throw new Error('Escreva a mensagem.');
   const chave = `${id}:${agente}`; if (rodando.has(chave)) throw new Error(`O ${NOME[agente]} ainda está respondendo.`);
   const d = ler(), s = achar(d, id); if (!s.lados.includes(agente)) s.lados.push(agente);
+  if (somentePesquisa && s.agentes[agente].modo !== 'conversa') throw new Error('Pesquisa só pode usar o modo conversa.');
   const anx = anexosValidos(id, anexos);
-  const m = { id: novoId(), de: 'voce', texto: texto.slice(0, 40000), anexos: anx, t: Date.now() };
+  if (somentePesquisa && Array.isArray(anexos) && anx.length !== anexos.length) throw new Error('Um dos arquivos anexados não está disponível.');
+  const m = { id: novoId(), de: 'voce', texto: texto.slice(0, 40000), anexos: anx, t: Date.now(), ...(somentePesquisa ? { cotacao: true } : {}) };
   s.agentes[agente].mensagens.push(m);
   if (s.nome_auto && !s.nome) s.nome = nomeAuto(texto);
   s.atualizada = new Date().toISOString(); gravar(d);
-  const reg = { inicio: Date.now(), cancelar: null, job: null };
+  const reg = { inicio: Date.now(), cancelar: null, job: null, somentePesquisa };
   rodando.set(chave, reg);
   (async () => {
     const t0 = Date.now(); let resp = null, erro = null;

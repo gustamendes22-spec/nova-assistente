@@ -19,7 +19,7 @@ const modoRobo = () => cfg().modoRobo !== false;   // padrão: robô sozinho; a 
 function espelhar(est) {
   if (!est || typeof est !== 'object') return;
   const r = R(); let mudou = false;
-  for (const [k, v] of [['nome', est.nome], ['usuario', est.usuario], ['vozLive', est.vozLive], ['cidade', est.cidade], ['cor', est.cor], ['tema', est.tema], ['aguaMeta', est.aguaMeta]]) {
+  for (const [k, v] of [['nome', est.nome], ['usuario', est.usuario], ['vozLive', est.vozLive], ['liveAtencao', est.liveAtencao], ['cidade', est.cidade], ['cor', est.cor], ['tema', est.tema], ['aguaMeta', est.aguaMeta]]) {
     if (v != null && v !== '' && r[k] !== v) { r[k] = v; mudou = true; }
   }
   if (typeof est.agua === 'number') { const a = aguaHoje(); if (est.agua > a.n) { r.agua = { d: hoje(), n: est.agua }; mudou = true; } }
@@ -341,7 +341,7 @@ async function robo_live_config() {
     } catch (_) {}
     modeloLive = { m, t: Date.now() };
   }
-  return { modelo: modeloLive.m, voz: R().vozLive || 'Kore', sistema: (await robo_contexto({ live: true })).texto, ferramentas: FERRAMENTAS };
+  return { modelo: modeloLive.m, nome: R().nome || 'Nova', atencao: require('../public/nova-escuta').modo(R().liveAtencao), voz: R().vozLive || 'Kore', sistema: (await robo_contexto({ live: true })).texto, ferramentas: FERRAMENTAS };
 }
 
 const TOOLS = { robo_pin_resposta, robo_estado, robo_modo, robo_agua, robo_alarme_ok, robo_monitor, robo_volume, robo_atalho_salvar, robo_atalho_apagar, robo_atalho_abrir, robo_bloco, robo_perguntar, robo_executar, robo_live_config };

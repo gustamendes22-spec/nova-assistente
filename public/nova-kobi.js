@@ -450,7 +450,7 @@
       legenda: ($('caption') && !$('caption').classList.contains('fade') ? $('caption').textContent : '').slice(-160),
       ouvido: heardEl ? heardEl.textContent.slice(-140) : '',
       timers: timers.filter(t => t.el.isConnected).map(t => ({ rotulo: t.label, fim: t.end })),
-      tema: cfg.tema || 'ouro', modo: window.__novaModo || 'central', bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, visivel: window.__novaVisivel !== false && !document.hidden, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, usuario: cfg.user, vozLive: cfg.liveVoice, cor: cfg.corRobo, personalidade: cfg.personalidade,
+      privacidade: window.novaPresenca?.privada === true, tema: cfg.tema || 'ouro', modo: window.__novaModo || 'central', bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, visivel: window.__novaVisivel !== false && !document.hidden, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, usuario: cfg.user, vozLive: cfg.liveVoice, liveAtencao: window.NovaEscuta.modo(cfg.liveAtencao), cor: cfg.corRobo, personalidade: cfg.personalidade,
     };
     const j = JSON.stringify(est);
     if (j === lastPub && Date.now() - lastPubT < 2500) return;
@@ -466,6 +466,13 @@
     // Só um pedido em voo. Se houver outro leitor, mantém o intervalo tradicional.
     setTimeout(pollCmds, r.comandos?.length ? 0 : Math.max(0, 600 - (performance.now() - inicio)));
     for (const c of r.comandos || []) {
+      if (c.cmd === 'cotacao') { window.novaAbrirCotacao?.(c.dados?.pedido, c.dados?.agente); continue; }
+      if (c.cmd === 'palmas') {
+        if (window.NovaLocked || window.novaPresenca?.privada) continue;
+        if (window.Live?.on) window.novaLiveEscutar?.();
+        else if (!window.novaLiveWake?.('') && state !== 'listening') startListening();
+        continue;
+      }
       if (c.cmd === 'ouvir') { if (window.Live && Live.on) continue; if (cfg.ouvirSempre === false && window.novaApertarFalar) window.novaApertarFalar(); else if (state !== 'listening') startListening(); }
       else if (c.cmd === 'parar') { speechSynthesis.cancel(); setState('idle'); }
       else if (c.cmd === 'agua') { const a = beber(1); addMsg(`💧 Água: ${a.n} de ${cfg.aguaMeta} copos hoje.`, 'sys'); }

@@ -236,6 +236,8 @@
     <div class="controls dock">
       <button class="primary" id="btnTalk">🎙 Falar</button>
       <button id="btnLive" title="Conversa ao vivo com o Gemini Live">⚡ Live: off</button>
+      <button id="btnLiveEscuta" type="button" hidden>🎙 Abrir escuta</button>
+      <button id="btnCotacao" type="button">🛒 Cotação</button>
       <button id="btnContinuous" title="Fica ouvindo e responde quando você diz o nome dele">Modo contínuo: off</button>
       <button id="btnPowers">✋ Poderes: off</button>
       <button id="btnScan">🧑 Escanear rosto</button>
@@ -320,6 +322,15 @@
 
     <div class="check"><input type="checkbox" id="cfgConfirm"><span>Pedir confirmação antes de abrir sites</span></div>
     <div class="check"><input type="checkbox" id="cfgProactive"><span>Modo proativo (resumo do dia, avisos e sugestões)</span></div>
+
+    <label for="cfgLiveAtencao">Quando o Live deve me ouvir</label>
+    <select id="cfgLiveAtencao">
+      <option value="chamar">Só quando eu chamar, com conversa curta</option>
+      <option value="cada">Chamar a cada pergunta</option>
+      <option value="livre">Conversa livre</option>
+    </select>
+    <p class="sub">Diga o nome da NOVA ou clique em Abrir escuta. Diga “NOVA, pausa” para voltar à espera. O reconhecimento do nome usa o serviço de voz disponível no navegador.</p>
+    <div id="cfgPalmas"></div>
 
     <label>Voz do Modo Live</label>
     <div class="vozLinha"><select id="cfgLiveVoice">
@@ -786,6 +797,7 @@ function handleHeard(text, alts){
     if (m && m.como !== 'exata') heardEl.innerHTML = '“<em>' + escapeHtml(m.ouvido) + '</em>” → entendi como “' + escapeHtml(cfg.name) + '”';
     if (window.NovaLocked) { if (window.novaPedidoBloqueada) window.novaPedidoBloqueada(after || ''); return; }   // bloqueada: só o nome desperta, e pede o rosto
     window.novaDiag && window.novaDiag('acordou', (m ? m.como : 'exata') + (after ? ' +pedido' : ''));
+    if (after && window.novaCapturarCotacao?.(after)) return;
     if (window.novaLiveWake && window.novaLiveWake(after)) return;   // chamou a Nova → conversa no modo Live
     if (!after){ oneShot = true; setState('listening'); speak('Sim?'); return; }
     return processInput(after);
@@ -833,14 +845,18 @@ $('btnContinuous').onclick = () => {
   if (continuous){ rec.continuous = true; try{ rec.start(); }catch(e){} addMsg(`Modo contínuo ligado. Diga “${cfg.name}” antes do pedido.`,'sys'); }
   else { try{ rec.stop(); }catch(e){} }
 };
-const falarAgora = () => (cfg.ouvirSempre === false && window.novaApertarFalar) ? window.novaApertarFalar() : startListening();
+const falarAgora = () => {
+  if (window.Live?.on && window.NovaEscuta?.modo(cfg.liveAtencao) !== 'livre') return window.novaLiveEscutar?.();
+  if (cfg.ouvirSempre === false && window.novaApertarFalar) return window.novaApertarFalar();
+  return startListening();
+};
 $('btnTalk').onclick = falarAgora;
 cv.onclick = falarAgora;
 $('btnStop').onclick = () => { pararFalaNova(); if(window.Live?.on)window.novaInterromper?.(); else setState('idle'); };
 document.addEventListener('keydown', e => {
   if (e.code==='Space' && !e.repeat && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable){
     e.preventDefault();
-    if (cfg.ouvirSempre === false && window.novaApertarFalar) window.novaApertarFalar(); else startListening();   // apertar para falar: liga o Live
+    falarAgora();
   }
   if (e.key==='Escape'){ speechSynthesis.cancel(); $('settings').classList.remove('open'); }
 });
@@ -1067,6 +1083,7 @@ function calc(expr){
 
 async function processInput(raw){
   if (window.NovaLocked) return;
+  if (!pendingConfirm && window.novaCapturarCotacao?.(raw)) return;
   if (window.Live && Live.on){ addMsg(raw,'user'); return liveSendText(raw); }
   addMsg(raw,'user');
   const n = norm(raw);
@@ -1608,6 +1625,7 @@ function openSettings(){
   if (DESK){ $('spBox').style.display = ''; refreshSpotify(); }
   $('cfgVersion').textContent = DESK && window.NOVA_DESKTOP ? 'Versão ' + window.NOVA_DESKTOP.version : '';
   $('cfgSecurity').style.display = $('cfgUpdate').style.display = DESK ? '' : 'none';
+  $('cfgLiveAtencao').value = window.NovaEscuta.modo(cfg.liveAtencao);
   loadVoices();
   $('settings').classList.add('open');
 }
@@ -1622,6 +1640,7 @@ function readSettings(){
   cfg.confirm = $('cfgConfirm').checked;
   cfg.proactive = $('cfgProactive').checked;
   cfg.liveVoice = $('cfgLiveVoice').value;
+  cfg.liveAtencao = window.NovaEscuta.modo($('cfgLiveAtencao').value);
   cfg.musicApp = $('cfgMusicApp').value;
 }
 async function refreshSpotify(){
@@ -1644,7 +1663,7 @@ $('spConnect').onclick = async () => {
 $('spDisconnect').onclick = async () => { try{ await sysCall('spotify_desconectar', {}); refreshSpotify(); }catch(e){} };
 $('btnSettings').onclick = openSettings;
 $('cfgTest').onclick = () => { readSettings(); speak(`Olá${greet()}, eu sou ${cfg.name}. Sistemas online.`); };
-$('cfgSave').onclick = () => { readSettings(); saveCfg(); setBrand(); $('settings').classList.remove('open'); setState('idle'); addMsg('Configurações salvas.','sys'); };
+$('cfgSave').onclick = () => { const antes = cfg.liveAtencao; readSettings(); saveCfg(); if (antes !== cfg.liveAtencao) window.novaLiveAtencaoMudou?.(); setBrand(); $('settings').classList.remove('open'); setState('idle'); addMsg('Configurações salvas.','sys'); };
 $('settings').onclick = e => { if (e.target.id==='settings') $('settings').classList.remove('open'); };
 
 setState('idle');
@@ -1655,7 +1674,10 @@ if (!DESK){
 }
 </script>
 <script src="hud.js"></script>
+<script src="nova-escuta.js"></script>
 <script src="nova-extra.js"></script>
+<script src="nova-palmas-ui.js"></script>
+<script src="nova-cotacao.js"></script>
 <script src="mascot.js"></script>
 <script src="nova-kobi.js"></script>
 <script src="nova-groq.js"></script>

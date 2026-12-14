@@ -191,6 +191,7 @@
   </div>
 </div>
 <script src="mascot.js"></script>
+<script src="nova-escuta.js"></script>
 <script src="robo-live.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -291,6 +292,7 @@ async function pollState() {
   if (S.tema) { document.documentElement.classList.toggle('ouro', S.tema === 'ouro'); try { if (localStorage.getItem('nova.tema') !== S.tema) localStorage.setItem('nova.tema', S.tema); } catch (_) {} }
   if (S.modo) __aplicaModo(S.modo);
   const on = S.cerebro_ativo, robo = !on && (!RB || RB.modoRobo !== false);
+  if (LV.on && (on || S.bloqueada || RB?.bloqueada)) LV.parar?.();
   const exLive = { ouvindo: 'ouvindo', falando: 'falando', pensando: 'pensando' }[LV.estado];
   const ex = on ? (S.expr || 'repouso') : LV.on ? (exLive || 'repouso') : RB && RB.alarme ? 'surpreso' : robo ? (window.__roboPensando ? 'pensando' : 'repouso') : (Date.now() - waking < 30000 ? 'pensando' : 'dormindo');
   const nv = on ? (S.nivel || 0) : (LV.on ? (LV.nivel || 0) : 0);
@@ -302,7 +304,7 @@ async function pollState() {
   txt('pillName', nome); txt('nm', nome.split('').join('.'));
   const acordando = !on && Date.now() - waking < 30000;
   const busca = on && (S.pesquisas || []).length ? '🔎 Pesquisando: ' + S.pesquisas[0] : '';
-  const stRobo = LV.on ? ({ ouvindo: '⚡ Ao vivo · pode falar', falando: '⚡ Ao vivo · falando', pensando: '⚡ Ao vivo · fazendo…' }[LV.estado] || '⚡ Ligando o ao vivo…')
+  const stRobo = LV.on ? ({ ouvindo: '⚡ Ao vivo · pode falar', falando: '⚡ Ao vivo · falando', pensando: '⚡ Ao vivo · fazendo…', espera: '⚡ Live em espera · Falar abre a escuta' }[LV.estado] || '⚡ Ligando o ao vivo…')
     : RB && RB.bloqueada ? '🔒 Bloqueada · passe o mouse e digite a senha' : window.__roboPensando ? 'Pensando…' : 'Robô · Falar liga o modo ao vivo';
   const capRobo = RB && RB.bloqueada && !LV.on ? (window.__roboResposta || 'A NOVA começa bloqueada quando o PC liga. Digite a senha abaixo (ou use o rosto, que abre a NOVA completa).') : LV.on ? (LV.estado === 'ouvindo' && LV.ouvido ? LV.ouvido : (LV.legenda || '')) : (window.__roboResposta || 'Pergunte abaixo por escrito, ou clique em Falar para conversar ao vivo. A NOVA completa só abre em "Abrir NOVA".');
   const st = robo ? stRobo : on ? (S.bloqueada ? '🔒 Bloqueada · diga “Nova” ou clique em Falar' : S.micErro ? '🎙 Microfone bloqueado · abra a NOVA e libere o microfone' : (S.rotulo === 'Aperte Espaço para falar' ? 'Ctrl+Alt+Espaço para falar' : (S.rotulo || ST[S.state] || 'Pronta')))

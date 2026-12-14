@@ -19,6 +19,32 @@ const destaque = require('./destaque').criarDestaque({
   frente:() => ({ hwnd:fgHwnd, retangulo:hudDiag.janela_da_frente?.retangulo, cheia:fsHidden })
 });
 
+// Um único detector, mesmo quando o Edge/entalhe está fechado. A janela só existe se a opção estiver ligada.
+let palmasWin;
+function configurarPalmas(ligado) {
+  if (!ligado) {
+    if (palmasWin && !palmasWin.isDestroyed()) palmasWin.destroy();
+    return;
+  }
+  if (!srv) return;
+  if (palmasWin && !palmasWin.isDestroyed()) { palmasWin.webContents.reload(); return; }
+  const win = new BrowserWindow({ show: false, skipTaskbar: true, webPreferences: {
+    contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
+    autoplayPolicy: 'no-user-gesture-required', partition: 'nova-palmas'
+  } });
+  palmasWin = win;
+  const alvo = srv.url + 'nova-palmas-fundo.html';
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (ev, url) => { if (url !== alvo) ev.preventDefault(); });
+  const sessao = win.webContents.session;
+  sessao.setPermissionRequestHandler((wc, permission, callback, details) =>
+    callback(wc === win.webContents && wc.getURL() === alvo && permission === 'media' &&
+      details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio'));
+  sessao.setPermissionCheckHandler((wc, permission, origin, details) =>
+    wc === win.webContents && wc.getURL() === alvo && permission === 'media' && details.mediaType === 'audio');
+  win.on('closed', () => { if (palmasWin === win) palmasWin = null; });
+  win.loadURL(alvo).catch(() => { if (!win.isDestroyed()) win.destroy(); });
+}
 /* ---------------- entalhe no topo da tela ---------------- */
 // mini = alcinha recolhida (com o navegador na frente, para não cobrir as abas); small = pílula; big = painel aberto
 const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 250, h: 40 }, big: { w: 960, h: 580 } };
@@ -561,7 +587,7 @@ app.whenReady().then(async () => {
   try { globalShortcut.register('Control+Alt+X', () => { hudFecharAvisos().catch(() => {}); }); } catch (_) {}
   tools.TOOLS.tela_destacar = destaque.destacar;
   tools.TOOLS.tela_limpar_destaque = destaque.limpar;
-  extras.setHooks({ aviso, avisoFechar, avisoLista, foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir });
+  extras.setHooks({ aviso, avisoFechar, avisoLista, foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir, palmas: configurarPalmas });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');
   activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));
@@ -625,6 +651,7 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+P', () => { if (autonomia.pausarAtalho()) notify('NOVA', 'Tarefa pausada.'); });   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
   app.on('will-quit', () => { activity.stop(); vigias.stop(); try { require('./precos').stop(); } catch (_) {} zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); require('./robo-extras').stop(); require('./contexto').stop(); require('./sincronia').desligar(); } catch (_) {} });
   createNotch(); createHud();
+  configurarPalmas(tools.getConfig().duasPalmas === true);
   watchFullscreen();
 
   // Modo robô (padrão): só o robô começa; a NOVA completa abre quando ele clicar em "Abrir NOVA".

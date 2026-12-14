@@ -55,6 +55,13 @@ async function ui_estado() { return { ...ui, cerebro_ativo: Date.now() - ui.ts <
 async function em_andamento() { return { itens: emAndamento() }; }
 const brainAlive = () => Date.now() - ui.ts < 6000;
 async function ui_comando({ cmd, dados }) {
+  if (cmd === 'cotacao' && !require('./security').isLocked()) {
+    if (brainAlive() && ui.privacidade) return { ok: false };
+    enfileirar(cmd, { pedido: String(dados?.pedido || '').slice(0, 3600),
+      agente: dados?.agente === 'claude' ? 'claude' : 'codex' }, false);
+    hooks.openUI?.();
+    return { ok: true };
+  }
   if (cmd === 'abrir_nova') { hooks.openUI && hooks.openUI(); return { ok: true }; }
   // modo robô: com a NOVA completa fechada, o robô resolve sozinho e ela só abre quando ele clicar em "Abrir NOVA"
   if (!brainAlive() && require('./robo').modoRobo()) return comandoNoRobo(String(cmd), dados || {});
@@ -83,6 +90,50 @@ async function comandoNoRobo(cmd, dados) {
   if (cmd === 'aviso_saude' && dados.texto) { try { await hud_popup({ id: 'saude-' + Date.now(), tipo: 'lembrete', quando: 'SAÚDE DO PC', texto: dados.texto, semAdiar: true }); } catch (_) {} return { ok: true, robo: true }; }
   return { ok: true, robo: true, ignorado: cmd };   // boot/preboot e afins: nada a fazer com a NOVA fechada
 }
+/* Detector local de palmas. Só o evento chega ao processo principal. */
+let estadoSensor = { status: 'desligado' };
+let ultimaDupla = 0, testarPalmasAte = 0;
+const sensPalmas = valor => ['baixa', 'alta'].includes(valor) ? valor : 'normal';
+function palmasEstado() {
+  const c = cfg();
+  return { ativo: c.duasPalmas === true, sensibilidade: sensPalmas(c.sensPalmas),
+    escutar: c.duasPalmas === true && !require('./security').isLocked() && !(brainAlive() && ui.privacidade === true),
+    sensor: c.duasPalmas === true ? estadoSensor : { status: 'desligado' },
+    ultima: ultimaDupla, em_teste: Date.now() < testarPalmasAte };
+}
+async function palmas_configurar({ ativo, sensibilidade } = {}) {
+  if (!hooks.palmas) throw new Error('As palmas precisam do aplicativo NOVA na bandeja.');
+  const c = cfg();
+  c.duasPalmas = ativo === true; c.sensPalmas = sensPalmas(sensibilidade);
+  estadoSensor = { status: c.duasPalmas ? 'iniciando' : 'desligado' };
+  if (!c.duasPalmas) testarPalmasAte = 0;
+  save();
+  hooks.palmas(c.duasPalmas);
+  return palmasEstado();
+}
+async function palmas_estado() { return palmasEstado(); }
+async function palmas_sensor({ status, erro } = {}) {
+  if (cfg().duasPalmas && ['ouvindo','erro'].includes(status)) estadoSensor = { status, erro: erro ? String(erro).slice(0, 180) : undefined };
+  return { ok: true };
+}
+async function palmas_testar() {
+  if (!palmasEstado().escutar) throw new Error('Ative a detecção antes de testar.');
+  testarPalmasAte = Date.now() + 12000;
+  return palmasEstado();
+}
+async function palmas_detectadas() {
+  const e = palmasEstado();
+  if (!e.escutar || Date.now() - ultimaDupla < 1800) return { aceito: false };
+  if (!e.em_teste && brainAlive() && ui.state === 'speaking') return { aceito: false };
+  ultimaDupla = Date.now();
+  if (e.em_teste) { testarPalmasAte = 0; return { aceito: true, teste: true }; }
+  if (!brainAlive() && require('./robo').modoRobo()) {
+    // Abre a NOVA completa para que as condições do Live também se apliquem no primeiro uso.
+    cmds.push({ cmd: 'palmas', ts: Date.now() }); if (cmds.length > 20) cmds.shift(); avisar(cmds);
+    hooks.openUI?.();
+  } else await ui_comando({ cmd: 'palmas' });
+  return { aceito: true };
+}
 async function ui_janela({ acao, alternar, valor }) {
   if (acao === 'pref_telacheia') { const c = cfg(); if (c.telaCheia !== !!valor) { c.telaCheia = !!valor; save(); } return { ok: true }; }
   if (acao === 'mostrar') { hooks.openUI && hooks.openUI(); return { ok: true }; }
@@ -91,7 +142,7 @@ async function ui_janela({ acao, alternar, valor }) {
   return { escondida: n > 0 };
 }
 // o próprio programa manda um comando para a NOVA completa (ex.: retomar tarefa pausada pela cota): liga escondida se estiver fechada
-function enfileirar(cmd, dados) { cmds.push({ cmd: String(cmd), dados: dados || null, ts: Date.now() }); if (cmds.length > 20) cmds.shift(); avisar(cmds); if (!brainAlive() && hooks.wakeBrain) hooks.wakeBrain(); }
+function enfileirar(cmd, dados, acordar = true) { cmds.push({ cmd: String(cmd), dados: dados || null, ts: Date.now() }); if (cmds.length > 20) cmds.shift(); avisar(cmds); if (acordar && !brainAlive() && hooks.wakeBrain) hooks.wakeBrain(); }
 async function ui_comandos() { const out = cmds.filter(c => Date.now() - c.ts < (c.cmd === 'tarefa_retomar' ? 300000 : 45000)); cmds.length = 0; return { comandos: out }; }
 async function entalhe_mouse({ ignorar }) { hooks.notchMouse && hooks.notchMouse(!!ignorar); return { ok: true }; }
 async function entalhe_tamanho({ aberto, estado }) { hooks.notchSize && hooks.notchSize(estado || (aberto ? 'big' : 'small')); return { ok: true }; }
@@ -500,7 +551,7 @@ async function salvar_imagens({ imagens, pasta, assunto }) {
 let shellOpen = null;
 try { const { shell } = require('electron'); if (shell && shell.showItemInFolder) shellOpen = f => shell.showItemInFolder(f); } catch (_) {}
 
-const TOOLS = { hud_diagnostico, hud_fechar_avisos, em_andamento, diag_voz_salvar, noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mover, entalhe_mostrar, musica_atual,
+const TOOLS = { palmas_configurar, palmas_estado, palmas_sensor, palmas_testar, palmas_detectadas, hud_diagnostico, hud_fechar_avisos, em_andamento, diag_voz_salvar, noticias_cidade, buscar_na_web, buscar_imagens, baixar_imagens, salvar_imagens, hud_popup, ui_hud, ui_hud_mouse, ui_janela, ui_publicar, ui_estado, ui_comando, ui_comandos, entalhe_mouse, entalhe_tamanho, entalhe_mover, entalhe_mostrar, musica_atual,
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
 TOOLS.processos_pesados = processos_pesados;
