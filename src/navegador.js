@@ -19,6 +19,19 @@ const SENSIVEL = /\b(enviar|envie|submit|comprar|compre|finalizar|fechar pedido|
 const CAMPO_PROIBIDO = /senha|password|passwd|cvv|cvc|c[oó]d(igo)? ?(de )?seguran|cart[aã]o|card.?number|cc-?(number|csc|exp)|n[uú]mero do cart|token|pin\b/i;
 
 let win = null, ultimo = { url: '', titulo: '' };
+/* ---------- AO VIVO: o que a NOVA está fazendo no navegador (tela "Navegando") ----------
+   passos com hora, a imagem da página, o próximo clique destacado; Pausar e Assumir o controle seguram as ações da IA. */
+const vivo = { passos: [], seq: 0, tarefa: '', pausado: false, controle: false, alvo: null };
+function passo(texto, extra = {}) {
+  vivo.passos.push({ n: ++vivo.seq, t: Date.now(), texto: String(texto).slice(0, 200), ...extra });
+  if (vivo.passos.length > 80) vivo.passos.splice(0, vivo.passos.length - 80);
+}
+// pausado ou com você no controle: a IA espera (até 5 min) antes de mexer na página
+async function liberado() {
+  const t0 = Date.now(); let avisou = false;
+  while ((vivo.pausado || vivo.controle) && Date.now() - t0 < 5 * 60e3) { if (!avisou) { passo(vivo.controle ? 'Esperando você devolver o controle' : 'Pausada: esperando você continuar', { espera: true }); avisou = true; } await espera(300); }
+  if (vivo.pausado || vivo.controle) throw new Error('O usuário pausou o navegador (ou está no controle) há mais de 5 minutos. Pare e diga que está aguardando ele.');
+}
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const hostDe = u => { try { return new URL(u).hostname; } catch (_) { return ''; } };
 function bloqueado(u) {
@@ -103,17 +116,24 @@ async function navegador_abrir({ url } = {}) {
   let u = String(url || '').trim(); if (!u) throw new Error('Qual site?');
   if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
   const b = bloqueado(u); if (b) throw new Error(`Não vou usar o navegador da NOVA em ${hostDe(u) || u}: ${b}.`);
+  await liberado(); passo('Abrindo ' + (hostDe(u) || u)); vivo.alvo = null;
   const w = janela(); w.show(); w.focus();
   await w.loadURL(u).catch(e => { if (!/ERR_ABORTED/.test(e.message)) throw new Error('Não consegui abrir: ' + (e.message.match(/ERR_\w+/) || [e.message])[0]); });
   await carregou(w);
   return foto();
 }
-async function navegador_ler() { if (!win || win.isDestroyed()) throw new Error('O navegador da NOVA não está aberto. Use navegador_abrir.'); return foto(); }
+async function navegador_ler() { if (!win || win.isDestroyed()) throw new Error('O navegador da NOVA não está aberto. Use navegador_abrir.'); await liberado(); const r = await foto(); passo('Lendo a página: ' + (r.titulo || hostDe(r.url)).slice(0, 90)); return r; }
 async function navegador_clicar({ n, confirmado = false } = {}) {
   const w = janela(); const i = await infoDe(n); if (!i) throw new Error(`Não achei o item ${n}. Leia a página de novo (navegador_ler).`);
   if (i.href && /^https?:/i.test(i.href) && bloqueado(new URL(i.href, ultimo.url).href)) throw new Error('Esse link leva a um site que eu não uso no navegador da NOVA.');
   const sens = SENSIVEL.test(i.rot) || (i.tipo === 'submit' && i.noForm);
   if (sens && !confirmado) return { precisa_confirmar: true, acao: `clicar em “${i.rot || i.tag}” em ${hostDe(ultimo.url)}` };
+  await liberado();
+  // mostra antes onde vai clicar (contorno na página + na tela Navegando), por um instante
+  passo(`Vou clicar em “${(i.rot || i.tag).slice(0, 60)}”`, { atual: true });
+  try { vivo.alvo = await w.webContents.executeJavaScript(DESTACAR(+n)); } catch (_) { vivo.alvo = null; }
+  await espera(900);
+  try { await w.webContents.executeJavaScript(TIRAR_DESTAQUE); } catch (_) {} vivo.alvo = null;
   await espera(120);
   const p = await w.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-nova-n="${+n}"]'); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) w.webContents.sendInputEvent({ type, x: Math.round(p.x), y: Math.round(p.y), button: 'left', clickCount: 1 });
@@ -124,6 +144,7 @@ async function navegador_digitar({ n, texto = '', enter = false, confirmado = fa
   const w = janela(); const i = await infoDe(n); if (!i) throw new Error(`Não achei o item ${n}. Leia a página de novo.`);
   if (!i.editavel) throw new Error('Esse item não é um campo de texto.');
   if (i.tipo === 'password' || CAMPO_PROIBIDO.test(i.id)) throw new Error('Esse campo é de senha, cartão ou código de segurança: isso você digita. Eu não preencho.');
+  if (!(enter && !confirmado && i.noForm)) { await liberado(); passo(`Digitando em “${(i.rot || i.id.split(' ')[0] || 'campo').slice(0, 50)}”: ${String(texto).slice(0, 60)}`); }
   if (enter && !confirmado && i.noForm) return { precisa_confirmar: true, acao: `enviar o formulário em ${hostDe(ultimo.url)} (Enter no campo “${i.rot || i.id.split(' ')[0] || n}”)` };
   await w.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-nova-n="${+n}"]'); el.focus(); if (el.select) el.select(); else document.execCommand('selectAll'); })()`);
   w.webContents.insertText(String(texto));
@@ -146,6 +167,7 @@ async function navegador_procurar({ termos = '' } = {}) {
   if (!win || win.isDestroyed()) throw new Error('O navegador da NOVA não está aberto. Use navegador_abrir.');
   const ts = String(termos).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[,;|]+|\s+/).map(x => x.trim()).filter(x => x.length > 2).slice(0, 8);
   if (!ts.length) throw new Error('Diga as palavras para procurar.');
+  await liberado(); passo('Procurando na página: ' + ts.join(', '));
   const r = await foto();
   const n = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const texto = await win.webContents.executeJavaScript('document.body ? document.body.innerText : ""');
@@ -174,10 +196,37 @@ async function navegador_procurar({ termos = '' } = {}) {
   return { url: r.url, titulo: r.titulo, texto_inteiro: r.texto_inteiro, procurou: ts, achou: fortes.length > 0, trechos_com_as_palavras: fortes.slice(0, 8).map(x => x.t), so_parecidos: fortes.length ? undefined : fracos.slice(0, 3).map(x => x.t), itens_que_combinam: itens.map(fmt), links_que_prometem: links.length ? links : undefined };
 }
 async function navegador_rolar({ direcao = 'baixo' } = {}) {
+  await liberado(); passo(/cima|up/i.test(direcao) ? 'Subindo a página' : 'Rolando a página para baixo');
   const w = janela(); await w.webContents.executeJavaScript(`window.scrollBy({ top: ${/cima|up/i.test(direcao) ? -1 : 1} * innerHeight * 0.85 })`); await espera(400); return foto();
 }
-async function navegador_voltar() { const w = janela(); if (w.webContents.canGoBack()) { w.webContents.goBack(); await carregou(w); } return foto(); }
-async function navegador_fechar() { if (win && !win.isDestroyed()) win.close(); win = null; return { fechado: true }; }
+async function navegador_voltar() { await liberado(); passo('Voltando para a página anterior'); const w = janela(); if (w.webContents.canGoBack()) { w.webContents.goBack(); await carregou(w); } return foto(); }
+async function navegador_fechar() { if (win && !win.isDestroyed()) win.close(); win = null; passo('Fechei o navegador'); vivo.pausado = vivo.controle = false; return { fechado: true }; }
+
+// contorno no elemento que vai ser clicado; devolve a posição em fração da tela (para a tela Navegando)
+const DESTACAR = n => `(() => { const el = document.querySelector('[data-nova-n="${n}"]'); if (!el) return null; const r = el.getBoundingClientRect();
+  let d = document.getElementById('__nova_alvo'); if (!d) { d = document.createElement('div'); d.id = '__nova_alvo'; document.documentElement.appendChild(d); }
+  d.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:3px solid #38d6ff;border-radius:8px;box-shadow:0 0 0 4px rgba(56,214,255,.25),0 0 18px rgba(56,214,255,.7);transition:all .2s;left:' + (r.left - 5) + 'px;top:' + (r.top - 5) + 'px;width:' + (r.width + 10) + 'px;height:' + (r.height + 10) + 'px';
+  return { x: r.left / innerWidth, y: r.top / innerHeight, w: r.width / innerWidth, h: r.height / innerHeight }; })()`;
+const TIRAR_DESTAQUE = `(() => { const d = document.getElementById('__nova_alvo'); if (d) d.remove(); })()`;
+
+/* ---------- tela Navegando ---------- */
+async function navegador_ao_vivo({ desde = 0, imagem = true, largura = 960 } = {}) {
+  const aberto = !!(win && !win.isDestroyed());
+  const r = { aberto, url: aberto ? win.webContents.getURL() : ultimo.url, titulo: aberto ? win.webContents.getTitle() : ultimo.titulo, carregando: aberto && win.webContents.isLoading(),
+    tarefa: vivo.tarefa, pausado: vivo.pausado, controle: vivo.controle, alvo: vivo.alvo, passos: vivo.passos.filter(p => p.n > (+desde || 0)), seq: vivo.seq };
+  if (aberto && imagem) {
+    try { let im = await win.webContents.capturePage(); const s = im.getSize(); if (s.width > largura) im = im.resize({ width: Math.max(320, Math.min(1600, +largura || 960)) }); if (!im.isEmpty()) r.imagem = 'data:image/jpeg;base64,' + im.toJPEG(72).toString('base64'); } catch (_) {}
+  }
+  return r;
+}
+async function navegador_pausar({ pausado = true } = {}) { vivo.pausado = !!pausado; passo(vivo.pausado ? 'Você pausou' : 'Você mandou continuar'); return { pausado: vivo.pausado }; }
+// você assume: a janela do navegador vem para a frente e a IA espera até você devolver
+async function navegador_controle({ ativo = true } = {}) {
+  vivo.controle = !!ativo; passo(vivo.controle ? 'Você assumiu o controle' : 'Você devolveu o controle para a NOVA');
+  if (vivo.controle && win && !win.isDestroyed()) { win.show(); win.focus(); }
+  return { controle: vivo.controle };
+}
+async function navegador_tarefa({ texto = '' } = {}) { vivo.tarefa = String(texto).slice(0, 300); return { ok: true }; }
 
 /* ---------------- vigia de Downloads (imagem do ChatGPT etc.) ---------------- */
 let vigiaDl = null;
@@ -205,5 +254,5 @@ async function baixados_vigiar({ minutos = 20, tipo = 'imagem' } = {}) {
   return { vigiando: dir, por_minutos: Math.min(120, Math.max(1, +minutos || 20)) };
 }
 
-const TOOLS = { navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
-module.exports = { TOOLS, _t: { bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP } };
+const TOOLS = { navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
+module.exports = { TOOLS, _t: { bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };

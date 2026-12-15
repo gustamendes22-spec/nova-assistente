@@ -4954,3 +4954,77 @@ test('laboratório: peças clicáveis (destaque, cartão com medidas, isolar/esc
   const a = await P.TOOLS.projecao_pro_abrir({ id });
   assert.equal(a.plano.mm_por_unidade, 2); assert.deepEqual(a.plano.componentes[1].medidas_mm, [20, 20, 20]); assert.equal(a.plano.componentes[1].material, 'aço');
 });
+
+test('listas: criar navegando, juntar repetidos, atualizar com preço que baixou/subiu, novo e sumiu, Telegram, agenda e Excel', async () => {
+  const L = require('../src/listas'), Bb = require('../src/pessoal-base'); Bb.setBase(path.join(TMP, 'listas'));
+  const docs = path.join(TMP, 'docs-listas'); fs.mkdirSync(docs, { recursive: true });
+  const tele = [], espec = [];
+  L._t.setDep({ telegram: async t => { tele.push(t); }, pastaDocs: () => docs,
+    habilidades: () => ({ especialista_salvar: async a => { espec.push(['salvar', a]); return { arquivo: 'especialista-atualizar.md' }; }, especialista_ajustar: async a => { espec.push(['ajustar', a]); return {}; } }),
+    especialistas: () => ({ especialista_apagar: async a => { espec.push(['apagar', a]); return {}; } }) });
+  assert.equal(L._t.numero('R$ 3.649,90'), 3649.9); assert.equal(L._t.numero('3.649'), 3649); assert.equal(L._t.numero('US$ 12.50'), 12.5); assert.equal(L._t.numero('sem preço'), null);
+  await assert.rejects(L.TOOLS.lista_criar({ nome: 'x', colunas: [] }), /Quais colunas/);
+  const c = await L.TOOLS.lista_criar({ nome: 'RTX 4070 à venda', colunas: ['Loja', 'Preço', 'Produto'], tarefa: 'lista de RTX 4070 à venda' });
+  assert.ok(c.executando);
+  let r = await L.TOOLS.lista_adicionar({ lista: 'rtx 4070', itens: [{ loja: 'Loja A', preço: 'R$ 3.849', produto: 'RTX 4070', fonte: 'https://a.exemplo/p1' }, { Loja: 'Loja B', Preço: 'R$ 3.999', fonte: 'javascript:alert(1)' }, { Loja: 'Loja C', Preço: 'R$ 4.100' }, { Preço: 'sem loja' }] });
+  assert.deepEqual([r.adicionados, r.atualizados, r.total], [3, 0, 3]); assert.deepEqual(r.ignorados, ['sem Loja']);
+  r = await L.TOOLS.lista_adicionar({ lista: c.id, itens: [{ Loja: 'loja a', Produto: 'RTX 4070 Super', Preço: '' }] });   // repetida (maiúsculas): junta, sem apagar o preço
+  assert.deepEqual([r.adicionados, r.atualizados], [0, 1]);
+  let fim = await L.TOOLS.lista_concluir({ lista: c.id });
+  assert.equal(fim.resumo, 'lista criada com 3 itens'); assert.equal(tele.length, 0, 'na criação não avisa');
+  let v = await L.TOOLS.lista_ver({ lista: c.id });
+  assert.deepEqual(v.linhas[0].valores, { Loja: 'Loja A', 'Preço': 'R$ 3.849', Produto: 'RTX 4070 Super' }); assert.equal(v.linhas[0].fonte, 'https://a.exemplo/p1'); assert.equal(v.linhas[1].fonte, '');
+  // atualização: A baixou, B subiu, C sumiu, D novo — com Telegram ligado
+  await L.TOOLS.lista_configurar({ lista: c.id, telegram: true });
+  await L.TOOLS.lista_atualizar_iniciar({ lista: c.id });
+  await L.TOOLS.lista_adicionar({ lista: c.id, itens: [{ Loja: 'Loja A', Preço: 'R$ 3.649' }, { Loja: 'Loja B', Preço: 'R$ 4.049' }, { Loja: 'Loja D', Preço: 'R$ 3.799' }] });
+  fim = await L.TOOLS.lista_concluir({ lista: c.id, completa: true });
+  assert.equal(fim.resumo, '1 baixaram, 1 subiram, 1 novo(s), 1 sumiram (o menor preço agora é R$ 3.649)');
+  assert.equal(fim.total, 3); assert.equal(fim.mudancas, 4); assert.equal(tele.length, 1); assert.match(tele[0], /RTX 4070 à venda/);
+  v = await L.TOOLS.lista_ver({ lista: c.id });
+  const m = Object.fromEntries(v.linhas.map(x => [x.valores.Loja, x.mudanca && x.mudanca.texto]));
+  assert.deepEqual(m, { 'Loja A': '− R$ 200', 'Loja B': '+ R$ 50', 'Loja C': 'sumiu / esgotou', 'Loja D': 'novo' });
+  // passada parcial não marca "sumiu"
+  await L.TOOLS.lista_atualizar_iniciar({ lista: c.id }); await L.TOOLS.lista_adicionar({ lista: c.id, itens: [{ Loja: 'Loja A', Preço: 'R$ 3.649' }] });
+  fim = await L.TOOLS.lista_concluir({ lista: c.id, completa: false }); assert.equal(fim.resumo, 'nada mudou · passada parcial'); assert.equal(tele.length, 1, 'sem mudança, sem aviso');
+  // mesma lista pedida de novo: não duplica
+  const de_novo = await L.TOOLS.lista_criar({ nome: 'rtx 4070 à venda', colunas: ['Loja', 'Link'] });
+  assert.ok(de_novo.ja_existia); assert.equal((await L.TOOLS.lista_listar()).listas.length, 1); await L.TOOLS.lista_concluir({ lista: c.id, completa: false });
+  // agenda vira um especialista (com as ferramentas certas); trocar ajusta; tirar apaga
+  await L.TOOLS.lista_configurar({ lista: c.id, agenda: 'todo dia 08:00' });
+  assert.equal(espec[0][0], 'salvar'); assert.equal(espec[0][1].agenda, 'todo dia 08:00'); assert.ok(espec[0][1].ferramentas.includes('lista_atualizar_iniciar') && espec[0][1].ferramentas.includes('navegador_abrir'));
+  assert.match(espec[0][1].instrucoes, /Não compre, não envie nada, não faça login/);
+  await L.TOOLS.lista_configurar({ lista: c.id, agenda: 'dias úteis 08:00' }); assert.deepEqual(espec[1], ['ajustar', { arquivo: 'especialista-atualizar.md', agenda: 'dias úteis 08:00' }]);
+  await L.TOOLS.lista_configurar({ lista: c.id, agenda: '' }); assert.equal(espec[2][0], 'apagar');
+  // Excel em Documentos\NOVA Listas, sem sobrescrever
+  const x1 = await L.TOOLS.lista_exportar({ lista: c.id }), x2 = await L.TOOLS.lista_exportar({ lista: c.id });
+  assert.equal(path.dirname(x1.arquivo), path.join(docs, 'NOVA Listas')); assert.notEqual(x1.arquivo, x2.arquivo); assert.match(x2.arquivo, /\(2\)\.xlsx$/);
+  const ExcelJS = require('exceljs'), wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(x1.arquivo);
+  const ws = wb.worksheets[0]; assert.deepEqual(ws.getRow(1).values.slice(1), ['Loja', 'Preço', 'Produto', 'Link', 'Mudança', 'Fonte']);
+  // apagar só tira da tela; restaurar volta
+  await L.TOOLS.lista_apagar({ lista: c.id }); assert.equal((await L.TOOLS.lista_listar()).listas.length, 0);
+  await L.TOOLS.lista_restaurar({ lista: c.id }); assert.equal((await L.TOOLS.lista_listar()).listas.length, 1);
+});
+
+test('navegador ao vivo: pausar e assumir o controle seguram as ações da IA até devolver', async () => {
+  const N = require('../src/navegador'), v = N._t.vivo;
+  v.pausado = true; let liberou = false;
+  const p = N._t.liberado().then(() => { liberou = true; });
+  await new Promise(r => setTimeout(r, 400)); assert.equal(liberou, false);
+  assert.ok(v.passos.some(x => /Pausada: esperando/.test(x.texto)));
+  await N.TOOLS.navegador_pausar({ pausado: false }); await new Promise(r => setTimeout(r, 400)); assert.equal(liberou, true); await p;
+  await N.TOOLS.navegador_controle({ ativo: true }); assert.equal(v.controle, true);
+  const r = await N.TOOLS.navegador_ao_vivo({ desde: 0, imagem: false });
+  assert.equal(r.aberto, false); assert.equal(r.controle, true); assert.ok(r.passos.some(x => x.texto === 'Você assumiu o controle'));
+  await N.TOOLS.navegador_controle({ ativo: false });
+  assert.match(N._t.DESTACAR(7), /data-nova-n="7"/);
+});
+
+test('tela Navegando e Minhas listas: carregada depois do navegador, ferramentas de lista para o Groq quando o pedido fala de lista', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.ok(html.indexOf('nova-navegando.js') > html.indexOf('nova-navegador.js'), 'precisa vir depois do nova-navegador.js (embrulha o navegador_abrir)');
+  const g = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-groq.js'), 'utf8');
+  assert.match(g, /\\blistas\?\\b\|\\blistinha\\b/); assert.match(g, /'lista_criar', 'lista_adicionar', 'lista_concluir'/);
+  const n = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-navegando.js'), 'utf8');
+  for (const t of ["name: 'lista_criar'", "name: 'lista_adicionar'", "name: 'abrir_minhas_listas'", "sys('navegador_ao_vivo'", "sys('navegador_controle'"]) assert.ok(n.includes(t), t);
+});

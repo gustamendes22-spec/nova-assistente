@@ -81,6 +81,12 @@
     if (/\b(especialistas?|agentes?)\b/.test(t)) for (const n of ['especialista_apagar', 'especialista_criar', 'especialista_ajustar', 'abrir_central_especialistas', 'especialista_executar', 'especialista_pausar']) names.add(n);
     if (/\b(me liga\w*|ligac\w*|liga(r)? (no|pro|para o) (meu )?celular|callmebot)\b/.test(t)) for (const n of ['ligacao_configurar', 'ligacao_testar', 'ligacao_status']) names.add(n);
     if (/\b(central de controle|apelid\w*|chamar o (groq|gemini|claude|chatgpt|openrouter) de)\b/.test(t)) for (const n of ['abrir_central_controle', 'central_apelido']) names.add(n);   // Central de Controle / apelidos dos agentes
+    if (/\blistas?\b|\blistinha\b/.test(t)) {   // listas feitas navegando (só o necessário: cada ferramenta pesa no limite do Groq)
+      for (const n of ['lista_criar', 'lista_adicionar', 'lista_concluir', 'lista_atualizar_iniciar', 'navegador_abrir', 'navegador_ler', 'navegador_procurar', 'navegador_rolar', 'navegador_clicar']) names.add(n);
+      if (/\b(excel|planilha|export\w*)\b/.test(t)) names.add('lista_exportar');
+      if (/\b(todo dia|todos os dias|toda (segunda|terca|quarta|quinta|sexta)|dias uteis|a cada|agend\w*|telegram|avis\w*)\b/.test(t)) names.add('lista_configurar');
+      if (/\b(minhas listas|quais listas|mostra a lista|ver a lista)\b/.test(t)) { names.add('lista_listar'); names.add('lista_ver'); names.add('abrir_minhas_listas'); }
+    }   // listas feitas navegando
     if (/\bcodex\b/.test(t)) for (const n of ['codex_status', 'codex_analisar', 'codex_auditoria_status', 'codex_cancelar']) names.add(n);   // Codex
     if (/\b(modo trabalho|vamos trabalhar|vamo trabalhar|bora trabalhar)\b/.test(t)) names.add('modo_trabalho');
     if (/\b(viag(em|ens|ar)|roteiro de viagem|checklist de viagem|mala)\b/.test(t)) for (const n of ['viagem_criar', 'viagem_ver', 'viagem_roteiro_adicionar', 'viagem_checklist', 'viagem_orcamento', 'viagem_gasto_registrar']) names.add(n);   // Viagens
