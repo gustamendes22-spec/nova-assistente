@@ -50,8 +50,13 @@
         return;
       }
     };
-    r.onend = () => setTimeout(() => { if (L.on && vozDeChamada === r) { try { r.start(); } catch (_) {} } },400);
-    r.onerror = e => { if (['not-allowed','service-not-allowed','network'].includes(e.error)) desligarReconhecedor(); };
+    // queda de internet não desliga a escuta do nome: tenta de novo sozinho, cada vez com mais calma (até 30 s)
+    r.onend = () => { const espera = r.__espera || 400; r.__espera = 0; setTimeout(() => { if (L.on && vozDeChamada === r) { try { r.start(); } catch (_) {} } }, espera); };
+    r.onresult = (on => ev => { r.__falhas = 0; return on(ev); })(r.onresult);
+    r.onerror = e => {
+      if (['not-allowed','service-not-allowed'].includes(e.error)) desligarReconhecedor();
+      else if (e.error === 'network') { r.__falhas = (r.__falhas || 0) + 1; r.__espera = Math.min(30000, 2000 * r.__falhas); }
+    };
     try { r.start(); } catch (_) { desligarReconhecedor(); }
   }
   function marcarFala() { ultimaFala = Date.now(); }

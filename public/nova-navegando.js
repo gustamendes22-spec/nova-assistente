@@ -206,12 +206,22 @@
   function fechar() { clearTimeout(st.poll); try { dlg.close(); } catch (_) {} }
   dlg.addEventListener('cancel', e => { e.preventDefault(); fechar(); });
   window.__novaNavegando = { abrir, fechar };
+  // modo ao vivo (voz): ao navegar ou montar lista, fala pouco — o passo a passo fica na tela Navegando
+  if (typeof buildSystemPrompt === 'function') {
+    const _bsp = buildSystemPrompt;
+    buildSystemPrompt = function (live, ...r) {
+      const s = _bsp.call(this, live, ...r);
+      return live ? s + '\nNAVEGAR E LISTAS POR VOZ: ao usar o navegador da NOVA ou montar/atualizar uma lista, diga só UMA frase curta no começo (ex.: "Vou montar a lista, pode acompanhar na tela Navegando") e NÃO narre cada clique ou página; continue chamando as ferramentas até terminar e, no fim, fale o resumo em 1 ou 2 frases. Se a ação voltar "em andamento", espere o resultado antes de seguir.' : s;
+    };
+  }
 
   /* ---------- ligação com a IA ---------- */
-  let ultimoPedido = '';
+  let ultimoPedido = '', ultimoPedidoT = 0;
+  // o pedido que está sendo feito agora: no modo ao vivo é o que você FALOU (transcrição); digitado só se for recente
+  const pedidoAtual = () => (window.Live && window.Live.on && window.Live.waitText) ? String(window.Live.waitText).trim().slice(0, 300) : (Date.now() - ultimoPedidoT < 3 * 60e3 ? ultimoPedido : '');
   const _pi = processInput;
   processInput = function (text, ...rest) {
-    const t = String(text || ''); if (t.trim()) ultimoPedido = t.trim();
+    const t = String(text || ''); if (t.trim()) { ultimoPedido = t.trim(); ultimoPedidoT = Date.now(); }
     if (/^(abre |abrir |mostra |ver )?(as )?minhas listas\.?$/i.test(t.trim())) { abrir('listas'); return reply('Abri as suas listas.'); }
     if (/^(me )?(mostra|deixa eu ver|quero ver) (ela|a nova|voce) navegando\.?$/i.test(t.trim())) { abrir('nav'); return reply('Abri a tela Navegando.'); }
     return _pi.call(this, text, ...rest);
@@ -219,10 +229,10 @@
   const autoAbrir = () => { if (cfg.navegandoAuto && !dlg.open && !window.NovaLocked && !(window.novaPresenca && window.novaPresenca.privada)) abrir('nav'); };
   // a tarefa mostrada na tela é o pedido que fez a NOVA abrir o navegador
   const _abrirNav = LOCAL_TOOLS.navegador_abrir;
-  if (_abrirNav) LOCAL_TOOLS.navegador_abrir = async a => { sysCall('navegador_tarefa', { texto: ultimoPedido }).catch(() => {}); autoAbrir(); return _abrirNav(a); };
+  if (_abrirNav) LOCAL_TOOLS.navegador_abrir = async a => { const p = pedidoAtual(); if (p) sysCall('navegador_tarefa', { texto: p }).catch(() => {}); autoAbrir(); return _abrirNav(a); };
   const L = n => async a => sys(n, a || {});
   Object.assign(LOCAL_TOOLS, {
-    lista_criar: async a => { const r = await sys('lista_criar', { ...(a || {}), tarefa: (a && a.tarefa) || ultimoPedido }); st.listaAtiva = null; st.vistas = new Set(); sysCall('navegador_tarefa', { texto: ultimoPedido }).catch(() => {}); autoAbrir(); return r; },
+    lista_criar: async a => { const p = (a && a.tarefa) || pedidoAtual(); const r = await sys('lista_criar', { ...(a || {}), tarefa: p }); st.listaAtiva = null; st.vistas = new Set(); if (p) sysCall('navegador_tarefa', { texto: p }).catch(() => {}); autoAbrir(); return r; },
     lista_adicionar: L('lista_adicionar'), lista_concluir: async a => { const r = await sys('lista_concluir', a || {}); return { ...r, instrucao: 'Conte ao usuário em 1-2 frases o resumo e que a lista está em Minhas listas (dá para exportar para Excel).' }; },
     lista_atualizar_iniciar: async a => { const r = await sys('lista_atualizar_iniciar', a || {}); autoAbrir(); return r; },
     lista_ver: async a => { const r = await sys('lista_ver', a || {}); return { ...r, linhas: r.linhas.slice(0, 60) }; },
@@ -232,7 +242,7 @@
   });
   TOOL_DECLS.push(
     { name: 'lista_criar', description: 'LISTAS: começa uma lista feita navegando na internet ("faz uma lista de oficinas em São Roque com telefone e nota", "lista de RTX 4070 à venda com preço"). Depois navegue (navegador_abrir/ler/procurar/rolar/clicar) e vá chamando lista_adicionar a cada página; no fim lista_concluir.',
-      parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING', description: 'Nome curto da lista' }, colunas: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Colunas, a 1ª identifica o item (ex.: nome, telefone, endereço, nota)' } }, required: ['nome', 'colunas'] } },
+      parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING', description: 'Nome curto da lista' }, colunas: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Colunas, a 1ª identifica o item (ex.: nome, telefone, endereço, nota)' }, tarefa: { type: 'STRING', description: 'O pedido do usuário, como ele disse' } }, required: ['nome', 'colunas'] } },
     { name: 'lista_adicionar', description: 'LISTAS: adiciona os itens achados na página atual (até 100). Cada item é um objeto com as colunas da lista e "fonte" (URL da página). Repetidos são juntados. Use "não achou" quando a informação não existir.',
       parameters: { type: 'OBJECT', properties: { lista: { type: 'STRING', description: 'id ou nome da lista' }, itens: { type: 'ARRAY', items: { type: 'OBJECT' } } }, required: ['lista', 'itens'] } },
     { name: 'lista_concluir', description: 'LISTAS: termina a passada (criação ou atualização). completa=false se não deu para ver tudo. Devolve o resumo (o que mudou).',

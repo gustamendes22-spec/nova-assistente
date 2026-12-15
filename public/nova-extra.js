@@ -597,7 +597,9 @@
         window.__iaChamando = false;
         // enquanto uma ação não termina, o Live fica sem responder nada; se demorar, devolve "em andamento" e avisa o resultado depois
         const DEMORA = Symbol('demora');
-        let r = await Promise.race([exec, new Promise(ok => setTimeout(() => ok(DEMORA), 9000))]);
+        // navegar e montar listas: cada passo precisa do resultado inteiro da página, então espera mais (até 25 s)
+        const limite = /^(navegador_|lista_)/.test(name) ? 25000 : 9000;
+        let r = await Promise.race([exec, new Promise(ok => setTimeout(() => ok(DEMORA), limite))]);
         if (r === DEMORA) {
           const rotulo = (typeof ACTION_LABEL !== 'undefined' && ACTION_LABEL[name]) || name;
           exec.then(res => {

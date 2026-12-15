@@ -5028,3 +5028,21 @@ test('tela Navegando e Minhas listas: carregada depois do navegador, ferramentas
   const n = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-navegando.js'), 'utf8');
   for (const t of ["name: 'lista_criar'", "name: 'lista_adicionar'", "name: 'abrir_minhas_listas'", "sys('navegador_ao_vivo'", "sys('navegador_controle'"]) assert.ok(n.includes(t), t);
 });
+
+test('escuta pelo nome: aceita "Ô/Ei/Oi/Ok/E aí Nova" sem disparar com "uma nova TV"; robô não desliga por queda de internet', () => {
+  const E = require('../public/nova-escuta.js');
+  const casos = { 'Ô Nova, abre o Spotify': 'abre o Spotify', 'Ei Nova que horas são': 'que horas são', 'Oi Nova': '', 'Ok Nova, pausa': 'pausa', 'e aí nova tudo bem': 'tudo bem', 'Nova, abre a agenda': 'abre a agenda',
+    'vou comprar uma nova TV': null, 'a nova versão saiu': null, 'e nova versão': null, 'então nova abre a agenda': null, 'oi novamente': null };
+  for (const [f, esperado] of Object.entries(casos)) assert.equal(E.chamado(f, 'Nova'), esperado, f);
+  assert.equal(E.chamado('Ei Nóva Assistente, pausa', 'Nova Assistente'), 'pausa');
+  const robo = fs.readFileSync(path.join(__dirname, '..', 'public', 'robo-live.js'), 'utf8');
+  assert.match(robo, /if \(\['not-allowed','service-not-allowed'\]\.includes\(e\.error\)\) desligarReconhecedor\(\);/);
+  assert.match(robo, /e\.error === 'network'\) \{ r\.__falhas/);
+});
+
+test('modo ao vivo com navegador e listas: 25 s por passo, tarefa falada, falar pouco', () => {
+  const ex = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-extra.js'), 'utf8');
+  assert.match(ex, /const limite = \/\^\(navegador_\|lista_\)\/\.test\(name\) \? 25000 : 9000;/);
+  const n = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-navegando.js'), 'utf8');
+  assert.match(n, /window\.Live\.on && window\.Live\.waitText/); assert.match(n, /NAVEGAR E LISTAS POR VOZ/);
+});
