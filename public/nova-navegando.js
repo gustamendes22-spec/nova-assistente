@@ -236,6 +236,25 @@
   }
   const FERR_LISTA = ['lista_criar', 'lista_adicionar', 'lista_concluir', 'lista_atualizar_iniciar', 'lista_ver', 'navegador_abrir', 'navegador_ler', 'navegador_procurar', 'navegador_rolar', 'navegador_clicar', 'navegador_digitar', 'navegador_voltar'];
   let trabalho = null;
+  /* quem faz o trabalho: 1) conexão de trabalho do Gemini Live (não gasta o Groq), 2) chat de texto preferindo o Gemini,
+     3) o Groq só como reserva do chat. Devolve o resumo final da IA. */
+  async function rodarTrabalho(prompt, ferramentas, rotulo) {
+    if (cfg.listasMotor !== 'texto' && window.novaTrabalhoLive && (cfg.key || window.novaLiveUrl)) {
+      try {
+        const r = await window.novaTrabalhoLive({ prompt, ferramentas, fim: 'lista_concluir', minutos: 14, rotulo,
+          sistema: 'Você é a NOVA montando ou atualizando uma LISTA navegando na internet, em segundo plano. Siga a tarefa à risca com as ferramentas do navegador e de lista.' });
+        st.motor = 'Gemini Live'; return r.texto;
+      } catch (e) { try { addMsg('Lista: o Gemini Live não aceitou o trabalho agora (' + e.message + '); seguindo pelo Gemini.', 'sys'); } catch (_) {} }
+    }
+    st.motor = 'chat de texto';
+    window.__semLive = true; window.__preferirGemini = true;
+    const antes = typeof history !== 'undefined' ? history.length : 0;
+    try {
+      await Promise.race([processInput(prompt), new Promise((_, n) => setTimeout(() => n(new Error('A lista passou de 15 minutos.')), 15 * 60e3))]);
+      const novo = typeof history !== 'undefined' ? history.slice(antes).filter(m => m.role === 'model') : [];
+      return (novo.length ? (novo[novo.length - 1].parts || []).map(p => p.text || '').join(' ') : '').trim();
+    } finally { window.__semLive = false; window.__preferirGemini = false; }
+  }
   const avisar = t => { try { if (window.Live && window.Live.on) { addMsg(t, 'sys'); window.liveAnnounce(t); } else reply(t); } catch (_) {} };
   async function montarLista(ped) {
     if (trabalho) { avisar(`Ainda estou montando a lista "${trabalho.texto.slice(0, 60)}". Acompanhe na tela Navegando.`); return false; }
@@ -268,15 +287,11 @@
 ` +
         `Use SÓ as ferramentas do navegador e de lista (as outras estão bloqueadas). Não compre, não envie nada, não faça login.`;
     window.__agenteAtivo = { nome: 'Listas', ferramentas: FERR_LISTA, run: null };
-    window.__semLive = true; window.__mostrarComo = (alvo ? '📋 Atualizar a lista: ' + alvo.nome : '📋 Lista: ' + ped.texto).slice(0, 160);
-    const antes = typeof history !== 'undefined' ? history.length : 0;
+    window.__mostrarComo = (alvo ? '📋 Atualizar a lista: ' + alvo.nome : '📋 Lista: ' + ped.texto).slice(0, 160);
     let resumo = '';
-    try {
-      await Promise.race([processInput(prompt), new Promise((_, n) => setTimeout(() => n(new Error('A lista passou de 15 minutos.')), 15 * 60e3))]);
-      const novo = typeof history !== 'undefined' ? history.slice(antes).filter(m => m.role === 'model') : [];
-      resumo = (novo.length ? (novo[novo.length - 1].parts || []).map(p => p.text || '').join(' ') : '').trim();
-    } catch (e) { resumo = 'A lista parou: ' + e.message + ' O que já foi achado ficou salvo em Minhas listas.'; }
-    finally { window.__agenteAtivo = null; window.__semLive = false; trabalho = null; }
+    try { resumo = await rodarTrabalho(prompt, FERR_LISTA, 'lista'); }
+    catch (e) { resumo = 'A lista parou: ' + e.message + ' O que já foi achado ficou salvo em Minhas listas.'; }
+    finally { window.__agenteAtivo = null; window.__mostrarComo = null; trabalho = null; }
     // a passada ficou aberta (a IA parou antes do fim): fecha como parcial, para não ficar "atualizando" para sempre
     try { for (const l of (await sys('lista_listar', {})).listas) if (l.executando) { const r = await sys('lista_concluir', { lista: l.id, completa: false }); if (!resumo) resumo = `Lista ${l.nome}: ${r.resumo}.`; } } catch (_) {}
     // deu certo? (alguma lista mexida depois do começo e com itens)
@@ -293,6 +308,19 @@
   processInput = function (text, ...rest) {
     const t = String(text || ''); if (t.trim()) { ultimoPedido = t.trim(); ultimoPedidoT = Date.now(); }
     if (!window.__agenteAtivo && !pendingConfirm && window.novaCapturarLista(t)) { addMsg(t, 'user'); return Promise.resolve(); }
+    // atualização agendada de uma lista (especialista criado em lista_configurar): roda pela conexão de trabalho do Live
+    const ag = window.__agenteAtivo;
+    if (ag && /^Atualizar lista /.test(ag.nome || '') && !window.__semLive && !window.__listaAgendada) {
+      window.__listaAgendada = true;
+      return (async () => {
+        try {
+          if (window.__mostrarComo) { addMsg(window.__mostrarComo, 'user'); window.__mostrarComo = null; }
+          const r = await rodarTrabalho(t, ag.ferramentas && ag.ferramentas.length ? ag.ferramentas : FERR_LISTA, 'lista agendada');
+          const fim = r || 'Atualização da lista feita.';
+          addMsg(fim, 'bot'); if (typeof history !== 'undefined') history.push({ role: 'model', parts: [{ text: fim }] });
+        } finally { window.__listaAgendada = false; }
+      })();
+    }
     if (/^(abre |abrir |mostra |ver )?(as )?minhas listas\.?$/i.test(t.trim())) { abrir('listas'); return reply('Abri as suas listas.'); }
     if (/^(me )?(mostra|deixa eu ver|quero ver) (ela|a nova|voce) navegando\.?$/i.test(t.trim())) { abrir('nav'); return reply('Abri a tela Navegando.'); }
     return _pi.call(this, text, ...rest);

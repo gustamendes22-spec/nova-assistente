@@ -5057,3 +5057,17 @@ test('lista pelo modo ao vivo: a NOVA reconhece o pedido e monta no chat de text
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.match(html, /if \(window\.Live && Live\.on && !window\.__semLive\)\{ addMsg\(raw,'user'\); return liveSendText\(raw\); \}/);
 });
+
+test('trabalho de lista pelo Gemini Live: conexão separada, só as ferramentas liberadas, nada que peça confirmação; reserva Gemini antes do Groq', () => {
+  const t = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-live-trabalho.js'), 'utf8');
+  assert.match(t, /tools: \[\{ functionDeclarations: decls \}\]/); assert.ok(!/googleSearch/.test(t), 'sem a busca do Google');
+  assert.match(t, /delete args\.confirmado;/); assert.match(t, /response\.precisa_confirmar\) response = \{ bloqueado:/);
+  assert.match(t, /if \(!permitidas\.has\(name\)\) response = \{ erro:/);
+  const n = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-navegando.js'), 'utf8');
+  assert.match(n, /window\.novaTrabalhoLive\(\{ prompt, ferramentas, fim: 'lista_concluir'/); assert.match(n, /window\.__preferirGemini = true/);
+  assert.match(n, /\/\^Atualizar lista \/\.test\(ag\.nome/);
+  const g = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-groq.js'), 'utf8');
+  assert.match(g, /=== 'groq' && !window\.__preferirGemini\)/);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.ok(html.indexOf('nova-live-trabalho.js') > html.indexOf('nova-extra.js'));
+});

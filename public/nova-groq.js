@@ -249,7 +249,7 @@
     const groqOk = has() && Date.now() > st.offUntil && !hasImage(contents);   // o Groq não enxerga imagens (ver a tela fica com o Gemini)
     // sem cota no Gemini há pouco: nem tenta de novo, vai direto no Groq
     const geminiOff = Date.now() < st.geminiOffUntil;
-    if (groqOk && ((cfg.iaPrincipal || 'groq') === 'groq' || !cfg.key || geminiOff)) {
+    if (groqOk && (((cfg.iaPrincipal || 'groq') === 'groq' && !window.__preferirGemini) || !cfg.key || geminiOff)) {   // __preferirGemini: trabalho de lista/navegação poupa o Groq
       let eg;
       try { return await groqGenerate(sys, contents, withTools); }
       catch (e) { eg = e; noteErr(e); if (!cfg.key) throw e; }

@@ -344,6 +344,8 @@
     window.novaOuvirVozLive.parar = () => { try { src.stop(); } catch (_) {} fecharCtx(); window.novaOuvirVozLive.parar = null; };
     return new Promise(res => { src.onended = () => { fecharCtx(); res(); }; src.start(); });
   };
+  // conexão de trabalho do Live (public/nova-live-trabalho.js): mesmo endereço e modelo da conversa por voz
+  window.novaLiveConexao = async () => ({ url: window.novaLiveUrl ? await window.novaLiveUrl() : WS_URL(cfg.key), modelo: await liveModelName() });
   function b64FromBytes(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   function bytesFromB64(b) { const s = atob(b); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
 
