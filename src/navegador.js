@@ -96,6 +96,64 @@ async function carregou(w, ms = 8000) {
   while (wc.isLoading() && Date.now() - t0 < ms) await espera(150);
   await espera(500);   // páginas que montam o conteúdo depois de carregar
 }
+// páginas que montam o conteúdo depois de carregar (Google Maps, lojas): espera o texto parar de mudar (até 5 s)
+async function estabilizar(w, ms = 5000) {
+  const t0 = Date.now(); let antes = -1, iguais = 0;
+  while (Date.now() - t0 < ms) {
+    let n = 0; try { n = await w.webContents.executeJavaScript('(document.body && document.body.innerText.length) || 0'); } catch (_) { return; }
+    if (n > 200 && Math.abs(n - antes) < 40) { if (++iguais >= 2) return; } else iguais = 0;
+    antes = n; await espera(400);
+  }
+}
+/* ITENS REPETIDOS da página (resultados do Google Maps, produtos de uma loja, cards de busca): cada um com o texto e o
+   link, já separados — é o que a IA usa para montar listas. mais=true rola a coluna de resultados e traz os novos. */
+const ITENS = `(async (mais, maximo) => {
+  const limpa = s => String(s || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+  const vis = el => { const r = el.getBoundingClientRect(); return r.width > 40 && r.height > 8; };
+  // texto de um item com os pedaços separados (elementos lado a lado não grudam: "modelo 3 · R$ 3.650")
+  const textoDe = el => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), p = []; let t; while ((t = w.nextNode())) { const v = t.nodeValue.replace(/\s+/g, ' ').trim(); if (v && t.parentElement && getComputedStyle(t.parentElement).display !== 'none') p.push(v); } return p.join(' · '); };
+  const link = el => { const a = el.matches && el.matches('a[href]') ? el : el.querySelector('a[href]'); return a ? a.href : ''; };
+  function achar() {
+    // 1) Google Maps: cada resultado é um "article" dentro do feed
+    const feed = document.querySelector('[role=feed]');
+    if (feed) { const arts = [...feed.querySelectorAll('[role=article]')].filter(vis);
+      if (arts.length) return { caixa: feed, itens: arts.map(a => ({ nome: a.getAttribute('aria-label') || '', texto: textoDe(a).slice(0, 600), link: (a.querySelector('a[href*="/maps/place/"]') || {}).href || link(a) })) }; }
+    // 2) genérico: o recipiente com mais filhos parecidos e com texto (cards, li, artigos)
+    let melhor = null;
+    for (const c of document.querySelectorAll('ul, ol, div, section, main, [role=list]')) {
+      const f = [...c.children].filter(x => vis(x)); if (f.length < 3) continue;
+      const assin = x => x.tagName + '.' + (typeof x.className === 'string' ? x.className.split(/\s+/).slice(0, 2).join('.') : '');
+      const cont = {}; for (const x of f) cont[assin(x)] = (cont[assin(x)] || 0) + 1;
+      const [chave, qtd] = Object.entries(cont).sort((a, b) => b[1] - a[1])[0];
+      if (qtd < 3) continue;
+      const iguais = f.filter(x => assin(x) === chave), txt = iguais.map(x => textoDe(x));
+      const bons = txt.filter(t => t.length >= 15 && t.length <= 1500).length;
+      const nota = bons * 10 + Math.min(qtd, 40);
+      if (bons >= 3 && (!melhor || nota > melhor.nota)) melhor = { nota, caixa: c, itens: iguais.map((x, i) => ({ nome: '', texto: txt[i].slice(0, 600), link: link(x) })).filter(x => x.texto.length >= 15) };
+    }
+    return melhor || { caixa: null, itens: [] };
+  }
+  let r = achar();
+  for (let i = 0; i < 12 && !r.itens.length; i++) { await new Promise(ok => setTimeout(ok, 400)); r = achar(); }   // ainda montando
+  if (mais) {
+    const antes = r.itens.length, cx = r.caixa && r.caixa.scrollHeight > r.caixa.clientHeight + 20 ? r.caixa : (document.querySelector('[role=feed]') || null);
+    for (let i = 0; i < 3; i++) { if (cx) cx.scrollTop = cx.scrollHeight; else window.scrollBy(0, innerHeight * 0.9); await new Promise(ok => setTimeout(ok, 1300)); }
+    r = achar(); r.novos = Math.max(0, r.itens.length - antes);
+  }
+  const vistos = new Set(), itens = [];
+  for (const it of r.itens) { const k = (it.nome || it.texto).slice(0, 80); if (vistos.has(k)) continue; vistos.add(k); itens.push(it); if (itens.length >= maximo) break; }
+  return { url: location.href, titulo: document.title, total: itens.length, novos: r.novos, itens,
+    fim: !!document.body.innerText.match(/Você chegou ao final da lista|You've reached the end of the list/) };
+})`;
+async function navegador_extrair_itens({ mais = false, maximo = 40 } = {}) {
+  if (!win || win.isDestroyed()) throw new Error('O navegador da NOVA não está aberto. Use navegador_abrir.');
+  await liberado(); passo(mais ? 'Carregando mais resultados' : 'Separando os itens da página');
+  const w = janela(); await estabilizar(w, 3000);
+  const r = await w.webContents.executeJavaScript(ITENS + `(${!!mais}, ${Math.max(1, Math.min(80, +maximo || 40))})`);
+  ultimo = { url: r.url, titulo: r.titulo };
+  passo(r.total ? `Achei ${r.total} itens na página${mais && r.novos != null ? ` (${r.novos} novos)` : ''}` : 'Não achei itens repetidos nesta página');
+  return { ...r, instrucao: r.total ? 'Cada item traz o texto da página (nome, nota, endereço, telefone…). Passe para lista_adicionar SÓ o que está no texto, com fonte = link do item (ou a URL da página). Para mais itens: navegador_extrair_itens({mais:true}).' : 'Nada separado: use navegador_ler (texto da página) ou navegador_rolar e tente de novo.' };
+}
 async function foto() {
   const w = janela(); const r = await w.webContents.executeJavaScript(SNAP);
   ultimo = { url: r.url, titulo: r.titulo };
@@ -119,8 +177,9 @@ async function navegador_abrir({ url } = {}) {
   await liberado(); passo('Abrindo ' + (hostDe(u) || u)); vivo.alvo = null;
   const w = janela(); w.show(); w.focus();
   await w.loadURL(u).catch(e => { if (!/ERR_ABORTED/.test(e.message)) throw new Error('Não consegui abrir: ' + (e.message.match(/ERR_\w+/) || [e.message])[0]); });
-  await carregou(w);
-  return foto();
+  await carregou(w); await estabilizar(w);
+  const r = await foto(); passo('Página aberta: ' + (r.titulo || hostDe(r.url)).slice(0, 90));
+  return r;
 }
 async function navegador_ler() { if (!win || win.isDestroyed()) throw new Error('O navegador da NOVA não está aberto. Use navegador_abrir.'); await liberado(); const r = await foto(); passo('Lendo a página: ' + (r.titulo || hostDe(r.url)).slice(0, 90)); return r; }
 async function navegador_clicar({ n, confirmado = false } = {}) {
@@ -254,5 +313,5 @@ async function baixados_vigiar({ minutos = 20, tipo = 'imagem' } = {}) {
   return { vigiando: dir, por_minutos: Math.min(120, Math.max(1, +minutos || 20)) };
 }
 
-const TOOLS = { navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
+const TOOLS = { navegador_extrair_itens, navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
 module.exports = { TOOLS, _t: { bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };

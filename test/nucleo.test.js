@@ -5071,3 +5071,14 @@ test('trabalho de lista pelo Gemini Live: conexão separada, só as ferramentas 
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.ok(html.indexOf('nova-live-trabalho.js') > html.indexOf('nova-extra.js'));
 });
+
+test('listas: não conclui lista nova vazia sem tentar separar os itens; navegador espera a página montar', async () => {
+  const L = require('../src/listas'), Bb = require('../src/pessoal-base'); Bb.setBase(path.join(TMP, 'listas-vazia'));
+  const c = await L.TOOLS.lista_criar({ nome: 'Vazia', colunas: ['Nome'] });
+  const r = await L.TOOLS.lista_concluir({ lista: c.id });
+  assert.match(r.erro, /VAZIA.*navegador_extrair_itens/); assert.ok((await L.TOOLS.lista_ver({ lista: c.id })).executando, 'continua aberta');
+  const f = await L.TOOLS.lista_concluir({ lista: c.id, forcar: true }); assert.ok(!f.erro); assert.equal(f.executando, false);
+  const nav = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
+  assert.match(nav, /await carregou\(w\); await estabilizar\(w\);/); assert.match(nav, /querySelector\('\[role=feed\]'\)/);
+  assert.ok(require('../src/navegador').TOOLS.navegador_extrair_itens);
+});

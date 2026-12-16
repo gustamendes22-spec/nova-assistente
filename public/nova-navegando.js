@@ -234,7 +234,7 @@
     if (/^(?:(?:me |pra mim )?(?:faz|faca|fazer|faiz|fais|monta|monte|montar|cria|crie|criar|gera|gere|gerar|prepara|prepare|quero|queria|preciso de|preciso|manda|levanta|levante)\b.{0,40}?\blista\b|lista (?:de|com|das|dos|do|da)\b)/.test(n)) return { tipo: 'criar', texto: semNome };
     return null;
   }
-  const FERR_LISTA = ['lista_criar', 'lista_adicionar', 'lista_concluir', 'lista_atualizar_iniciar', 'lista_ver', 'navegador_abrir', 'navegador_ler', 'navegador_procurar', 'navegador_rolar', 'navegador_clicar', 'navegador_digitar', 'navegador_voltar'];
+  const FERR_LISTA = ['lista_criar', 'lista_adicionar', 'lista_concluir', 'lista_atualizar_iniciar', 'lista_ver', 'navegador_extrair_itens', 'navegador_abrir', 'navegador_ler', 'navegador_procurar', 'navegador_rolar', 'navegador_clicar', 'navegador_digitar', 'navegador_voltar'];
   let trabalho = null;
   /* quem faz o trabalho: 1) conexão de trabalho do Gemini Live (não gasta o Groq), 2) chat de texto preferindo o Gemini,
      3) o Groq só como reserva do chat. Devolve o resumo final da IA. */
@@ -272,16 +272,16 @@
     avisar(alvo ? `Vou atualizar a lista ${alvo.nome}. Pode acompanhar na tela Navegando.` : 'Vou montar a lista navegando. Pode acompanhar na tela Navegando; aviso quando terminar.');
     const hoje = new Date().toLocaleDateString('pt-BR');
     const prompt = alvo
-      ? `TAREFA (siga à risca): atualizar a lista "${alvo.nome}" (id ${alvo.id}). 1) lista_atualizar_iniciar({lista:"${alvo.id}"}) — ela devolve o pedido original. 2) Navegue com o navegador da NOVA como no pedido original. 3) A cada página lida, lista_adicionar com TUDO o que achar (cada item com "fonte" = URL da página). 4) No fim, lista_concluir({lista:"${alvo.id}", completa:true}) (false se não conseguiu ver tudo). Depois responda em 1-2 frases o que mudou.`
+      ? `TAREFA (siga à risca): atualizar a lista "${alvo.nome}" (id ${alvo.id}). 1) lista_atualizar_iniciar({lista:"${alvo.id}"}) — ela devolve o pedido original. 2) Navegue com o navegador da NOVA como no pedido original. 3) Em cada página, navegador_extrair_itens (separa os resultados) e lista_adicionar com TUDO o que achar (cada item com "fonte" = URL da página). 4) No fim, lista_concluir({lista:"${alvo.id}", completa:true}) (false se não conseguiu ver tudo). Depois responda em 1-2 frases o que mudou.`
       : `TAREFA (siga à risca): montar uma LISTA navegando na internet. Pedido do usuário: "${ped.texto}". Hoje é ${hoje}.
 ` +
         `1) lista_criar com um nome curto e as colunas pedidas (se ele não disse, escolha as úteis; a 1ª coluna identifica o item, ex.: nome; inclua endereço/telefone/nota para lugares, preço/loja para produtos), e tarefa = o pedido.
 ` +
         `2) navegador_abrir: para lugares/empresas/serviços use https://www.google.com/maps/search/<busca com a cidade>; para produtos e preços, https://www.google.com/search?q=<busca>&tbm=shop ou o site de uma loja; para o resto, https://www.google.com/search?q=<busca>. Corrija nomes de cidade que vieram errados da fala (ex.: "São Rock" = São Roque-SP).
 ` +
-        `3) navegador_ler (e navegador_rolar para ver mais). A cada página, lista_adicionar com os itens achados — só dados que estão na página; "não achou" quando faltar; "fonte" = URL da página.
+        `3) navegador_extrair_itens: separa os resultados da página (no Maps, cada estabelecimento com nota, endereço e telefone; em lojas, cada produto com preço), cada um com o link. Passe para lista_adicionar SÓ o que está no texto de cada item; "não achou" quando faltar; "fonte" = link do item.
 ` +
-        `4) Continue até ter a quantidade pedida (se não disse, cerca de 10). Se faltar informação importante (ex.: telefone), abra a página do item com navegador_clicar.
+        `4) Faltou item? navegador_extrair_itens({mais:true}) carrega mais resultados. Continue até ter a quantidade pedida (se não disse, cerca de 10). Se a página não tiver itens separados, use navegador_ler.
 ` +
         `5) lista_concluir. Depois responda em 1-2 frases quantos itens achou e que a lista está em Minhas listas.
 ` +
@@ -293,7 +293,7 @@
     catch (e) { resumo = 'A lista parou: ' + e.message + ' O que já foi achado ficou salvo em Minhas listas.'; }
     finally { window.__agenteAtivo = null; window.__mostrarComo = null; trabalho = null; }
     // a passada ficou aberta (a IA parou antes do fim): fecha como parcial, para não ficar "atualizando" para sempre
-    try { for (const l of (await sys('lista_listar', {})).listas) if (l.executando) { const r = await sys('lista_concluir', { lista: l.id, completa: false }); if (!resumo) resumo = `Lista ${l.nome}: ${r.resumo}.`; } } catch (_) {}
+    try { for (const l of (await sys('lista_listar', {})).listas) if (l.executando) { const r = await sys('lista_concluir', { lista: l.id, completa: false, forcar: true }); if (!resumo) resumo = `Lista ${l.nome}: ${r.resumo}.`; } } catch (_) {}
     // deu certo? (alguma lista mexida depois do começo e com itens)
     let feita = null; try { feita = (await sys('lista_listar', {})).listas.find(l => new Date(l.atualizada).getTime() >= trabalhoInicio - 1000 && l.total > 0); } catch (_) {}
     const final = feita ? (resumo || `A lista ${feita.nome} ficou com ${feita.total} itens e está em Minhas listas.`) : 'Não consegui montar a lista' + (resumo ? ': ' + resumo : '. A IA não respondeu (pode ser o limite do dia); veja a mensagem na conversa.');
@@ -336,6 +336,7 @@
     lista_atualizar_iniciar: async a => { const r = await sys('lista_atualizar_iniciar', a || {}); autoAbrir(); return r; },
     lista_ver: async a => { const r = await sys('lista_ver', a || {}); return { ...r, linhas: r.linhas.slice(0, 60) }; },
     lista_listar: L('lista_listar'), lista_exportar: L('lista_exportar'), lista_configurar: L('lista_configurar'),
+    navegador_extrair_itens: async a => { const r = await sys('navegador_extrair_itens', a || {}); return { ...r, itens: (r.itens || []).map(x => ({ nome: x.nome || undefined, texto: x.texto, link: x.link })) }; },
     abrir_minhas_listas: async () => { abrir('listas'); return { aberto: true }; },
     fazer_lista: async ({ pedido = '' } = {}) => {
       const p = pedidoDeLista(pedido) || { tipo: /^\s*atualiz/i.test(pedido) ? 'atualizar' : 'criar', nome: '', texto: String(pedido || ultimoPedido).trim() };
@@ -350,10 +351,12 @@
       parameters: { type: 'OBJECT', properties: { nome: { type: 'STRING', description: 'Nome curto da lista' }, colunas: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Colunas, a 1ª identifica o item (ex.: nome, telefone, endereço, nota)' }, tarefa: { type: 'STRING', description: 'O pedido do usuário, como ele disse' } }, required: ['nome', 'colunas'] } },
     { name: 'lista_adicionar', description: 'LISTAS: adiciona os itens achados na página atual (até 100). Cada item é um objeto com as colunas da lista e "fonte" (URL da página). Repetidos são juntados. Use "não achou" quando a informação não existir.',
       parameters: { type: 'OBJECT', properties: { lista: { type: 'STRING', description: 'id ou nome da lista' }, itens: { type: 'ARRAY', items: { type: 'OBJECT' } } }, required: ['lista', 'itens'] } },
-    { name: 'lista_concluir', description: 'LISTAS: termina a passada (criação ou atualização). completa=false se não deu para ver tudo. Devolve o resumo (o que mudou).',
-      parameters: { type: 'OBJECT', properties: { lista: { type: 'STRING' }, completa: { type: 'BOOLEAN' } }, required: ['lista'] } },
+    { name: 'lista_concluir', description: 'LISTAS: termina a passada (criação ou atualização). completa=false se não deu para ver tudo. Devolve o resumo (o que mudou). Uma lista nova vazia só fecha com forcar=true, depois de tentar navegador_extrair_itens.',
+      parameters: { type: 'OBJECT', properties: { lista: { type: 'STRING' }, completa: { type: 'BOOLEAN' }, forcar: { type: 'BOOLEAN' } }, required: ['lista'] } },
     { name: 'lista_atualizar_iniciar', description: 'LISTAS: começa a ATUALIZAR uma lista existente ("atualiza a lista das RTX"): devolve a tarefa original; navegue de novo, lista_adicionar com tudo e lista_concluir.',
       parameters: { type: 'OBJECT', properties: { lista: { type: 'STRING' } }, required: ['lista'] } },
+    { name: 'navegador_extrair_itens', description: 'NAVEGADOR/LISTAS: separa os itens repetidos da página aberta (resultados do Google Maps, produtos de uma loja, cards de busca), cada um com o texto e o link. Use para montar listas. mais=true rola e carrega mais resultados.',
+      parameters: { type: 'OBJECT', properties: { mais: { type: 'BOOLEAN' }, maximo: { type: 'NUMBER' } } } },
     { name: 'lista_ver', description: 'LISTAS: mostra os itens de uma lista.', parameters: { type: 'OBJECT', properties: { lista: { type: 'STRING' } }, required: ['lista'] } },
     { name: 'lista_listar', description: 'LISTAS: as listas salvas (nome, itens, agenda, mudanças).', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'lista_exportar', description: 'LISTAS: exporta para Excel (Documentos\\NOVA Listas).', parameters: { type: 'OBJECT', properties: { lista: { type: 'STRING' } }, required: ['lista'] } },

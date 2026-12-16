@@ -103,9 +103,11 @@ async function lista_atualizar_iniciar({ lista } = {}) {
   return { ...publico(l), linhas_atuais: l.linhas.filter(x => !x.sumiu).slice(0, 60).map(x => x.v),
     instrucao: `Navegue de novo como na tarefa original ("${l.tarefa || l.nome}") e chame lista_adicionar com TUDO o que achar (inclusive o que já estava). Se olhou tudo, termine com lista_concluir({completa:true}); se não conseguiu ver tudo, lista_concluir({completa:false}).` };
 }
-async function lista_concluir({ lista, completa = true } = {}) {
+async function lista_concluir({ lista, completa = true, forcar = false } = {}) {
   const d = ler(), l = achar(d, lista);
   if (!l.exec) return { ...publico(l), aviso: 'Não havia uma passada em andamento.' };
+  // lista nova ainda vazia: não desiste antes de tentar tirar os itens da página
+  if (l.exec.primeira && !l.linhas.length && !forcar) return { erro: 'A lista ainda está VAZIA. Antes de concluir: navegador_extrair_itens (separa os resultados da página), passe os itens para lista_adicionar; se não vier nada, navegador_rolar e navegador_extrair_itens({mais:true}), ou abra outra busca. Só se nada disso der certo, lista_concluir({forcar:true}).' };
   const ex = l.exec;
   // só marca como "sumiu" se a passada olhou tudo (senão um item não visto pode só não ter sido lido)
   if (completa && !ex.primeira) for (const r of l.linhas) if (!r.sumiu && !ex.vistos.includes(r.id)) { r.sumiu = true; r.mudanca = { exec: ex.id, tipo: 'sumiu', texto: 'sumiu / esgotou' }; }
@@ -144,8 +146,8 @@ async function lista_configurar({ lista, agenda, telegram, nome } = {}) {
   if (telegram !== undefined) l.telegram = !!telegram;
   if (agenda !== undefined) {
     const ag = txt(agenda, 80), H = dep.habilidades();
-    const instr = `Atualize a lista "${l.nome}" (id ${l.id}). 1) lista_atualizar_iniciar({lista:"${l.id}"}). 2) Navegue com o navegador da NOVA como na tarefa original: ${l.tarefa || l.nome}. 3) A cada página, lista_adicionar com tudo o que achar (com a fonte). 4) No fim, lista_concluir({lista:"${l.id}", completa:true}) (false se não deu para ver tudo). Não compre, não envie nada, não faça login.`;
-    const ferr = ['lista_atualizar_iniciar', 'lista_adicionar', 'lista_concluir', 'lista_ver', 'navegador_abrir', 'navegador_ler', 'navegador_procurar', 'navegador_rolar', 'navegador_clicar', 'navegador_voltar', 'navegador_fechar'];
+    const instr = `Atualize a lista "${l.nome}" (id ${l.id}). 1) lista_atualizar_iniciar({lista:"${l.id}"}). 2) Navegue com o navegador da NOVA como na tarefa original: ${l.tarefa || l.nome}. 3) Em cada página, navegador_extrair_itens (traz os resultados separados) e lista_adicionar com tudo o que achar (com a fonte). 4) No fim, lista_concluir({lista:"${l.id}", completa:true}) (false se não deu para ver tudo). Não compre, não envie nada, não faça login.`;
+    const ferr = ['lista_atualizar_iniciar', 'lista_adicionar', 'lista_concluir', 'lista_ver', 'navegador_extrair_itens', 'navegador_abrir', 'navegador_ler', 'navegador_procurar', 'navegador_rolar', 'navegador_clicar', 'navegador_voltar', 'navegador_fechar'];
     if (l.especialista) {
       if (ag) await H.especialista_ajustar({ arquivo: l.especialista, agenda: ag });
       else { try { await dep.especialistas().especialista_apagar({ arquivo: l.especialista }); } catch (_) {} delete l.especialista; }
