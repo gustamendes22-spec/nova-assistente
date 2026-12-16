@@ -5082,3 +5082,17 @@ test('listas: não conclui lista nova vazia sem tentar separar os itens; navegad
   assert.match(nav, /await carregou\(w\); await estabilizar\(w\);/); assert.match(nav, /querySelector\('\[role=feed\]'\)/);
   assert.ok(require('../src/navegador').TOOLS.navegador_extrair_itens);
 });
+
+test('navegador: aberturas em fila, erro -3 do Electron é cancelamento; Live principal não mexe na lista em andamento', () => {
+  const { _t } = require('../src/navegador');
+  assert.ok(_t.abortado({ message: " (-3) loading 'https://www.google.com/maps/search/x'" }));
+  assert.ok(_t.abortado({ code: 'ERR_ABORTED', message: '' })); assert.ok(_t.abortado({ errno: -3 }));
+  assert.ok(!_t.abortado({ message: "ERR_NAME_NOT_RESOLVED (-105) loading 'x'" }));
+  const nav = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
+  assert.match(nav, /filaAbrir\.then\(\(\) => abrirUm\(a\)\)/); assert.match(nav, /espera\(20000\)\.then/);
+  const ex = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-extra.js'), 'utf8');
+  const re = new RegExp(ex.match(/ocupado\?\.\(\) && \/(.+?)\/\.test\(name\)/)[1]);
+  for (const n of ['navegador_abrir', 'navegador_extrair_itens', 'lista_criar', 'lista_adicionar']) assert.ok(re.test(n), n);
+  for (const n of ['lista_ver', 'fazer_lista', 'abrir_navegando', 'navegador_fechar']) assert.ok(!re.test(n), n);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-navegando.js'), 'utf8'), /__novaNavegando\.ocupado = \(\) => !!trabalho/);
+});

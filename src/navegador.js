@@ -149,7 +149,9 @@ async function navegador_extrair_itens({ mais = false, maximo = 40 } = {}) {
   if (!win || win.isDestroyed()) throw new Error('O navegador da NOVA não está aberto. Use navegador_abrir.');
   await liberado(); passo(mais ? 'Carregando mais resultados' : 'Separando os itens da página');
   const w = janela(); await estabilizar(w, 3000);
-  const r = await w.webContents.executeJavaScript(ITENS + `(${!!mais}, ${Math.max(1, Math.min(80, +maximo || 40))})`);
+  // nunca fica preso: se a página não responder em 20 s, devolve vazio e a IA lê o texto
+  const r = await Promise.race([w.webContents.executeJavaScript(ITENS + `(${!!mais}, ${Math.max(1, Math.min(80, +maximo || 40))})`),
+    espera(20000).then(() => ({ url: w.webContents.getURL(), titulo: w.webContents.getTitle(), total: 0, itens: [], demorou: true }))]);
   ultimo = { url: r.url, titulo: r.titulo };
   passo(r.total ? `Achei ${r.total} itens na página${mais && r.novos != null ? ` (${r.novos} novos)` : ''}` : 'Não achei itens repetidos nesta página');
   return { ...r, instrucao: r.total ? 'Cada item traz o texto da página (nome, nota, endereço, telefone…). Passe para lista_adicionar SÓ o que está no texto, com fonte = link do item (ou a URL da página). Para mais itens: navegador_extrair_itens({mais:true}).' : 'Nada separado: use navegador_ler (texto da página) ou navegador_rolar e tente de novo.' };
@@ -170,13 +172,17 @@ async function infoDe(n) {
 }
 
 /* ---------------- ferramentas ---------------- */
-async function navegador_abrir({ url } = {}) {
+// uma abertura de cada vez: duas ao mesmo tempo se cancelam (ERR_ABORTED -3)
+let filaAbrir = Promise.resolve();
+const abortado = e => e && (e.code === 'ERR_ABORTED' || e.errno === -3 || /ERR_ABORTED|\(-3\)/.test(e.message || ''));
+function navegador_abrir(a) { const p = filaAbrir.then(() => abrirUm(a)); filaAbrir = p.catch(() => {}); return p; }
+async function abrirUm({ url } = {}) {
   let u = String(url || '').trim(); if (!u) throw new Error('Qual site?');
   if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
   const b = bloqueado(u); if (b) throw new Error(`Não vou usar o navegador da NOVA em ${hostDe(u) || u}: ${b}.`);
   await liberado(); passo('Abrindo ' + (hostDe(u) || u)); vivo.alvo = null;
   const w = janela(); w.show(); w.focus();
-  await w.loadURL(u).catch(e => { if (!/ERR_ABORTED/.test(e.message)) throw new Error('Não consegui abrir: ' + (e.message.match(/ERR_\w+/) || [e.message])[0]); });
+  await w.loadURL(u).catch(e => { if (!abortado(e)) throw new Error('Não consegui abrir: ' + (e.message.match(/ERR_\w+/) || [e.message])[0]); });
   await carregou(w); await estabilizar(w);
   const r = await foto(); passo('Página aberta: ' + (r.titulo || hostDe(r.url)).slice(0, 90));
   return r;
@@ -314,4 +320,4 @@ async function baixados_vigiar({ minutos = 20, tipo = 'imagem' } = {}) {
 }
 
 const TOOLS = { navegador_extrair_itens, navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
-module.exports = { TOOLS, _t: { bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };
+module.exports = { TOOLS, _t: { abortado, bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };

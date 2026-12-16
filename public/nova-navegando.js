@@ -302,6 +302,7 @@
     return true;
   }
   window.__novaNavegando.pedidoDeLista = pedidoDeLista;
+  window.__novaNavegando.ocupado = () => !!trabalho;   // lista sendo montada em segundo plano
   window.novaCapturarLista = raw => { if (window.__agenteAtivo || window.NovaLocked) return false; const p = pedidoDeLista(raw); if (!p) return false; montarLista(p); return true; };
 
   const _pi = processInput;
