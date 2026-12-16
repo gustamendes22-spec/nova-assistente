@@ -111,16 +111,23 @@ const ITENS = `(async (mais, maximo) => {
   const limpa = s => String(s || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
   const vis = el => { const r = el.getBoundingClientRect(); return r.width > 40 && r.height > 8; };
   // texto de um item com os pedaços separados (elementos lado a lado não grudam: "modelo 3 · R$ 3.650")
-  const textoDe = el => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), p = []; let t; while ((t = w.nextNode())) { const v = t.nodeValue.replace(/\s+/g, ' ').trim(); if (v && t.parentElement && getComputedStyle(t.parentElement).display !== 'none') p.push(v); } return p.join(' · '); };
+  const textoDe = el => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), p = []; let t; while ((t = w.nextNode())) { const v = t.nodeValue.replace(/\s+/g, ' ').trim(); if (v && t.parentElement && (t.parentElement.offsetParent !== null || getComputedStyle(t.parentElement).position === 'fixed')) p.push(v); } return p.join(' · '); };
   const link = el => { const a = el.matches && el.matches('a[href]') ? el : el.querySelector('a[href]'); return a ? a.href : ''; };
   function achar() {
     // 1) Google Maps: cada resultado é um "article" dentro do feed
     const feed = document.querySelector('[role=feed]');
     if (feed) { const arts = [...feed.querySelectorAll('[role=article]')].filter(vis);
       if (arts.length) return { caixa: feed, itens: arts.map(a => ({ nome: a.getAttribute('aria-label') || '', texto: textoDe(a).slice(0, 600), link: (a.querySelector('a[href*="/maps/place/"]') || {}).href || link(a) })) }; }
+    // 1b) Maps sem "article": cada estabelecimento tem um link /maps/place/; o cartão é o bloco dele logo abaixo do feed
+    const lugares = [...document.querySelectorAll('a[href*="/maps/place/"]')];
+    if (lugares.length) { const raiz = feed || document.body, vistos = new Set(), its = [];
+      for (const a of lugares) { let c = a; while (c.parentElement && c.parentElement !== raiz && c.parentElement.parentElement !== raiz && c.parentElement.querySelectorAll('a[href*="/maps/place/"]').length === 1) c = c.parentElement;
+        if (vistos.has(c)) continue; vistos.add(c); its.push({ nome: a.getAttribute('aria-label') || '', texto: textoDe(c).slice(0, 600), link: a.href }); }
+      if (its.length) return { caixa: feed, itens: its }; }
     // 2) genérico: o recipiente com mais filhos parecidos e com texto (cards, li, artigos)
     let melhor = null;
-    for (const c of document.querySelectorAll('ul, ol, div, section, main, [role=list]')) {
+    for (const c of [...document.querySelectorAll('ul, ol, div, section, main, [role=list]')].slice(0, 6000)) {
+      if (c.children.length < 3 || c.children.length > 300) continue;
       const f = [...c.children].filter(x => vis(x)); if (f.length < 3) continue;
       const assin = x => x.tagName + '.' + (typeof x.className === 'string' ? x.className.split(/\s+/).slice(0, 2).join('.') : '');
       const cont = {}; for (const x of f) cont[assin(x)] = (cont[assin(x)] || 0) + 1;

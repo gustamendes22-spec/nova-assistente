@@ -46,7 +46,7 @@
               delete args.confirmado;   // aqui ninguém confirma: o que pede o "sim" do usuário fica bloqueado
               try { chamadas++; const r = await executeTool(name, args); response = r && typeof r === 'object' && !Array.isArray(r) ? r : { resultado: r };
                 if (response.precisa_confirmar) response = { bloqueado: 'Essa ação precisa da confirmação do usuário e não é feita em segundo plano. Pule e continue.' };
-                if (fim && name === fim) concluiu = true; }
+                if (fim && name === fim && !response.erro) concluiu = true; }   // recusado (ex.: lista ainda vazia) não encerra
               catch (e) { response = { erro: e.message }; }
             }
             respostas.push({ id, name, response });

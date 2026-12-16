@@ -584,7 +584,7 @@
       let response;
       const chave = name + ':' + JSON.stringify(args);
       // a lista está sendo montada em segundo plano: o Live principal não mexe no navegador nem na lista (as duas se atropelavam)
-      if (window.__novaNavegando?.ocupado?.() && /^(navegador_(abrir|ler|procurar|rolar|clicar|digitar|voltar|extrair_itens)|lista_(criar|adicionar|concluir|atualizar_iniciar))$/.test(name)) { responses.push({ id, name, response: { aviso: 'A NOVA já está montando a lista sozinha em segundo plano (tela Navegando). NÃO navegue nem mexa na lista; diga ao usuário em 1 frase que está montando e que avisa quando terminar.' } }); continue; }
+      if (window.__novaNavegando?.ocupado?.() && /^(fazer_lista|navegador_(abrir|ler|procurar|rolar|clicar|digitar|voltar|extrair_itens)|lista_(criar|adicionar|concluir|atualizar_iniciar))$/.test(name)) { responses.push({ id, name, response: { aviso: 'A NOVA já está montando a lista sozinha em segundo plano (tela Navegando). NÃO navegue nem mexa na lista; diga ao usuário em 1 frase que está montando e que avisa quando terminar.' } }); continue; }
       if ((Live.rodando ||= new Set()).has(chave)) { responses.push({ id, name, response: { aviso: 'Essa mesma ação já está em andamento (por exemplo, esperando o login). Avise o usuário e aguarde terminar; não chame de novo.' } }); continue; }
       const conf = CONFIRM[name] && CONFIRM[name](args);
       if (conf) {

@@ -5092,7 +5092,16 @@ test('navegador: aberturas em fila, erro -3 do Electron é cancelamento; Live pr
   assert.match(nav, /filaAbrir\.then\(\(\) => abrirUm\(a\)\)/); assert.match(nav, /espera\(20000\)\.then/);
   const ex = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-extra.js'), 'utf8');
   const re = new RegExp(ex.match(/ocupado\?\.\(\) && \/(.+?)\/\.test\(name\)/)[1]);
-  for (const n of ['navegador_abrir', 'navegador_extrair_itens', 'lista_criar', 'lista_adicionar']) assert.ok(re.test(n), n);
-  for (const n of ['lista_ver', 'fazer_lista', 'abrir_navegando', 'navegador_fechar']) assert.ok(!re.test(n), n);
+  for (const n of ['fazer_lista', 'navegador_abrir', 'navegador_extrair_itens', 'lista_criar', 'lista_adicionar']) assert.ok(re.test(n), n);
+  for (const n of ['lista_ver', 'abrir_navegando', 'navegador_fechar']) assert.ok(!re.test(n), n);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-navegando.js'), 'utf8'), /__novaNavegando\.ocupado = \(\) => !!trabalho/);
+});
+
+test('listas: recusa de lista vazia não encerra o trabalho; vigia de pesquisa não dispara durante lista; Maps sem "article"', () => {
+  const lt = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-live-trabalho.js'), 'utf8');
+  assert.match(lt, /name === fim && !response\.erro\) concluiu = true/);
+  const kobi = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-kobi.js'), 'utf8');
+  assert.match(kobi, /nn\.ocupado\?\.\(\) \|\| nn\.pedidoDeLista\?\.\(userText\)/);
+  const nav = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
+  assert.match(nav, /querySelectorAll\('a\[href\*="\/maps\/place\/"\]'\)/);
 });

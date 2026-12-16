@@ -404,6 +404,9 @@
     const u = norm(userText || ''), bt = norm(botText || '');
     if (!CLAIM.test(bt) || !/(pesquis|preco|procur|busca|compar|lista)/.test(u)) return;
     if (JOBS.some(j => Date.now() - j.inicio < 90000)) return;
+    // lista sendo montada (ou pedido de lista): quem trabalha é o Navegando, não a pesquisa
+    const nn = window.__novaNavegando;
+    if (nn && (nn.ocupado?.() || nn.pedidoDeLista?.(userText) || Date.now() - (nn.ultimaLista || 0) < 180000)) return;
     const a = { tarefa: String(userText).trim(), titulo: 'sua pesquisa', nome_arquivo: 'Pesquisa ' + new Date().toLocaleString('pt-BR').replace(/[/:]/g, '-').replace(',', ''), salvar_arquivo: /(txt|pdf|arquivo|bloco de notas|area de trabalho|documento|salva)/.test(u), formato: /pdf/.test(u) ? 'pdf' : 'txt' };
     addMsg('⚠ A IA disse que ia pesquisar mas não começou de verdade. Vou iniciar a pesquisa agora.', 'sys');
     const conf = CONFIRM.pesquisa_em_segundo_plano(a);

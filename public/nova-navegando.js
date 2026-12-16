@@ -264,7 +264,7 @@
       alvo = ped.nome ? l.find(x => nrm(x.nome).includes(nrm(ped.nome)) || nrm(ped.nome).includes(nrm(x.nome))) : l[0];
       if (!alvo) { avisar(ped.nome ? `Não achei a lista "${ped.nome}". Abri as suas listas.` : 'Você ainda não tem listas.'); abrir('listas'); return true; }
     }
-    const trabalhoInicio = Date.now(); trabalho = { texto: ped.texto, inicio: trabalhoInicio };
+    const trabalhoInicio = Date.now(); trabalho = { texto: ped.texto, inicio: trabalhoInicio }; window.__novaNavegando.ultimaLista = trabalhoInicio;
     ultimoPedido = ped.texto; ultimoPedidoT = Date.now();
     sysCall('navegador_tarefa', { texto: alvo ? 'Atualizar a lista ' + alvo.nome : ped.texto }).catch(() => {});
     st.listaAtiva = null; st.vistas = new Set();
