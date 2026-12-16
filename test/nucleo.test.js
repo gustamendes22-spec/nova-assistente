@@ -5046,3 +5046,14 @@ test('modo ao vivo com navegador e listas: 25 s por passo, tarefa falada, falar 
   const n = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-navegando.js'), 'utf8');
   assert.match(n, /window\.Live\.on && window\.Live\.waitText/); assert.match(n, /NAVEGAR E LISTAS POR VOZ/);
 });
+
+test('lista pelo modo ao vivo: a NOVA reconhece o pedido e monta no chat de texto (não depende do Gemini Live escolher)', () => {
+  const n = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-navegando.js'), 'utf8');
+  assert.match(n, /window\.novaCapturarLista = raw =>/); assert.match(n, /window\.__semLive = true/); assert.match(n, /name: 'fazer_lista'/);
+  assert.match(n, /OUTRAS_LISTAS = .*compras/);
+  const ex = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-extra.js'), 'utf8');
+  assert.match(ex, /window\.novaCapturarCotacao\?\.\(pedido\) \|\| window\.novaCapturarLista\?\.\(pedido\)/);
+  assert.match(ex, /avisos automáticos .* esperam a conversa do Live acabar/);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /if \(window\.Live && Live\.on && !window\.__semLive\)\{ addMsg\(raw,'user'\); return liveSendText\(raw\); \}/);
+});

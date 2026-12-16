@@ -472,7 +472,7 @@
             pausaSolicitada();
           } else if (pedido) {
             const jaOuvindo = escuta.ativa(Date.now()) && !falandoAgora();
-            if (window.novaCapturarCotacao?.(pedido)) { pausaSolicitada(); return; }
+            if (window.novaCapturarCotacao?.(pedido) || window.novaCapturarLista?.(pedido)) { pausaSolicitada(); return; }
             if (jaOuvindo) return; // o Gemini já recebeu o áudio deste turno
             if (falandoAgora()) interromperNova();
             fecharEscuta();
@@ -842,7 +842,13 @@
   $('btnLive').onclick = () => Live.on ? (liveStop(), addMsg('Modo Live desligado.', 'sys'), backToWake()) : (Live.auto = false, liveStart());
 
   // anuncia algo: no Live, pede para a IA falar; senão, fala com a voz normal
-  window.announce = text => (Live.on ? (addMsg(text, 'sys'), window.liveAnnounce(text)) : reply(text));
+  // avisos automáticos (ex.: "Downloads com 74 itens") esperam a conversa do Live acabar: senão entram no meio da resposta
+  const ocupadoLive = () => Live.awaiting || Live.busyTools || falandoAgora() || Date.now() - (Live.last || 0) < 15000;
+  window.announce = text => {
+    if (!Live.on) return reply(text);
+    const t0 = Date.now(), tentar = () => { if (!Live.on) return reply(text); if (ocupadoLive() && Date.now() - t0 < 5 * 60e3) return setTimeout(tentar, 4000); addMsg(text, 'sys'); window.liveAnnounce(text); };
+    tentar();
+  };
 
   /* ------------------------------------------------------------------ */
   /* Proatividade                                                        */

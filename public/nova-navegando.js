@@ -211,7 +211,7 @@
     const _bsp = buildSystemPrompt;
     buildSystemPrompt = function (live, ...r) {
       const s = _bsp.call(this, live, ...r);
-      return live ? s + '\nNAVEGAR E LISTAS POR VOZ: ao usar o navegador da NOVA ou montar/atualizar uma lista, diga só UMA frase curta no começo (ex.: "Vou montar a lista, pode acompanhar na tela Navegando") e NÃO narre cada clique ou página; continue chamando as ferramentas até terminar e, no fim, fale o resumo em 1 ou 2 frases. Se a ação voltar "em andamento", espere o resultado antes de seguir.' : s;
+      return live ? s + '\nLISTAS: pedido de lista ("faz uma lista de…", "atualiza a lista…") → chame fazer_lista com o pedido inteiro e diga só uma frase; nunca monte listas com a busca do Google.' + '\nNAVEGAR E LISTAS POR VOZ: ao usar o navegador da NOVA ou montar/atualizar uma lista, diga só UMA frase curta no começo (ex.: "Vou montar a lista, pode acompanhar na tela Navegando") e NÃO narre cada clique ou página; continue chamando as ferramentas até terminar e, no fim, fale o resumo em 1 ou 2 frases. Se a ação voltar "em andamento", espere o resultado antes de seguir.' : s;
     };
   }
 
@@ -219,9 +219,80 @@
   let ultimoPedido = '', ultimoPedidoT = 0;
   // o pedido que está sendo feito agora: no modo ao vivo é o que você FALOU (transcrição); digitado só se for recente
   const pedidoAtual = () => (window.Live && window.Live.on && window.Live.waitText) ? String(window.Live.waitText).trim().slice(0, 300) : (Date.now() - ultimoPedidoT < 3 * 60e3 ? ultimoPedido : '');
+  /* ---------- montar lista: trabalho próprio (não depende do modelo escolher a ferramenta certa) ----------
+     Reconhece "faz/monta/cria uma lista de…" e "atualiza a lista X". Roda no chat de texto (Groq/Gemini), mesmo com o
+     Live ligado, com SÓ as ferramentas de navegador e de lista liberadas; o Live apenas avisa e lê o resumo no fim. */
+  const nrm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+  const OUTRAS_LISTAS = /\blista (?:de |da |das |do |dos )?(?:compras?|mercado|supermercado|tarefas?|afazeres|reproducao|musicas?|playlist|contatos|desejos)\b/;
+  function pedidoDeLista(raw) {
+    const ent = String(raw || '').trim(); if (!ent) return null;
+    const semNome = (window.NovaEscuta && window.NovaEscuta.chamado(ent, cfg.name)) ?? ent;
+    const n = nrm(semNome).replace(/^(?:por favor|ei|oi|ok)[, ]+/, '');
+    if (OUTRAS_LISTAS.test(n) || /\bminhas listas\b/.test(n)) return null;
+    const at = n.match(/^(?:atualiza|atualize|atualizar|refaz|refaca)(?: a| essa| aquela)? lista\b(?: d[aeo]s?)? ?(.*)$/);
+    if (at) return { tipo: 'atualizar', nome: at[1].replace(/[.!?]+$/, '').trim(), texto: semNome };
+    if (/^(?:(?:me |pra mim )?(?:faz|faca|fazer|faiz|fais|monta|monte|montar|cria|crie|criar|gera|gere|gerar|prepara|prepare|quero|queria|preciso de|preciso|manda|levanta|levante)\b.{0,40}?\blista\b|lista (?:de|com|das|dos|do|da)\b)/.test(n)) return { tipo: 'criar', texto: semNome };
+    return null;
+  }
+  const FERR_LISTA = ['lista_criar', 'lista_adicionar', 'lista_concluir', 'lista_atualizar_iniciar', 'lista_ver', 'navegador_abrir', 'navegador_ler', 'navegador_procurar', 'navegador_rolar', 'navegador_clicar', 'navegador_digitar', 'navegador_voltar'];
+  let trabalho = null;
+  const avisar = t => { try { if (window.Live && window.Live.on) { addMsg(t, 'sys'); window.liveAnnounce(t); } else reply(t); } catch (_) {} };
+  async function montarLista(ped) {
+    if (trabalho) { avisar(`Ainda estou montando a lista "${trabalho.texto.slice(0, 60)}". Acompanhe na tela Navegando.`); return false; }
+    let alvo = null;
+    if (ped.tipo === 'atualizar') {
+      const l = (await sys('lista_listar', {})).listas;
+      alvo = ped.nome ? l.find(x => nrm(x.nome).includes(nrm(ped.nome)) || nrm(ped.nome).includes(nrm(x.nome))) : l[0];
+      if (!alvo) { avisar(ped.nome ? `Não achei a lista "${ped.nome}". Abri as suas listas.` : 'Você ainda não tem listas.'); abrir('listas'); return true; }
+    }
+    const trabalhoInicio = Date.now(); trabalho = { texto: ped.texto, inicio: trabalhoInicio };
+    ultimoPedido = ped.texto; ultimoPedidoT = Date.now();
+    sysCall('navegador_tarefa', { texto: alvo ? 'Atualizar a lista ' + alvo.nome : ped.texto }).catch(() => {});
+    st.listaAtiva = null; st.vistas = new Set();
+    if (cfg.navegandoAuto) abrir('nav');
+    avisar(alvo ? `Vou atualizar a lista ${alvo.nome}. Pode acompanhar na tela Navegando.` : 'Vou montar a lista navegando. Pode acompanhar na tela Navegando; aviso quando terminar.');
+    const hoje = new Date().toLocaleDateString('pt-BR');
+    const prompt = alvo
+      ? `TAREFA (siga à risca): atualizar a lista "${alvo.nome}" (id ${alvo.id}). 1) lista_atualizar_iniciar({lista:"${alvo.id}"}) — ela devolve o pedido original. 2) Navegue com o navegador da NOVA como no pedido original. 3) A cada página lida, lista_adicionar com TUDO o que achar (cada item com "fonte" = URL da página). 4) No fim, lista_concluir({lista:"${alvo.id}", completa:true}) (false se não conseguiu ver tudo). Depois responda em 1-2 frases o que mudou.`
+      : `TAREFA (siga à risca): montar uma LISTA navegando na internet. Pedido do usuário: "${ped.texto}". Hoje é ${hoje}.
+` +
+        `1) lista_criar com um nome curto e as colunas pedidas (se ele não disse, escolha as úteis; a 1ª coluna identifica o item, ex.: nome; inclua endereço/telefone/nota para lugares, preço/loja para produtos), e tarefa = o pedido.
+` +
+        `2) navegador_abrir: para lugares/empresas/serviços use https://www.google.com/maps/search/<busca com a cidade>; para produtos e preços, https://www.google.com/search?q=<busca>&tbm=shop ou o site de uma loja; para o resto, https://www.google.com/search?q=<busca>. Corrija nomes de cidade que vieram errados da fala (ex.: "São Rock" = São Roque-SP).
+` +
+        `3) navegador_ler (e navegador_rolar para ver mais). A cada página, lista_adicionar com os itens achados — só dados que estão na página; "não achou" quando faltar; "fonte" = URL da página.
+` +
+        `4) Continue até ter a quantidade pedida (se não disse, cerca de 10). Se faltar informação importante (ex.: telefone), abra a página do item com navegador_clicar.
+` +
+        `5) lista_concluir. Depois responda em 1-2 frases quantos itens achou e que a lista está em Minhas listas.
+` +
+        `Use SÓ as ferramentas do navegador e de lista (as outras estão bloqueadas). Não compre, não envie nada, não faça login.`;
+    window.__agenteAtivo = { nome: 'Listas', ferramentas: FERR_LISTA, run: null };
+    window.__semLive = true; window.__mostrarComo = (alvo ? '📋 Atualizar a lista: ' + alvo.nome : '📋 Lista: ' + ped.texto).slice(0, 160);
+    const antes = typeof history !== 'undefined' ? history.length : 0;
+    let resumo = '';
+    try {
+      await Promise.race([processInput(prompt), new Promise((_, n) => setTimeout(() => n(new Error('A lista passou de 15 minutos.')), 15 * 60e3))]);
+      const novo = typeof history !== 'undefined' ? history.slice(antes).filter(m => m.role === 'model') : [];
+      resumo = (novo.length ? (novo[novo.length - 1].parts || []).map(p => p.text || '').join(' ') : '').trim();
+    } catch (e) { resumo = 'A lista parou: ' + e.message + ' O que já foi achado ficou salvo em Minhas listas.'; }
+    finally { window.__agenteAtivo = null; window.__semLive = false; trabalho = null; }
+    // a passada ficou aberta (a IA parou antes do fim): fecha como parcial, para não ficar "atualizando" para sempre
+    try { for (const l of (await sys('lista_listar', {})).listas) if (l.executando) { const r = await sys('lista_concluir', { lista: l.id, completa: false }); if (!resumo) resumo = `Lista ${l.nome}: ${r.resumo}.`; } } catch (_) {}
+    // deu certo? (alguma lista mexida depois do começo e com itens)
+    let feita = null; try { feita = (await sys('lista_listar', {})).listas.find(l => new Date(l.atualizada).getTime() >= trabalhoInicio - 1000 && l.total > 0); } catch (_) {}
+    const final = feita ? (resumo || `A lista ${feita.nome} ficou com ${feita.total} itens e está em Minhas listas.`) : 'Não consegui montar a lista' + (resumo ? ': ' + resumo : '. A IA não respondeu (pode ser o limite do dia); veja a mensagem na conversa.');
+    if (window.Live && window.Live.on) window.liveAnnounce(feita ? `A lista terminou. Resumo: ${final.slice(0, 600)}. Conte ao usuário em 1 ou 2 frases.` : final.slice(0, 400));
+    else if (!feita) addMsg(final, 'sys');
+    return true;
+  }
+  window.__novaNavegando.pedidoDeLista = pedidoDeLista;
+  window.novaCapturarLista = raw => { if (window.__agenteAtivo || window.NovaLocked) return false; const p = pedidoDeLista(raw); if (!p) return false; montarLista(p); return true; };
+
   const _pi = processInput;
   processInput = function (text, ...rest) {
     const t = String(text || ''); if (t.trim()) { ultimoPedido = t.trim(); ultimoPedidoT = Date.now(); }
+    if (!window.__agenteAtivo && !pendingConfirm && window.novaCapturarLista(t)) { addMsg(t, 'user'); return Promise.resolve(); }
     if (/^(abre |abrir |mostra |ver )?(as )?minhas listas\.?$/i.test(t.trim())) { abrir('listas'); return reply('Abri as suas listas.'); }
     if (/^(me )?(mostra|deixa eu ver|quero ver) (ela|a nova|voce) navegando\.?$/i.test(t.trim())) { abrir('nav'); return reply('Abri a tela Navegando.'); }
     return _pi.call(this, text, ...rest);
@@ -238,6 +309,12 @@
     lista_ver: async a => { const r = await sys('lista_ver', a || {}); return { ...r, linhas: r.linhas.slice(0, 60) }; },
     lista_listar: L('lista_listar'), lista_exportar: L('lista_exportar'), lista_configurar: L('lista_configurar'),
     abrir_minhas_listas: async () => { abrir('listas'); return { aberto: true }; },
+    fazer_lista: async ({ pedido = '' } = {}) => {
+      const p = pedidoDeLista(pedido) || { tipo: /^\s*atualiz/i.test(pedido) ? 'atualizar' : 'criar', nome: '', texto: String(pedido || ultimoPedido).trim() };
+      if (!p.texto) return { erro: 'Diga o que a lista deve ter.' };
+      montarLista(p);
+      return { comecou: true, instrucao: 'A NOVA começou a montar a lista sozinha (aparece na tela Navegando). Diga só UMA frase curta confirmando; NÃO pesquise nem liste nada você mesma: o resultado chega depois.' };
+    },
     abrir_navegando: async () => { abrir('nav'); return { aberto: true }; },
   });
   TOOL_DECLS.push(
@@ -254,6 +331,8 @@
     { name: 'lista_exportar', description: 'LISTAS: exporta para Excel (Documentos\\NOVA Listas).', parameters: { type: 'OBJECT', properties: { lista: { type: 'STRING' } }, required: ['lista'] } },
     { name: 'lista_configurar', description: 'LISTAS: agenda de atualização ("todo dia 08:00", "dias úteis 08:00", "toda segunda 09:00", "a cada 6 horas"; vazio tira) e aviso no Telegram quando mudar.',
       parameters: { type: 'OBJECT', properties: { lista: { type: 'STRING' }, agenda: { type: 'STRING' }, telegram: { type: 'BOOLEAN' } }, required: ['lista'] } },
+    { name: 'fazer_lista', description: 'USE SEMPRE que o usuário pedir uma LISTA de coisas da internet ("faz uma lista de 5 assistências técnicas em São Roque", "lista de RTX 4070 à venda", "atualiza a lista das RTX"). A NOVA monta navegando e salva em Minhas listas. NÃO responda listas com a busca do Google.',
+      parameters: { type: 'OBJECT', properties: { pedido: { type: 'STRING', description: 'O pedido inteiro do usuário' } }, required: ['pedido'] } },
     { name: 'abrir_minhas_listas', description: 'Abre a tela MINHAS LISTAS.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'abrir_navegando', description: 'Abre a tela NAVEGANDO (ver a NOVA navegar ao vivo).', parameters: { type: 'OBJECT', properties: {} } },
   );

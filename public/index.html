@@ -1084,7 +1084,7 @@ function calc(expr){
 async function processInput(raw){
   if (window.NovaLocked) return;
   if (!pendingConfirm && window.novaCapturarCotacao?.(raw)) return;
-  if (window.Live && Live.on){ addMsg(raw,'user'); return liveSendText(raw); }
+  if (window.Live && Live.on && !window.__semLive){ addMsg(raw,'user'); return liveSendText(raw); }   // __semLive: trabalho interno (ex.: montar lista) roda no chat de texto
   addMsg(raw,'user');
   const n = norm(raw);
   setState('thinking');
