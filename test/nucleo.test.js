@@ -5271,7 +5271,7 @@ test('pesquisador: PC por partes com orçamento — uma busca por peça, outra l
     if (/udm=28/.test(u)) return { itens: [{ texto: 'Placa de Vídeo RTX 4060 · R$ 1.899,90', link: 'https://g/v1' }, { texto: 'Placa de Vídeo RX 7600 · R$ 1.599,90', link: 'https://g/v2' }] };
     return {};
   }, { plano: { nome: 'PC Gamer até R$ 5000', tipo: 'produtos', colunas: ['Produto', 'Preço', 'Loja'], busca: 'pc gamer', quantidade: 3, orcamento: 5000, partes: [{ parte: 'Processador', busca: 'processador Ryzen 5 5600' }, { parte: 'Placa de vídeo', busca: 'placa de vídeo RTX 4060' }] } });
-  await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de peças para montar um computador gamer, até 5000 reais', motor: 'gemini' });
+  await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de processadores e placas de vídeo com orçamento de 5000 reais', motor: 'gemini' });
   const fim = await P._t.aguardar();
   assert.equal(fim.ok, true, fim.erro);
   const v = await L.TOOLS.lista_ver({ lista: fim.lista });
@@ -5353,17 +5353,19 @@ test('pesquisador: MONTAGENS — peças separadas, uma busca por peça, nada de 
   P._t.setDep({ gemini });
   await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de peças para montar um computador gamer, e faz umas 3 montagens com o preço de até 5000 reais', motor: 'gemini' });
   const fim = await P._t.aguardar();
-  assert.equal(fim.ok, true, fim.erro); assert.equal(montou, 2, 'pediu correção uma vez');
+  assert.equal(fim.ok, true, fim.erro); assert.equal(montou, 0, 'o código montou (sem IA)');
   assert.equal(b.reg.abertas.filter(u => /kabum\.com\.br\/busca\//.test(u)).length, 7, 'uma busca por peça');
   const v = await b.L.TOOLS.lista_ver({ lista: fim.lista });
   assert.deepEqual(v.colunas, ['Item', 'Produto', 'Preço', 'Loja']); assert.equal(v.chave, 'Item');
   const tot = v.linhas.filter(x => / · TOTAL$/.test(x.valores.Item));
   assert.equal(tot.length, 3);
   for (const t of tot) assert.ok(P._t.preco(t.valores['Preço']) <= 5000, t.valores['Preço']);
-  assert.deepEqual(tot.map(t => t.valores['Preço']), ['R$ 4.229,30', 'R$ 4.529,30', 'R$ 4.329,30']);
+  // mais desempenho (5600 + RTX 4060), equilibrada (5600 + RX 7600), mais barata (5500 + RX 7600); a RTX 4070 e o AM5 não cabem em R$ 5000
+  assert.deepEqual(tot.map(t => t.valores['Preço']), ['R$ 4.529,30', 'R$ 4.229,30', 'R$ 4.029,30']);
+  assert.deepEqual(tot.map(t => t.valores.Produto.split(' — ')[0]), ['Mais desempenho', 'Equilibrada', 'Mais barata']);
   assert.ok(!v.linhas.some(x => /PC Gamer Completo/.test(x.valores.Produto)), 'nada de PC pronto');
   assert.equal(v.linhas.filter(x => /^1 · /.test(x.valores.Item)).length, 8, '7 peças + total');
-  assert.match(fim.resumo, /^Montagem 1 \(R\$ 4\.229,30, AM4 · DDR4\)/);
+  assert.match(fim.resumo, /^Montagem 1 — Mais desempenho \(R\$ 4\.529,30, AM4 · DDR4\)/);
 });
 
 test('montagens: conferência do código (soquete, DDR, orçamento, preço)', () => {
@@ -5482,4 +5484,52 @@ test('pesquisador RÁPIDO: as buscas das peças saem juntas (abas invisíveis), 
   assert.ok(a.chamadas.vista.length >= 7); assert.equal(a.b.reg.trabalho[0].rapido, false);
   assert.ok(r.ms < a.ms, `rápido (${r.ms} ms) < acompanhar (${a.ms} ms)`);
   assert.equal(soqueteCPU('Ryzen 5 5600'), 'AM4');
+});
+
+test('montagem sem IA: reconhece o pedido e combina peças compatíveis dentro do orçamento (3 perfis diferentes)', () => {
+  const P = require('../src/pesquisador')._t;
+  assert.deepEqual(P.pedidoDeMontagem('faz uma lista de peças para montar um computador gamer, e faz umas 3 montagens de computador com o preço de ate 5000 reais'), { qtd: 3, orcamento: 5000 });
+  assert.deepEqual(P.pedidoDeMontagem('monta um pc gamer até 5 mil'), { qtd: 1, orcamento: 5000 });
+  assert.deepEqual(P.pedidoDeMontagem('faz 2 configurações de PC de até R$ 3.500'), { qtd: 2, orcamento: 3500 });
+  assert.equal(P.pedidoDeMontagem('lista de assistências técnicas em São Roque'), null);
+  assert.equal(P.pedidoDeMontagem('faz uma lista de processadores ryzen'), null);
+  const pl = P.planoDeMontagem('x', { qtd: 3, orcamento: 5000 }); assert.equal(pl.partes.length, 7); assert.equal(pl.colunas[0], 'Item'); assert.equal(pl.modelo, 'código');
+  const op = (produto, preco) => ({ produto, preco, loja: 'KaBuM!', fonte: 'https://k/' + produto.length });
+  const opcoes = {
+    'Processador': [op('Ryzen 5 5600', 700), op('Ryzen 5 7600', 1200), op('Ryzen 5 5500', 500)],
+    'Placa-mãe': [op('Placa-Mãe B550M DDR4', 700), op('Placa-Mãe B650M', 1100)],
+    'Memória RAM': [op('Memória 16GB DDR4', 250), op('Memória 16GB DDR5', 400)],
+    'SSD': [op('SSD 1TB NVMe', 400)], 'Placa de vídeo': [op('RX 7600 8GB', 1600), op('RTX 4060 8GB', 1900), op('RTX 4070 12GB', 2300)],
+    'Fonte': [op('Fonte 500W 80 Plus', 280), op('Fonte 650W 80 Plus', 350)], 'Gabinete': [op('Gabinete Gamer', 230)] };
+  const ms = P.montarPeloCodigo({ montagens: 3, orcamento: 6500 }, opcoes);
+  assert.equal(ms.length, 3); assert.deepEqual(ms.map(m => m.nome), ['Mais desempenho', 'Equilibrada', 'Mais barata']);
+  for (const m of ms) {
+    assert.ok(m.total <= 6500, m.total); assert.equal(m.esc.length, 7);
+    const cpu = m.esc[0].produto, mb = m.esc[1].produto, ram = m.esc[2].produto, gpu = m.esc[4].produto, fonte = m.esc[5].produto;
+    assert.equal(P.soqueteCPU(cpu), P.soquetePlaca(mb) || P.soqueteCPU(cpu), 'soquete');
+    if (/7600$/.test(cpu)) assert.match(ram, /DDR5/, 'AM5 → DDR5');
+    if (/4070/.test(gpu)) assert.match(fonte, /650W/, 'RTX 4070 → fonte de 650 W');
+  }
+  assert.equal(new Set(ms.map(m => m.esc[0].produto + m.esc[4].produto)).size, 3, 'três montagens diferentes');
+  assert.ok(ms[0].total >= ms[2].total);
+  assert.deepEqual(P.montarPeloCodigo({ montagens: 3, orcamento: 2000 }, opcoes), [], 'nada cabe → nenhuma (a IA tenta, e se não der avisa)');
+});
+
+test('automático: Gemini lento duas vezes → o resto da pesquisa vai para a Luna; abas invisíveis desenham a página', async () => {
+  const P = require('../src/pesquisador'), L = require('../src/listas'), Bb = require('../src/pessoal-base');
+  Bb.setBase(path.join(TMP, 'pesq-lento')); P._t.zerar();
+  let lunas = 0;
+  P._t.setDep({ passo: () => {}, atividade: () => null,
+    gemini: async (prompt, schema, o) => { if (o && o.lento) { o.lento(); if (o.lento()) throw Object.assign(new Error('o Gemini está lento agora'), { lento: true }); } return { dados: {} }; },
+    codex: async ({ prompt }) => { lunas++; if (/Planeje/.test(prompt)) return { ok: true, modelo: 'gpt-6-luna', texto: '{"nome":"Padarias","tipo":"lugares","colunas":["Nome","Telefone"],"busca":"padaria São Roque","quantidade":5,"montagens":0}' };
+      return { ok: true, modelo: 'gpt-6-luna', texto: JSON.stringify({ itens: [{ i: 0, c0: 'Padaria Sol', c1: '(11) 4712-1234' }] }) }; },
+    nav: () => ({ navegador_tarefa: async () => ({}), navegador_trabalho: async () => ({}), navegador_abrir: async ({ url }) => ({ url }),
+      navegador_extrair_itens: async ({ mais }) => ({ itens: mais ? [] : [{ nome: 'Padaria Sol', texto: 'Padaria Sol · (11) 4712-1234', link: 'https://maps/sol' }], fim: true }) }) });
+  await P.TOOLS.pesquisa_lista_config({ luna_por_dia: 15 });
+  await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de padarias em São Roque', motor: 'auto' });
+  const fim = await P._t.aguardar();
+  assert.equal(fim.ok, true, fim.erro); assert.equal(fim.modelo, 'gpt-6-luna'); assert.ok(lunas >= 2);
+  assert.equal((await L.TOOLS.lista_ver({ lista: fim.lista })).linhas[0].valores.Nome, 'Padaria Sol');
+  const nav = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
+  assert.match(nav, /backgroundThrottling: false, offscreen: true/); assert.match(nav, /scrollTo\(0, innerHeight \* i \* 0\.9\)/);
 });

@@ -17,7 +17,7 @@ const salvar = () => { try { tools.saveConfig(); } catch (_) {} };
 
 /* ---------- Gemini com resposta em JSON (esquema) ---------- */
 function chaveGemini() { try { return require('./cofre').chave('gemini') || ''; } catch (_) { return ''; } }
-async function geminiJSON(prompt, schema, { sistema = '', imagem = null, tempo = 45000, pensar = 'low' } = {}) {
+async function geminiJSON(prompt, schema, { sistema = '', imagem = null, tempo = 45000, pensar = 'low', lento = null } = {}) {
   const k = chaveGemini(); if (!k) { const e = new Error('sem chave do Gemini'); e.semChave = true; throw e; }
   const modelos = [...(Array.isArray(cfg().pesquisadorModelos) && cfg().pesquisadorModelos.length ? cfg().pesquisadorModelos : ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest'])];   // cópia: a lista pode ganhar uma repetição sem "pensar"
   const parts = [{ text: prompt }]; if (imagem) parts.push({ inlineData: { mimeType: 'image/jpeg', data: String(imagem).replace(/^data:[^,]+,/, '') } });
@@ -34,7 +34,9 @@ async function geminiJSON(prompt, schema, { sistema = '', imagem = null, tempo =
         body: JSON.stringify({ ...(sistema ? { systemInstruction: { parts: [{ text: sistema }] } } : {}), contents: [{ role: 'user', parts }],
           generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseSchema: schema, maxOutputTokens: 8192, ...(pensar && !semPensar.has(m) ? { thinkingConfig: { thinkingLevel: pensar } } : {}) } }), signal: AbortSignal.timeout(tempo) });
       j = await r.json().catch(() => ({}));
-    } catch (e) { ultimo = new Error(e && e.name === 'TimeoutError' ? `o Gemini demorou mais de ${tempo / 1000} s` : 'sem conexão com o Gemini'); avisarEtapa(ultimo.message + (m !== modelos[modelos.length - 1] ? '; tentando outro modelo' : '')); continue; }
+    } catch (e) { ultimo = new Error(e && e.name === 'TimeoutError' ? `o Gemini demorou mais de ${tempo / 1000} s` : 'sem conexão com o Gemini');
+      if (e && e.name === 'TimeoutError' && lento && lento()) throw Object.assign(new Error('o Gemini está lento agora'), { lento: true });   // o automático passa para a Luna
+      avisarEtapa(ultimo.message + (m !== modelos[modelos.length - 1] ? '; tentando outro modelo' : '')); continue; }
     // modelo que não aceita escolher quanto pensar: refaz sem isso (e lembra)
     if (r.status === 400 && pensar && !semPensar.has(m) && /thinking/i.test(JSON.stringify(j))) { semPensar.add(m); modelos.splice(modelos.indexOf(m) + 1, 0, m); continue; }
     if (r.status === 404 || r.status === 400 && /not found|not supported/i.test(JSON.stringify(j))) { ultimo = new Error('modelo indisponível: ' + m); continue; }
@@ -179,7 +181,11 @@ async function lunaJSON(j, prompt, schema) {
   const d = jsonDe(r.texto); if (!d) throw new Error('a Luna respondeu fora do formato');
   return { dados: d, modelo: j.modelo };
 }
-const iaDe = j => j.ia === 'luna' ? (prompt, schema) => lunaJSON(j, prompt, schema) : (prompt, schema, o) => dep.gemini(prompt, schema, o);
+// automático: o Gemini demorou 2 vezes (ou chegou no limite) nesta pesquisa → o resto dela vai para a Luna
+const lunaPode = j => j.motor === 'auto' && lunaHoje() < limiteLuna();
+const iaDe = j => j.ia === 'luna' ? (prompt, schema) => lunaJSON(j, prompt, schema)
+  : (prompt, schema, o) => dep.gemini(prompt, schema, { ...(o || {}), lento: () => { j.lentos = (j.lentos || 0) + 1; return j.lentos >= 2 && lunaPode(j); } })
+    .catch(e => { if ((e.lento || e.limite) && lunaPode(j)) { etapa('O Gemini está lento agora; passando o resto para a Luna'); j.ia = 'luna'; return lunaJSON(j, prompt, schema); } throw e; });
 
 /* ---------- preço e compatibilidade (o código confere o que a IA montou) ---------- */
 function preco(v) { const m = String(v || '').replace(/\s/g, '').match(/(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?/); return m ? +(m[1].replace(/\./g, '') + '.' + (m[2] || '0')) : NaN; }
@@ -205,6 +211,55 @@ function problemasDaMontagem(esc, orcamento) {   // esc: [{parte, produto, preco
   const total = esc.reduce((s, x) => s + (x.preco > 0 ? x.preco : 0), 0);
   if (orcamento && total > orcamento) p.push(`total ${reais(total)} passa do orçamento de ${reais(orcamento)}`);
   return { problemas: p, total, compat: [sc || sp, dm || dr].filter(Boolean).join(' · ') };
+}
+
+/* ---------- MONTAGEM SEM IA: o pedido é reconhecido pelo código e as peças combinadas pelo código ---------- */
+const NUMS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5 };
+function pedidoDeMontagem(pedido) {
+  const n = norm(pedido);
+  if (!/\b(mont(a|ar|e|em|agem|agens)|configurac(ao|oes)|setups?|builds?)\b/.test(n) || !/\b(pc|pcs|computador(es)?|gamer|maquinas?)\b/.test(n)) return null;
+  const q = n.match(/\b(\d+|um|uma|dois|duas|tres|quatro|cinco)\s+(montagens?|configuracoes?|pcs|computadores|opcoes|setups?|builds?|maquinas)\b/);
+  const qtd = q ? (+q[1] || NUMS[q[1]] || 1) : 1;
+  const o = n.match(/(?:ate|por|de|com|orcamento(?: de)?|maximo)\s*(?:r\$\s*)?(\d{1,3}(?:[.\s]\d{3})+|\d+)(?:,\d+)?\s*(mil|k)?\b/);
+  const orc = o ? +o[1].replace(/[.\s]/g, '') * (o[2] ? 1000 : 1) : 0;
+  return { qtd: Math.min(5, Math.max(1, qtd)), orcamento: orc >= 500 ? orc : null };
+}
+function planoDeMontagem(pedido, m) {
+  const o = m.orcamento || 5000, alto = o > 6500, baixo = o <= 3200;
+  const partes = [['Processador', alto ? 'processador ryzen 7' : 'processador ryzen 5'], ['Placa-mãe', alto ? 'placa mãe am5' : 'placa mãe am4'], ['Memória RAM', alto ? 'memória ddr5 32gb' : 'memória ddr4 16gb'],
+    ['SSD', baixo ? 'ssd nvme 500gb' : 'ssd nvme 1tb'], ['Placa de vídeo', alto ? 'placa de vídeo 12gb' : 'placa de vídeo 8gb'], ['Fonte', alto ? 'fonte 750w 80 plus' : 'fonte 600w 80 plus'], ['Gabinete', 'gabinete gamer']].map(([parte, busca]) => ({ parte, busca }));
+  return { nome: `${m.qtd} ${m.qtd === 1 ? 'montagem' : 'montagens'} de PC` + (m.orcamento ? ' até ' + reais(m.orcamento).replace(',00', '') : ''), tipo: 'produtos', colunas: ['Item', 'Produto', 'Preço', 'Loja'], chave: 'Item', colParte: '',
+    busca: pedido, quantidade: 5, orcamento: m.orcamento, partes, montagens: m.qtd, modelo: 'código' };
+}
+const wattsDe = t => { const m = norm(t).match(/(\d{3,4})\s?w\b/); return m ? +m[1] : 0; };
+const fontePara = t => { t = norm(t); return /4090|4080|7900|5080|5090/.test(t) ? 850 : /4070|7800|7700 ?xt|3080|5070/.test(t) ? 650 : 450; };
+function montarPeloCodigo(plano, opcoes) {
+  const pega = re => { const k = Object.keys(opcoes).find(p => re.test(norm(p))); return k ? { k, ops: opcoes[k].slice().sort((a, b) => a.preco - b.preco) } : null; };
+  const cpu = pega(/process|cpu/), mb = pega(/mae\b|mobo|placa\s*-?\s*mae/), ram = pega(/memoria|\bram\b/), ssd = pega(/ssd|armazen|nvme/), gpu = pega(/video|gpu|grafica/), psu = pega(/fonte|psu/), gab = pega(/gabinete/);
+  if (!cpu || !mb || !ram) return [];
+  const cands = [];
+  for (const c of cpu.ops) {
+    const sc = soqueteCPU(c.produto);
+    for (const m of mb.ops.filter(m => !sc || !soquetePlaca(m.produto) || soquetePlaca(m.produto) === sc).slice(0, 2)) {
+      const sp = soquetePlaca(m.produto) || sc, dm = ddr(m.produto) || (/AM5|LGA1851/.test(sp) ? 'DDR5' : '');
+      const r = ram.ops.find(x => !dm || !ddr(x.produto) || ddr(x.produto) === dm); if (!r) continue;
+      for (const g of gpu ? gpu.ops : [null]) {
+        const p = psu ? (psu.ops.find(x => !wattsDe(x.produto) || wattsDe(x.produto) >= (g ? fontePara(g.produto) : 400)) || null) : null;
+        if (psu && !p) continue;
+        const esc = [{ parte: cpu.k, ...c }, { parte: mb.k, ...m }, { parte: ram.k, ...r }, ...(ssd ? [{ parte: ssd.k, ...ssd.ops[0] }] : []), ...(g ? [{ parte: gpu.k, ...g }] : []), ...(p ? [{ parte: psu.k, ...p }] : []), ...(gab ? [{ parte: gab.k, ...gab.ops[0] }] : [])];
+        const av = problemasDaMontagem(esc, plano.orcamento); if (av.problemas.length) continue;
+        cands.push({ esc, total: av.total, compat: av.compat, desempenho: c.preco + 1.6 * (g ? g.preco : 0), chave: c.produto + '|' + (g ? g.produto : '') });
+      }
+    }
+  }
+  const usadas = new Set(), out = [];
+  const pegar = (lista, nome) => { for (const x of lista) { if (out.length >= plano.montagens || usadas.has(x.chave)) continue; usadas.add(x.chave); out.push({ ...x, nome }); return true; } return false; };
+  const porDesempenho = cands.slice().sort((a, b) => b.desempenho - a.desempenho || a.total - b.total), porPreco = cands.slice().sort((a, b) => a.total - b.total);
+  pegar(porDesempenho, 'Mais desempenho');
+  if (plano.montagens >= 3) pegar(porDesempenho.slice(Math.floor(porDesempenho.length / 2)), 'Equilibrada');
+  if (plano.montagens >= 2) pegar(porPreco, 'Mais barata');
+  while (out.length < plano.montagens && pegar(porDesempenho, 'Opção ' + (out.length + 1)));
+  return out.map(x => ({ nome: x.nome, esc: x.esc, problemas: [], total: x.total, compat: x.compat }));
 }
 
 /* ---------- peças de montagem pelo código: tipo certo (sem kits, PC pronto ou acessório), com preço, faixa variada ---------- */
@@ -293,9 +348,15 @@ ${linhas}`, MONTAR, { pensar: 'low', tempo: 60000 })).dados;
 const nav0 = () => dep.nav();
 async function motor(j, listaExistente) {
   const L = dep.listas(), ia = iaDe(j);
-  etapa(j.ia === 'luna' ? 'Luna (Codex) planejando a pesquisa' : 'Planejando a pesquisa');
-  const { dados: pl, modelo } = await ia(promptPlano(j.pedido, listaExistente), PLANO, { sistema: 'Você planeja pesquisas da NOVA. Responda só no formato pedido.', pensar: 'low' });
-  const plano = { ...arrumarPlano(pl, j.pedido, listaExistente), modelo }; j.modelo = j.modelo || modelo; j.plano = plano; cancelado();
+  const pm = !listaExistente && pedidoDeMontagem(j.pedido);
+  let plano;
+  if (pm) { plano = planoDeMontagem(j.pedido, pm); etapa(`Montagem: ${pm.qtd} ${pm.qtd === 1 ? 'configuração' : 'configurações'}` + (pm.orcamento ? ` até ${reais(pm.orcamento)}` : '') + ' — uma busca por peça'); }
+  else {
+    etapa(j.ia === 'luna' ? 'Luna (Codex) planejando a pesquisa' : 'Planejando a pesquisa');
+    const { dados: pl, modelo } = await ia(promptPlano(j.pedido, listaExistente), PLANO, { sistema: 'Você planeja pesquisas da NOVA. Responda só no formato pedido.', pensar: 'low' });
+    plano = { ...arrumarPlano(pl, j.pedido, listaExistente), modelo };
+  }
+  j.modelo = j.modelo || plano.modelo; j.plano = plano; cancelado();
   const lista = listaExistente ? (await L.lista_atualizar_iniciar({ lista: listaExistente.id }), listaExistente)
     : await L.lista_criar({ nome: plano.nome, colunas: plano.colunas, tarefa: j.pedido, ...(plano.chave ? { chave: plano.chave } : {}) });
   j.lista = lista.id; j.nomeLista = lista.nome || plano.nome;
@@ -338,7 +399,10 @@ async function motor(j, listaExistente) {
   }
   if (plano.montagens) {
     if (Object.keys(opcoes).length < 3) throw new Error('não achei peças suficientes para montar');
-    const ms = await montar(j, plano, opcoes), boas = ms.filter(m => !m.problemas.length);
+    etapa('Montando as configurações');
+    let ms = montarPeloCodigo(plano, opcoes);   // o código combina (instantâneo, sempre dentro das regras); a IA só se ele não achar
+    if (!ms.length) ms = await montar(j, plano, opcoes);
+    const boas = ms.filter(m => !m.problemas.length);
     if (!boas.length) throw new Error('nenhuma montagem ficou dentro das regras: ' + (ms[0] ? ms[0].problemas.join('; ') : 'sem resposta'));
     const itens = [];
     boas.forEach((m, k) => {
@@ -358,7 +422,7 @@ async function resumir(j, res) {
   const v = await L.lista_ver({ lista: res.lista });
   const linhas = (v.linhas || []).filter(x => !x.sumiu);
   const p = res.plano;
-  if (j.montagens && j.montagens.length) return j.montagens.map((m, k) => `Montagem ${k + 1} (${reais(m.total)}${m.compat ? ', ' + m.compat : ''}): ${m.esc.map(x => x.produto.split(/\s+/).slice(0, 5).join(' ')).join(' + ')}.`).join(' ') + (p && p.orcamento ? ` Todas até ${reais(p.orcamento)}.` : '');
+  if (j.montagens && j.montagens.length) return j.montagens.map((m, k) => `Montagem ${k + 1}${/^montagem/i.test(m.nome) ? '' : ' — ' + m.nome} (${reais(m.total)}${m.compat ? ', ' + m.compat : ''}): ${m.esc.map(x => x.produto.split(/\s+/).slice(0, 5).join(' ')).join(' + ')}.`).join(' ') + (p && p.orcamento ? ` Todas até ${reais(p.orcamento)}.` : '');
   if (p && p.orcamento && p.partes && p.partes.length && linhas.length) {
     try {
       const { dados } = await dep.gemini(`Com as opções abaixo, monte a melhor combinação (uma opção por parte) que caiba em R$ ${p.orcamento}. Partes: ${p.partes.map(x => x.parte).join(', ')}.
@@ -438,5 +502,5 @@ async function pesquisa_lista_config({ motor, luna_por_dia, modo } = {}) {
 
 module.exports = {
   TOOLS: { pesquisa_lista, pesquisa_lista_status, pesquisa_lista_cancelar, pesquisa_lista_config },
-  _t: { comLimite, geminiJSON, opcoesPeloCodigo, preco, problemasDaMontagem, soqueteCPU, soquetePlaca, exemploDe, setDep: o => { dep = { ...dep, ...o }; }, arrumarPlano, fontes, jsonDe, esquemaItens, lerComIA, aguardar: async (ms = 60000) => { const t0 = Date.now(); while (ativo() && Date.now() - t0 < ms) await espera(20); return publico(job); }, zerar: () => { job = null; historico.length = 0; } },
+  _t: { pedidoDeMontagem, planoDeMontagem, montarPeloCodigo, comLimite, geminiJSON, opcoesPeloCodigo, preco, problemasDaMontagem, soqueteCPU, soquetePlaca, exemploDe, setDep: o => { dep = { ...dep, ...o }; }, arrumarPlano, fontes, jsonDe, esquemaItens, lerComIA, aguardar: async (ms = 60000) => { const t0 = Date.now(); while (ativo() && Date.now() - t0 < ms) await espera(20); return publico(job); }, zerar: () => { job = null; historico.length = 0; } },
 };

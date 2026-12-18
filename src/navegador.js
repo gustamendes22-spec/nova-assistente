@@ -335,12 +335,16 @@ async function navegador_coletar_varios({ urls = [], maximo = 30, paralelo = 4 }
   const um = async (u) => {
     if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
     const b = bloqueado(u); if (b) return { url: u, erro: b, itens: [], total: 0 };
-    const w = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: PART, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+    // "fora da tela": a aba invisível desenha a página como se estivesse à vista (lojas só mostram o preço do cartão que aparece)
+    const w = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: PART, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: true } });
+    try { w.webContents.setFrameRate && w.webContents.setFrameRate(15); } catch (_) {}
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     w.webContents.on('will-navigate', (e, x) => { if (bloqueado(x)) e.preventDefault(); });
     w.webContents.on('will-download', e => e.preventDefault && e.preventDefault());
     try {
       await carregarRapido(w.webContents, u, 15000); await estabilizar(w, 4000);
+      // uma rolada rápida pela página: os cartões de baixo também montam (preço, nome) e volta ao topo
+      try { await w.webContents.executeJavaScript('(async () => { for (let i = 1; i <= 4; i++) { scrollTo(0, innerHeight * i * 0.9); await new Promise(r => setTimeout(r, 250)); } scrollTo(0, 0); await new Promise(r => setTimeout(r, 300)); })()'); } catch (_) {}
       let r = await Promise.race([w.webContents.executeJavaScript(ITENS + `(false, ${Math.max(1, Math.min(80, +maximo || 30))}, false)`), espera(20000).then(() => ({ total: 0, itens: [], demorou: true }))]).catch(e => ({ total: 0, itens: [], erro: e.message }));
       if (!r.total) { const s2 = await Promise.race([w.webContents.executeJavaScript(ITENS_SIMPLES), espera(6000).then(() => null)]).catch(() => null); if (s2 && s2.total) r = s2; }
       const res = { url: String(r.url || w.webContents.getURL() || u), titulo: String(r.titulo || w.webContents.getTitle() || ''), total: r.total || 0, itens: (r.itens || []).slice(0, maximo), ...(r.erro ? { erro: String(r.erro).split('\n')[0].slice(0, 160) } : {}) };
