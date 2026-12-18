@@ -566,9 +566,10 @@ window.__novaMelhorVoz = function (lista) {
   }
   function fim(tb) {
     if (saindo) return; saindo = true; document.body.classList.add('navFim'); try { faceNv && faceNv.set(tb.ok ? 'conseguiu' : 'chorando'); } catch (_) {}
-    const d = document.createElement('div'); d.textContent = tb.ok ? 'Pronta! Abrindo a lista…' : 'Não consegui montar a lista. Veja a conversa da NOVA.';
+    const d = document.createElement('div'); d.textContent = tb.ok ? 'Pronta! Abrindo a lista…' : (tb.motivo || 'Não consegui montar a lista.');
     $('nvPassos').appendChild(d); while ($('nvPassos').children.length > 2) $('nvPassos').firstChild.remove();
-    setTimeout(sair, tb.ok ? 1800 : 4000);
+    if (!tb.ok) { window.__roboResposta = tb.motivo || 'Não consegui montar a lista.'; d.style.whiteSpace = 'normal'; }
+    setTimeout(sair, tb.ok ? 1800 : 6000);
   }
   async function contar() {
     try { const l = (await sys('lista_listar', {})).listas.find(x => x.executando); if (!l) return;

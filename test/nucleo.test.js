@@ -5124,3 +5124,19 @@ test('robô e folha da lista: trabalho de lista (início/fim), tamanho "nav" do 
   assert.match(nav, /navegador_trabalho', \{ estado: 'inicio'/); assert.match(nav, /navegador_trabalho', \{ estado: 'fim', ok: !!feita, lista: feita \? feita\.id/);
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', 'nova-folha.html')));
 });
+
+test('robô: pedido de lista vai para a NOVA (fila "lista"), sem gastar a IA do robô; fazer_lista no Live do robô', async () => {
+  const robo = require('../src/robo'), ex = require('../src/extras');
+  for (const t of ['Faz uma lista para mim das assistências técnicas', 'NOVA, monta uma lista de RTX 4070 à venda', 'atualiza a lista das RTX', 'lista de oficinas em São Roque'])
+    assert.ok(robo._pedidoDeLista(t), t);
+  for (const t of ['faz uma lista de compras', 'abre minhas listas', 'que horas são', 'cria uma lista de tarefas para amanhã'])
+    assert.ok(!robo._pedidoDeLista(t), t);
+  await ex.TOOLS.ui_comandos({});   // limpa a fila
+  const r = await robo.TOOLS.robo_perguntar({ texto: 'Faz uma lista para mim das assistências técnicas de celular em São Roque' });
+  assert.equal(r.lista, true); assert.match(r.resposta, /montar a lista/);
+  const c = (await ex.TOOLS.ui_comandos({})).comandos.find(x => x.cmd === 'lista');
+  assert.ok(c); assert.match(c.dados.texto, /assistências técnicas/); assert.equal(c.dados.origem, 'robo');
+  assert.ok(robo.FERRAMENTAS.some(f => f.name === 'fazer_lista'));
+  const e = await robo.TOOLS.robo_executar({ nome: 'fazer_lista', args: { pedido: 'lista de 5 pizzarias em Sorocaba' } });
+  assert.equal(e.comecou, true); assert.ok((await ex.TOOLS.ui_comandos({})).comandos.some(x => x.cmd === 'lista' && /pizzarias/.test(x.dados.texto)));
+});

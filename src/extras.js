@@ -143,7 +143,7 @@ async function ui_janela({ acao, alternar, valor }) {
 }
 // o próprio programa manda um comando para a NOVA completa (ex.: retomar tarefa pausada pela cota): liga escondida se estiver fechada
 function enfileirar(cmd, dados, acordar = true) { cmds.push({ cmd: String(cmd), dados: dados || null, ts: Date.now() }); if (cmds.length > 20) cmds.shift(); avisar(cmds); if (acordar && !brainAlive() && hooks.wakeBrain) hooks.wakeBrain(); }
-async function ui_comandos() { const out = cmds.filter(c => Date.now() - c.ts < (c.cmd === 'tarefa_retomar' ? 300000 : 45000)); cmds.length = 0; return { comandos: out }; }
+async function ui_comandos() { const out = cmds.filter(c => Date.now() - c.ts < (c.cmd === 'tarefa_retomar' ? 300000 : c.cmd === 'lista' ? 120000 : 45000)); cmds.length = 0; return { comandos: out }; }
 async function entalhe_mouse({ ignorar }) { hooks.notchMouse && hooks.notchMouse(!!ignorar); return { ok: true }; }
 async function entalhe_tamanho({ aberto, estado }) { hooks.notchSize && hooks.notchSize(estado || (aberto ? 'big' : 'small')); return { ok: true }; }
 async function entalhe_mover({ dx = 0, fim = false, centro = false } = {}) { return hooks.notchMove ? hooks.notchMove(+dx || 0, !!fim, !!centro) : { ok: false }; }

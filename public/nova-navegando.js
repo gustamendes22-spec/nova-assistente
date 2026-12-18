@@ -270,7 +270,7 @@
     sysCall('navegador_trabalho', { estado: 'inicio', titulo: alvo ? 'Atualizar a lista ' + alvo.nome : ped.texto }).catch(() => {});   // o robô passa a mostrar a navegação
     st.listaAtiva = null; st.vistas = new Set();
     if (cfg.navegandoAuto) abrir('nav');
-    avisar(alvo ? `Vou atualizar a lista ${alvo.nome}. Pode acompanhar na tela Navegando.` : 'Vou montar a lista navegando. Pode acompanhar na tela Navegando; aviso quando terminar.');
+    if (!ped.doRobo) avisar(alvo ? `Vou atualizar a lista ${alvo.nome}. Pode acompanhar na tela Navegando.` : 'Vou montar a lista navegando. Pode acompanhar na tela Navegando; aviso quando terminar.');   // pelo robô: ele já avisou
     const hoje = new Date().toLocaleDateString('pt-BR');
     const prompt = alvo
       ? `TAREFA (siga à risca): atualizar a lista "${alvo.nome}" (id ${alvo.id}). 1) lista_atualizar_iniciar({lista:"${alvo.id}"}) — ela devolve o pedido original. 2) Navegue com o navegador da NOVA como no pedido original. 3) Em cada página, navegador_extrair_itens (separa os resultados) e lista_adicionar com TUDO o que achar (cada item com "fonte" = URL da página). 4) No fim, lista_concluir({lista:"${alvo.id}", completa:true}) (false se não conseguiu ver tudo). Depois responda em 1-2 frases o que mudou.`
@@ -298,13 +298,20 @@
     // deu certo? (alguma lista mexida depois do começo e com itens)
     let feita = null; try { feita = (await sys('lista_listar', {})).listas.find(l => new Date(l.atualizada).getTime() >= trabalhoInicio - 1000 && l.total > 0); } catch (_) {}
     // o robô sai do modo navegando; com a lista pronta, abre a folha que vai escrevendo os itens
-    sysCall('navegador_trabalho', { estado: 'fim', ok: !!feita, lista: feita ? feita.id : '' }).catch(() => {});
     const final = feita ? (resumo || `A lista ${feita.nome} ficou com ${feita.total} itens e está em Minhas listas.`) : 'Não consegui montar a lista' + (resumo ? ': ' + resumo : '. A IA não respondeu (pode ser o limite do dia); veja a mensagem na conversa.');
-    if (window.Live && window.Live.on) window.liveAnnounce(feita ? `A lista terminou. Resumo: ${final.slice(0, 600)}. Conte ao usuário em 1 ou 2 frases.` : final.slice(0, 400));
+    sysCall('navegador_trabalho', { estado: 'fim', ok: !!feita, lista: feita ? feita.id : '', motivo: feita ? '' : final.slice(0, 300) }).catch(() => {});
+    if (ped.doRobo) { if (!feita) addMsg(final, 'sys'); }
+    else if (window.Live && window.Live.on) window.liveAnnounce(feita ? `A lista terminou. Resumo: ${final.slice(0, 600)}. Conte ao usuário em 1 ou 2 frases.` : final.slice(0, 400));
     else if (!feita) addMsg(final, 'sys');
     return true;
   }
   window.__novaNavegando.pedidoDeLista = pedidoDeLista;
+  // pedido feito no ROBÔ (escrito ou falado): chega pela fila de comandos; a NOVA monta escondida e o robô mostra
+  (window.__novaCmdHandlers ||= {}).lista = d => {
+    const t = String((d && d.texto) || '').trim(); if (!t || window.NovaLocked) return;
+    const p = pedidoDeLista(t) || { tipo: /^\s*atualiz/i.test(t) ? 'atualizar' : 'criar', nome: '', texto: t };
+    montarLista({ ...p, doRobo: true });
+  };
   window.__novaNavegando.ocupado = () => !!trabalho;   // lista sendo montada em segundo plano
   window.novaCapturarLista = raw => { if (window.__agenteAtivo || window.NovaLocked) return false; const p = pedidoDeLista(raw); if (!p) return false; montarLista(p); return true; };
 

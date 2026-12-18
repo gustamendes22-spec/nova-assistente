@@ -318,10 +318,10 @@ function abrirFolha(id) {
   folha.loadURL(url);
   return true;
 }
-async function navegador_trabalho({ estado = '', titulo = '', lista = '', ok = false, folha: comFolha = true } = {}) {
+async function navegador_trabalho({ estado = '', titulo = '', lista = '', ok = false, motivo = '', folha: comFolha = true } = {}) {
   if (estado === 'inicio') { vivo.trabalho = { tipo: 'lista', titulo: String(titulo || vivo.tarefa).slice(0, 200), inicio: Date.now(), fim: null }; return { ok: true }; }
   if (estado === 'fim') {
-    vivo.trabalho = { ...(vivo.trabalho || { tipo: 'lista', titulo: String(titulo).slice(0, 200), inicio: Date.now() }), fim: Date.now(), ok: !!ok, lista: lista || null };
+    vivo.trabalho = { ...(vivo.trabalho || { tipo: 'lista', titulo: String(titulo).slice(0, 200), inicio: Date.now() }), fim: Date.now(), ok: !!ok, lista: lista || null, motivo: String(motivo || '').slice(0, 300) };
     const abriu = !!(ok && lista && comFolha && tools.getConfig().listaFolha !== false && abrirFolha(lista));
     return { ok: true, folha: abriu };
   }
