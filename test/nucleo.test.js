@@ -5158,3 +5158,15 @@ test('listas: itens da página viram colunas pelo código; lista_adicionar aceit
   await assert.rejects(L.TOOLS.lista_adicionar({ lista: c.id, itens: [{}, null] }), /lista_adicionar_da_pagina/);
   await assert.rejects(require('../src/navegador').TOOLS.lista_adicionar_da_pagina({ lista: c.id }), /navegador da NOVA não está aberto/);
 });
+
+test('setinha da NOVA: termo pesquisado pelo endereço, script do cursor e ITENS com "copiando"', () => {
+  const N = require('../src/navegador');
+  assert.equal(N._t.termoDaUrl('https://www.google.com/maps/search/assist%C3%AAncia+t%C3%A9cnica+em+S%C3%A3o+Roque/@-23.5,-47.1,15z'), 'assistência técnica em São Roque');
+  assert.equal(N._t.termoDaUrl('https://www.google.com/search?q=rtx+4070&tbm=shop'), 'rtx 4070');
+  assert.equal(N._t.termoDaUrl('https://www.kabum.com.br/'), '');
+  assert.match(N._t.CURSOR, /pointer-events:none/); assert.match(N._t.CURSOR, /copiar: async/); assert.match(N._t.CURSOR, /pesquisar: async/);
+  assert.doesNotThrow(() => new Function('return ' + N._t.CURSOR));
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
+  assert.match(src, /navegadorCursor === false/); assert.match(src, /for \(const it of itens\) delete it\.el;/);
+  assert.equal(require('../src/listas')._t.itemDaPagina(['Nome', 'Nota'], 'Nome', { texto: 'CASA · 4,9 · ★★★★★ · (240) · Loja' }).Nota, '4,9 (240)');
+});

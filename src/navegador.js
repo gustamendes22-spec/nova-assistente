@@ -105,9 +105,78 @@ async function estabilizar(w, ms = 5000) {
     antes = n; await espera(400);
   }
 }
+/* ---------- SETINHA DA NOVA: um cursor desenhado na página (não pega cliques; fica fora do texto que a IA lê)
+   que mostra ela mexendo — indo até onde vai clicar, pesquisando, rolando e copiando os itens para a lista.
+   Como está dentro da página, aparece também no "ao vivo" do robô e da tela Navegando. ---------- */
+const CURSOR = `(() => {
+  if (window.__novaCursor) return window.__novaCursor;
+  const COR = '#38d6ff', espera = ms => new Promise(ok => setTimeout(ok, ms));
+  const raiz = document.createElement('div'); raiz.id = '__nova_cursor';
+  raiz.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;will-change:transform;transition:transform .6s cubic-bezier(.3,.7,.2,1)';
+  raiz.innerHTML = '<svg width="26" height="30" viewBox="0 0 26 30" style="display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45));transition:transform .12s"><path d="M2 2 L2 24 L8 18.5 L12 28 L16 26.3 L12 17 L20 17 Z" fill="' + COR + '" stroke="#06202b" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+    + '<div style="position:absolute;left:22px;top:24px;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis;font:600 12px/1.35 Segoe UI,system-ui,sans-serif;color:#03161e;background:' + COR + ';padding:3px 9px;border-radius:9px;box-shadow:0 2px 8px rgba(0,0,0,.35);transition:opacity .2s">NOVA</div>';
+  document.documentElement.appendChild(raiz);
+  const seta = raiz.firstChild, rot = raiz.lastChild;
+  let x = innerWidth / 2, y = innerHeight / 2;
+  const por = (nx, ny, ms) => { x = Math.max(4, Math.min(innerWidth - 30, nx)); y = Math.max(4, Math.min(innerHeight - 34, ny)); raiz.style.transitionDuration = (ms || 0) + 'ms'; raiz.style.transform = 'translate(' + x + 'px,' + y + 'px)'; };
+  por(x, y, 0);
+  const visivel = el => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 20 && r.height > 10 && r.bottom > 0 && r.top < innerHeight; };
+  const api = {
+    aonde: () => ({ x, y }),
+    pos: (px, py) => por(px, py, 0),
+    rotulo: t => { rot.textContent = t ? 'NOVA · ' + t : 'NOVA'; },
+    ir: async (o) => { o = o || {}; const nx = o.fx != null ? o.fx * innerWidth : o.x, ny = o.fy != null ? o.fy * innerHeight : o.y; const ms = o.ms || 600;
+      if (o.rotulo) api.rotulo(o.rotulo); por(nx, ny, ms); await espera(ms); return { x, y }; },
+    clique: async () => {
+      const c = document.createElement('div');
+      c.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;left:' + (x - 14) + 'px;top:' + (y - 14) + 'px;width:28px;height:28px;border-radius:50%;border:3px solid ' + COR + ';transition:transform .45s ease-out,opacity .45s ease-out';
+      document.documentElement.appendChild(c); seta.style.transform = 'scale(.82)';
+      requestAnimationFrame(() => { c.style.transform = 'scale(2.2)'; c.style.opacity = '0'; });
+      await espera(140); seta.style.transform = ''; setTimeout(() => c.remove(), 500);
+    },
+    // vai até a caixa de busca da página e "escreve" o que está pesquisando no balão
+    pesquisar: async (o) => {
+      const termo = String((o && o.termo) || '').slice(0, 60);
+      const caixa = ['#searchboxinput', 'textarea[name=q]', 'input[name=q]', 'input[type=search]', 'input[role=combobox]', 'input[name*=search i]', 'input[placeholder*=busc i]', 'input[placeholder*=pesquis i]'].map(q => document.querySelector(q)).find(visivel);
+      if (caixa) { const r = caixa.getBoundingClientRect(); await api.ir({ x: r.left + Math.min(60, r.width / 3), y: r.top + r.height / 2, rotulo: 'Pesquisando', ms: 650 }); }
+      else await api.ir({ fx: .45, fy: .3, rotulo: 'Pesquisando', ms: 650 });
+      for (let i = 1; i <= termo.length; i += Math.max(1, Math.ceil(termo.length / 24))) { api.rotulo('Pesquisando “' + termo.slice(0, i) + '”'); await espera(32); }
+      api.rotulo('Pesquisando “' + termo + '”');
+    },
+    // passa por cima de cada item, marcando como "copiado"
+    copiar: async (els) => {
+      const vs = (els || []).filter(visivel).slice(0, 12), caixas = [];
+      for (let i = 0; i < vs.length; i++) {
+        const r = vs[i].getBoundingClientRect(), b = document.createElement('div');
+        b.style.cssText = 'position:fixed;z-index:2147483645;pointer-events:none;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;border:2px solid ' + COR + ';border-radius:8px;background:rgba(56,214,255,.14);transition:opacity .5s';
+        document.documentElement.appendChild(b); caixas.push(b);
+        await api.ir({ x: r.left + Math.min(40, r.width / 4), y: r.top + Math.min(18, r.height / 2), rotulo: 'Copiando ' + (i + 1) + ' de ' + vs.length, ms: 230 });
+        await espera(90);
+      }
+      api.rotulo(vs.length ? 'Copiei ' + vs.length + ' itens' : 'Procurando os itens');
+      setTimeout(() => { caixas.forEach(b => { b.style.opacity = '0'; setTimeout(() => b.remove(), 600); }); }, 500);
+      return vs.length;
+    },
+  };
+  window.__novaCursor = api; return api;
+})()`;
+let cpos = null;   // onde a setinha estava (uma página nova começa do mesmo lugar)
+async function setinha(w, acao, arg) {
+  if (tools.getConfig().navegadorCursor === false || !w || w.isDestroyed()) return null;
+  try {
+    const p = await Promise.race([w.webContents.executeJavaScript(`(async () => { const nova = !window.__novaCursor; const c = ${CURSOR}; if (nova && ${cpos ? 'true' : 'false'}) c.pos(${cpos ? cpos.x : 0}, ${cpos ? cpos.y : 0});
+      await c[${JSON.stringify(acao)}](${JSON.stringify(arg == null ? null : arg)}); return c.aonde(); })()`), espera(6000).then(() => null)]);
+    if (p) cpos = p; return p;
+  } catch (_) { return null; }
+}
+// o que foi pesquisado, pelo endereço (busca do Google, Maps, lojas)
+function termoDaUrl(u) {
+  try { const x = new URL(u); const q = x.searchParams.get('q') || x.searchParams.get('query') || x.searchParams.get('k') || x.searchParams.get('search');
+    if (q) return q; const m = x.pathname.match(/\/(?:maps\/search|search|busca|s)\/([^/@?]+)/i); return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : ''; } catch (_) { return ''; }
+}
 /* ITENS REPETIDOS da página (resultados do Google Maps, produtos de uma loja, cards de busca): cada um com o texto e o
    link, já separados — é o que a IA usa para montar listas. mais=true rola a coluna de resultados e traz os novos. */
-const ITENS = `(async (mais, maximo) => {
+const ITENS = `(async (mais, maximo, mostrar) => {
   const limpa = s => String(s || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
   const vis = el => { const r = el.getBoundingClientRect(); return r.width > 40 && r.height > 8; };
   // texto de um item com os pedaços separados (elementos lado a lado não grudam: "modelo 3 · R$ 3.650")
@@ -117,12 +186,12 @@ const ITENS = `(async (mais, maximo) => {
     // 1) Google Maps: cada resultado é um "article" dentro do feed
     const feed = document.querySelector('[role=feed]');
     if (feed) { const arts = [...feed.querySelectorAll('[role=article]')].filter(vis);
-      if (arts.length) return { caixa: feed, itens: arts.map(a => ({ nome: a.getAttribute('aria-label') || '', texto: textoDe(a).slice(0, 600), link: (a.querySelector('a[href*="/maps/place/"]') || {}).href || link(a) })) }; }
+      if (arts.length) return { caixa: feed, itens: arts.map(a => ({ el: a, nome: a.getAttribute('aria-label') || '', texto: textoDe(a).slice(0, 600), link: (a.querySelector('a[href*="/maps/place/"]') || {}).href || link(a) })) }; }
     // 1b) Maps sem "article": cada estabelecimento tem um link /maps/place/; o cartão é o bloco dele logo abaixo do feed
     const lugares = [...document.querySelectorAll('a[href*="/maps/place/"]')];
     if (lugares.length) { const raiz = feed || document.body, vistos = new Set(), its = [];
       for (const a of lugares) { let c = a; while (c.parentElement && c.parentElement !== raiz && c.parentElement.parentElement !== raiz && c.parentElement.querySelectorAll('a[href*="/maps/place/"]').length === 1) c = c.parentElement;
-        if (vistos.has(c)) continue; vistos.add(c); its.push({ nome: a.getAttribute('aria-label') || '', texto: textoDe(c).slice(0, 600), link: a.href }); }
+        if (vistos.has(c)) continue; vistos.add(c); its.push({ el: c, nome: a.getAttribute('aria-label') || '', texto: textoDe(c).slice(0, 600), link: a.href }); }
       if (its.length) return { caixa: feed, itens: its }; }
     // 2) genérico: o recipiente com mais filhos parecidos e com texto (cards, li, artigos)
     let melhor = null;
@@ -136,7 +205,7 @@ const ITENS = `(async (mais, maximo) => {
       const iguais = f.filter(x => assin(x) === chave), txt = iguais.map(x => textoDe(x));
       const bons = txt.filter(t => t.length >= 15 && t.length <= 1500).length;
       const nota = bons * 10 + Math.min(qtd, 40);
-      if (bons >= 3 && (!melhor || nota > melhor.nota)) melhor = { nota, caixa: c, itens: iguais.map((x, i) => ({ nome: '', texto: txt[i].slice(0, 600), link: link(x) })).filter(x => x.texto.length >= 15) };
+      if (bons >= 3 && (!melhor || nota > melhor.nota)) melhor = { nota, caixa: c, itens: iguais.map((x, i) => ({ el: x, nome: '', texto: txt[i].slice(0, 600), link: link(x) })).filter(x => x.texto.length >= 15) };
     }
     return melhor || { caixa: null, itens: [] };
   }
@@ -149,6 +218,8 @@ const ITENS = `(async (mais, maximo) => {
   }
   const vistos = new Set(), itens = [];
   for (const it of r.itens) { const k = (it.nome || it.texto).slice(0, 80); if (vistos.has(k)) continue; vistos.add(k); itens.push(it); if (itens.length >= maximo) break; }
+  if (mostrar && window.__novaCursor) { try { await window.__novaCursor.copiar(itens.map(i => i.el)); } catch (_) {} }
+  for (const it of itens) delete it.el;
   return { url: location.href, titulo: document.title, total: itens.length, novos: r.novos, itens,
     fim: !!document.body.innerText.match(/Você chegou ao final da lista|You've reached the end of the list/) };
 })`;
@@ -156,8 +227,9 @@ async function navegador_extrair_itens({ mais = false, maximo = 40 } = {}) {
   if (!win || win.isDestroyed()) throw new Error('O navegador da NOVA não está aberto. Use navegador_abrir.');
   await liberado(); passo(mais ? 'Carregando mais resultados' : 'Separando os itens da página');
   const w = janela(); await estabilizar(w, 3000);
+  const mostrar = !!(await setinha(w, 'rotulo', mais ? 'Carregando mais' : 'Procurando os itens'));
   // nunca fica preso: se a página não responder em 20 s, devolve vazio e a IA lê o texto
-  const r = await Promise.race([w.webContents.executeJavaScript(ITENS + `(${!!mais}, ${Math.max(1, Math.min(80, +maximo || 40))})`),
+  const r = await Promise.race([w.webContents.executeJavaScript(ITENS + `(${!!mais}, ${Math.max(1, Math.min(80, +maximo || 40))}, ${mostrar})`),
     espera(20000).then(() => ({ url: w.webContents.getURL(), titulo: w.webContents.getTitle(), total: 0, itens: [], demorou: true }))]);
   ultimo = { url: r.url, titulo: r.titulo };
   passo(r.total ? `Achei ${r.total} itens na página${mais && r.novos != null ? ` (${r.novos} novos)` : ''}` : 'Não achei itens repetidos nesta página');
@@ -203,6 +275,8 @@ async function abrirUm({ url } = {}) {
   const w = janela(); w.show(); w.focus();
   await w.loadURL(u).catch(e => { if (!abortado(e)) throw new Error('Não consegui abrir: ' + (e.message.match(/ERR_\w+/) || [e.message])[0]); });
   await carregou(w); await estabilizar(w);
+  const termo = termoDaUrl(w.webContents.getURL() || u);
+  if (termo) await setinha(w, 'pesquisar', { termo }); else await setinha(w, 'ir', { fx: .5, fy: .35, rotulo: 'Lendo a página' });
   const r = await foto(); passo('Página aberta: ' + (r.titulo || hostDe(r.url)).slice(0, 90));
   return r;
 }
@@ -215,11 +289,13 @@ async function navegador_clicar({ n, confirmado = false } = {}) {
   await liberado();
   // mostra antes onde vai clicar (contorno na página + na tela Navegando), por um instante
   passo(`Vou clicar em “${(i.rot || i.tag).slice(0, 60)}”`, { atual: true });
+  await setinha(w, 'ir', { x: i.x, y: i.y, rotulo: 'Clicando em “' + (i.rot || i.tag).slice(0, 40) + '”' });
   try { vivo.alvo = await w.webContents.executeJavaScript(DESTACAR(+n)); } catch (_) { vivo.alvo = null; }
   await espera(900);
   try { await w.webContents.executeJavaScript(TIRAR_DESTAQUE); } catch (_) {} vivo.alvo = null;
   await espera(120);
   const p = await w.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-nova-n="${+n}"]'); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  setinha(w, 'clique');
   for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) w.webContents.sendInputEvent({ type, x: Math.round(p.x), y: Math.round(p.y), button: 'left', clickCount: 1 });
   await carregou(w);
   return { clicado: i.rot || i.tag, ...(await foto()) };
@@ -230,6 +306,7 @@ async function navegador_digitar({ n, texto = '', enter = false, confirmado = fa
   if (i.tipo === 'password' || CAMPO_PROIBIDO.test(i.id)) throw new Error('Esse campo é de senha, cartão ou código de segurança: isso você digita. Eu não preencho.');
   if (!(enter && !confirmado && i.noForm)) { await liberado(); passo(`Digitando em “${(i.rot || i.id.split(' ')[0] || 'campo').slice(0, 50)}”: ${String(texto).slice(0, 60)}`); }
   if (enter && !confirmado && i.noForm) return { precisa_confirmar: true, acao: `enviar o formulário em ${hostDe(ultimo.url)} (Enter no campo “${i.rot || i.id.split(' ')[0] || n}”)` };
+  await setinha(w, 'ir', { x: i.x, y: i.y, rotulo: (enter ? 'Pesquisando “' : 'Escrevendo “') + String(texto).slice(0, 40) + '”' }); await setinha(w, 'clique');
   await w.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-nova-n="${+n}"]'); el.focus(); if (el.select) el.select(); else document.execCommand('selectAll'); })()`);
   w.webContents.insertText(String(texto));
   if (enter) { await espera(100); w.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); w.webContents.sendInputEvent({ type: 'char', keyCode: '\r' }); w.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); await carregou(w); }
@@ -251,7 +328,7 @@ async function navegador_procurar({ termos = '' } = {}) {
   if (!win || win.isDestroyed()) throw new Error('O navegador da NOVA não está aberto. Use navegador_abrir.');
   const ts = String(termos).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[,;|]+|\s+/).map(x => x.trim()).filter(x => x.length > 2).slice(0, 8);
   if (!ts.length) throw new Error('Diga as palavras para procurar.');
-  await liberado(); passo('Procurando na página: ' + ts.join(', '));
+  await liberado(); passo('Procurando na página: ' + ts.join(', ')); setinha(win, 'rotulo', 'Procurando ' + ts.join(', '));
   const r = await foto();
   const n = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const texto = await win.webContents.executeJavaScript('document.body ? document.body.innerText : ""');
@@ -281,7 +358,8 @@ async function navegador_procurar({ termos = '' } = {}) {
 }
 async function navegador_rolar({ direcao = 'baixo' } = {}) {
   await liberado(); passo(/cima|up/i.test(direcao) ? 'Subindo a página' : 'Rolando a página para baixo');
-  const w = janela(); await w.webContents.executeJavaScript(`window.scrollBy({ top: ${/cima|up/i.test(direcao) ? -1 : 1} * innerHeight * 0.85 })`); await espera(400); return foto();
+  const w = janela(); await setinha(w, 'ir', { fx: .5, fy: /cima|up/i.test(direcao) ? .3 : .7, rotulo: /cima|up/i.test(direcao) ? 'Subindo' : 'Rolando', ms: 400 });
+  await w.webContents.executeJavaScript(`window.scrollBy({ top: ${/cima|up/i.test(direcao) ? -1 : 1} * innerHeight * 0.85 })`); await espera(400); return foto();
 }
 async function navegador_voltar() { await liberado(); passo('Voltando para a página anterior'); const w = janela(); if (w.webContents.canGoBack()) { w.webContents.goBack(); await carregou(w); } return foto(); }
 async function navegador_fechar() { if (win && !win.isDestroyed()) win.close(); win = null; passo('Fechei o navegador'); vivo.pausado = vivo.controle = false; return { fechado: true }; }
@@ -367,4 +445,4 @@ async function baixados_vigiar({ minutos = 20, tipo = 'imagem' } = {}) {
 }
 
 const TOOLS = { lista_adicionar_da_pagina, navegador_trabalho, navegador_extrair_itens, navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
-module.exports = { TOOLS, setBase, _t: { abortado, bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };
+module.exports = { TOOLS, setBase, _t: { CURSOR, termoDaUrl, abortado, bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };

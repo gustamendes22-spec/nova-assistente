@@ -73,7 +73,7 @@ async function lista_criar({ nome, colunas, tarefa = '', chave } = {}) {
 const RUA = /\b(r\.|rua|av\.?|avenida|estr\.?|estrada|rod\.?|rodovia|pra[cç]a|p[cç]a\.?|tv\.?|travessa|al\.?|alameda|largo|lgo\.?|via|vila|km)\s/i;
 const FONE = /(?:\+?55\s?)?\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/;
 function itemDaPagina(colunas, chave, it) {
-  const partes = String(it.texto || '').split(/\s*[·⋅•]\s*/).map(p => p.trim()).filter(p => p && !/^(patrocinad[oa]|an[uú]ncio|website|site|rotas|ligar|compartilhar)$/i.test(p));
+  const partes = String(it.texto || '').split(/\s*[·⋅•]\s*/).map(p => p.trim()).filter(p => p && !/^[★☆✩✭\s]+$/.test(p) && !/^(patrocinad[oa]|an[uú]ncio|website|site|rotas|ligar|compartilhar)$/i.test(p));
   const nome = txt(it.nome || partes[0] || '', 200), resto = partes.filter(p => norm(p) !== norm(nome));
   const ach = re => resto.find(p => re.test(p)) || '';
   const iNota = resto.findIndex(p => /^\d[,.]\d$/.test(p));
