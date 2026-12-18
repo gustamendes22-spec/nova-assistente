@@ -5131,6 +5131,16 @@ test('robô: pedido de lista vai para a NOVA (fila "lista"), sem gastar a IA do 
     assert.ok(robo._pedidoDeLista(t), t);
   for (const t of ['faz uma lista de compras', 'abre minhas listas', 'que horas são', 'cria uma lista de tarefas para amanhã'])
     assert.ok(!robo._pedidoDeLista(t), t);
+  // padrão: o pesquisador do servidor começa direto (sem acordar a NOVA completa)
+  const P = require('../src/pesquisador'); const pedidos = [];
+  const origPL = P.TOOLS.pesquisa_lista; P.TOOLS.pesquisa_lista = async a => { pedidos.push(a.pedido); return pedidos.length > 1 ? { ocupado: true, aviso: 'Ainda estou montando a lista "x".' } : { comecou: true }; };
+  try {
+    const d = await robo.TOOLS.robo_perguntar({ texto: 'Faz uma lista para mim das assistências técnicas de celular em São Roque' });
+    assert.equal(d.lista, true); assert.match(pedidos[0], /assistências técnicas/);
+    const ocup = await robo.TOOLS.robo_executar({ nome: 'fazer_lista', args: { pedido: 'lista de pizzarias' } }); assert.match(ocup.erro, /Ainda estou montando/);
+  } finally { P.TOOLS.pesquisa_lista = origPL; }
+  // jeito antigo (fila para a NOVA completa)
+  tools.getConfig().listaMotor = 'antigo';
   await ex.TOOLS.ui_comandos({});   // limpa a fila
   const r = await robo.TOOLS.robo_perguntar({ texto: 'Faz uma lista para mim das assistências técnicas de celular em São Roque' });
   assert.equal(r.lista, true); assert.match(r.resposta, /montar a lista/);
@@ -5139,6 +5149,7 @@ test('robô: pedido de lista vai para a NOVA (fila "lista"), sem gastar a IA do 
   assert.ok(robo.FERRAMENTAS.some(f => f.name === 'fazer_lista'));
   const e = await robo.TOOLS.robo_executar({ nome: 'fazer_lista', args: { pedido: 'lista de 5 pizzarias em Sorocaba' } });
   assert.equal(e.comecou, true); assert.ok((await ex.TOOLS.ui_comandos({})).comandos.some(x => x.cmd === 'lista' && /pizzarias/.test(x.dados.texto)));
+  delete tools.getConfig().listaMotor;
 });
 
 test('listas: itens da página viram colunas pelo código; lista_adicionar aceita JSON, textos e {nome,texto,link}', async () => {
@@ -5200,4 +5211,135 @@ test('scripts enviados às páginas COMPILAM como saem do arquivo (barras do tex
   const f = require('../src/listas')._t.itemDaPagina;
   const k = f(['Produto', 'Preço', 'Loja'], 'Produto', { texto: ' · Processador Gamer Intel Core i5-3550 · R$ · 151,91 · No PIX ou 6x de R$ 26,65', link: 'https://www.kabum.com.br/produto/941017/x' });
   assert.deepEqual([k.Produto, k['Preço'], k.Loja], ['Processador Gamer Intel Core i5-3550', 'R$ 151,91', 'KaBuM!']);
+});
+
+/* ---------- BATERIA DO PESQUISADOR DE LISTAS: pedidos variados, internet simulada, listas de verdade ---------- */
+function bancadaPesquisador(paginas, { plano, falhaLeitura = false, falhaPlano = null, luna = null } = {}) {
+  const P = require('../src/pesquisador'), L = require('../src/listas'), Bb = require('../src/pessoal-base');
+  Bb.setBase(path.join(TMP, 'pesq-' + Math.random().toString(36).slice(2)));
+  P._t.zerar();
+  const reg = { abertas: [], trabalho: [], prompts: [], codex: 0 };
+  let atual = '';
+  const nav = {
+    navegador_tarefa: async () => ({ ok: true }),
+    navegador_trabalho: async a => { reg.trabalho.push(a); return { ok: true }; },
+    navegador_abrir: async ({ url }) => { reg.abertas.push(url); atual = url; const pg = paginas(url) || {}; return { url, titulo: pg.titulo || 'pág', texto: pg.texto || '', texto_inteiro: pg.texto || '' }; },
+    navegador_extrair_itens: async ({ mais }) => { const pg = paginas(atual) || {}; const it = mais ? [] : (pg.itens || []); return { url: atual, titulo: pg.titulo || 'pág', total: it.length, itens: it, fim: !!mais }; },
+  };
+  // "Gemini": plano, leitura dos itens (pelos campos cN do esquema) e resumo do orçamento
+  const gemini = async (prompt, schema) => {
+    reg.prompts.push(prompt);
+    const props = schema.properties || {};
+    if (props.tipo) { if (falhaPlano) throw falhaPlano; return { dados: plano, modelo: 'gemini-teste' }; }
+    if (props.combinacao) return { dados: { combinacao: [{ parte: 'Processador', produto: 'Ryzen 5 5600', preco: 700 }, { parte: 'Placa de vídeo', produto: 'RTX 4060', preco: 1900 }], total: 2600, resumo: 'Dá para montar com folga.' } };
+    if (falhaLeitura) throw new Error('Gemini 500');
+    const campos = Object.keys(props.itens.items.properties).filter(k => /^c\d+$/.test(k));
+    const nomes = campos.map(k => props.itens.items.properties[k].description);
+    const linhas = [...prompt.matchAll(/^\[(\d+)\] (.+)$/gm)];
+    const fonte = linhas.length ? linhas : [[null, '-1', (prompt.split('\n\n').pop() || '').split('\n')[0]]];
+    const itens = fonte.filter(m => !/cooler/i.test(m[2])).map(m => {   // a "IA" descarta o que não é do pedido
+      const partes = m[2].split(' · '), o = { i: +m[1] };
+      campos.forEach((k, n) => { const c = nomes[n];
+        o[k] = /pre[cç]o/i.test(c) ? (m[2].match(/R\$ ?[\d.,]+/) || [''])[0] : /telefone/i.test(c) ? (m[2].match(/\(\d\d\) [\d-]+/) || [''])[0] : /loja/i.test(c) ? 'KaBuM!' : /nota/i.test(c) ? (m[2].match(/\d,\d \(\d+\)/) || [''])[0] : /endere/i.test(c) ? (partes.find(p => /^(R\.|Rua|Av)/.test(p)) || '') : partes[0]; });
+      return o; });
+    return { dados: { itens } };
+  };
+  P._t.setDep({ gemini, nav: () => nav, passo: () => {}, atividade: () => null, codex: async o => { reg.codex++; return luna ? luna(o) : { ok: false, motivo: 'indisponivel' }; } });
+  return { P, L, reg };
+}
+
+test('pesquisador: lugares no Maps — plano, leitura pela IA com o link de cada item, folha no fim', async () => {
+  const { P, L, reg } = bancadaPesquisador(u => /maps\/search/.test(u) && { titulo: 'Maps', itens: [
+    { nome: 'SENHOR CELULAR', texto: 'SENHOR CELULAR · 4,8 (382) · Rua Marechal Deodoro, 135 · (11) 95555-3391', link: 'https://www.google.com/maps/place/a' },
+    { nome: 'Eclipse Smart', texto: 'Eclipse Smart · 4,9 (35) · R. Sotero de Souza, 45 · (11) 97612-3611', link: 'https://www.google.com/maps/place/b' }] },
+    { plano: { nome: 'Assistências São Roque', tipo: 'lugares', colunas: ['Nome', 'Nota', 'Endereço', 'Telefone'], busca: 'assistência técnica celular São Roque', quantidade: 10 } });
+  const r = await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista das assistências técnicas de celular em São Roque', motor: 'gemini' });
+  assert.equal(r.comecou, true);
+  const fim = await P._t.aguardar();
+  assert.equal(fim.ok, true, fim.erro); assert.equal(fim.total, 2);
+  assert.match(reg.abertas[0], /^https:\/\/www\.google\.com\/maps\/search\/assist/);
+  const v = await L.TOOLS.lista_ver({ lista: fim.lista });
+  assert.deepEqual(v.linhas.map(x => [x.valores.Nome, x.valores.Telefone, x.fonte]), [['SENHOR CELULAR', '(11) 95555-3391', 'https://www.google.com/maps/place/a'], ['Eclipse Smart', '(11) 97612-3611', 'https://www.google.com/maps/place/b']]);
+  assert.equal(v.executando, false);
+  assert.deepEqual(reg.trabalho.map(t => t.estado), ['inicio', 'fim']); assert.equal(reg.trabalho[1].ok, true); assert.equal(reg.trabalho[1].lista, fim.lista);
+});
+
+test('pesquisador: PC por partes com orçamento — uma busca por peça, outra loja quando a 1ª não tem, IA descarta o que não é do pedido, combinação no fim', async () => {
+  const { P, L, reg } = bancadaPesquisador(u => {
+    if (/kabum\.com\.br\/busca\/processador/.test(u)) return { itens: [{ texto: 'Cooler Processador RGB · R$ 199,90', link: 'https://k/c' }, { texto: 'Processador Ryzen 5 5600 · R$ 699,90', link: 'https://k/p1' }, { texto: 'Processador Core i5-12400F · R$ 749,90', link: 'https://k/p2' }] };
+    if (/kabum/.test(u)) return { itens: [] };   // placa de vídeo: a KaBuM! não trouxe nada
+    if (/udm=28/.test(u)) return { itens: [{ texto: 'Placa de Vídeo RTX 4060 · R$ 1.899,90', link: 'https://g/v1' }, { texto: 'Placa de Vídeo RX 7600 · R$ 1.599,90', link: 'https://g/v2' }] };
+    return {};
+  }, { plano: { nome: 'PC Gamer até R$ 5000', tipo: 'produtos', colunas: ['Produto', 'Preço', 'Loja'], busca: 'pc gamer', quantidade: 3, orcamento: 5000, partes: [{ parte: 'Processador', busca: 'processador Ryzen 5 5600' }, { parte: 'Placa de vídeo', busca: 'placa de vídeo RTX 4060' }] } });
+  await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de peças para montar um computador gamer, até 5000 reais', motor: 'gemini' });
+  const fim = await P._t.aguardar();
+  assert.equal(fim.ok, true, fim.erro);
+  const v = await L.TOOLS.lista_ver({ lista: fim.lista });
+  assert.deepEqual(v.colunas, ['Produto', 'Peça', 'Preço', 'Loja']);
+  assert.deepEqual(v.linhas.map(x => [x.valores.Produto, x.valores['Peça'], x.valores['Preço']]), [
+    ['Processador Ryzen 5 5600', 'Processador', 'R$ 699,90'], ['Processador Core i5-12400F', 'Processador', 'R$ 749,90'],
+    ['Placa de Vídeo RTX 4060', 'Placa de vídeo', 'R$ 1.899,90'], ['Placa de Vídeo RX 7600', 'Placa de vídeo', 'R$ 1.599,90']]);
+  assert.ok(reg.abertas.some(u => /kabum\.com\.br\/busca\/placa-de-v/.test(u)) && reg.abertas.some(u => /udm=28/.test(u)), 'tentou a próxima loja');
+  assert.match(fim.resumo, /Combinação sugerida: Processador: Ryzen 5 5600; Placa de vídeo: RTX 4060 — total R\$ 2\.600,00/);
+});
+
+test('pesquisador: a IA de leitura falha → as regras do código preenchem; página sem itens → a IA lê o texto', async () => {
+  let b = bancadaPesquisador(u => /maps/.test(u) && { itens: [{ nome: 'Cel Fix', texto: 'Cel Fix · 4,5 · (12) · R. B, 2 · (11) 4712-0000', link: 'https://maps/x' }] },
+    { plano: { nome: 'Assist', tipo: 'lugares', colunas: ['Nome', 'Telefone'], busca: 'assist', quantidade: 5 }, falhaLeitura: true });
+  await b.P.TOOLS.pesquisa_lista({ pedido: 'lista de assistências', motor: 'gemini' });
+  let fim = await b.P._t.aguardar(); assert.equal(fim.ok, true, fim.erro);
+  assert.deepEqual((await b.L.TOOLS.lista_ver({ lista: fim.lista })).linhas.map(x => x.valores), [{ Nome: 'Cel Fix', Telefone: '(11) 4712-0000' }]);
+  b = bancadaPesquisador(u => /google\.com\/search/.test(u) && { titulo: 'Busca', texto: 'Escola Alfa · R. Um, 10 · (11) 4000-1000\nEscola Beta · R. Dois, 20' },
+    { plano: { nome: 'Escolas', tipo: 'geral', colunas: ['Nome', 'Telefone'], busca: 'escolas', quantidade: 5 } });
+  await b.P.TOOLS.pesquisa_lista({ pedido: 'lista de escolas', motor: 'gemini' });
+  fim = await b.P._t.aguardar(); assert.equal(fim.ok, true, fim.erro);
+  const v = await b.L.TOOLS.lista_ver({ lista: fim.lista }); assert.equal(v.linhas[0].valores.Nome, 'Escola Alfa'); assert.match(v.linhas[0].fonte, /google\.com\/search/);
+});
+
+test('pesquisador: automático — Gemini no limite passa para a Luna (com limite por dia); sem nada, avisa o motivo', async () => {
+  const luna = () => ({ ok: true, modelo: 'gpt-6-luna', texto: 'Aqui está:\n{"nome":"Pizzarias Sorocaba","colunas":["Nome","Telefone"],"itens":[{"Nome":"Pizza Um","Telefone":"(15) 3000-0001","fonte":"https://um.exemplo"},{"Nome":"Pizza Dois","Telefone":"(15) 3000-0002","fonte":"https://dois.exemplo"}],"resumo":"Achei 2 pizzarias."}' });
+  const { P, L, reg } = bancadaPesquisador(() => ({}), { plano: {}, falhaPlano: Object.assign(new Error('o Gemini grátis chegou no limite agora'), { limite: true }), luna });
+  await P.TOOLS.pesquisa_lista_config({ luna_por_dia: 1 });
+  await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de 3 pizzarias em Sorocaba', motor: 'auto' });
+  let fim = await P._t.aguardar();
+  assert.equal(fim.ok, true, fim.erro); assert.equal(fim.motor, 'luna'); assert.equal(fim.total, 2); assert.equal(fim.resumo, 'Achei 2 pizzarias.');
+  assert.equal((await L.TOOLS.lista_ver({ lista: fim.lista })).linhas[1].fonte, 'https://dois.exemplo');
+  assert.ok(reg.abertas.includes('https://um.exemplo'), 'mostra no navegador de onde veio');
+  // limite da Luna no dia: o segundo pedido não passa
+  await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de padarias', motor: 'auto' });
+  fim = await P._t.aguardar(); assert.equal(fim.ok, false); assert.match(fim.erro, /limite 1/);
+  assert.equal(reg.trabalho.at(-1).ok, false); assert.match(reg.trabalho.at(-1).motivo, /Não consegui montar a lista: .*limite/);
+  await P.TOOLS.pesquisa_lista_config({ luna_por_dia: 15 });
+});
+
+test('pesquisador: atualizar uma lista mantém as colunas; uma pesquisa por vez; cancelar', async () => {
+  const { P, L } = bancadaPesquisador(u => /maps/.test(u) && { itens: [{ nome: 'Cel Fix', texto: 'Cel Fix · (11) 4712-0000', link: 'https://maps/x' }, { nome: 'Novo Cel', texto: 'Novo Cel · (11) 4712-9999', link: 'https://maps/y' }] },
+    { plano: { nome: 'outro nome', tipo: 'lugares', colunas: ['X', 'Y'], busca: 'assist', quantidade: 5 } });
+  const c = await L.TOOLS.lista_criar({ nome: 'Assistências', colunas: ['Nome', 'Telefone'], tarefa: 'assistências' });
+  await L.TOOLS.lista_adicionar({ lista: c.id, itens: [{ Nome: 'Cel Fix', Telefone: '(11) 4712-0000' }] }); await L.TOOLS.lista_concluir({ lista: c.id, forcar: true });
+  await P.TOOLS.pesquisa_lista({ pedido: 'atualiza a lista das assistências', motor: 'gemini' });
+  const dup = await P.TOOLS.pesquisa_lista({ pedido: 'lista de outra coisa', motor: 'gemini' }); assert.equal(dup.ocupado, true);
+  const fim = await P._t.aguardar(); assert.equal(fim.ok, true, fim.erro); assert.equal(fim.lista, c.id);
+  const v = await L.TOOLS.lista_ver({ lista: c.id }); assert.deepEqual(v.colunas, ['Nome', 'Telefone']); assert.equal(v.linhas.length, 2);
+  await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de assistências', motor: 'gemini' }); await P.TOOLS.pesquisa_lista_cancelar();
+  const f2 = await P._t.aguardar(); assert.equal(f2.ok, false);
+});
+
+test('pesquisador: Gemini no limite por minuto espera e tenta de novo; troca de modelo quando um não existe', async () => {
+  const P = require('../src/pesquisador'), cofre = require('../src/cofre');
+  const chaveOrig = cofre.chave; cofre.chave = n => n === 'gemini' ? 'chave-teste' : '';
+  const fetchOrig = global.fetch, chamadas = [], esperas = [];
+  let resp = [];
+  global.fetch = async (url) => { chamadas.push(url.match(/models\/([^:]+)/)[1]); const r = resp.shift(); return { status: r.status, ok: r.status === 200, json: async () => r.body || {} }; };
+  P._t.setDep({ espera: async ms => { esperas.push(ms); }, passo: () => {} });
+  try {
+    const okBody = { candidates: [{ content: { parts: [{ text: '{"a":1}' }] } }] };
+    resp = [{ status: 429 }, { status: 429 }, { status: 429 }, { status: 200, body: okBody }];
+    const r = await P._t.geminiJSON('x', { type: 'OBJECT' });
+    assert.deepEqual(r.dados, { a: 1 }); assert.deepEqual(esperas, [12000]); assert.equal(chamadas.length, 4);
+    chamadas.length = 0; esperas.length = 0; resp = [{ status: 404 }, { status: 200, body: okBody }];
+    assert.equal((await P._t.geminiJSON('x', { type: 'OBJECT' })).modelo, 'gemini-3.6-flash'); assert.deepEqual(esperas, []);
+    resp = Array(9).fill({ status: 429 }); esperas.length = 0;
+    await assert.rejects(P._t.geminiJSON('x', { type: 'OBJECT' }), e => e.limite === true); assert.deepEqual(esperas, [12000, 24000]);
+  } finally { global.fetch = fetchOrig; cofre.chave = chaveOrig; P._t.setDep({ espera: ms => new Promise(ok => setTimeout(ok, ms)) }); }
 });

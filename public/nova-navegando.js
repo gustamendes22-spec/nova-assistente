@@ -30,6 +30,7 @@
   #navegando .nv-corpo{flex:1;overflow:auto;padding:16px 20px;display:flex;flex-direction:column;gap:14px}
   #navegando .nv-caixa{border:1px solid #1a2630;border-radius:14px;background:#0a0f14}
   #navegando .nv-rot{font-size:11.5px;color:#8597a6;text-transform:uppercase;letter-spacing:.12em}
+  #navegando .nv-sel{height:32px;border-radius:8px;border:1px solid #2a3a47;background:#101820;color:inherit;font:inherit;padding:0 6px}
   #navegando .nv-btn{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid #2a3a47;background:#101820;font-weight:600}
   #navegando .nv-btn.prim{background:var(--id-destaque,#7fd4ff);color:#04141c;border-color:transparent}
   #navegando .nv-btn.perigo{border-color:#4a2a2a;background:#160d0d;color:#ffb4a8}
@@ -71,10 +72,16 @@
     dlg.innerHTML = `<div class="nv-top"><span class="nv-marca">N.O.V.A</span>
       <button class="nv-aba${st.aba === 'nav' ? ' on' : ''}" data-aba="nav">Navegando</button><button class="nv-aba${st.aba === 'listas' ? ' on' : ''}" data-aba="listas">Minhas listas</button>
       <span class="nv-st"><span class="nv-ponto" id="nvPonto"></span><span id="nvStatus"></span></span>
+      <label class="nv-muted" style="display:flex;gap:6px;align-items:center" title="Quem pesquisa as listas. Automático: o Gemini grátis e, se ele travar ou chegar no limite, a Luna do Codex (gasta o seu plano do ChatGPT, com limite por dia).">pesquisa:
+        <select id="nvMotor" class="nv-sel"><option value="auto">Automático</option><option value="gemini">Gemini grátis</option><option value="luna">Luna (Codex)</option><option value="antigo">Antigo (Live)</option></select></label>
       <label class="nv-muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nvAuto"${cfg.navegandoAuto ? ' checked' : ''}> abrir sozinha</label>
       <button class="nv-btn" data-a="fechar">Fechar</button></div><div class="nv-corpo" id="nvCorpo"></div>`;
     dlg.querySelector('#nvAuto').onchange = e => { cfg.navegandoAuto = e.target.checked; try { saveCfg(); } catch (_) {} };
+    const sel = dlg.querySelector('#nvMotor'); sel.value = cfg.listaMotor || 'auto';
+    sys('pesquisa_lista_config', {}).then(r => { cfg.listaMotor = r.motor; sel.value = r.motor; sel.parentElement.title += ` Luna hoje: ${r.luna_hoje} de ${r.luna_por_dia}.`; }).catch(() => {});
+    sel.onchange = () => sys('pesquisa_lista_config', { motor: sel.value }).then(r => { cfg.listaMotor = r.motor; try { saveCfg(); } catch (_) {} }).catch(e => addMsg('⚠ ' + e.message, 'sys'));
   }
+  sys('pesquisa_lista_config', {}).then(r => { cfg.listaMotor = r.motor; }).catch(() => {});   // o servidor guarda a escolha (o robô usa a mesma)
 
   /* ---------- aba Navegando ---------- */
   function montarNav() {
@@ -266,6 +273,10 @@
     }
     const trabalhoInicio = Date.now(); trabalho = { texto: ped.texto, inicio: trabalhoInicio }; window.__novaNavegando.ultimaLista = trabalhoInicio;
     ultimoPedido = ped.texto; ultimoPedidoT = Date.now();
+    // PESQUISADOR DO SERVIDOR (padrão): o código conduz e a IA só planeja/lê; aqui só acompanha e avisa no fim
+    if (cfg.listaMotor !== 'antigo') {
+      try { return await pesquisarNoServidor(ped, alvo); } finally { trabalho = null; }
+    }
     sysCall('navegador_tarefa', { texto: alvo ? 'Atualizar a lista ' + alvo.nome : ped.texto }).catch(() => {});
     sysCall('navegador_trabalho', { estado: 'inicio', titulo: alvo ? 'Atualizar a lista ' + alvo.nome : ped.texto }).catch(() => {});   // o robô passa a mostrar a navegação
     st.listaAtiva = null; st.vistas = new Set();
@@ -307,6 +318,20 @@
     else if (!feita) addMsg(final, 'sys');
     return true;
   }
+  async function pesquisarNoServidor(ped, alvo) {
+    st.listaAtiva = null; st.vistas = new Set();
+    if (cfg.navegandoAuto && !ped.doRobo) abrir('nav');
+    const r = await sys('pesquisa_lista', { pedido: alvo ? 'atualiza a lista ' + alvo.nome : ped.texto, ...(alvo ? { atualizar: alvo.id } : {}) });
+    if (r.ocupado) { avisar(r.aviso); return false; }
+    if (!ped.doRobo) avisar(alvo ? `Vou atualizar a lista ${alvo.nome}. Pode acompanhar na tela Navegando.` : 'Vou montar a lista navegando. Pode acompanhar na tela Navegando; aviso quando terminar.');
+    let s; for (;;) { await new Promise(ok => setTimeout(ok, 1500)); try { s = (await sys('pesquisa_lista_status', {})).atual; } catch (_) { continue; } if (!s || s.id !== r.id || s.fim) break; }
+    if (!s || s.id !== r.id) return true;
+    const final = s.ok ? (s.resumo || `A lista ${s.nome} ficou com ${s.total} itens e está em Minhas listas.`) : 'Não consegui montar a lista' + (s.erro ? ': ' + s.erro : '.');
+    if (ped.doRobo) { if (!s.ok) addMsg(final, 'sys'); }
+    else if (window.Live && window.Live.on) window.liveAnnounce(s.ok ? `A lista terminou. Resumo: ${final.slice(0, 600)}. Conte ao usuário em 1 ou 2 frases.` : final.slice(0, 400));
+    else { addMsg((s.ok ? '📋 ' : '') + final, s.ok ? 'bot' : 'sys'); if (s.ok && typeof speak === 'function') { try { speak(final.slice(0, 300)); } catch (_) {} } }
+    return true;
+  }
   window.__novaNavegando.pedidoDeLista = pedidoDeLista;
   // pedido feito no ROBÔ (escrito ou falado): chega pela fila de comandos; a NOVA monta escondida e o robô mostra
   (window.__novaCmdHandlers ||= {}).lista = d => {
@@ -328,8 +353,13 @@
       return (async () => {
         try {
           if (window.__mostrarComo) { addMsg(window.__mostrarComo, 'user'); window.__mostrarComo = null; }
-          const r = await rodarTrabalho(t, ag.ferramentas && ag.ferramentas.length ? ag.ferramentas : FERR_LISTA, 'lista agendada');
-          const fim = r || 'Atualização da lista feita.';
+          let fim;
+          if (cfg.listaMotor !== 'antigo') {   // pelo pesquisador do servidor
+            const nomeL = ag.nome.replace(/^Atualizar lista\s+/, '');
+            const r0 = await sys('pesquisa_lista', { pedido: 'atualiza a lista ' + nomeL, atualizar: nomeL });
+            let s1 = r0; if (!r0.ocupado) for (;;) { await new Promise(ok => setTimeout(ok, 2000)); s1 = (await sys('pesquisa_lista_status', {})).atual; if (!s1 || s1.id !== r0.id || s1.fim) break; }
+            fim = r0.ocupado ? r0.aviso : s1 && s1.ok ? (s1.resumo || `Lista ${s1.nome} atualizada.`) : 'Não consegui atualizar a lista' + (s1 && s1.erro ? ': ' + s1.erro : '.');
+          } else fim = (await rodarTrabalho(t, ag.ferramentas && ag.ferramentas.length ? ag.ferramentas : FERR_LISTA, 'lista agendada')) || 'Atualização da lista feita.';
           addMsg(fim, 'bot'); if (typeof history !== 'undefined') history.push({ role: 'model', parts: [{ text: fim }] });
         } finally { window.__listaAgendada = false; }
       })();

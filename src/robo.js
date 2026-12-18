@@ -212,9 +212,13 @@ function pedidoDeLista(texto) {
   return /^(?:atualiza|atualize|atualizar|refaz|refaca)(?: a| essa| aquela)? lista\b/.test(n)
     || /^(?:(?:me |pra mim )?(?:faz|faca|fazer|faiz|fais|monta|monte|montar|cria|crie|criar|gera|gere|gerar|prepara|prepare|quero|queria|preciso de|preciso|manda|levanta|levante)\b.{0,40}?\blista\b|lista (?:de|com|das|dos|do|da)\b)/.test(n);
 }
-function mandarLista(pedido) {
+async function mandarLista(pedido) {
   try { if (require('./security').isLocked()) return { erro: 'A NOVA está bloqueada no computador.' }; } catch (_) {}
-  require('./extras').enfileirar('lista', { texto: String(pedido).slice(0, 600), origem: 'robo' });   // acorda a NOVA escondida, se estiver fechada
+  // o pesquisador do servidor monta sozinho (sem acordar a NOVA completa); o jeito antigo só se ele estiver desligado
+  if (tools.getConfig().listaMotor !== 'antigo') {
+    try { const r = await require('./pesquisador').TOOLS.pesquisa_lista({ pedido: String(pedido).slice(0, 600) }); if (r && r.ocupado) return { erro: r.aviso + ' Acompanhe aqui no robô.' }; }
+    catch (e) { return { erro: 'Não consegui começar a lista: ' + e.message }; }
+  } else require('./extras').enfileirar('lista', { texto: String(pedido).slice(0, 600), origem: 'robo' });   // acorda a NOVA escondida, se estiver fechada
   return { comecou: true, instrucao: 'A NOVA começou a montar a lista navegando; aparece aqui no robô e, no fim, a lista abre sozinha. Diga só UMA frase curta confirmando; não pesquise nem liste nada você mesma.' };
 }
 const PERMITIDAS = new Set(FERRAMENTAS.map(f => f.name));
@@ -318,7 +322,7 @@ async function robo_perguntar({ texto, origem = 'robo' } = {}) {
   try { if (require('./security').isLocked()) return { resposta: 'A NOVA está bloqueada no computador. Desbloqueie para usar.' }; } catch (_) {}
   // pedido de lista escrito no robô: vai direto para a NOVA montar navegando (sem gastar a IA do robô)
   if (origem === 'robo' && pedidoDeLista(texto)) {
-    const r = mandarLista(texto); const resposta = r.erro || 'Vou montar a lista navegando. Acompanhe aqui no robô; quando terminar, eu abro a lista.';
+    const r = await mandarLista(texto); const resposta = r.erro || 'Vou montar a lista navegando. Acompanhe aqui no robô; quando terminar, eu abro a lista.';
     histRobo.push({ role: 'user', content: texto }, { role: 'assistant', content: resposta }); while (histRobo.length > 20) histRobo.shift();
     return { resposta, lista: !r.erro };
   }
