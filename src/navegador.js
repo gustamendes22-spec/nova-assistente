@@ -49,7 +49,7 @@ function sessao() {
   const ses = session.fromPartition(PART);
   if (!ses.__nova) {
     ses.__nova = true;
-    if (tools.getConfig().navegadorBloqueiaAnuncios !== false)
+    if (tools.getConfig().navegadorBloqueiaAnuncios !== false && ses.webRequest)
       ses.webRequest.onBeforeRequest({ urls: ANUNCIOS.flatMap(d => [`*://${d}/*`, `*://*.${d}/*`]) }, (_d, cb) => cb({ cancel: true }));
     ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));   // câmera, microfone, localização, notificações: não
     ses.on('will-download', async (e, item) => {
@@ -104,10 +104,10 @@ const SNAP = `(() => {
 function carregarRapido(wc, u, ms = 15000) {
   return new Promise((ok, falha) => {
     let feito = false, t = null;
-    const fim = e => { if (feito) return; feito = true; clearTimeout(t); try { wc.removeListener('dom-ready', pronto); } catch (_) {} e ? falha(e) : ok(); };
+    const fim = e => { if (feito) return; feito = true; clearTimeout(t); try { wc.removeListener && wc.removeListener('dom-ready', pronto); } catch (_) {} e ? falha(e) : ok(); };
     const pronto = () => fim();
     t = setTimeout(() => fim(), ms);
-    wc.once('dom-ready', pronto);
+    if (typeof wc.once === 'function') wc.once('dom-ready', pronto);   // sem o evento: espera o carregamento (jeito antigo)
     wc.loadURL(u).then(() => fim(), e => { if (!abortado(e)) fim(new Error('Não consegui abrir: ' + (e.message.match(/ERR_\w+/) || [e.message])[0])); });
   });
 }
