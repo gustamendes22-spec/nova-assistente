@@ -17,14 +17,14 @@ const salvar = () => { try { tools.saveConfig(); } catch (_) {} };
 
 /* ---------- Gemini com resposta em JSON (esquema) ---------- */
 function chaveGemini() { try { return require('./cofre').chave('gemini') || ''; } catch (_) { return ''; } }
-async function geminiJSON(prompt, schema, { sistema = '', imagem = null, tempo = 60000 } = {}) {
+async function geminiJSON(prompt, schema, { sistema = '', imagem = null, tempo = 45000, pensar = 'low' } = {}) {
   const k = chaveGemini(); if (!k) { const e = new Error('sem chave do Gemini'); e.semChave = true; throw e; }
-  const modelos = Array.isArray(cfg().pesquisadorModelos) && cfg().pesquisadorModelos.length ? cfg().pesquisadorModelos : ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest'];
+  const modelos = [...(Array.isArray(cfg().pesquisadorModelos) && cfg().pesquisadorModelos.length ? cfg().pesquisadorModelos : ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest'])];   // cópia: a lista pode ganhar uma repetição sem "pensar"
   const parts = [{ text: prompt }]; if (imagem) parts.push({ inlineData: { mimeType: 'image/jpeg', data: String(imagem).replace(/^data:[^,]+,/, '') } });
   let ultimo = null;
   // o grátis aceita poucos pedidos por minuto: no limite, espera e tenta de novo (até 2 vezes) antes de desistir
   for (let tentativa = 0; tentativa < 3; tentativa++) {
-  if (tentativa) { const ms = tentativa * 12000; try { dep.passo(`Gemini no limite por minuto: esperando ${ms / 1000} s`); } catch (_) {} await dep.espera(ms); }
+  if (tentativa) { const ms = tentativa * 12000; try { avisarEtapa(`Gemini no limite por minuto: esperando ${ms / 1000} s`); } catch (_) {} await dep.espera(ms); }
   ultimo = null;
   for (const m of modelos) {
     let r, j = {};
@@ -32,9 +32,11 @@ async function geminiJSON(prompt, schema, { sistema = '', imagem = null, tempo =
       // chave no endereço, como a NOVA completa faz (as chaves novas "AQ." funcionam assim no endpoint nativo)
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(k)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...(sistema ? { systemInstruction: { parts: [{ text: sistema }] } } : {}), contents: [{ role: 'user', parts }],
-          generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseSchema: schema, maxOutputTokens: 8192 } }), signal: AbortSignal.timeout(tempo) });
+          generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseSchema: schema, maxOutputTokens: 8192, ...(pensar && !semPensar.has(m) ? { thinkingConfig: { thinkingLevel: pensar } } : {}) } }), signal: AbortSignal.timeout(tempo) });
       j = await r.json().catch(() => ({}));
-    } catch (e) { ultimo = new Error('sem conexão com o Gemini'); continue; }
+    } catch (e) { ultimo = new Error(e && e.name === 'TimeoutError' ? `o Gemini demorou mais de ${tempo / 1000} s` : 'sem conexão com o Gemini'); avisarEtapa(ultimo.message + (m !== modelos[modelos.length - 1] ? '; tentando outro modelo' : '')); continue; }
+    // modelo que não aceita escolher quanto pensar: refaz sem isso (e lembra)
+    if (r.status === 400 && pensar && !semPensar.has(m) && /thinking/i.test(JSON.stringify(j))) { semPensar.add(m); modelos.splice(modelos.indexOf(m) + 1, 0, m); continue; }
     if (r.status === 404 || r.status === 400 && /not found|not supported/i.test(JSON.stringify(j))) { ultimo = new Error('modelo indisponível: ' + m); continue; }
     if (r.status === 429) { ultimo = Object.assign(new Error('o Gemini grátis chegou no limite agora'), { limite: true }); continue; }
     if (!r.ok) { ultimo = new Error('Gemini ' + r.status); continue; }
@@ -47,6 +49,13 @@ async function geminiJSON(prompt, schema, { sistema = '', imagem = null, tempo =
 }
 
 /* ---------- dependências (trocáveis nos testes) ---------- */
+const semPensar = new Set();
+// limite de tempo que se desfaz quando a tarefa acaba (sem relógio solto nem erro sem dono)
+function comLimite(p, ms, msg) {
+  let t; const limite = new Promise((_, falha) => { t = setTimeout(() => falha(new Error(msg)), ms); if (t.unref) t.unref(); });
+  return Promise.race([p, limite]).finally(() => clearTimeout(t));
+}
+function avisarEtapa(t) { try { if (job && !job.fim) etapa(t); else dep.passo(t); } catch (_) {} }
 let dep = {
   gemini: geminiJSON,
   codex: o => require('./codex').TOOLS.codex_pesquisar(o),
@@ -125,14 +134,14 @@ function esquemaItens(colunas) {
 async function lerComIA(plano, alvo, pagina, itens, maximo, ia = dep.gemini) {
   const cols = plano.colunas.filter(c => c !== plano.colParte);
   const mapa = cols.map((c, k) => `c${k} = ${c}`).join('; ');
-  const corpo = itens.length ? itens.slice(0, 30).map((x, n) => `[${n}] ${(x.nome ? x.nome + ' · ' : '') + String(x.texto || '').slice(0, 420)}`).join('\n')
+  const corpo = itens.length ? itens.slice(0, 20).map((x, n) => `[${n}] ${(x.nome ? x.nome + ' · ' : '') + String(x.texto || '').slice(0, 300)}`).join('\n')
     : String(pagina.texto || '').slice(0, 14000);
   const p = `Você está montando a lista "${plano.nome}" (pedido: "${alvo}"). Abaixo, ${itens.length ? 'os itens copiados' : 'o texto'} da página "${pagina.titulo || ''}" (${pagina.url || ''}).
 Devolva até ${maximo} itens que REALMENTE atendem ao pedido (descarte anúncios de outra coisa, acessórios quando ele quer o produto, PCs prontos quando ele quer a peça, repetidos)` + (plano.montagens ? ', com preços variados (do mais barato ao mais caro que ainda faça sentido) e sempre com preço' : plano.orcamento ? `, preferindo os que caibam no orçamento de R$ ${plano.orcamento}` : '') + `.
 Campos: ${mapa}. Use SÓ o que está escrito; deixe vazio o que não aparecer. Preço como "R$ 1.234,56" (o à vista/PIX, se houver). Nota como "4,8 (382)". i = número do item ([n])${itens.length ? '' : '; use -1'}.
 
 ${corpo}`;
-  const { dados } = await ia(p, esquemaItens(cols), { sistema: 'Você extrai dados de páginas para a NOVA. Nunca invente.' });
+  const { dados } = await ia(p, esquemaItens(cols), { sistema: 'Você extrai dados de páginas para a NOVA. Nunca invente.', pensar: 'minimal', tempo: 40000 });
   return (dados && Array.isArray(dados.itens) ? dados.itens : []).slice(0, maximo).map(d => {
     const o = {}; cols.forEach((c, k) => { const v = String(d['c' + k] || '').trim(); if (v) o[c] = v.slice(0, 300); });
     const x = itens[+d.i]; o.fonte = (x && x.link) || pagina.url || '';
@@ -198,6 +207,32 @@ function problemasDaMontagem(esc, orcamento) {   // esc: [{parte, produto, preco
   return { problemas: p, total, compat: [sc || sp, dm || dr].filter(Boolean).join(' · ') };
 }
 
+/* ---------- peças de montagem pelo código: tipo certo (sem kits, PC pronto ou acessório), com preço, faixa variada ---------- */
+const REGRAS_PECA = [
+  [/process|cpu/, /processador|ryzen|core i\d|intel core|core ultra/, /placa\s*-?\s*mae|\+|\bkit\b|combo|cooler|pc gamer|computador|notebook/],
+  [/mae\b|mobo|motherboard/, /placa\s*-?\s*mae|motherboard/, /\+|processador|\bkit\b|combo|pc gamer|computador|notebook/],
+  [/memoria|\bram\b/, /memoria/, /notebook|sodimm|so-dimm|placa\s*-?\s*mae|processador|pc gamer/],
+  [/ssd|armazen|nvme/, /\bssd\b/, /externo|case|gaveta|adaptador|notebook|\+/],
+  [/video|gpu|grafica/, /placa de video|\brtx\b|\bgtx\b|\brx ?\d{3,4}\b|\barc a\d/, /suporte|cabo|riser|cooler|pc gamer|computador|notebook|\+/],
+  [/fonte|psu/, /\bfonte\b/, /notebook|carregador|nobreak|\+/],
+  [/gabinete/, /\bgabinete\b/, /\+|pc gamer|computador/],
+];
+function opcoesPeloCodigo(parte, itens) {
+  const r = REGRAS_PECA.find(([p]) => p.test(norm(parte))); if (!r) return [];
+  const L = require('./listas')._t;
+  const ops = [];
+  for (const x of itens || []) {
+    const v = L.itemDaPagina(['Produto', 'Preço', 'Loja'], 'Produto', { nome: x.nome, texto: x.texto, link: x.link });
+    const n = norm(v.Produto), pr = preco(v['Preço']);
+    if (!v.Produto || !(pr > 0) || !r[1].test(n) || r[2].test(n) || ops.some(o => norm(o.produto) === n)) continue;
+    ops.push({ produto: String(v.Produto).slice(0, 160), preco: pr, loja: v.Loja === 'não achou' ? '' : v.Loja, fonte: x.link || '' });
+  }
+  ops.sort((a, b) => a.preco - b.preco);
+  if (ops.length <= 6) return ops;
+  return [0, 1, 2, 3, 4, 5].map(k => ops[Math.round(k * (ops.length - 1) / 5)]);   // do mais barato ao mais caro
+}
+const fmtFaixa = v => reais(v[0].preco) + ' a ' + reais(v[v.length - 1].preco);
+
 /* ---------- O TRABALHO: navegar (código, à vista) → ler (IA) → montar (IA + conferência do código) ---------- */
 async function coletar(j, plano, a, alvoRaw) {   // abre as fontes da busca até juntar itens suficientes (sem gastar IA)
   const nav = dep.nav(), itens = [], vistos = new Set(); let primeira = null;
@@ -220,7 +255,9 @@ async function lerGrupo(j, plano, a, grupo, maximo) {   // a IA passa os itens p
   const alvo = a.busca + (plano.orcamento ? ` (orçamento total R$ ${plano.orcamento})` : '');
   try {
     const cols = plano.montagens ? ['Produto', 'Preço', 'Loja'] : plano.colunas.filter(c => c !== plano.colParte);
-    return await lerComIA({ ...plano, colunas: cols, montagens: plano.montagens }, alvo, grupo.itens.length ? { url: grupo.pagina.url, titulo: grupo.pagina.titulo } : { ...grupo.pagina, texto: grupo.pagina.texto_inteiro || grupo.pagina.texto }, grupo.itens, maximo, iaDe(j));
+    // nunca fica parada: passou de 70 s, as regras do código preenchem
+    return await comLimite(lerComIA({ ...plano, colunas: cols, montagens: plano.montagens }, alvo, grupo.itens.length ? { url: grupo.pagina.url, titulo: grupo.pagina.titulo } : { ...grupo.pagina, texto: grupo.pagina.texto_inteiro || grupo.pagina.texto }, grupo.itens, maximo, iaDe(j)),
+      j.ia === 'luna' ? 180000 : 70000, 'a leitura demorou demais');
   } catch (e) {
     if (e.limite || e.semChave || e.semLuna) throw e;
     j.falhasIA = (j.falhasIA || 0) + 1;
@@ -236,7 +273,7 @@ async function montar(j, plano, opcoes) {   // opcoes: { parte: [{produto, preco
 Regras: peças compatíveis entre si (soquete do processador = da placa-mãe; memória DDR4/DDR5 igual à da placa; fonte que aguente a placa de vídeo)` + (plano.orcamento ? `; o TOTAL de cada montagem tem que ficar ATÉ R$ ${plano.orcamento} (some os preços)` : '') + `; montagens diferentes entre si (ex.: uma mais barata, uma equilibrada, uma com mais desempenho). Pedido: "${j.pedido}".
 ${extra || ''}
 Opções (código: produto — preço — loja):
-${linhas}`, MONTAR)).dados;
+${linhas}`, MONTAR, { pensar: 'low', tempo: 60000 })).dados;
   const avaliar = d => (d && Array.isArray(d.montagens) ? d.montagens : []).slice(0, plano.montagens).map((m, k) => {
     const esc = partes.map((parte, pi) => { const e = (m.escolhas || []).find(x => x.parte === parte || String(x.op || '').startsWith('P' + pi + '-')) || {};
       const oi = +(String(e.op || '').match(/^P\d+-(\d+)$/) || [])[1]; const o = opcoes[parte][oi]; return o ? { parte, ...o } : { parte, produto: '', preco: NaN }; });
@@ -256,7 +293,7 @@ ${linhas}`, MONTAR)).dados;
 async function motor(j, listaExistente) {
   const L = dep.listas(), ia = iaDe(j);
   etapa(j.ia === 'luna' ? 'Luna (Codex) planejando a pesquisa' : 'Planejando a pesquisa');
-  const { dados: pl, modelo } = await ia(promptPlano(j.pedido, listaExistente), PLANO, { sistema: 'Você planeja pesquisas da NOVA. Responda só no formato pedido.' });
+  const { dados: pl, modelo } = await ia(promptPlano(j.pedido, listaExistente), PLANO, { sistema: 'Você planeja pesquisas da NOVA. Responda só no formato pedido.', pensar: 'low' });
   const plano = { ...arrumarPlano(pl, j.pedido, listaExistente), modelo }; j.modelo = j.modelo || modelo; j.plano = plano; cancelado();
   const lista = listaExistente ? (await L.lista_atualizar_iniciar({ lista: listaExistente.id }), listaExistente)
     : await L.lista_criar({ nome: plano.nome, colunas: plano.colunas, tarefa: j.pedido, ...(plano.chave ? { chave: plano.chave } : {}) });
@@ -269,6 +306,10 @@ async function motor(j, listaExistente) {
     const grupo = await coletar(j, plano, a, plano.montagens ? 14 : Math.max(6, porParte * 2));
     if (!grupo.itens.length && !grupo.pagina.texto) { etapa((a.parte ? a.parte + ': ' : '') + 'não achei nas lojas/buscas'); continue; }
     etapa((a.parte ? a.parte + ': ' : '') + 'lendo ' + (grupo.itens.length ? grupo.itens.length + ' resultados' : 'a página'));
+    if (plano.montagens) {   // peças: o código separa sozinho (rápido); a IA só se ele não achar o bastante
+      const v0 = opcoesPeloCodigo(a.parte, grupo.itens);
+      if (v0.length >= 2) { opcoes[a.parte] = v0; etapa(`${a.parte}: ${v0.length} opções (de ${fmtFaixa(v0)})`); continue; }
+    }
     let linhas = await lerGrupo(j, plano, a, grupo, porParte);
     if (plano.montagens) {   // guarda as opções desta peça para montar no fim
       const v = linhas.map(o => { if (o.texto) { const L2 = require('./listas')._t.itemDaPagina(['Produto', 'Preço', 'Loja'], 'Produto', o); return { produto: L2.Produto, preco: preco(L2['Preço']), loja: L2.Loja === 'não achou' ? '' : L2.Loja, fonte: o.link || '' }; }
@@ -382,5 +423,5 @@ async function pesquisa_lista_config({ motor, luna_por_dia } = {}) {
 
 module.exports = {
   TOOLS: { pesquisa_lista, pesquisa_lista_status, pesquisa_lista_cancelar, pesquisa_lista_config },
-  _t: { geminiJSON, preco, problemasDaMontagem, soqueteCPU, soquetePlaca, exemploDe, setDep: o => { dep = { ...dep, ...o }; }, arrumarPlano, fontes, jsonDe, esquemaItens, lerComIA, aguardar: async (ms = 60000) => { const t0 = Date.now(); while (ativo() && Date.now() - t0 < ms) await espera(20); return publico(job); }, zerar: () => { job = null; historico.length = 0; } },
+  _t: { comLimite, geminiJSON, opcoesPeloCodigo, preco, problemasDaMontagem, soqueteCPU, soquetePlaca, exemploDe, setDep: o => { dep = { ...dep, ...o }; }, arrumarPlano, fontes, jsonDe, esquemaItens, lerComIA, aguardar: async (ms = 60000) => { const t0 = Date.now(); while (ativo() && Date.now() - t0 < ms) await espera(20); return publico(job); }, zerar: () => { job = null; historico.length = 0; } },
 };

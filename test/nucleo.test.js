@@ -5419,3 +5419,21 @@ test('chave do Gemini no formato novo (AQ.): o cofre aceita e os registros escon
   for (const f of ['memory.js', 'dev.js', 'trabalho-fluxo.js', 'clipboard.js', 'ai-activity.js']) assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'), /AQ\\\.\[0-9A-Za-z_-\]/, f);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-seguranca.js'), 'utf8'), /AQ\\\.\[0-9A-Za-z_\.-\]\{20,\}/);
 });
+
+test('pesquisador rápido: leitura com limite de tempo (sem relógio solto), Gemini pensando pouco e refazendo sem isso se o modelo recusar', async () => {
+  const P = require('../src/pesquisador'), cofre = require('../src/cofre');
+  const vivo = setInterval(() => {}, 10);   // o relógio do limite não segura o programa aberto; aqui seguramos
+  try { await assert.rejects(P._t.comLimite(new Promise(() => {}), 30, 'demorou'), /demorou/); } finally { clearInterval(vivo); }
+  assert.equal(await P._t.comLimite(Promise.resolve(7), 60000, 'x'), 7);   // o relógio de 60 s é desfeito (o teste não espera)
+  const chaveOrig = cofre.chave; cofre.chave = n => n === 'gemini' ? 'AQ.Ab8RN6Lxkz3PqVf0Tq9mXyZ' : '';
+  const fetchOrig = global.fetch, corpos = []; let resp = [];
+  global.fetch = async (url, o) => { corpos.push({ url, b: JSON.parse(o.body) }); const r = resp.shift(); return { status: r.status, ok: r.status === 200, json: async () => r.body || {} }; };
+  try {
+    const okBody = { candidates: [{ content: { parts: [{ text: '{"a":2}' }] } }] };
+    resp = [{ status: 400, body: { error: { message: 'thinking_level is not supported for this model' } } }, { status: 200, body: okBody }];
+    const r = await P._t.geminiJSON('x', { type: 'OBJECT' }, { pensar: 'minimal' });
+    assert.deepEqual(r.dados, { a: 2 });
+    assert.equal(corpos[0].b.generationConfig.thinkingConfig.thinkingLevel, 'minimal'); assert.equal(corpos[1].b.generationConfig.thinkingConfig, undefined);
+    assert.equal(corpos[0].url, corpos[1].url); assert.match(corpos[0].url, /\?key=AQ\.Ab8/);
+  } finally { global.fetch = fetchOrig; cofre.chave = chaveOrig; }
+});
