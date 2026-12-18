@@ -113,8 +113,15 @@ const CURSOR = `(() => {
   const COR = '#38d6ff', espera = ms => new Promise(ok => setTimeout(ok, ms));
   const raiz = document.createElement('div'); raiz.id = '__nova_cursor';
   raiz.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;will-change:transform';
-  raiz.innerHTML = '<svg width="26" height="30" viewBox="0 0 26 30" style="display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45));transition:transform .12s"><path d="M2 2 L2 24 L8 18.5 L12 28 L16 26.3 L12 17 L20 17 Z" fill="' + COR + '" stroke="#06202b" stroke-width="1.6" stroke-linejoin="round"/></svg>'
-    + '<div style="position:absolute;left:22px;top:24px;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis;font:600 12px/1.35 Segoe UI,system-ui,sans-serif;color:#03161e;background:' + COR + ';padding:3px 9px;border-radius:9px;box-shadow:0 2px 8px rgba(0,0,0,.35);transition:max-width .35s ease,opacity .25s ease">NOVA</div>';
+  // montado sem innerHTML: sites do Google com "Trusted Types" recusam HTML em texto
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+  for (const [k, v] of [['width', '26'], ['height', '30'], ['viewBox', '0 0 26 30']]) svg.setAttribute(k, v);
+  svg.style.cssText = 'display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))';
+  for (const [k, v] of [['d', 'M2 2 L2 24 L8 18.5 L12 28 L16 26.3 L12 17 L20 17 Z'], ['fill', COR], ['stroke', '#06202b'], ['stroke-width', '1.6'], ['stroke-linejoin', 'round']]) path.setAttribute(k, v);
+  svg.appendChild(path); raiz.appendChild(svg);
+  const bal = document.createElement('div'); bal.textContent = 'NOVA';
+  bal.style.cssText = 'position:absolute;left:22px;top:24px;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis;font:600 12px/1.35 Segoe UI,system-ui,sans-serif;color:#03161e;background:' + COR + ';padding:3px 9px;border-radius:9px;box-shadow:0 2px 8px rgba(0,0,0,.35)';
+  raiz.appendChild(bal);
   document.documentElement.appendChild(raiz);
   const seta = raiz.firstChild, rot = raiz.lastChild;
   let x = innerWidth / 2, y = innerHeight / 2, anim = 0;
@@ -198,22 +205,23 @@ function termoDaUrl(u) {
 }
 /* ITENS REPETIDOS da página (resultados do Google Maps, produtos de uma loja, cards de busca): cada um com o texto e o
    link, já separados — é o que a IA usa para montar listas. mais=true rola a coluna de resultados e traz os novos. */
-const ITENS = `(async (mais, maximo, mostrar) => {
+const ITENS = `(async (mais, maximo, mostrar) => { try {
+  const url = v => { const s = typeof v === 'string' ? v : v && typeof v.baseVal === 'string' ? v.baseVal : ''; return /^https?:/i.test(s) ? s : ''; };   // link de SVG não é texto
   const limpa = s => String(s || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
   const vis = el => { const r = el.getBoundingClientRect(); return r.width > 40 && r.height > 8; };
   // texto de um item com os pedaços separados (elementos lado a lado não grudam: "modelo 3 · R$ 3.650")
   const textoDe = el => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), p = []; let t; while ((t = w.nextNode())) { const v = t.nodeValue.replace(/\s+/g, ' ').trim(); if (v && t.parentElement && (t.parentElement.offsetParent !== null || getComputedStyle(t.parentElement).position === 'fixed')) p.push(v); } return p.join(' · '); };
-  const link = el => { const a = el.matches && el.matches('a[href]') ? el : el.querySelector('a[href]'); return a ? a.href : ''; };
+  const link = el => { for (const a of [el.matches && el.matches('a[href]') ? el : null, ...el.querySelectorAll('a[href]')]) { const u = a && url(a.href); if (u) return u; } return ''; };
   function achar() {
     // 1) Google Maps: cada resultado é um "article" dentro do feed
     const feed = document.querySelector('[role=feed]');
     if (feed) { const arts = [...feed.querySelectorAll('[role=article]')].filter(vis);
-      if (arts.length) return { caixa: feed, itens: arts.map(a => ({ el: a, nome: a.getAttribute('aria-label') || '', texto: textoDe(a).slice(0, 600), link: (a.querySelector('a[href*="/maps/place/"]') || {}).href || link(a) })) }; }
+      if (arts.length) return { caixa: feed, itens: arts.map(a => ({ el: a, nome: a.getAttribute('aria-label') || '', texto: textoDe(a).slice(0, 600), link: url((a.querySelector('a[href*="/maps/place/"]') || {}).href) || link(a) })) }; }
     // 1b) Maps sem "article": cada estabelecimento tem um link /maps/place/; o cartão é o bloco dele logo abaixo do feed
     const lugares = [...document.querySelectorAll('a[href*="/maps/place/"]')];
     if (lugares.length) { const raiz = feed || document.body, vistos = new Set(), its = [];
       for (const a of lugares) { let c = a; while (c.parentElement && c.parentElement !== raiz && c.parentElement.parentElement !== raiz && c.parentElement.querySelectorAll('a[href*="/maps/place/"]').length === 1) c = c.parentElement;
-        if (vistos.has(c)) continue; vistos.add(c); its.push({ el: c, nome: a.getAttribute('aria-label') || '', texto: textoDe(c).slice(0, 600), link: a.href }); }
+        if (vistos.has(c)) continue; vistos.add(c); its.push({ el: c, nome: a.getAttribute('aria-label') || '', texto: textoDe(c).slice(0, 600), link: url(a.href) }); }
       if (its.length) return { caixa: feed, itens: its }; }
     // 2) genérico: o recipiente com mais filhos parecidos e com texto (cards, li, artigos)
     let melhor = null;
@@ -241,18 +249,36 @@ const ITENS = `(async (mais, maximo, mostrar) => {
   const vistos = new Set(), itens = [];
   for (const it of r.itens) { const k = (it.nome || it.texto).slice(0, 80); if (vistos.has(k)) continue; vistos.add(k); itens.push(it); if (itens.length >= maximo) break; }
   if (mostrar && window.__novaCursor) { try { await window.__novaCursor.copiar(itens.map(i => i.el)); } catch (_) {} }
-  for (const it of itens) delete it.el;
-  return { url: location.href, titulo: document.title, total: itens.length, novos: r.novos, itens,
-    fim: !!document.body.innerText.match(/Você chegou ao final da lista|You've reached the end of the list/) };
+  // só texto simples volta para a NOVA (nada de objetos da página)
+  const limpos = itens.map(it => ({ nome: String(it.nome || ''), texto: String(it.texto || ''), link: url(it.link) }));
+  return { url: String(location.href), titulo: String(document.title), total: limpos.length, novos: r.novos == null ? null : +r.novos, itens: limpos,
+    fim: !!(document.body && /Você chegou ao final da lista|You've reached the end of the list/.test(document.body.innerText)) };
+  } catch (e) { return { erro: String((e && (e.stack || e.message)) || e).slice(0, 400), url: String(location.href), titulo: String(document.title), total: 0, itens: [] }; }
 })`;
+// reserva bem simples (só os links de lugares do Maps e o texto do cartão), se a separação normal falhar
+const ITENS_SIMPLES = `(() => { const out = [], vistos = new Set();
+  for (const a of document.querySelectorAll('a[href*="/maps/place/"]')) {
+    const nome = String(a.getAttribute('aria-label') || '').trim(); let c = a;
+    for (let i = 0; i < 6 && c.parentElement && c.parentElement.querySelectorAll('a[href*="/maps/place/"]').length === 1; i++) c = c.parentElement;
+    const t = String(c.innerText || '').split(/\n+/).map(x => x.trim()).filter(Boolean).join(' · ');
+    const k = nome || t.slice(0, 60); if (!k || vistos.has(k)) continue; vistos.add(k);
+    out.push({ nome, texto: t.slice(0, 600), link: typeof a.href === 'string' ? a.href : '' }); }
+  return { url: String(location.href), titulo: String(document.title), total: out.length, itens: out.slice(0, 80) }; })()`;
 async function navegador_extrair_itens({ mais = false, maximo = 40 } = {}) {
   if (!win || win.isDestroyed()) throw new Error('O navegador da NOVA não está aberto. Use navegador_abrir.');
   await liberado(); passo(mais ? 'Carregando mais resultados' : 'Separando os itens da página');
   const w = janela(); await estabilizar(w, 3000);
   const mostrar = !!(await setinha(w, 'rotulo', mais ? 'Carregando mais' : 'Procurando os itens'));
   // nunca fica preso: se a página não responder em 20 s, devolve vazio e a IA lê o texto
-  const r = await Promise.race([w.webContents.executeJavaScript(ITENS + `(${!!mais}, ${Math.max(1, Math.min(80, +maximo || 40))}, ${mostrar})`),
-    espera(20000).then(() => ({ url: w.webContents.getURL(), titulo: w.webContents.getTitle(), total: 0, itens: [], demorou: true }))]);
+  const vazio = extra => ({ url: w.webContents.getURL(), titulo: w.webContents.getTitle(), total: 0, itens: [], ...extra });
+  let r;
+  try { r = await Promise.race([w.webContents.executeJavaScript(ITENS + `(${!!mais}, ${Math.max(1, Math.min(80, +maximo || 40))}, ${mostrar})`), espera(20000).then(() => vazio({ demorou: true }))]); }
+  catch (e) { r = vazio({ erro: e.message }); }
+  if (r.erro || !r.total) {   // não deu: tenta o jeito simples (links de lugares) antes de desistir
+    let s = null; try { s = await Promise.race([w.webContents.executeJavaScript(ITENS_SIMPLES), espera(8000).then(() => null)]); } catch (_) {}
+    if (s && s.total) { if (r.erro) passo('Separei pelo jeito simples (o normal deu erro: ' + String(r.erro).split('\n')[0].slice(0, 120) + ')'); r = { ...s, maximo }; r.itens = r.itens.slice(0, Math.max(1, Math.min(80, +maximo || 40))); r.total = r.itens.length; }
+    else if (r.erro) passo('Erro ao separar os itens: ' + String(r.erro).split('\n')[0].slice(0, 160));
+  }
   ultimo = { url: r.url, titulo: r.titulo };
   passo(r.total ? `Achei ${r.total} itens na página${mais && r.novos != null ? ` (${r.novos} novos)` : ''}` : 'Não achei itens repetidos nesta página');
   return { ...r, instrucao: r.total ? 'Cada item traz o texto da página (nome, nota, endereço, telefone…). Passe para lista_adicionar SÓ o que está no texto, com fonte = link do item (ou a URL da página). Para mais itens: navegador_extrair_itens({mais:true}).' : 'Nada separado: use navegador_ler (texto da página) ou navegador_rolar e tente de novo.' };

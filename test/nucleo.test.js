@@ -5170,3 +5170,11 @@ test('setinha da NOVA: termo pesquisado pelo endereço, script do cursor e ITENS
   assert.match(src, /navegadorCursor === false/); assert.match(src, /for \(const it of itens\) delete it\.el;/);
   assert.equal(require('../src/listas')._t.itemDaPagina(['Nome', 'Nota'], 'Nome', { texto: 'CASA · 4,9 · ★★★★★ · (240) · Loja' }).Nota, '4,9 (240)');
 });
+
+test('separação de itens blindada: erro vira texto, reserva simples do Maps, setinha sem innerHTML', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
+  assert.match(src, /} catch \(e\) \{ return \{ erro: String\(/); assert.match(src, /const ITENS_SIMPLES = /);
+  assert.match(src, /if \(r\.erro \|\| !r\.total\) \{/);
+  const C = require('../src/navegador')._t.CURSOR;
+  assert.ok(!/\.innerHTML\s*=/.test(C), 'sem innerHTML (Trusted Types)'); assert.match(C, /createElementNS/);
+});
