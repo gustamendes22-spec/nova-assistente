@@ -234,9 +234,9 @@ function opcoesPeloCodigo(parte, itens) {
 const fmtFaixa = v => reais(v[0].preco) + ' a ' + reais(v[v.length - 1].preco);
 
 /* ---------- O TRABALHO: navegar (código, à vista) → ler (IA) → montar (IA + conferência do código) ---------- */
-async function coletar(j, plano, a, alvoRaw) {   // abre as fontes da busca até juntar itens suficientes (sem gastar IA)
+async function coletar(j, plano, a, alvoRaw, quais) {   // abre as fontes da busca até juntar itens suficientes (sem gastar IA)
   const nav = dep.nav(), itens = [], vistos = new Set(); let primeira = null;
-  for (const url of fontes(plano.tipo, a.busca)) {
+  for (const url of quais || fontes(plano.tipo, a.busca)) {
     if (itens.length >= alvoRaw) break; cancelado();
     etapa((a.parte ? a.parte + ': ' : '') + 'pesquisando ' + a.busca);
     let pagina; try { pagina = await nav.navegador_abrir({ url }); } catch (e) { etapa('Não abriu ' + url.split('/')[2] + ': ' + e.message.slice(0, 80)); continue; }
@@ -290,6 +290,7 @@ ${linhas}`, MONTAR, { pensar: 'low', tempo: 60000 })).dados;
   }
   return ms;
 }
+const nav0 = () => dep.nav();
 async function motor(j, listaExistente) {
   const L = dep.listas(), ia = iaDe(j);
   etapa(j.ia === 'luna' ? 'Luna (Codex) planejando a pesquisa' : 'Planejando a pesquisa');
@@ -301,9 +302,21 @@ async function motor(j, listaExistente) {
   const alvos = plano.partes.length ? plano.partes : [{ parte: '', busca: plano.busca }];
   const porParte = plano.montagens ? 5 : plano.quantidade;
   let total = 0; const opcoes = {};
+  const alvoRaw = plano.montagens ? 14 : Math.max(6, porParte * 2);
+  // RÁPIDO: a 1ª busca de todas as partes ao mesmo tempo (abas invisíveis); a janela à vista mostra a primeira, com a setinha
+  const prontos = new Map();
+  if (j.rapido && alvos.length > 1 && nav0().navegador_coletar_varios) {
+    const urls = alvos.map(a => fontes(plano.tipo, a.busca)[0]);
+    const vista = nav0().navegador_abrir({ url: urls[0] }).then(() => nav0().navegador_extrair_itens({ maximo: 6 })).catch(() => {});
+    let res = []; try { res = (await nav0().navegador_coletar_varios({ urls, maximo: 30, paralelo: 4 })).resultados || []; } catch (e) { etapa('Busca em paralelo falhou (' + e.message.slice(0, 60) + '); seguindo uma por vez'); }
+    await vista;
+    alvos.forEach((a, k) => { const r = res[k]; if (r && r.itens && r.itens.length) prontos.set(a, { itens: r.itens.map(x => ({ ...x, link: x.link || r.url })), pagina: { url: r.url, titulo: r.titulo } }); });
+    etapa(`Buscas prontas: ${prontos.size} de ${alvos.length}`);
+  }
   for (const a of alvos) {
     cancelado();
-    const grupo = await coletar(j, plano, a, plano.montagens ? 14 : Math.max(6, porParte * 2));
+    // a que não veio na busca em paralelo: tenta as outras lojas, uma por vez (à vista)
+    const grupo = prontos.get(a) || await coletar(j, plano, a, alvoRaw, prontos.size ? fontes(plano.tipo, a.busca).slice(1) : undefined);
     if (!grupo.itens.length && !grupo.pagina.texto) { etapa((a.parte ? a.parte + ': ' : '') + 'não achei nas lojas/buscas'); continue; }
     etapa((a.parte ? a.parte + ': ' : '') + 'lendo ' + (grupo.itens.length ? grupo.itens.length + ' resultados' : 'a página'));
     if (plano.montagens) {   // peças: o código separa sozinho (rápido); a IA só se ele não achar o bastante
@@ -363,7 +376,8 @@ async function rodar(j) {
   const escolha = j.motor;
   j.ia = escolha === 'luna' ? 'luna' : 'gemini';
   try { A && A.iniciar({ id: 'lista:' + j.id, titulo: 'Lista: ' + j.pedido.slice(0, 80), origem: 'pesquisa', provedor: j.ia === 'luna' ? 'codex' : 'gemini', modelo: j.ia === 'luna' ? 'Luna (Codex)' : 'Gemini grátis', descricao: 'Montando uma lista navegando' }); } catch (_) {}
-  try { await nav.navegador_tarefa({ texto: j.pedido }); await nav.navegador_trabalho({ estado: 'inicio', titulo: j.pedido }); } catch (_) {}
+  j.rapido = (cfg().listaModo || 'rapido') !== 'acompanhar';
+  try { await nav.navegador_tarefa({ texto: j.pedido }); await nav.navegador_trabalho({ estado: 'inicio', titulo: j.pedido, rapido: j.rapido }); } catch (_) {}
   let listaExistente = null;
   if (j.atualizar) { const ls = (await L.lista_listar()).listas; listaExistente = j.atualizar === true ? ls[0] : ls.find(l => l.id === j.atualizar || norm(l.nome).includes(norm(j.atualizar)) || norm(j.atualizar).includes(norm(l.nome))) || null;
     if (!listaExistente) throw new Error('não achei essa lista para atualizar'); }
@@ -413,12 +427,13 @@ async function pesquisa_lista({ pedido = '', motor, atualizar } = {}) {
 }
 async function pesquisa_lista_status() { return { atual: publico(job), rodando: ativo(), historico: historico.slice(0, 5) }; }
 async function pesquisa_lista_cancelar() { if (!ativo()) return { cancelado: false }; job.cancelar = true; return { cancelado: true }; }
-async function pesquisa_lista_config({ motor, luna_por_dia } = {}) {
+async function pesquisa_lista_config({ motor, luna_por_dia, modo } = {}) {
   const c = cfg();
+  if (modo != null) { if (!['rapido', 'acompanhar'].includes(modo)) throw new Error('Use rapido ou acompanhar.'); c.listaModo = modo; }
   if (motor != null) { if (!ESCOLHAS.includes(motor)) throw new Error('Use auto, gemini, luna ou antigo.'); c.listaMotor = motor; }
   if (luna_por_dia != null) c.listaLunaPorDia = Math.max(0, Math.min(200, parseInt(luna_por_dia, 10) || 0));
-  if (motor != null || luna_por_dia != null) salvar();
-  return { motor: ESCOLHAS.includes(c.listaMotor) ? c.listaMotor : 'auto', luna_por_dia: limiteLuna(), luna_hoje: lunaHoje(), tem_gemini: !!chaveGemini() };
+  if (motor != null || luna_por_dia != null || modo != null) salvar();
+  return { modo: c.listaModo === 'acompanhar' ? 'acompanhar' : 'rapido', motor: ESCOLHAS.includes(c.listaMotor) ? c.listaMotor : 'auto', luna_por_dia: limiteLuna(), luna_hoje: lunaHoje(), tem_gemini: !!chaveGemini() };
 }
 
 module.exports = {

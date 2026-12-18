@@ -74,11 +74,15 @@
       <span class="nv-st"><span class="nv-ponto" id="nvPonto"></span><span id="nvStatus"></span></span>
       <label class="nv-muted" style="display:flex;gap:6px;align-items:center" title="Quem pesquisa as listas. Automático: o Gemini grátis e, se ele travar ou chegar no limite, a Luna do Codex (gasta o seu plano do ChatGPT, com limite por dia).">pesquisa:
         <select id="nvMotor" class="nv-sel"><option value="auto">Automático</option><option value="gemini">Gemini grátis</option><option value="luna">Luna (Codex)</option><option value="antigo">Antigo (Live)</option></select></label>
+      <label class="nv-muted" style="display:flex;gap:6px;align-items:center" title="Rápido: várias buscas ao mesmo tempo (você vê uma delas e o resultado de todas). Acompanhar: uma busca por vez, todas à vista.">ritmo:
+        <select id="nvModo" class="nv-sel"><option value="rapido">Rápido</option><option value="acompanhar">Acompanhar</option></select></label>
       <label class="nv-muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nvAuto"${cfg.navegandoAuto ? ' checked' : ''}> abrir sozinha</label>
       <button class="nv-btn" data-a="fechar">Fechar</button></div><div class="nv-corpo" id="nvCorpo"></div>`;
     dlg.querySelector('#nvAuto').onchange = e => { cfg.navegandoAuto = e.target.checked; try { saveCfg(); } catch (_) {} };
     const sel = dlg.querySelector('#nvMotor'); sel.value = cfg.listaMotor || 'auto';
-    sys('pesquisa_lista_config', {}).then(r => { cfg.listaMotor = r.motor; sel.value = r.motor; sel.parentElement.title += ` Luna hoje: ${r.luna_hoje} de ${r.luna_por_dia}.`; }).catch(() => {});
+    const selM = dlg.querySelector('#nvModo');
+    sys('pesquisa_lista_config', {}).then(r => { cfg.listaMotor = r.motor; sel.value = r.motor; selM.value = r.modo; sel.parentElement.title += ` Luna hoje: ${r.luna_hoje} de ${r.luna_por_dia}.`; }).catch(() => {});
+    selM.onchange = () => sys('pesquisa_lista_config', { modo: selM.value }).catch(e => addMsg('⚠ ' + e.message, 'sys'));
     sel.onchange = () => sys('pesquisa_lista_config', { motor: sel.value }).then(r => { cfg.listaMotor = r.motor; try { saveCfg(); } catch (_) {} }).catch(e => addMsg('⚠ ' + e.message, 'sys'));
   }
   sys('pesquisa_lista_config', {}).then(r => { cfg.listaMotor = r.motor; }).catch(() => {});   // o servidor guarda a escolha (o robô usa a mesma)

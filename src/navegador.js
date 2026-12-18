@@ -40,12 +40,17 @@ function bloqueado(u) {
   return null;
 }
 
-function janela() {
-  if (win && !win.isDestroyed()) return win;
-  const { BrowserWindow, session, dialog, shell } = E();
+// anúncios e rastreadores conhecidos: não carregam no navegador da NOVA (as páginas abrem bem mais rápido)
+const ANUNCIOS = ['doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'google-analytics.com', 'googletagmanager.com', 'adservice.google.com', 'connect.facebook.net',
+  'analytics.tiktok.com', 'criteo.com', 'criteo.net', 'taboola.com', 'outbrain.com', 'hotjar.com', 'clarity.ms', 'scorecardresearch.com', 'adnxs.com', 'rubiconproject.com',
+  'pubmatic.com', 'amazon-adsystem.com', 'adsrvr.org', 'smartadserver.com', 'rtbhouse.com', '2mdn.net', 'bat.bing.com', 'mgid.com', 'tiqcdn.com', 'nr-data.net', 'quantserve.com'];
+function sessao() {
+  const { session, dialog } = E();
   const ses = session.fromPartition(PART);
   if (!ses.__nova) {
     ses.__nova = true;
+    if (tools.getConfig().navegadorBloqueiaAnuncios !== false)
+      ses.webRequest.onBeforeRequest({ urls: ANUNCIOS.flatMap(d => [`*://${d}/*`, `*://*.${d}/*`]) }, (_d, cb) => cb({ cancel: true }));
     ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));   // câmera, microfone, localização, notificações: não
     ses.on('will-download', async (e, item) => {
       // download só com o "sim" do usuário (janela do Windows); vai para Downloads sem sobrescrever
@@ -58,6 +63,11 @@ function janela() {
       item.setSavePath(p);
     });
   }
+  return ses;
+}
+function janela() {
+  if (win && !win.isDestroyed()) return win;
+  const { BrowserWindow, shell } = E(); sessao();
   win = new BrowserWindow({ width: 1180, height: 820, title: 'NOVA · Navegador', autoHideMenuBar: true, webPreferences: { partition: PART, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   win.webContents.setWindowOpenHandler(({ url }) => { if (!bloqueado(url)) win.loadURL(url).catch(() => {}); return { action: 'deny' }; });   // "nova aba" abre aqui mesmo
   win.webContents.on('will-navigate', (e, url) => { if (bloqueado(url)) e.preventDefault(); });
@@ -90,6 +100,17 @@ const SNAP = `(() => {
   return { url: location.href, titulo: document.title, texto, texto_inteiro: limpa(document.body ? document.body.innerText : '').slice(0, 40000), elementos: out, rolagem: Math.round(scrollY), altura: document.documentElement.scrollHeight, janela: innerHeight };
 })()`;
 
+// abre e segue assim que o conteúdo (DOM) fica pronto — sem esperar anúncios, imagens e rastreadores (até ms)
+function carregarRapido(wc, u, ms = 15000) {
+  return new Promise((ok, falha) => {
+    let feito = false, t = null;
+    const fim = e => { if (feito) return; feito = true; clearTimeout(t); try { wc.removeListener('dom-ready', pronto); } catch (_) {} e ? falha(e) : ok(); };
+    const pronto = () => fim();
+    t = setTimeout(() => fim(), ms);
+    wc.once('dom-ready', pronto);
+    wc.loadURL(u).then(() => fim(), e => { if (!abortado(e)) fim(new Error('Não consegui abrir: ' + (e.message.match(/ERR_\w+/) || [e.message])[0])); });
+  });
+}
 async function carregou(w, ms = 8000) {
   const wc = w.webContents; const t0 = Date.now();
   await espera(350);
@@ -134,7 +155,7 @@ const CURSOR = `(() => {
   const mover = (nx, ny, ms) => new Promise(ok => {
     const meu = ++anim, x0 = x, y0 = y, x1 = limX(nx), y1 = limY(ny), dx = x1 - x0, dy = y1 - y0, dist = Math.hypot(dx, dy);
     if (dist < 1) { x = x1; y = y1; pinta(x, y, 0); return ok(); }
-    const dur = ms || Math.max(320, Math.min(950, 260 + dist * 0.75));
+    const dur = (ms || Math.max(320, Math.min(950, 260 + dist * 0.75))) / (api.vel || 1);
     const curva = Math.min(60, dist * 0.12) * (dx >= 0 ? 1 : -1), cx = x0 + dx / 2 - dy / dist * curva, cy = y0 + dy / 2 + dx / dist * curva;
     const t0 = performance.now();
     const passo = () => {
@@ -149,6 +170,7 @@ const CURSOR = `(() => {
   por(x, y);
   const visivel = el => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 20 && r.height > 10 && r.bottom > 0 && r.top < innerHeight; };
   const api = {
+    vel: 1,   // > 1 durante as pesquisas: mesmo movimento, mais curto
     aonde: () => ({ x, y }),
     pos: (px, py) => por(px, py),
     rotulo: t => { rot.textContent = t ? 'NOVA · ' + t : 'NOVA'; },
@@ -167,20 +189,20 @@ const CURSOR = `(() => {
       const caixa = ['#searchboxinput', 'textarea[name=q]', 'input[name=q]', 'input[type=search]', 'input[role=combobox]', 'input[name*=search i]', 'input[placeholder*=busc i]', 'input[placeholder*=pesquis i]'].map(q => document.querySelector(q)).find(visivel);
       if (caixa) { const r = caixa.getBoundingClientRect(); await api.ir({ x: r.left + Math.min(60, r.width / 3), y: r.top + r.height / 2, rotulo: 'Pesquisando' }); }
       else await api.ir({ fx: .45, fy: .3, rotulo: 'Pesquisando' });
-      for (let i = 1; i <= termo.length; i++) { api.rotulo('Pesquisando “' + termo.slice(0, i) + '”'); await espera(Math.max(14, 700 / termo.length)); }
+      for (let i = 1; i <= termo.length; i += api.vel > 1 ? 2 : 1) { api.rotulo('Pesquisando “' + termo.slice(0, i) + '”'); await espera(Math.max(10, 700 / termo.length / (api.vel || 1))); }
       api.rotulo('Pesquisando “' + termo + '”');
     },
     // passa por cima de cada item, marcando como "copiado"
     copiar: async (els) => {
-      const vs = (els || []).filter(visivel).slice(0, 12), caixas = [];
+      const vs = (els || []).filter(visivel).slice(0, api.vel > 1 ? 6 : 12), caixas = [];
       for (let i = 0; i < vs.length; i++) {
         const r = vs[i].getBoundingClientRect(), b = document.createElement('div');
         b.style.cssText = 'position:fixed;z-index:2147483645;pointer-events:none;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;border:2px solid ' + COR + ';border-radius:8px;background:rgba(56,214,255,.14);opacity:0;transform:scale(.985);transition:opacity .3s ease,transform .3s ease';
         document.documentElement.appendChild(b); caixas.push(b);
         api.rotulo('Copiando ' + (i + 1) + ' de ' + vs.length);
-        const ida = api.ir({ x: r.left + Math.min(40, r.width / 4), y: r.top + Math.min(18, r.height / 2), ms: i ? 340 : undefined });
+        const ida = api.ir({ x: r.left + Math.min(40, r.width / 4), y: r.top + Math.min(18, r.height / 2), ms: i ? 340 : undefined });   // (dividido pela velocidade em mover)
         setTimeout(() => { b.style.opacity = '1'; b.style.transform = 'scale(1)'; }, i ? 170 : 250);
-        await ida; await espera(70);
+        await ida; await espera(70 / (api.vel || 1));
       }
       api.rotulo(vs.length ? 'Copiei ' + vs.length + ' itens' : 'Procurando os itens');
       caixas.forEach((b, i) => setTimeout(() => { b.style.transition = 'opacity .6s ease'; b.style.opacity = '0'; setTimeout(() => b.remove(), 700); }, 450 + i * 60));
@@ -189,12 +211,12 @@ const CURSOR = `(() => {
   };
   window.__novaCursor = api; return api;
 })()`;
-let cpos = null;   // onde a setinha estava (uma página nova começa do mesmo lugar)
+let cpos = null, velSetinha = 1;   // onde a setinha estava (uma página nova começa do mesmo lugar) e a velocidade dela
 async function setinha(w, acao, arg) {
   if (tools.getConfig().navegadorCursor === false || !w || w.isDestroyed()) return null;
   try {
     const p = await Promise.race([w.webContents.executeJavaScript(`(async () => { const nova = !window.__novaCursor; const c = ${CURSOR}; if (nova && ${cpos ? 'true' : 'false'}) c.pos(${cpos ? cpos.x : 0}, ${cpos ? cpos.y : 0});
-      await c[${JSON.stringify(acao)}](${JSON.stringify(arg == null ? null : arg)}); return c.aonde(); })()`), espera(6000).then(() => null)]);
+      c.vel = ${velSetinha}; await c[${JSON.stringify(acao)}](${JSON.stringify(arg == null ? null : arg)}); return c.aonde(); })()`), espera(6000).then(() => null)]);
     if (p) cpos = p; return p;
   } catch (_) { return null; }
 }
@@ -302,6 +324,35 @@ async function lista_adicionar_da_pagina({ lista, mais = false, maximo = 40, fix
   return { ...a, total_na_pagina: r.total, fim_da_pagina: r.fim, amostra: v.linhas.slice(-3).map(x => x.valores),
     instrucao: a.total >= 10 ? 'Já dá uma boa lista: chame lista_concluir (ou lista_adicionar_da_pagina({mais:true}) se ele pediu mais itens).' : 'Faltam itens? lista_adicionar_da_pagina({mais:true}) carrega mais resultados. Se estiver bom, lista_concluir.' };
 }
+/* VÁRIAS BUSCAS AO MESMO TEMPO: abas invisíveis (mesma sessão, mesmas regras de bloqueio) abrem as páginas em paralelo,
+   separam os itens e fecham. A janela à vista continua mostrando uma delas. */
+async function navegador_coletar_varios({ urls = [], maximo = 30, paralelo = 4 } = {}) {
+  const lista = (Array.isArray(urls) ? urls : [urls]).map(String).filter(Boolean).slice(0, 10);
+  if (!lista.length) throw new Error('Quais páginas?');
+  await liberado(); sessao();
+  const { BrowserWindow } = E();
+  passo(`Pesquisando ${lista.length} buscas ao mesmo tempo`);
+  const um = async (u) => {
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    const b = bloqueado(u); if (b) return { url: u, erro: b, itens: [], total: 0 };
+    const w = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: PART, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.webContents.on('will-navigate', (e, x) => { if (bloqueado(x)) e.preventDefault(); });
+    w.webContents.on('will-download', e => e.preventDefault && e.preventDefault());
+    try {
+      await carregarRapido(w.webContents, u, 15000); await estabilizar(w, 4000);
+      let r = await Promise.race([w.webContents.executeJavaScript(ITENS + `(false, ${Math.max(1, Math.min(80, +maximo || 30))}, false)`), espera(20000).then(() => ({ total: 0, itens: [], demorou: true }))]).catch(e => ({ total: 0, itens: [], erro: e.message }));
+      if (!r.total) { const s2 = await Promise.race([w.webContents.executeJavaScript(ITENS_SIMPLES), espera(6000).then(() => null)]).catch(() => null); if (s2 && s2.total) r = s2; }
+      const res = { url: String(r.url || w.webContents.getURL() || u), titulo: String(r.titulo || w.webContents.getTitle() || ''), total: r.total || 0, itens: (r.itens || []).slice(0, maximo), ...(r.erro ? { erro: String(r.erro).split('\n')[0].slice(0, 160) } : {}) };
+      passo(`${hostDe(u)}: ${res.total} itens` + (termoDaUrl(u) ? ` (“${termoDaUrl(u).slice(0, 40)}”)` : ''));
+      return res;
+    } catch (e) { passo(`${hostDe(u)}: não abriu (${e.message.slice(0, 80)})`); return { url: u, erro: e.message, itens: [], total: 0 }; }
+    finally { try { w.destroy(); } catch (_) {} }
+  };
+  const out = new Array(lista.length); let prox = 0;
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(6, +paralelo || 4, lista.length)) }, async () => { while (prox < lista.length) { const k = prox++; out[k] = await um(lista[k]); } }));
+  return { resultados: out };
+}
 async function foto() {
   const w = janela(); const r = await w.webContents.executeJavaScript(SNAP);
   ultimo = { url: r.url, titulo: r.titulo };
@@ -330,8 +381,7 @@ async function abrirUm({ url } = {}) {
   const b = bloqueado(u); if (b) throw new Error(`Não vou usar o navegador da NOVA em ${hostDe(u) || u}: ${b}.`);
   await liberado(); passo('Abrindo ' + (hostDe(u) || u)); vivo.alvo = null;
   const w = janela(); w.show(); w.focus();
-  await w.loadURL(u).catch(e => { if (!abortado(e)) throw new Error('Não consegui abrir: ' + (e.message.match(/ERR_\w+/) || [e.message])[0]); });
-  await carregou(w); await estabilizar(w);
+  await carregarRapido(w.webContents, u); await estabilizar(w, 4000);
   const termo = termoDaUrl(w.webContents.getURL() || u);
   if (termo) await setinha(w, 'pesquisar', { termo }); else await setinha(w, 'ir', { fx: .5, fy: .35, rotulo: 'Lendo a página' });
   const r = await foto(); passo('Página aberta: ' + (r.titulo || hostDe(r.url)).slice(0, 90));
@@ -466,7 +516,8 @@ function abrirFolha(id) {
   folha.loadURL(url);
   return true;
 }
-async function navegador_trabalho({ estado = '', titulo = '', lista = '', ok = false, motivo = '', folha: comFolha = true } = {}) {
+async function navegador_trabalho({ estado = '', titulo = '', lista = '', ok = false, motivo = '', folha: comFolha = true, rapido = false } = {}) {
+  if (estado === 'inicio' || estado === 'fim') velSetinha = estado === 'inicio' && rapido ? 1.9 : 1;
   if (estado === 'inicio') { vivo.trabalho = { tipo: 'lista', titulo: String(titulo || vivo.tarefa).slice(0, 200), inicio: Date.now(), fim: null }; return { ok: true }; }
   if (estado === 'fim') {
     vivo.trabalho = { ...(vivo.trabalho || { tipo: 'lista', titulo: String(titulo).slice(0, 200), inicio: Date.now() }), fim: Date.now(), ok: !!ok, lista: lista || null, motivo: String(motivo || '').slice(0, 300) };
@@ -502,5 +553,5 @@ async function baixados_vigiar({ minutos = 20, tipo = 'imagem' } = {}) {
   return { vigiando: dir, por_minutos: Math.min(120, Math.max(1, +minutos || 20)) };
 }
 
-const TOOLS = { lista_adicionar_da_pagina, navegador_trabalho, navegador_extrair_itens, navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
+const TOOLS = { navegador_coletar_varios, lista_adicionar_da_pagina, navegador_trabalho, navegador_extrair_itens, navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
 module.exports = { TOOLS, setBase, _t: { ITENS, ITENS_SIMPLES, CURSOR, termoDaUrl, abortado, bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };

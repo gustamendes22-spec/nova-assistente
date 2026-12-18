@@ -5079,7 +5079,7 @@ test('listas: não conclui lista nova vazia sem tentar separar os itens; navegad
   assert.match(r.erro, /VAZIA.*lista_adicionar_da_pagina/); assert.ok((await L.TOOLS.lista_ver({ lista: c.id })).executando, 'continua aberta');
   const f = await L.TOOLS.lista_concluir({ lista: c.id, forcar: true }); assert.ok(!f.erro); assert.equal(f.executando, false);
   const nav = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
-  assert.match(nav, /await carregou\(w\); await estabilizar\(w\);/); assert.match(nav, /querySelector\('\[role=feed\]'\)/);
+  assert.match(nav, /await carregarRapido\(w\.webContents, u\); await estabilizar\(w, 4000\);/); assert.match(nav, /querySelector\('\[role=feed\]'\)/);
   assert.ok(require('../src/navegador').TOOLS.navegador_extrair_itens);
 });
 
@@ -5436,4 +5436,50 @@ test('pesquisador rápido: leitura com limite de tempo (sem relógio solto), Gem
     assert.equal(corpos[0].b.generationConfig.thinkingConfig.thinkingLevel, 'minimal'); assert.equal(corpos[1].b.generationConfig.thinkingConfig, undefined);
     assert.equal(corpos[0].url, corpos[1].url); assert.match(corpos[0].url, /\?key=AQ\.Ab8/);
   } finally { global.fetch = fetchOrig; cofre.chave = chaveOrig; }
+});
+
+test('pesquisador RÁPIDO: as buscas das peças saem juntas (abas invisíveis), a 1ª à vista; a que faltou vai para a próxima loja; Acompanhar faz uma por vez', async () => {
+  const { soqueteCPU } = require('../src/pesquisador')._t;
+  const lojas = { processador: 'Processador AMD Ryzen 5 5600 · R$ 699,90', 'placa-m': 'Placa-Mãe ASUS B550M DDR4 · R$ 699,90', 'mem': 'Memória Kingston 16GB DDR4 · R$ 249,90', ssd: 'SSD Kingston NV2 1TB · R$ 399,90',
+    'placa-de-v': 'Placa de Vídeo RX 7600 8GB · R$ 1.599,90', fonte: 'Fonte MSI 650W 80 Plus · R$ 349,90', gabinete: 'Gabinete Gamer Rise Mode · R$ 229,90' };
+  const pagina = u => { const k = Object.keys(lojas).find(k => u.includes('/busca/' + k)); if (k === 'fonte' && /kabum/.test(u)) return null;   // a KaBuM! "não trouxe" fonte
+    if (/udm=28/.test(u) && /fonte/.test(u)) return { itens: [{ texto: 'Fonte Corsair 650W 80 Plus · R$ 399,90', link: 'https://g/fonte1' }, { texto: 'Fonte XPG 600W 80 Plus · R$ 329,90', link: 'https://g/fonte2' }] };
+    return k && { itens: [0, 1].map(i => ({ texto: lojas[k].replace(' · R$', i ? ' Plus · R$' : ' · R$'), link: 'https://www.kabum.com.br/produto/' + k + i })) }; };
+  const plano = { nome: 'PCs', tipo: 'produtos', colunas: ['Produto'], busca: 'pc', orcamento: 6000, montagens: 1, partes: [] };
+  const rodar = async (modo) => {
+    const b = bancadaPesquisador(pagina, { plano });
+    const chamadas = { varios: null, vista: [] };
+    const nav = b.P._t.__nav = {};
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    const navFake = {
+      navegador_tarefa: async () => ({}), navegador_trabalho: async a => { b.reg.trabalho.push(a); return {}; },
+      navegador_abrir: async ({ url }) => { await espera(60); chamadas.vista.push(url); b.reg.abertas.push(url); nav.atual = url; return { url, titulo: 'p' }; },
+      navegador_extrair_itens: async ({ mais }) => { const pg = pagina(nav.atual || '') || {}; return { url: nav.atual, itens: mais ? [] : (pg.itens || []), fim: true }; },
+      navegador_coletar_varios: async ({ urls }) => { chamadas.varios = urls; await espera(60); return { resultados: urls.map(u => { const pg = pagina(u); return { url: u, titulo: 'p', total: pg ? pg.itens.length : 0, itens: pg ? pg.itens : [] }; }) }; },
+    };
+    tools.getConfig().listaModo = modo;
+    b.P._t.setDep({ nav: () => navFake, gemini: async (prompt, schema) => {
+      const pr = schema.properties || {};
+      if (pr.tipo) return { dados: plano, modelo: 'g' };
+      if (pr.montagens) { const ops = [...prompt.matchAll(/(P\d+)-0:/g)].map(m => m[1] + '-0'); return { dados: { montagens: [{ nome: 'M1', escolhas: ops.map(op => ({ parte: '', op })) }] } }; }
+      return { dados: { itens: [] } }; } });
+    const t0 = Date.now();
+    await b.P.TOOLS.pesquisa_lista({ pedido: 'monta um PC até 6000', motor: 'gemini' });
+    const fim = await b.P._t.aguardar();
+    delete tools.getConfig().listaModo;
+    return { fim, chamadas, b, ms: Date.now() - t0 };
+  };
+  const r = await rodar('rapido');
+  assert.equal(r.fim.ok, true, r.fim.erro);
+  assert.equal(r.chamadas.varios.length, 7, 'as 7 buscas juntas'); assert.ok(r.chamadas.varios.every(u => /kabum\.com\.br\/busca\//.test(u)));
+  assert.match(r.chamadas.vista[0], /kabum\.com\.br\/busca\/processador/, 'a 1ª à vista');
+  assert.ok(r.chamadas.vista.some(u => /udm=28/.test(u) && /fonte/.test(u)), 'a fonte que faltou foi buscada na próxima loja');
+  assert.equal(r.b.reg.trabalho[0].rapido, true);
+  const v = await r.b.L.TOOLS.lista_ver({ lista: r.fim.lista });
+  assert.ok(v.linhas.some(x => /Fonte/.test(x.valores.Produto)), 'a montagem tem fonte');
+  const a = await rodar('acompanhar');
+  assert.equal(a.fim.ok, true, a.fim.erro); assert.equal(a.chamadas.varios, null, 'acompanhar: uma busca por vez');
+  assert.ok(a.chamadas.vista.length >= 7); assert.equal(a.b.reg.trabalho[0].rapido, false);
+  assert.ok(r.ms < a.ms, `rápido (${r.ms} ms) < acompanhar (${a.ms} ms)`);
+  assert.equal(soqueteCPU('Ryzen 5 5600'), 'AM4');
 });
