@@ -218,7 +218,7 @@ const NUMS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5 };
 function pedidoDeMontagem(pedido) {
   const n = norm(pedido);
   if (!/\b(mont(a|ar|e|em|agem|agens)|configurac(ao|oes)|setups?|builds?)\b/.test(n) || !/\b(pc|pcs|computador(es)?|gamer|maquinas?)\b/.test(n)) return null;
-  const q = n.match(/\b(\d+|um|uma|dois|duas|tres|quatro|cinco)\s+(montagens?|configuracoes?|pcs|computadores|opcoes|setups?|builds?|maquinas)\b/);
+  const q = n.match(/\b(\d+|um|uma|dois|duas|tres|quatro|cinco)\s+(?:montagens?|configuracoes?|pcs|computadores|opcoes|setups?|builds?|maquinas|modelos?|tipos?|versoes|kits?)\b/);
   const qtd = q ? (+q[1] || NUMS[q[1]] || 1) : 1;
   const o = n.match(/(?:ate|por|de|com|orcamento(?: de)?|maximo)\s*(?:r\$\s*)?(\d{1,3}(?:[.\s]\d{3})+|\d+)(?:,\d+)?\s*(mil|k)?\b/);
   const orc = o ? +o[1].replace(/[.\s]/g, '') * (o[2] ? 1000 : 1) : 0;
@@ -272,15 +272,19 @@ const REGRAS_PECA = [
   [/fonte|psu/, /\bfonte\b/, /notebook|carregador|nobreak|\+/],
   [/gabinete/, /\bgabinete\b/, /\+|pc gamer|computador/],
 ];
-function opcoesPeloCodigo(parte, itens) {
+// teto de cada peça (fatia do orçamento): sem isso, a escolha por faixa pegava peças que sozinhas já estouram o total
+const FATIA = [[/video|gpu|grafica/, 0.55], [/process|cpu/, 0.35], [/mae\b|mobo/, 0.25], [/memoria|\bram\b/, 0.2], [/ssd|nvme/, 0.15], [/fonte|psu/, 0.15], [/gabinete/, 0.12]];
+function opcoesPeloCodigo(parte, itens, orcamento) {
   const r = REGRAS_PECA.find(([p]) => p.test(norm(parte))); if (!r) return [];
+  const fatia = orcamento ? (FATIA.find(([re]) => re.test(norm(parte))) || [0, 0.5])[1] * orcamento : Infinity;
   const L = require('./listas')._t;
   const ops = [];
   for (const x of itens || []) {
     const v = L.itemDaPagina(['Produto', 'Preço', 'Loja'], 'Produto', { nome: x.nome, texto: x.texto, link: x.link });
     const n = norm(v.Produto), pr = preco(v['Preço']);
-    if (!v.Produto || !(pr > 0) || !r[1].test(n) || r[2].test(n) || ops.some(o => norm(o.produto) === n)) continue;
-    ops.push({ produto: String(v.Produto).slice(0, 160), preco: pr, loja: v.Loja === 'não achou' ? '' : v.Loja, fonte: x.link || '' });
+    if (!v.Produto || !(pr > 0) || pr > fatia || !r[1].test(n) || r[2].test(n) || ops.some(o => norm(o.produto) === n)) continue;
+    const lj = v.Loja === 'não achou' || !v.Loja ? require('./listas')._t.lojaDoLink(x.link) : /^kabum!?$/i.test(v.Loja) ? 'KaBuM!' : v.Loja;
+    ops.push({ produto: String(v.Produto).slice(0, 160), preco: pr, loja: lj, fonte: x.link || '' });
   }
   ops.sort((a, b) => a.preco - b.preco);
   if (ops.length <= 6) return ops;
@@ -381,7 +385,7 @@ async function motor(j, listaExistente) {
     if (!grupo.itens.length && !grupo.pagina.texto) { etapa((a.parte ? a.parte + ': ' : '') + 'não achei nas lojas/buscas'); continue; }
     etapa((a.parte ? a.parte + ': ' : '') + 'lendo ' + (grupo.itens.length ? grupo.itens.length + ' resultados' : 'a página'));
     if (plano.montagens) {   // peças: o código separa sozinho (rápido); a IA só se ele não achar o bastante
-      const v0 = opcoesPeloCodigo(a.parte, grupo.itens);
+      const v0 = opcoesPeloCodigo(a.parte, grupo.itens, plano.orcamento);
       if (v0.length >= 2) { opcoes[a.parte] = v0; etapa(`${a.parte}: ${v0.length} opções (de ${fmtFaixa(v0)})`); continue; }
     }
     let linhas = await lerGrupo(j, plano, a, grupo, porParte);

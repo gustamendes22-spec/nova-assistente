@@ -5533,3 +5533,20 @@ test('automático: Gemini lento duas vezes → o resto da pesquisa vai para a Lu
   const nav = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
   assert.match(nav, /backgroundThrottling: false, offscreen: true/); assert.match(nav, /scrollTo\(0, innerHeight \* i \* 0\.9\)/);
 });
+
+test('textos REAIS da KaBuM! (dez/2026): nome certo apesar de "Avaliação/Cupom", preço atual (não o riscado nem a parcela), sem kits/notebooks, teto por peça; "3 modelos"', () => {
+  const P = require('../src/pesquisador')._t, L = require('../src/listas')._t;
+  const k = (t, i) => ({ texto: t, link: 'https://www.kabum.com.br/produto/' + i });
+  const cpu = [' · Processador AMD Ryzen 5 8500G + Placa Mãe ASUS B650M-AYW Wi-Fi · R$ · 1.578,99 · No PIX ou 10x de R$ 175,44',
+    ' · Avaliação · 4.9 · de 5.0 ·  · Processador AMD Ryzen 5 5500, 3.6GHz (4.2GHz Max Turbo), Cache 19MB, 6 Núcleos, 12 Threads, AM4, Sem Vídeo Integrado - 100-100000457BOX · R$ 1.119,18 · R$ · 599,99 · Desconto: · - · 36 · % · No PIX ou 10x ',
+    ' · Placa Mãe MSI A520M-A PRO + Processador AMD Ryzen 5 5500F + Water Cooler MACH1 Logic, RGB, 120mm · R$ · 919,90 · No PIX ou 10x de R$ 102,21',
+    ' · Avaliação · 4.9 · de 5.0 ·  · Frete grátis* · Cupom · AMDNATALINO · Processador AMD Ryzen 5 7600, 3.8GHz (5.1GHz Max Turbo), Cache 38MB, 6 Núcleos, 12 Threads, AM5, Com Vídeo Integrado - 100-100001015BOX · R$ 1.950,53 · R$ · 1.299,99 ·'].map(k);
+  const ops = P.opcoesPeloCodigo('Processador', cpu, 5000);
+  assert.deepEqual(ops.map(o => [o.produto.slice(0, 30), o.preco, o.loja]), [['Processador AMD Ryzen 5 5500, 3', 599.99, 'KaBuM!'], ['Processador AMD Ryzen 5 7600, 3', 1299.99, 'KaBuM!']]);
+  const gpu = [' · Notebook Gamer Dell Alienware 15, Intel Core i5, 8GB RAM, RTX 4050 · R$ 10.766,85 · R$ · 6.599,00', ' · Placa de Vídeo MSI RTX 5060 Shadow 2X OC NVIDIA GeForce, 8GB, GDDR7 · R$ · 3.799,99 · No PIX ou 10x de',
+    ' · Frete grátis* · Placa De Video Abit Radeon Rx580 8GB GDDR5 - Bp580d-6a45b · R$ · 894,45 · No PIX ou 10x de R$ 114,67', ' · Placa Vídeo Gamer Rx590 8GB GDDR5, 256bit · R$ · 1.065,00 · No PIX ou 10x de R$ 106,50',
+    ' · Avaliação · 4.8 · de 5.0 ·  · Placa-Mãe MSI A520M-A PRO, AMD AM4, mATX, DDR4 · R$ 422,21 · R$ · 379,99'].map(k);
+  assert.deepEqual(P.opcoesPeloCodigo('Placa de vídeo', gpu, 5000).map(o => o.preco), [894.45, 1065], 'sem notebook, placa-mãe nem a RTX 5060 (passa de 55% de R$ 5000)');
+  assert.equal(L.itemDaPagina(['Nome'], 'Nome', { texto: 'SENHOR CELULAR VENDA E MANUTENÇÃO · SENHOR CELULAR VENDA E MANUTENÇÃO · 4,8 · (382)' }).Nome, 'SENHOR CELULAR VENDA E MANUTENÇÃO');
+  assert.deepEqual(P.pedidoDeMontagem('faz uma lista de peças para PCs gamer, e monta 3 modelos de PCs diferentes, valor até 5000 reais cada pc'), { qtd: 3, orcamento: 5000 });
+});

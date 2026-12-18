@@ -77,20 +77,25 @@ const LOJAS = { kabum: 'KaBuM!', mercadolivre: 'Mercado Livre', amazon: 'Amazon'
 function lojaDoLink(u) { try { const h = new URL(u).hostname.replace(/^www\./, '').split('.'); const b = h[0] === 'lista' || h[0] === 'produto' ? h[1] : h[0]; return LOJAS[b] || (b ? b[0].toUpperCase() + b.slice(1) : ''); } catch (_) { return ''; } }
 function itemDaPagina(colunas, chave, it) {
   const partes = String(it.texto || '').split(/\s*[·⋅•]\s*/).map(p => p.trim()).filter(p => p && !/^[★☆✩✭\s]+$/.test(p) && !/^(patrocinad[oa]|an[uú]ncio|website|site|rotas|ligar|compartilhar)$/i.test(p));
-  const nome = txt(it.nome || partes[0] || '', 200), resto = partes.filter(p => norm(p) !== norm(nome));
+  // nome: o 1º pedaço que parece um nome (lojas põem "Avaliação · 4.9", "Cupom · CODIGO", "Frete grátis" antes)
+  const ruido = /^(avalia[cç][aã]o|cupom|frete gr[aá]tis\*?|desconto:?|oferta|lan[cç]amento|novo|exclusivo|mais vendido|patrocinado)$/i;
+  const nome = txt(it.nome || partes.find(p => p.length >= 12 && /[a-zà-ú]{3}/i.test(p) && !/^[A-Z0-9_.-]+$/.test(p) && !/R\$|^\d+x\b/i.test(p) && !ruido.test(p)) || partes.find(p => !ruido.test(p)) || partes[0] || '', 200), resto = partes.filter(p => norm(p) !== norm(nome));
   const ach = re => resto.find(p => re.test(p)) || '';
   const iNota = resto.findIndex(p => /^\d[,.]\d$/.test(p));
   const nota = iNota >= 0 ? resto[iNota] + (/^\(\s*[\d.]+\s*\)$/.test(resto[iNota + 1] || '') ? ' ' + resto[iNota + 1] : '') : (ach(/\b\d[,.]\d\b.*(estrela|★|\()/i).match(/\d[,.]\d(?:\s*\(?[\d.]+\)?)?/) || [''])[0];
   const endereco = ach(RUA) || ach(/\b\d{2,5}\s+\w+/);
   const iEnd = resto.indexOf(endereco), categoria = iEnd > 0 && !/^\(|\d[,.]\d/.test(resto[iEnd - 1]) ? resto[iEnd - 1] : '';
   const fone = (resto.join(' ').match(FONE) || [''])[0];
-  const preco = (resto.join(' ').match(/R\$\s?[\d.]+(?:,\d{2})?/) || [''])[0];
+  // preço atual: o menor preço à vista (ignora o antigo/riscado, que é maior, e o valor das parcelas "10x de R$ …")
+  const precos = [...resto.join(' ').matchAll(/(\d+\s*x\s*(?:de\s*)?)?R\$\s?((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?)/gi)].filter(m => !m[1]).map(m => m[2]);
+  const valor = v => +String(v).replace(/\./g, '').replace(',', '.');
+  const preco = precos.length ? 'R$ ' + precos.reduce((a, b) => valor(b) < valor(a) ? b : a) : '';
   const horario = resto.filter(p => /^(aberto|fechado|abre|fecha|atendimento|24 horas)/i.test(p)).join(' · ');
   const v = {};
   for (const c of colunas) {
     const n = norm(c);
     v[c] = c === chave || /^(nome|estabelecimento|empresa|lugar|produto|titulo|item|assistencia|oficina)/.test(n) ? nome
-      : /loja|vendedor/.test(n) ? ([...resto].reverse().find(p => p.length <= 40 && !/R\$|\d+x|juros|frete|pix|\d[,.]\d|^\(/i.test(p)) || lojaDoLink(it.link))
+      : /loja|vendedor/.test(n) ? ([...resto].reverse().find(p => p.length >= 3 && p.length <= 40 && /[a-zà-ú]{3}/i.test(p) && !ruido.test(p) && !/^[A-Z0-9]{5,}$/.test(p) && !/R\$|\d+\s*x|juros|frete|pix|\d[,.]\d|^\(|^de \d|desconto/i.test(p)) || lojaDoLink(it.link))
       : /telefone|fone|whats|celular|contato/.test(n) ? fone
       : /nota|avalia|estrela|rating|classifica/.test(n) ? nota
       : /endere|rua|localiza|local\b/.test(n) ? endereco
@@ -221,5 +226,5 @@ async function lista_restaurar({ lista } = {}) {
 
 module.exports = {
   TOOLS: { lista_criar, lista_adicionar, lista_atualizar_iniciar, lista_concluir, lista_ver, lista_listar, lista_exportar, lista_configurar, lista_apagar, lista_restaurar },
-  _t: { setDep: o => { dep = { ...dep, ...o }; }, numero, itemDaPagina },
+  _t: { setDep: o => { dep = { ...dep, ...o }; }, numero, itemDaPagina, lojaDoLink },
 };
