@@ -147,6 +147,30 @@
   body.tarefa #atalhos, body.barras #atalhos { display:none; }   /* a barra do foco/aviso usa o lugar dos atalhos */
   body.barras #avisoBar, body.barras #focoBar { padding:4px 12px; }
   body.alarme #pill { box-shadow:0 0 0 2px #ffb43c, 0 0 18px #ffb43c; animation:alarme 1s ease-in-out infinite; } @keyframes alarme { 50% { box-shadow:0 0 0 2px #ff6b3c, 0 0 4px #ff6b3c; } }
+
+  /* ---- MODO NAVEGANDO: a NOVA montando uma lista; o robô cresce e mostra o navegador ao vivo ---- */
+  #navView { display:none; }
+  body.nav #pill { width:570px; height:410px; border-radius:0 0 24px 24px; flex-direction:column; align-items:stretch; padding:10px 12px 12px; gap:0; }
+  body.nav #pill > .small, body.nav #panel { display:none !important; }
+  body.nav #navView { display:flex; flex-direction:column; gap:8px; height:100%; min-height:0; animation:entra .3s cubic-bezier(.2,.8,.2,1) both; }
+  #navView .cab { display:flex; align-items:center; gap:9px; }
+  #navView .cab canvas { width:34px; height:34px; flex:none; }
+  #navView .cab .tt { flex:1; min-width:0; }
+  #navView .cab .tt b { display:block; font-size:10px; letter-spacing:.2em; color:var(--c); font-weight:600; }
+  #navView .cab .tt span { display:block; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #nvConta { flex:none; font-size:12px; padding:3px 10px; border-radius:20px; border:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  #nvConta.sobe { animation:sobe .5s ease; } @keyframes sobe { 40% { background:rgba(var(--c56-214-255),.3); transform:scale(1.08); } }
+  #nvTela { position:relative; flex:1; min-height:0; border-radius:12px; overflow:hidden; background:rgba(255,255,255,.03); border:1px solid rgba(255,255,255,.08); }
+  #nvTela img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  #nvTela .vazio { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:12.5px; color:var(--muted); }
+  #nvTela .aoVivo { position:absolute; top:7px; left:8px; font-size:10px; letter-spacing:.12em; padding:2px 7px; border-radius:7px; background:rgba(0,0,0,.6); color:#fff; display:flex; gap:5px; align-items:center; }
+  #nvTela .aoVivo i { width:6px; height:6px; border-radius:50%; background:var(--sem-erro, #ff5c5c); animation:pisca 1.2s infinite; }
+  #nvPassos { font-size:12px; line-height:1.35; min-height:34px; }
+  #nvPassos div { display:flex; gap:7px; align-items:baseline; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #nvPassos div:last-child { color:rgb(var(--c232-246-255)); }
+  #nvPassos div:last-child::before { content:''; width:7px; height:7px; border-radius:50%; flex:none; align-self:center; background:var(--sem-sucesso, #5fe38a); box-shadow:0 0 6px var(--sem-sucesso, #5fe38a); animation:pisca 1.4s infinite; }
+  #navView .pe { display:flex; gap:6px; } #navView .pe button { padding:4px 11px; font-size:12px; } #navView .pe .sp { flex:1; }
+  body.nav.navFim #nvTela { opacity:.55; transition:opacity .4s; }
 </style>
 </head>
 <body>
@@ -189,6 +213,12 @@
       <div class="card"><h4>NOTAS</h4><textarea id="bloco" placeholder="Escreva aqui; fica salvo."></textarea></div>
     </div>
   </div>
+  <div id="navView">
+    <div class="cab"><canvas id="nvFace" width="68" height="68"></canvas><div class="tt"><b>NAVEGANDO · LISTA</b><span id="nvTarefa">Montando a lista…</span></div><span id="nvConta">0 itens</span></div>
+    <div id="nvTela"><div class="vazio">Abrindo o navegador…</div><img id="nvImg" alt="" hidden><span class="aoVivo"><i></i>AO VIVO</span></div>
+    <div id="nvPassos"></div>
+    <div class="pe"><button id="nvPausar">⏸ Pausar</button><span class="sp"></span><button id="nvEsconder" title="Volta para a pílula; a lista continua sendo montada">⌃ Esconder</button></div>
+  </div>
 </div>
 <script src="mascot.js"></script>
 <script src="nova-escuta.js"></script>
@@ -212,7 +242,7 @@ const ST = { idle: 'Pronta', listening: 'Ouvindo…', thinking: 'Pensando…', s
 
 /* ---- abrir/fechar ao passar o mouse; recolher; arrastar ---- */
 // só abre se o mouse PARAR em cima (~0,3 s): passar por cima indo para as abas do navegador não abre
-let enterT = null, fechandoT = null, recolhido = false, navegador = false, arrastou = false;
+let enterT = null, fechandoT = null, recolhido = false, navegador = false, arrastou = false, navModo = false;
 const tam = estado => sys('entalhe_tamanho', { estado }).catch(() => {});
 function recolher(on) {   // on = alcinha fina
   recolhido = on; clearTimeout(enterT); clearTimeout(leaveT);
@@ -220,8 +250,9 @@ function recolher(on) {   // on = alcinha fina
   else { document.body.classList.remove('mini'); tam('small'); }
 }
 // chamado pelo app quando o navegador vai para a frente / sai da frente
-window.__recolher = on => { navegador = !!on; if (on) { if (!big && !document.activeElement.matches('input')) recolher(true); } else if (recolhido) recolher(false); };
+window.__recolher = on => { navegador = !!on; if (navModo) return; if (on) { if (!big && !document.activeElement.matches('input')) recolher(true); } else if (recolhido) recolher(false); };
 document.body.addEventListener('mouseenter', () => {
+  if (navModo) return;
   clearTimeout(leaveT); clearTimeout(fechandoT);
   if (big) { document.body.classList.remove('saindo'); return; }
   enterT = setTimeout(async () => {
@@ -239,6 +270,7 @@ document.body.addEventListener('mouseenter', () => {
   }, recolhido ? 350 : 300);
 });
 document.body.addEventListener('mouseleave', () => {
+  if (navModo) return;
   clearTimeout(enterT); clearTimeout(leaveT);
   const ae = document.activeElement, digitando = ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'range' && (ae.value || ae.id === 'bloco' || ae.closest('#formAt'));
   if (big && !digitando) leaveT = setTimeout(() => {
@@ -251,7 +283,7 @@ $('bRecolher').onclick = () => recolher(true);
 // arrastar a pílula para os lados (a posição fica salva); duplo clique volta ao centro
 let arrastando = false, ultX = 0, acum = 0, rafM = 0;
 $('pill').addEventListener('pointerdown', e => {
-  if (big || recolhido || e.button !== 0) return;
+  if (big || recolhido || navModo || e.button !== 0) return;
   arrastando = false; arrastou = false; ultX = e.screenX; acum = 0;
   $('pill').setPointerCapture(e.pointerId);
 });
@@ -511,4 +543,61 @@ window.__novaMelhorVoz = function (lista) {
 };
 </script>
 <script src="robo-painel.js"></script>
+<script>
+/* ---- MODO NAVEGANDO: enquanto a NOVA monta uma lista, o robô cresce e mostra o navegador dela ao vivo ---- */
+(function () {
+  let escondido = 0, ultInicio = 0, ultTotal = -1, saindo = false, faceNv = null;
+  const cfgEx = ex => /^(repouso|dormindo)$/.test(ex) ? 125 : 40;
+  async function entrar(tb) {
+    navModo = true; saindo = false; clearTimeout(enterT); clearTimeout(leaveT); clearTimeout(fechandoT);
+    if (big) { big = false; document.body.classList.remove('big', 'saindo', 'abrindo'); }
+    if (recolhido) { recolhido = false; document.body.classList.remove('mini'); }
+    await tam('nav');                                   // a janela cresce primeiro (transparente), depois o quadro aparece
+    document.body.classList.remove('navFim'); document.body.classList.add('nav');
+    if (!faceNv) try { faceNv = Mascot.create($('nvFace'), { intervalo: cfgEx }); } catch (_) {}
+    try { faceNv && faceNv.set('pensando'); } catch (_) {}
+    $('nvImg').hidden = true; $('nvPassos').innerHTML = ''; ultTotal = -1; txt('nvConta', '0 itens');
+    txt('nvTarefa', tb.titulo || 'Montando a lista…');
+  }
+  function sair() {
+    if (!navModo) return; navModo = false; saindo = false;
+    document.body.classList.remove('nav', 'navFim');
+    if (navegador) recolher(true); else tam('small');
+  }
+  function fim(tb) {
+    if (saindo) return; saindo = true; document.body.classList.add('navFim'); try { faceNv && faceNv.set(tb.ok ? 'conseguiu' : 'chorando'); } catch (_) {}
+    const d = document.createElement('div'); d.textContent = tb.ok ? 'Pronta! Abrindo a lista…' : 'Não consegui montar a lista. Veja a conversa da NOVA.';
+    $('nvPassos').appendChild(d); while ($('nvPassos').children.length > 2) $('nvPassos').firstChild.remove();
+    setTimeout(sair, tb.ok ? 1800 : 4000);
+  }
+  async function contar() {
+    try { const l = (await sys('lista_listar', {})).listas.find(x => x.executando); if (!l) return;
+      if (l.total !== ultTotal) { if (ultTotal >= 0 && l.total > ultTotal) { $('nvConta').classList.remove('sobe'); void $('nvConta').offsetWidth; $('nvConta').classList.add('sobe'); } ultTotal = l.total; txt('nvConta', l.total + (l.total === 1 ? ' item' : ' itens')); }
+      txt('nvTarefa', l.nome); } catch (_) {}
+  }
+  async function poll() {
+    let espera = 3000;
+    try {
+      const r = await sys('navegador_ao_vivo', { imagem: navModo && !saindo, largura: 560 });
+      const tb = r.trabalho, ativo = !!(tb && !tb.fim && Date.now() - tb.inicio < 30 * 60e3);
+      if (ativo && !navModo && escondido !== tb.inicio && !document.body.classList.contains('pergunta')) { ultInicio = tb.inicio; await entrar(tb); }
+      if (navModo && !ativo && !saindo) fim(tb || {});
+      if (navModo && !saindo) {
+        espera = 1300;
+        if (r.imagem) { $('nvImg').src = r.imagem; $('nvImg').hidden = false; $('nvTela').querySelector('.vazio').hidden = true; }
+        const ps = (r.passos || []).filter(p => !tb || p.t >= tb.inicio - 2000).slice(-2);
+        const h = ps.map(p => '<div>' + esc(p.texto) + '</div>').join('');
+        if ($('nvPassos').innerHTML !== h && ps.length) $('nvPassos').innerHTML = h;
+        $('nvPausar').textContent = r.pausado ? '▶ Continuar' : '⏸ Pausar'; $('nvPausar').dataset.p = r.pausado ? '1' : '';
+        contar();
+      }
+    } catch (_) {}
+    setTimeout(poll, espera);
+  }
+  $('nvPausar').onclick = () => sys('navegador_pausar', { pausado: !$('nvPausar').dataset.p }).catch(() => {});
+  $('nvEsconder').onclick = () => { escondido = ultInicio; sair(); };
+  window.__navRobo = { entrar, sair, estado: () => ({ navModo, escondido }) };
+  setTimeout(poll, 1500);
+})();
+</script>
 </body>

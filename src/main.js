@@ -47,7 +47,7 @@ function configurarPalmas(ligado) {
 }
 /* ---------------- entalhe no topo da tela ---------------- */
 // mini = alcinha recolhida (com o navegador na frente, para não cobrir as abas); small = pílula; big = painel aberto
-const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 250, h: 40 }, big: { w: 960, h: 580 } };
+const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 250, h: 40 }, nav: { w: 580, h: 420 }, big: { w: 960, h: 580 } };
 let notchEstado = 'small';
 function notchBounds(estado) {
   const { screen } = require('electron');
@@ -560,6 +560,7 @@ app.whenReady().then(async () => {
   tools.startScheduler();
   try {
     srv = await startServer({ port: PORT, onLog: log, version: app.getVersion() });
+    try { require('./navegador').setBase(srv.url); } catch (_) {}
   } catch (e) {
     if (e.code === 'EADDRINUSE') {
       // Já existe uma NOVA (talvez de uma versão anterior) rodando: só abre a janela dela

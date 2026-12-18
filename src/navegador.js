@@ -21,7 +21,7 @@ const CAMPO_PROIBIDO = /senha|password|passwd|cvv|cvc|c[oó]d(igo)? ?(de )?segur
 let win = null, ultimo = { url: '', titulo: '' };
 /* ---------- AO VIVO: o que a NOVA está fazendo no navegador (tela "Navegando") ----------
    passos com hora, a imagem da página, o próximo clique destacado; Pausar e Assumir o controle seguram as ações da IA. */
-const vivo = { passos: [], seq: 0, tarefa: '', pausado: false, controle: false, alvo: null };
+const vivo = { passos: [], seq: 0, tarefa: '', pausado: false, controle: false, alvo: null, trabalho: null };
 function passo(texto, extra = {}) {
   vivo.passos.push({ n: ++vivo.seq, t: Date.now(), texto: String(texto).slice(0, 200), ...extra });
   if (vivo.passos.length > 80) vivo.passos.splice(0, vivo.passos.length - 80);
@@ -285,7 +285,7 @@ const TIRAR_DESTAQUE = `(() => { const d = document.getElementById('__nova_alvo'
 async function navegador_ao_vivo({ desde = 0, imagem = true, largura = 960 } = {}) {
   const aberto = !!(win && !win.isDestroyed());
   const r = { aberto, url: aberto ? win.webContents.getURL() : ultimo.url, titulo: aberto ? win.webContents.getTitle() : ultimo.titulo, carregando: aberto && win.webContents.isLoading(),
-    tarefa: vivo.tarefa, pausado: vivo.pausado, controle: vivo.controle, alvo: vivo.alvo, passos: vivo.passos.filter(p => p.n > (+desde || 0)), seq: vivo.seq };
+    tarefa: vivo.tarefa, trabalho: vivo.trabalho, pausado: vivo.pausado, controle: vivo.controle, alvo: vivo.alvo, passos: vivo.passos.filter(p => p.n > (+desde || 0)), seq: vivo.seq };
   if (aberto && imagem) {
     try { let im = await win.webContents.capturePage(); const s = im.getSize(); if (s.width > largura) im = im.resize({ width: Math.max(320, Math.min(1600, +largura || 960)) }); if (!im.isEmpty()) r.imagem = 'data:image/jpeg;base64,' + im.toJPEG(72).toString('base64'); } catch (_) {}
   }
@@ -299,6 +299,34 @@ async function navegador_controle({ ativo = true } = {}) {
   return { controle: vivo.controle };
 }
 async function navegador_tarefa({ texto = '' } = {}) { vivo.tarefa = String(texto).slice(0, 300); return { ok: true }; }
+/* TRABALHO DE LISTA (o robô acompanha): "inicio" → o robô mostra a navegação ao vivo; "fim" com a lista pronta → abre a
+   FOLHA (tela em branco que vai escrevendo a lista, item por item). */
+let base = '', folha = null;
+function setBase(url) { base = String(url || ''); }
+function abrirFolha(id) {
+  if (!base) return false;
+  const { BrowserWindow, screen, shell } = E();
+  const url = base + 'nova-folha.html?id=' + encodeURIComponent(id);
+  if (folha && !folha.isDestroyed()) { folha.loadURL(url); folha.show(); folha.focus(); return true; }
+  const wa = screen.getPrimaryDisplay().workArea, w = Math.min(1040, wa.width - 80), h = Math.min(720, wa.height - 80);
+  folha = new BrowserWindow({ width: w, height: h, x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + (wa.height - h) / 2), title: 'NOVA · lista', backgroundColor: '#ffffff', autoHideMenuBar: true, show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  folha.webContents.setWindowOpenHandler(({ url: u }) => { if (/^https?:/i.test(u)) shell.openExternal(u); return { action: 'deny' }; });
+  folha.webContents.on('will-navigate', (e, u) => { if (!u.startsWith(base)) { e.preventDefault(); if (/^https?:/i.test(u)) shell.openExternal(u); } });
+  folha.once('ready-to-show', () => { folha.show(); folha.focus(); });
+  folha.on('closed', () => { folha = null; });
+  folha.loadURL(url);
+  return true;
+}
+async function navegador_trabalho({ estado = '', titulo = '', lista = '', ok = false, folha: comFolha = true } = {}) {
+  if (estado === 'inicio') { vivo.trabalho = { tipo: 'lista', titulo: String(titulo || vivo.tarefa).slice(0, 200), inicio: Date.now(), fim: null }; return { ok: true }; }
+  if (estado === 'fim') {
+    vivo.trabalho = { ...(vivo.trabalho || { tipo: 'lista', titulo: String(titulo).slice(0, 200), inicio: Date.now() }), fim: Date.now(), ok: !!ok, lista: lista || null };
+    const abriu = !!(ok && lista && comFolha && tools.getConfig().listaFolha !== false && abrirFolha(lista));
+    return { ok: true, folha: abriu };
+  }
+  throw new Error('estado: inicio ou fim');
+}
 
 /* ---------------- vigia de Downloads (imagem do ChatGPT etc.) ---------------- */
 let vigiaDl = null;
@@ -326,5 +354,5 @@ async function baixados_vigiar({ minutos = 20, tipo = 'imagem' } = {}) {
   return { vigiando: dir, por_minutos: Math.min(120, Math.max(1, +minutos || 20)) };
 }
 
-const TOOLS = { navegador_extrair_itens, navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
-module.exports = { TOOLS, _t: { abortado, bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };
+const TOOLS = { navegador_trabalho, navegador_extrair_itens, navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
+module.exports = { TOOLS, setBase, _t: { abortado, bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };

@@ -5105,3 +5105,22 @@ test('listas: recusa de lista vazia não encerra o trabalho; vigia de pesquisa n
   const nav = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
   assert.match(nav, /querySelectorAll\('a\[href\*="\/maps\/place\/"\]'\)/);
 });
+
+test('robô e folha da lista: trabalho de lista (início/fim), tamanho "nav" do entalhe, folha sem Electron não abre', async () => {
+  const N = require('../src/navegador');
+  await N.TOOLS.navegador_trabalho({ estado: 'inicio', titulo: 'lista de assistências' });
+  let v = await N.TOOLS.navegador_ao_vivo({ imagem: false });
+  assert.equal(v.trabalho.tipo, 'lista'); assert.equal(v.trabalho.fim, null);
+  const f = await N.TOOLS.navegador_trabalho({ estado: 'fim', ok: true, lista: 'x' });
+  assert.equal(f.folha, false, 'sem o endereço do servidor (fora do Electron) a folha não abre');
+  v = await N.TOOLS.navegador_ao_vivo({ imagem: false }); assert.ok(v.trabalho.fim); assert.equal(v.trabalho.lista, 'x');
+  await assert.rejects(N.TOOLS.navegador_trabalho({ estado: '??' }));
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
+  assert.match(main, /nav: \{ w: 580, h: 420 \}/); assert.match(main, /require\('\.\/navegador'\)\.setBase\(srv\.url\)/);
+  const notch = fs.readFileSync(path.join(__dirname, '..', 'public', 'notch.html'), 'utf8');
+  assert.ok(!/<script src="[^"]+">\s*[^<\s]/.test(notch), 'nada de código dentro de <script src>');
+  assert.match(notch, /id="navView"/);
+  const nav = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-navegando.js'), 'utf8');
+  assert.match(nav, /navegador_trabalho', \{ estado: 'inicio'/); assert.match(nav, /navegador_trabalho', \{ estado: 'fim', ok: !!feita, lista: feita \? feita\.id/);
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', 'nova-folha.html')));
+});

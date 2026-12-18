@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>NOVA · lista</title>
+<link rel="stylesheet" href="tema.css">
+<link rel="stylesheet" href="tema-modos.css">
+<script>try{var m=localStorage.getItem("nova.modo");if(m&&/^[a-z]+$/.test(m))document.documentElement.classList.add("modo-"+m)}catch(_){}</script>
+<style>
+  /* FOLHA: a lista pronta aparece numa tela em branco, escrita item por item */
+  :root { --tinta:#1d2430; --apagado:#7b8494; --linha:#e7eaf0; --marca:color-mix(in srgb, var(--id-principal, #1f8fd6) 58%, #0e1722); }   /* a cor do modo, escurecida para o papel branco */
+  html, body { margin:0; height:100%; background:#fff; color:var(--tinta); font-family:'Segoe UI', system-ui, sans-serif; }
+  body { display:flex; flex-direction:column; }
+  main { flex:1; overflow:auto; padding:44px 56px 24px; scroll-behavior:smooth; }
+  h1 { margin:0; font-size:30px; font-weight:600; letter-spacing:-.01em; min-height:40px; }
+  .sub { margin:6px 0 26px; color:var(--apagado); font-size:14px; min-height:20px; opacity:0; transition:opacity .5s; }
+  .sub.on { opacity:1; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; font-size:11.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--apagado); font-weight:600; padding:0 12px 10px 0; border-bottom:2px solid var(--tinta); opacity:0; transition:opacity .4s; }
+  table.on th { opacity:1; }
+  td { padding:11px 12px 11px 0; border-bottom:1px solid var(--linha); vertical-align:top; line-height:1.4; }
+  td.n { color:var(--apagado); width:28px; font-variant-numeric:tabular-nums; }
+  td:nth-child(2) { font-weight:600; }
+  tr.entra { animation:entra .35s ease both; } @keyframes entra { from { opacity:0; transform:translateY(6px); } }
+  tr.escrevendo { background:linear-gradient(90deg, rgba(var(--id-clara-rgb, 31,143,214), .08), transparent 70%); }
+  td a { color:var(--marca); text-decoration:underline; font-size:12.5px; }
+  .faltou { color:var(--apagado); font-style:italic; }
+  .cursor { display:inline-block; width:2px; height:1.05em; margin-left:2px; vertical-align:-2px; background:var(--marca); animation:pisca .8s steps(1) infinite; }
+  @keyframes pisca { 50% { opacity:0; } }
+  footer { display:flex; gap:10px; align-items:center; padding:14px 56px 18px; border-top:1px solid var(--linha); }
+  footer .msg { flex:1; color:var(--apagado); font-size:13px; }
+  button { font:inherit; font-size:14px; padding:9px 18px; border-radius:10px; border:1px solid #cfd5df; background:#fff; color:var(--tinta); cursor:pointer; }
+  button:hover { background:#f3f5f8; }
+  button.main { background:var(--marca); border-color:var(--marca); color:#fff; font-weight:600; }
+  button.main:hover { filter:brightness(1.08); }
+  button[hidden] { display:none; }
+  .erro { color:var(--sem-erro, #c0392b); }
+</style>
+</head>
+<body>
+<main id="folha">
+  <h1 id="titulo"></h1>
+  <div class="sub" id="sub"></div>
+  <table id="tab"><thead><tr id="cab"></tr></thead><tbody id="corpo"></tbody></table>
+</main>
+<footer>
+  <span class="msg" id="msg">Escrevendo a lista…</span>
+  <button id="bPular">Mostrar tudo</button>
+  <button id="bExcel" class="main" hidden>Exportar para Excel</button>
+  <button id="bFechar">Fechar</button>
+</footer>
+<script>
+const $ = id => document.getElementById(id);
+async function sys(name, args = {}) {
+  const r = await fetch('/api/tool', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-nova-token': window.NOVA_TOKEN }, body: JSON.stringify({ name, args }) });
+  let j = {}; try { j = await r.json(); } catch (_) {}
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j.result;
+}
+const espera = ms => new Promise(ok => setTimeout(ok, pular ? 0 : ms));
+let pular = false;
+const cursor = () => { const c = document.createElement('span'); c.className = 'cursor'; return c; };
+// escreve um texto letra por letra (rápido; textos longos vão em pedaços maiores)
+async function escrever(el, texto, ms = 18) {
+  texto = String(texto ?? ''); const c = cursor(); el.textContent = ''; el.appendChild(c);
+  const passo = Math.max(1, Math.ceil(texto.length / 40));
+  for (let i = 0; i < texto.length; i += passo) { if (pular) break; c.before(texto.slice(i, i + passo)); await espera(ms); }
+  el.textContent = texto;
+}
+const ehLink = v => /^https?:\/\//i.test(String(v || ''));
+async function iniciar() {
+  const id = new URLSearchParams(location.search).get('id');
+  let l;
+  try { l = await sys('lista_ver', { lista: id }); } catch (e) { $('msg').innerHTML = '<span class="erro">Não consegui abrir a lista: ' + e.message + '</span>'; $('bPular').hidden = true; return; }
+  document.title = 'NOVA · ' + l.nome;
+  const linhas = (l.linhas || []).filter(x => !x.sumiu);
+  const cols = (l.colunas || []).filter(c => !/^fonte$/i.test(c));
+  window.__folha = { nome: l.nome, total: linhas.length, colunas: cols };
+  await espera(450);                                            // um instante de tela em branco
+  await escrever($('titulo'), l.nome, 35);
+  $('sub').textContent = `${linhas.length} ${linhas.length === 1 ? 'item' : 'itens'} · ${new Date(l.atualizada || Date.now()).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}${l.tarefa ? ' · ' + l.tarefa : ''}`;
+  $('sub').classList.add('on'); await espera(300);
+  $('cab').innerHTML = '<th></th>' + cols.map(c => '<th></th>').join('') + '<th>Fonte</th>';
+  cols.forEach((c, i) => { $('cab').children[i + 1].textContent = c; });
+  $('tab').classList.add('on'); await espera(350);
+  for (let k = 0; k < linhas.length; k++) {
+    const x = linhas[k], tr = document.createElement('tr'); tr.className = 'entra escrevendo';
+    const tds = ['n', ...cols, 'fonte'].map(() => document.createElement('td'));
+    tds[0].className = 'n'; tds[0].textContent = k + 1; tds.forEach(td => tr.appendChild(td));
+    $('corpo').appendChild(tr);
+    if (!pular) tr.scrollIntoView({ block: 'nearest' });
+    for (let i = 0; i < cols.length; i++) {
+      const v = (x.valores || {})[cols[i]];
+      if (v == null || v === '' || /^n[aã]o achou$/i.test(String(v))) { tds[i + 1].innerHTML = '<span class="faltou">—</span>'; continue; }
+      await escrever(tds[i + 1], v);
+    }
+    const f = x.fonte || (x.valores || {}).fonte;
+    if (ehLink(f)) { const a = document.createElement('a'); a.href = f; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'abrir'; tds[tds.length - 1].appendChild(a); }
+    tr.classList.remove('escrevendo');
+    await espera(140);
+  }
+  if (!linhas.length) $('corpo').innerHTML = '<tr><td colspan="9" class="faltou">A lista ficou vazia.</td></tr>';
+  $('msg').textContent = 'Pronta. Fica guardada em Minhas listas.'; $('bPular').hidden = true; $('bExcel').hidden = false;
+  window.__folha.pronta = true;
+}
+$('bPular').onclick = () => { pular = true; };
+$('bFechar').onclick = () => window.close();
+$('bExcel').onclick = async () => {
+  $('bExcel').disabled = true; $('msg').textContent = 'Exportando…';
+  try { const r = await sys('lista_exportar', { lista: new URLSearchParams(location.search).get('id') }); $('msg').textContent = 'Salvo em ' + r.arquivo; }
+  catch (e) { $('msg').innerHTML = '<span class="erro">' + e.message + '</span>'; }
+  $('bExcel').disabled = false;
+};
+addEventListener('keydown', e => { if (e.key === 'Escape') window.close(); if (e.key === ' ' && !window.__folha?.pronta) { e.preventDefault(); pular = true; } });
+iniciar();
+</script>
+</body>
+</html>

@@ -267,6 +267,7 @@
     const trabalhoInicio = Date.now(); trabalho = { texto: ped.texto, inicio: trabalhoInicio }; window.__novaNavegando.ultimaLista = trabalhoInicio;
     ultimoPedido = ped.texto; ultimoPedidoT = Date.now();
     sysCall('navegador_tarefa', { texto: alvo ? 'Atualizar a lista ' + alvo.nome : ped.texto }).catch(() => {});
+    sysCall('navegador_trabalho', { estado: 'inicio', titulo: alvo ? 'Atualizar a lista ' + alvo.nome : ped.texto }).catch(() => {});   // o robô passa a mostrar a navegação
     st.listaAtiva = null; st.vistas = new Set();
     if (cfg.navegandoAuto) abrir('nav');
     avisar(alvo ? `Vou atualizar a lista ${alvo.nome}. Pode acompanhar na tela Navegando.` : 'Vou montar a lista navegando. Pode acompanhar na tela Navegando; aviso quando terminar.');
@@ -296,6 +297,8 @@
     try { for (const l of (await sys('lista_listar', {})).listas) if (l.executando) { const r = await sys('lista_concluir', { lista: l.id, completa: false, forcar: true }); if (!resumo) resumo = `Lista ${l.nome}: ${r.resumo}.`; } } catch (_) {}
     // deu certo? (alguma lista mexida depois do começo e com itens)
     let feita = null; try { feita = (await sys('lista_listar', {})).listas.find(l => new Date(l.atualizada).getTime() >= trabalhoInicio - 1000 && l.total > 0); } catch (_) {}
+    // o robô sai do modo navegando; com a lista pronta, abre a folha que vai escrevendo os itens
+    sysCall('navegador_trabalho', { estado: 'fim', ok: !!feita, lista: feita ? feita.id : '' }).catch(() => {});
     const final = feita ? (resumo || `A lista ${feita.nome} ficou com ${feita.total} itens e está em Minhas listas.`) : 'Não consegui montar a lista' + (resumo ? ': ' + resumo : '. A IA não respondeu (pode ser o limite do dia); veja a mensagem na conversa.');
     if (window.Live && window.Live.on) window.liveAnnounce(feita ? `A lista terminou. Resumo: ${final.slice(0, 600)}. Conte ao usuário em 1 ou 2 frases.` : final.slice(0, 400));
     else if (!feita) addMsg(final, 'sys');
