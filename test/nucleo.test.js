@@ -5191,3 +5191,13 @@ test('listas de produtos/várias partes: Enter em caixa de busca não pede "sim"
   const notch = fs.readFileSync(path.join(__dirname, '..', 'public', 'notch.html'), 'utf8');
   assert.match(notch, /navEscondido/); assert.match(notch, /closest\('#navView'\)\) return;/);
 });
+
+test('scripts enviados às páginas COMPILAM como saem do arquivo (barras do texto entre crases)', () => {
+  const N = require('../src/navegador');
+  for (const k of ['ITENS', 'ITENS_SIMPLES', 'CURSOR', 'SNAP']) assert.doesNotThrow(() => new Function('return ' + N._t[k]), k);
+  assert.doesNotThrow(() => new Function('return ' + N._t.DESTACAR(3)));
+  assert.match(N._t.ITENS, /replace\(\/\\s\+\/g, ' '\)/, 'o \\s chega inteiro na página');
+  const f = require('../src/listas')._t.itemDaPagina;
+  const k = f(['Produto', 'Preço', 'Loja'], 'Produto', { texto: ' · Processador Gamer Intel Core i5-3550 · R$ · 151,91 · No PIX ou 6x de R$ 26,65', link: 'https://www.kabum.com.br/produto/941017/x' });
+  assert.deepEqual([k.Produto, k['Preço'], k.Loja], ['Processador Gamer Intel Core i5-3550', 'R$ 151,91', 'KaBuM!']);
+});

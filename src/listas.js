@@ -72,6 +72,9 @@ async function lista_criar({ nome, colunas, tarefa = '', chave } = {}) {
    com os pedaços separados por " · " (ex.: "CASA DOS CARTUCHOS · 4,9 · (240) · Loja de Informática · · 517 Rua Rui Barbosa · Aberto · Fecha 18:00 · (11) 98822-1437"). */
 const RUA = /\b(r\.|rua|av\.?|avenida|estr\.?|estrada|rod\.?|rodovia|pra[cç]a|p[cç]a\.?|tv\.?|travessa|al\.?|alameda|largo|lgo\.?|via|vila|km)\s/i;
 const FONE = /(?:\+?55\s?)?\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/;
+// sem o nome da loja no texto: tira do endereço (www.kabum.com.br → KaBuM!)
+const LOJAS = { kabum: 'KaBuM!', mercadolivre: 'Mercado Livre', amazon: 'Amazon', magazineluiza: 'Magazine Luiza', pichau: 'Pichau', terabyteshop: 'Terabyte', casasbahia: 'Casas Bahia', americanas: 'Americanas', aliexpress: 'AliExpress', shopee: 'Shopee' };
+function lojaDoLink(u) { try { const h = new URL(u).hostname.replace(/^www\./, '').split('.'); const b = h[0] === 'lista' || h[0] === 'produto' ? h[1] : h[0]; return LOJAS[b] || (b ? b[0].toUpperCase() + b.slice(1) : ''); } catch (_) { return ''; } }
 function itemDaPagina(colunas, chave, it) {
   const partes = String(it.texto || '').split(/\s*[·⋅•]\s*/).map(p => p.trim()).filter(p => p && !/^[★☆✩✭\s]+$/.test(p) && !/^(patrocinad[oa]|an[uú]ncio|website|site|rotas|ligar|compartilhar)$/i.test(p));
   const nome = txt(it.nome || partes[0] || '', 200), resto = partes.filter(p => norm(p) !== norm(nome));
@@ -87,7 +90,7 @@ function itemDaPagina(colunas, chave, it) {
   for (const c of colunas) {
     const n = norm(c);
     v[c] = c === chave || /^(nome|estabelecimento|empresa|lugar|produto|titulo|item|assistencia|oficina)/.test(n) ? nome
-      : /loja|vendedor/.test(n) ? ([...resto].reverse().find(p => p.length <= 40 && !/R\$|\d+x|juros|frete|\d[,.]\d|^\(/i.test(p)) || '')
+      : /loja|vendedor/.test(n) ? ([...resto].reverse().find(p => p.length <= 40 && !/R\$|\d+x|juros|frete|pix|\d[,.]\d|^\(/i.test(p)) || lojaDoLink(it.link))
       : /telefone|fone|whats|celular|contato/.test(n) ? fone
       : /nota|avalia|estrela|rating|classifica/.test(n) ? nota
       : /endere|rua|localiza|local\b/.test(n) ? endereco

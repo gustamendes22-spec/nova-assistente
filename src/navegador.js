@@ -208,10 +208,10 @@ function termoDaUrl(u) {
    link, já separados — é o que a IA usa para montar listas. mais=true rola a coluna de resultados e traz os novos. */
 const ITENS = `(async (mais, maximo, mostrar) => { try {
   const url = v => { const s = typeof v === 'string' ? v : v && typeof v.baseVal === 'string' ? v.baseVal : ''; return /^https?:/i.test(s) ? s : ''; };   // link de SVG não é texto
-  const limpa = s => String(s || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+  const limpa = s => String(s || '').replace(/[ \\t]+/g, ' ').replace(/\\n\\s*\\n+/g, '\\n').trim();
   const vis = el => { const r = el.getBoundingClientRect(); return r.width > 40 && r.height > 8; };
   // texto de um item com os pedaços separados (elementos lado a lado não grudam: "modelo 3 · R$ 3.650")
-  const textoDe = el => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), p = []; let t; while ((t = w.nextNode())) { const v = t.nodeValue.replace(/\s+/g, ' ').trim(); if (v && t.parentElement && (t.parentElement.offsetParent !== null || getComputedStyle(t.parentElement).position === 'fixed')) p.push(v); } return p.join(' · '); };
+  const textoDe = el => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), p = []; let t; while ((t = w.nextNode())) { const v = t.nodeValue.replace(/\\s+/g, ' ').trim(); if (v && t.parentElement && (t.parentElement.offsetParent !== null || getComputedStyle(t.parentElement).position === 'fixed')) p.push(v); } return p.join(' · '); };
   const link = el => { for (const a of [el.matches && el.matches('a[href]') ? el : null, ...el.querySelectorAll('a[href]')]) { const u = a && url(a.href); if (u) return u; } return ''; };
   function achar() {
     // 1) Google Maps: cada resultado é um "article" dentro do feed
@@ -229,7 +229,7 @@ const ITENS = `(async (mais, maximo, mostrar) => { try {
     for (const c of [...document.querySelectorAll('ul, ol, div, section, main, [role=list]')].slice(0, 6000)) {
       if (c.children.length < 3 || c.children.length > 300) continue;
       const f = [...c.children].filter(x => vis(x)); if (f.length < 3) continue;
-      const assin = x => x.tagName + '.' + (typeof x.className === 'string' ? x.className.split(/\s+/).slice(0, 2).join('.') : '');
+      const assin = x => x.tagName + '.' + (typeof x.className === 'string' ? x.className.split(/\\s+/).slice(0, 2).join('.') : '');
       const cont = {}; for (const x of f) cont[assin(x)] = (cont[assin(x)] || 0) + 1;
       const [chave, qtd] = Object.entries(cont).sort((a, b) => b[1] - a[1])[0];
       if (qtd < 3) continue;
@@ -261,7 +261,7 @@ const ITENS_SIMPLES = `(() => { const out = [], vistos = new Set();
   for (const a of document.querySelectorAll('a[href*="/maps/place/"]')) {
     const nome = String(a.getAttribute('aria-label') || '').trim(); let c = a;
     for (let i = 0; i < 6 && c.parentElement && c.parentElement.querySelectorAll('a[href*="/maps/place/"]').length === 1; i++) c = c.parentElement;
-    const t = String(c.innerText || '').split(/\n+/).map(x => x.trim()).filter(Boolean).join(' · ');
+    const t = String(c.innerText || '').split(/\\n+/).map(x => x.trim()).filter(Boolean).join(' · ');
     const k = nome || t.slice(0, 60); if (!k || vistos.has(k)) continue; vistos.add(k);
     out.push({ nome, texto: t.slice(0, 600), link: typeof a.href === 'string' ? a.href : '' }); }
   return { url: String(location.href), titulo: String(document.title), total: out.length, itens: out.slice(0, 80) }; })()`;
@@ -503,4 +503,4 @@ async function baixados_vigiar({ minutos = 20, tipo = 'imagem' } = {}) {
 }
 
 const TOOLS = { lista_adicionar_da_pagina, navegador_trabalho, navegador_extrair_itens, navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
-module.exports = { TOOLS, setBase, _t: { CURSOR, termoDaUrl, abortado, bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };
+module.exports = { TOOLS, setBase, _t: { ITENS, ITENS_SIMPLES, CURSOR, termoDaUrl, abortado, bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };
