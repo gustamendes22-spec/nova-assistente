@@ -112,35 +112,55 @@ const CURSOR = `(() => {
   if (window.__novaCursor) return window.__novaCursor;
   const COR = '#38d6ff', espera = ms => new Promise(ok => setTimeout(ok, ms));
   const raiz = document.createElement('div'); raiz.id = '__nova_cursor';
-  raiz.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;will-change:transform;transition:transform .6s cubic-bezier(.3,.7,.2,1)';
+  raiz.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;will-change:transform';
   raiz.innerHTML = '<svg width="26" height="30" viewBox="0 0 26 30" style="display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45));transition:transform .12s"><path d="M2 2 L2 24 L8 18.5 L12 28 L16 26.3 L12 17 L20 17 Z" fill="' + COR + '" stroke="#06202b" stroke-width="1.6" stroke-linejoin="round"/></svg>'
-    + '<div style="position:absolute;left:22px;top:24px;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis;font:600 12px/1.35 Segoe UI,system-ui,sans-serif;color:#03161e;background:' + COR + ';padding:3px 9px;border-radius:9px;box-shadow:0 2px 8px rgba(0,0,0,.35);transition:opacity .2s">NOVA</div>';
+    + '<div style="position:absolute;left:22px;top:24px;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis;font:600 12px/1.35 Segoe UI,system-ui,sans-serif;color:#03161e;background:' + COR + ';padding:3px 9px;border-radius:9px;box-shadow:0 2px 8px rgba(0,0,0,.35);transition:max-width .35s ease,opacity .25s ease">NOVA</div>';
   document.documentElement.appendChild(raiz);
   const seta = raiz.firstChild, rot = raiz.lastChild;
-  let x = innerWidth / 2, y = innerHeight / 2;
-  const por = (nx, ny, ms) => { x = Math.max(4, Math.min(innerWidth - 30, nx)); y = Math.max(4, Math.min(innerHeight - 34, ny)); raiz.style.transitionDuration = (ms || 0) + 'ms'; raiz.style.transform = 'translate(' + x + 'px,' + y + 'px)'; };
-  por(x, y, 0);
+  let x = innerWidth / 2, y = innerHeight / 2, anim = 0;
+  const limX = v => Math.max(4, Math.min(innerWidth - 30, v)), limY = v => Math.max(4, Math.min(innerHeight - 34, v));
+  const pinta = (px, py, giro) => { raiz.style.transform = 'translate3d(' + px.toFixed(1) + 'px,' + py.toFixed(1) + 'px,0)'; seta.style.transform = 'rotate(' + (giro || 0).toFixed(2) + 'deg)'; };
+  const por = (nx, ny) => { anim++; x = limX(nx); y = limY(ny); pinta(x, y, 0); };
+  // um quadro: requestAnimationFrame; se a janela estiver escondida atrás de outra (rAF parado), segue pelo relógio
+  const quadro = f => { let feito = false; const id = requestAnimationFrame(t => { if (!feito) { feito = true; f(); } }); setTimeout(() => { if (!feito) { feito = true; cancelAnimationFrame(id); f(); } }, 34); };
+  // movimento de mão: curva leve, começa e termina devagar (minimum-jerk), tempo conforme a distância
+  const mover = (nx, ny, ms) => new Promise(ok => {
+    const meu = ++anim, x0 = x, y0 = y, x1 = limX(nx), y1 = limY(ny), dx = x1 - x0, dy = y1 - y0, dist = Math.hypot(dx, dy);
+    if (dist < 1) { x = x1; y = y1; pinta(x, y, 0); return ok(); }
+    const dur = ms || Math.max(320, Math.min(950, 260 + dist * 0.75));
+    const curva = Math.min(60, dist * 0.12) * (dx >= 0 ? 1 : -1), cx = x0 + dx / 2 - dy / dist * curva, cy = y0 + dy / 2 + dx / dist * curva;
+    const t0 = performance.now();
+    const passo = () => {
+      if (meu !== anim) return ok();
+      const t = Math.min(1, (performance.now() - t0) / dur), e = t * t * t * (10 - 15 * t + 6 * t * t), u = 1 - e;
+      x = u * u * x0 + 2 * u * e * cx + e * e * x1; y = u * u * y0 + 2 * u * e * cy + e * e * y1;
+      pinta(x, y, Math.sin(Math.PI * t) * Math.max(-8, Math.min(8, dx / 60)));   // inclina um pouco no meio do caminho
+      if (t < 1) quadro(passo); else { pinta(x, y, 0); ok(); }
+    };
+    quadro(passo);
+  });
+  por(x, y);
   const visivel = el => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 20 && r.height > 10 && r.bottom > 0 && r.top < innerHeight; };
   const api = {
     aonde: () => ({ x, y }),
-    pos: (px, py) => por(px, py, 0),
+    pos: (px, py) => por(px, py),
     rotulo: t => { rot.textContent = t ? 'NOVA · ' + t : 'NOVA'; },
-    ir: async (o) => { o = o || {}; const nx = o.fx != null ? o.fx * innerWidth : o.x, ny = o.fy != null ? o.fy * innerHeight : o.y; const ms = o.ms || 600;
-      if (o.rotulo) api.rotulo(o.rotulo); por(nx, ny, ms); await espera(ms); return { x, y }; },
+    ir: async (o) => { o = o || {}; const nx = o.fx != null ? o.fx * innerWidth : o.x, ny = o.fy != null ? o.fy * innerHeight : o.y;
+      if (o.rotulo) api.rotulo(o.rotulo); await mover(nx, ny, o.ms); return { x, y }; },
     clique: async () => {
       const c = document.createElement('div');
-      c.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;left:' + (x - 14) + 'px;top:' + (y - 14) + 'px;width:28px;height:28px;border-radius:50%;border:3px solid ' + COR + ';transition:transform .45s ease-out,opacity .45s ease-out';
-      document.documentElement.appendChild(c); seta.style.transform = 'scale(.82)';
-      requestAnimationFrame(() => { c.style.transform = 'scale(2.2)'; c.style.opacity = '0'; });
-      await espera(140); seta.style.transform = ''; setTimeout(() => c.remove(), 500);
+      c.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;left:' + (x - 14) + 'px;top:' + (y - 14) + 'px;width:28px;height:28px;border-radius:50%;border:3px solid ' + COR + ';opacity:.95;transform:scale(.4);transition:transform .55s cubic-bezier(.2,.7,.3,1),opacity .55s ease-out';
+      document.documentElement.appendChild(c); seta.style.transition = 'transform .12s ease-out'; seta.style.transform = 'scale(.84)';
+      quadro(() => quadro(() => { c.style.transform = 'scale(2.3)'; c.style.opacity = '0'; }));
+      await espera(130); seta.style.transform = 'scale(1)'; await espera(130); seta.style.transition = ''; setTimeout(() => c.remove(), 620);
     },
     // vai até a caixa de busca da página e "escreve" o que está pesquisando no balão
     pesquisar: async (o) => {
       const termo = String((o && o.termo) || '').slice(0, 60);
       const caixa = ['#searchboxinput', 'textarea[name=q]', 'input[name=q]', 'input[type=search]', 'input[role=combobox]', 'input[name*=search i]', 'input[placeholder*=busc i]', 'input[placeholder*=pesquis i]'].map(q => document.querySelector(q)).find(visivel);
-      if (caixa) { const r = caixa.getBoundingClientRect(); await api.ir({ x: r.left + Math.min(60, r.width / 3), y: r.top + r.height / 2, rotulo: 'Pesquisando', ms: 650 }); }
-      else await api.ir({ fx: .45, fy: .3, rotulo: 'Pesquisando', ms: 650 });
-      for (let i = 1; i <= termo.length; i += Math.max(1, Math.ceil(termo.length / 24))) { api.rotulo('Pesquisando “' + termo.slice(0, i) + '”'); await espera(32); }
+      if (caixa) { const r = caixa.getBoundingClientRect(); await api.ir({ x: r.left + Math.min(60, r.width / 3), y: r.top + r.height / 2, rotulo: 'Pesquisando' }); }
+      else await api.ir({ fx: .45, fy: .3, rotulo: 'Pesquisando' });
+      for (let i = 1; i <= termo.length; i++) { api.rotulo('Pesquisando “' + termo.slice(0, i) + '”'); await espera(Math.max(14, 700 / termo.length)); }
       api.rotulo('Pesquisando “' + termo + '”');
     },
     // passa por cima de cada item, marcando como "copiado"
@@ -148,13 +168,15 @@ const CURSOR = `(() => {
       const vs = (els || []).filter(visivel).slice(0, 12), caixas = [];
       for (let i = 0; i < vs.length; i++) {
         const r = vs[i].getBoundingClientRect(), b = document.createElement('div');
-        b.style.cssText = 'position:fixed;z-index:2147483645;pointer-events:none;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;border:2px solid ' + COR + ';border-radius:8px;background:rgba(56,214,255,.14);transition:opacity .5s';
+        b.style.cssText = 'position:fixed;z-index:2147483645;pointer-events:none;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;border:2px solid ' + COR + ';border-radius:8px;background:rgba(56,214,255,.14);opacity:0;transform:scale(.985);transition:opacity .3s ease,transform .3s ease';
         document.documentElement.appendChild(b); caixas.push(b);
-        await api.ir({ x: r.left + Math.min(40, r.width / 4), y: r.top + Math.min(18, r.height / 2), rotulo: 'Copiando ' + (i + 1) + ' de ' + vs.length, ms: 230 });
-        await espera(90);
+        api.rotulo('Copiando ' + (i + 1) + ' de ' + vs.length);
+        const ida = api.ir({ x: r.left + Math.min(40, r.width / 4), y: r.top + Math.min(18, r.height / 2), ms: i ? 340 : undefined });
+        setTimeout(() => { b.style.opacity = '1'; b.style.transform = 'scale(1)'; }, i ? 170 : 250);
+        await ida; await espera(70);
       }
       api.rotulo(vs.length ? 'Copiei ' + vs.length + ' itens' : 'Procurando os itens');
-      setTimeout(() => { caixas.forEach(b => { b.style.opacity = '0'; setTimeout(() => b.remove(), 600); }); }, 500);
+      caixas.forEach((b, i) => setTimeout(() => { b.style.transition = 'opacity .6s ease'; b.style.opacity = '0'; setTimeout(() => b.remove(), 700); }, 450 + i * 60));
       return vs.length;
     },
   };
