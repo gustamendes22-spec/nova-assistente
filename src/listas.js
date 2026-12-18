@@ -68,10 +68,56 @@ async function lista_criar({ nome, colunas, tarefa = '', chave } = {}) {
   d.listas.unshift(l); gravar(d);
   return { ...publico(l), instrucao: 'Agora navegue (navegador_abrir/ler/rolar/clicar) e, a cada página, chame lista_adicionar com os itens achados (cada um com "fonte" = URL da página). No fim, lista_concluir.' };
 }
+/* ITEM DA PÁGINA → COLUNAS, pelo código (sem depender da IA formatar): o texto vem de navegador_extrair_itens,
+   com os pedaços separados por " · " (ex.: "CASA DOS CARTUCHOS · 4,9 · (240) · Loja de Informática · · 517 Rua Rui Barbosa · Aberto · Fecha 18:00 · (11) 98822-1437"). */
+const RUA = /\b(r\.|rua|av\.?|avenida|estr\.?|estrada|rod\.?|rodovia|pra[cç]a|p[cç]a\.?|tv\.?|travessa|al\.?|alameda|largo|lgo\.?|via|vila|km)\s/i;
+const FONE = /(?:\+?55\s?)?\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b/;
+function itemDaPagina(colunas, chave, it) {
+  const partes = String(it.texto || '').split(/\s*[·⋅•]\s*/).map(p => p.trim()).filter(p => p && !/^(patrocinad[oa]|an[uú]ncio|website|site|rotas|ligar|compartilhar)$/i.test(p));
+  const nome = txt(it.nome || partes[0] || '', 200), resto = partes.filter(p => norm(p) !== norm(nome));
+  const ach = re => resto.find(p => re.test(p)) || '';
+  const iNota = resto.findIndex(p => /^\d[,.]\d$/.test(p));
+  const nota = iNota >= 0 ? resto[iNota] + (/^\(\s*[\d.]+\s*\)$/.test(resto[iNota + 1] || '') ? ' ' + resto[iNota + 1] : '') : (ach(/\b\d[,.]\d\b.*(estrela|★|\()/i).match(/\d[,.]\d(?:\s*\(?[\d.]+\)?)?/) || [''])[0];
+  const endereco = ach(RUA) || ach(/\b\d{2,5}\s+\w+/);
+  const iEnd = resto.indexOf(endereco), categoria = iEnd > 0 && !/^\(|\d[,.]\d/.test(resto[iEnd - 1]) ? resto[iEnd - 1] : '';
+  const fone = (resto.join(' ').match(FONE) || [''])[0];
+  const preco = (resto.join(' ').match(/R\$\s?[\d.]+(?:,\d{2})?/) || [''])[0];
+  const horario = resto.filter(p => /^(aberto|fechado|abre|fecha|atendimento|24 horas)/i.test(p)).join(' · ');
+  const v = {};
+  for (const c of colunas) {
+    const n = norm(c);
+    v[c] = c === chave || /^(nome|estabelecimento|empresa|lugar|produto|titulo|item|assistencia|oficina)/.test(n) ? nome
+      : /loja|vendedor/.test(n) ? ([...resto].reverse().find(p => p.length <= 40 && !/R\$|\d+x|juros|frete|\d[,.]\d|^\(/i.test(p)) || '')
+      : /telefone|fone|whats|celular|contato/.test(n) ? fone
+      : /nota|avalia|estrela|rating|classifica/.test(n) ? nota
+      : /endere|rua|localiza|local\b/.test(n) ? endereco
+      : /pre[cç]o|preco|valor|custo/.test(n) ? preco
+      : /hor[aá]rio|horario|funcionamento|aberto/.test(n) ? horario
+      : /categoria|tipo|ramo|servi/.test(n) ? categoria
+      : /site|link|url/.test(n) ? (it.link || '')
+      : '';
+    if (!v[c] && c !== chave) v[c] = 'não achou';
+  }
+  return { ...v, fonte: it.link || it.fonte || '' };
+}
+// aceita o que a IA mandar: lista de objetos, texto JSON, objetos {nome, texto, link} da página ou textos soltos
+function normalizarItens(l, itens) {
+  if (typeof itens === 'string') { try { itens = JSON.parse(itens); } catch (_) { itens = itens.split(/\n+/); } }
+  const arr = Array.isArray(itens) ? itens : itens && typeof itens === 'object' && Array.isArray(itens.itens) ? itens.itens : [itens];
+  const colN = new Set(l.colunas.map(norm));
+  return arr.map(x => {
+    if (typeof x === 'string') { try { const j = JSON.parse(x); if (j && typeof j === 'object') x = j; } catch (_) {} }
+    if (typeof x === 'string') return x.trim() ? itemDaPagina(l.colunas, l.chave, { texto: x }) : null;
+    if (!x || typeof x !== 'object') return null;
+    const temColuna = Object.keys(x).some(k => colN.has(norm(k)) && x[k] !== '' && x[k] != null);
+    if (x.texto && !colN.has('texto')) { const base = itemDaPagina(l.colunas, l.chave, x); for (const k of Object.keys(x)) if (colN.has(norm(k)) && x[k]) base[k] = x[k]; return base; }
+    return temColuna ? x : null;
+  }).filter(Boolean);
+}
 async function lista_adicionar({ lista, itens } = {}) {
   const d = ler(), l = achar(d, lista);
-  const arr = (Array.isArray(itens) ? itens : [itens]).filter(x => x && typeof x === 'object').slice(0, 100);
-  if (!arr.length) throw new Error('Mande os itens como lista de objetos com as colunas.');
+  const arr = normalizarItens(l, itens).slice(0, 100);
+  if (!arr.length) throw new Error(`Nenhum item reconhecido. Mande itens = lista de objetos com as colunas (${l.colunas.join(', ')}) e "fonte", ou use lista_adicionar_da_pagina, que separa e preenche sozinha.`);
   const pc = colPreco(l); let novos = 0, atual = 0; const ignorados = [];
   for (const it of arr) {
     const v = {}; for (const c of l.colunas) { const k = Object.keys(it).find(k => norm(k) === norm(c)); v[c] = txt(k ? it[k] : '', 300); }
@@ -107,7 +153,7 @@ async function lista_concluir({ lista, completa = true, forcar = false } = {}) {
   const d = ler(), l = achar(d, lista);
   if (!l.exec) return { ...publico(l), aviso: 'Não havia uma passada em andamento.' };
   // lista nova ainda vazia: não desiste antes de tentar tirar os itens da página
-  if (l.exec.primeira && !l.linhas.length && !forcar) return { erro: 'A lista ainda está VAZIA. Antes de concluir: navegador_extrair_itens (separa os resultados da página), passe os itens para lista_adicionar; se não vier nada, navegador_rolar e navegador_extrair_itens({mais:true}), ou abra outra busca. Só se nada disso der certo, lista_concluir({forcar:true}).' };
+  if (l.exec.primeira && !l.linhas.length && !forcar) return { erro: 'A lista ainda está VAZIA. Antes de concluir: lista_adicionar_da_pagina (separa os resultados da página e já coloca na lista); se não vier nada, navegador_rolar e navegador_extrair_itens({mais:true}), ou abra outra busca. Só se nada disso der certo, lista_concluir({forcar:true}).' };
   const ex = l.exec;
   // só marca como "sumiu" se a passada olhou tudo (senão um item não visto pode só não ter sido lido)
   if (completa && !ex.primeira) for (const r of l.linhas) if (!r.sumiu && !ex.vistos.includes(r.id)) { r.sumiu = true; r.mudanca = { exec: ex.id, tipo: 'sumiu', texto: 'sumiu / esgotou' }; }
@@ -146,8 +192,8 @@ async function lista_configurar({ lista, agenda, telegram, nome } = {}) {
   if (telegram !== undefined) l.telegram = !!telegram;
   if (agenda !== undefined) {
     const ag = txt(agenda, 80), H = dep.habilidades();
-    const instr = `Atualize a lista "${l.nome}" (id ${l.id}). 1) lista_atualizar_iniciar({lista:"${l.id}"}). 2) Navegue com o navegador da NOVA como na tarefa original: ${l.tarefa || l.nome}. 3) Em cada página, navegador_extrair_itens (traz os resultados separados) e lista_adicionar com tudo o que achar (com a fonte). 4) No fim, lista_concluir({lista:"${l.id}", completa:true}) (false se não deu para ver tudo). Não compre, não envie nada, não faça login.`;
-    const ferr = ['lista_atualizar_iniciar', 'lista_adicionar', 'lista_concluir', 'lista_ver', 'navegador_extrair_itens', 'navegador_abrir', 'navegador_ler', 'navegador_procurar', 'navegador_rolar', 'navegador_clicar', 'navegador_voltar', 'navegador_fechar'];
+    const instr = `Atualize a lista "${l.nome}" (id ${l.id}). 1) lista_atualizar_iniciar({lista:"${l.id}"}). 2) Navegue com o navegador da NOVA como na tarefa original: ${l.tarefa || l.nome}. 3) Em cada página, lista_adicionar_da_pagina (separa os resultados e já coloca na lista; mais:true para mais) — ou, sem itens separados, lista_adicionar com tudo o que achar (com a fonte). 4) No fim, lista_concluir({lista:"${l.id}", completa:true}) (false se não deu para ver tudo). Não compre, não envie nada, não faça login.`;
+    const ferr = ['lista_atualizar_iniciar', 'lista_adicionar_da_pagina', 'lista_adicionar', 'lista_concluir', 'lista_ver', 'navegador_extrair_itens', 'navegador_abrir', 'navegador_ler', 'navegador_procurar', 'navegador_rolar', 'navegador_clicar', 'navegador_voltar', 'navegador_fechar'];
     if (l.especialista) {
       if (ag) await H.especialista_ajustar({ arquivo: l.especialista, agenda: ag });
       else { try { await dep.especialistas().especialista_apagar({ arquivo: l.especialista }); } catch (_) {} delete l.especialista; }
@@ -172,5 +218,5 @@ async function lista_restaurar({ lista } = {}) {
 
 module.exports = {
   TOOLS: { lista_criar, lista_adicionar, lista_atualizar_iniciar, lista_concluir, lista_ver, lista_listar, lista_exportar, lista_configurar, lista_apagar, lista_restaurar },
-  _t: { setDep: o => { dep = { ...dep, ...o }; }, numero },
+  _t: { setDep: o => { dep = { ...dep, ...o }; }, numero, itemDaPagina },
 };

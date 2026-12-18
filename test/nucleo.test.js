@@ -5076,7 +5076,7 @@ test('listas: não conclui lista nova vazia sem tentar separar os itens; navegad
   const L = require('../src/listas'), Bb = require('../src/pessoal-base'); Bb.setBase(path.join(TMP, 'listas-vazia'));
   const c = await L.TOOLS.lista_criar({ nome: 'Vazia', colunas: ['Nome'] });
   const r = await L.TOOLS.lista_concluir({ lista: c.id });
-  assert.match(r.erro, /VAZIA.*navegador_extrair_itens/); assert.ok((await L.TOOLS.lista_ver({ lista: c.id })).executando, 'continua aberta');
+  assert.match(r.erro, /VAZIA.*lista_adicionar_da_pagina/); assert.ok((await L.TOOLS.lista_ver({ lista: c.id })).executando, 'continua aberta');
   const f = await L.TOOLS.lista_concluir({ lista: c.id, forcar: true }); assert.ok(!f.erro); assert.equal(f.executando, false);
   const nav = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
   assert.match(nav, /await carregou\(w\); await estabilizar\(w\);/); assert.match(nav, /querySelector\('\[role=feed\]'\)/);
@@ -5139,4 +5139,22 @@ test('robô: pedido de lista vai para a NOVA (fila "lista"), sem gastar a IA do 
   assert.ok(robo.FERRAMENTAS.some(f => f.name === 'fazer_lista'));
   const e = await robo.TOOLS.robo_executar({ nome: 'fazer_lista', args: { pedido: 'lista de 5 pizzarias em Sorocaba' } });
   assert.equal(e.comecou, true); assert.ok((await ex.TOOLS.ui_comandos({})).comandos.some(x => x.cmd === 'lista' && /pizzarias/.test(x.dados.texto)));
+});
+
+test('listas: itens da página viram colunas pelo código; lista_adicionar aceita JSON, textos e {nome,texto,link}', async () => {
+  const L = require('../src/listas'), Bb = require('../src/pessoal-base'); Bb.setBase(path.join(TMP, 'listas-pagina'));
+  const f = L._t.itemDaPagina;
+  const a = f(['Nome', 'Nota', 'Endereço', 'Telefone', 'Horário'], 'Nome', { texto: 'Patrocinado · CASA DOS CARTUCHOS SR · 4,9 · (240) · Loja de Informática · · 517 Rua Rui Barbosa · Aberto · ⋅ Fecha 18:00 · (11) 98822-1437 · Website · Rotas', link: 'https://www.google.com/maps/place/x' });
+  assert.deepEqual([a.Nome, a.Nota, a['Endereço'], a.Telefone, a['Horário'], a.fonte], ['CASA DOS CARTUCHOS SR', '4,9 (240)', '517 Rua Rui Barbosa', '(11) 98822-1437', 'Aberto · Fecha 18:00', 'https://www.google.com/maps/place/x']);
+  const p = f(['Produto', 'Preço', 'Loja', 'Frete'], 'Produto', { texto: 'Placa de vídeo RTX 4070 · R$ 3.650,00 · em 10x sem juros · KaBuM!' });
+  assert.deepEqual([p.Produto, p['Preço'], p.Loja, p.Frete], ['Placa de vídeo RTX 4070', 'R$ 3.650,00', 'KaBuM!', 'não achou']);
+  const c = await L.TOOLS.lista_criar({ nome: 'Teste formatos', colunas: ['Nome', 'Telefone'] });
+  let r = await L.TOOLS.lista_adicionar({ lista: c.id, itens: '[{"Nome":"Cel Fix","Telefone":"(11) 90000-0001"}]' });
+  assert.equal(r.adicionados, 1);
+  r = await L.TOOLS.lista_adicionar({ lista: c.id, itens: [{ nome: 'Smart Conserto', texto: 'Smart Conserto · 4,5 · (12) · R. B, 2 · (11) 4712-0000', link: 'https://maps/x' }, 'Tec Cel · (15) 99999-1111', {}] });
+  assert.equal(r.adicionados, 2);
+  const v = await L.TOOLS.lista_ver({ lista: c.id });
+  assert.deepEqual(v.linhas.map(x => x.valores.Telefone), ['(11) 90000-0001', '(11) 4712-0000', '(15) 99999-1111']);
+  await assert.rejects(L.TOOLS.lista_adicionar({ lista: c.id, itens: [{}, null] }), /lista_adicionar_da_pagina/);
+  await assert.rejects(require('../src/navegador').TOOLS.lista_adicionar_da_pagina({ lista: c.id }), /navegador da NOVA não está aberto/);
 });

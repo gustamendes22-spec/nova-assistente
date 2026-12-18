@@ -163,6 +163,18 @@ async function navegador_extrair_itens({ mais = false, maximo = 40 } = {}) {
   passo(r.total ? `Achei ${r.total} itens na página${mais && r.novos != null ? ` (${r.novos} novos)` : ''}` : 'Não achei itens repetidos nesta página');
   return { ...r, instrucao: r.total ? 'Cada item traz o texto da página (nome, nota, endereço, telefone…). Passe para lista_adicionar SÓ o que está no texto, com fonte = link do item (ou a URL da página). Para mais itens: navegador_extrair_itens({mais:true}).' : 'Nada separado: use navegador_ler (texto da página) ou navegador_rolar e tente de novo.' };
 }
+// separa os itens da página e JÁ coloca na lista, com as colunas preenchidas pelo código (nome, nota, endereço, telefone, preço…)
+async function lista_adicionar_da_pagina({ lista, mais = false, maximo = 40 } = {}) {
+  if (!lista) throw new Error('Qual lista? (id ou nome)');
+  const r = await navegador_extrair_itens({ mais, maximo });
+  if (!r.total) return { adicionados: 0, total_na_pagina: 0, instrucao: 'Não achei itens separados nesta página. Use navegador_ler e lista_adicionar com o que estiver no texto, ou abra outra busca.' };
+  const L = require('./listas');
+  const a = await L.TOOLS.lista_adicionar({ lista, itens: r.itens.map(x => ({ nome: x.nome, texto: x.texto, link: x.link || r.url })) });
+  passo(`Coloquei ${a.adicionados} novos na lista (${a.total} no total)`);
+  const v = await L.TOOLS.lista_ver({ lista });
+  return { ...a, total_na_pagina: r.total, fim_da_pagina: r.fim, amostra: v.linhas.slice(-3).map(x => x.valores),
+    instrucao: a.total >= 10 ? 'Já dá uma boa lista: chame lista_concluir (ou lista_adicionar_da_pagina({mais:true}) se ele pediu mais itens).' : 'Faltam itens? lista_adicionar_da_pagina({mais:true}) carrega mais resultados. Se estiver bom, lista_concluir.' };
+}
 async function foto() {
   const w = janela(); const r = await w.webContents.executeJavaScript(SNAP);
   ultimo = { url: r.url, titulo: r.titulo };
@@ -354,5 +366,5 @@ async function baixados_vigiar({ minutos = 20, tipo = 'imagem' } = {}) {
   return { vigiando: dir, por_minutos: Math.min(120, Math.max(1, +minutos || 20)) };
 }
 
-const TOOLS = { navegador_trabalho, navegador_extrair_itens, navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
+const TOOLS = { lista_adicionar_da_pagina, navegador_trabalho, navegador_extrair_itens, navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
 module.exports = { TOOLS, setBase, _t: { abortado, bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };
