@@ -45,7 +45,7 @@ const FIM = { task_completed: 'concluida', task_failed: 'erro', task_cancelled: 
 function limpar(t, max = 200) {
   let s = String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
   try { s = require('./trabalho-fluxo')._t.sanitizar(s).texto; } catch (_) {
-    s = s.replace(/\b(sk-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,})\b/g, '«REMOVIDO»');
+    s = s.replace(/\b(sk-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|AQ\.[0-9A-Za-z_-][0-9A-Za-z_.-]{19,}|gh[pousr]_[A-Za-z0-9]{30,})\b/g, '«REMOVIDO»');
   }
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }

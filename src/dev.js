@@ -976,7 +976,7 @@ function analisarDiff(diff) {
     if (!f.apagado && testesFora > 0) add('alto', `removeu ${testesFora} teste${testesFora > 1 ? 's' : ''} em ${nome}`);
     if (/@unittest\.skip\b(?!If|Unless)|pytest\.mark\.skip\b(?!if)|\b(xit|xdescribe)\s*\(|\.(skip|only)\s*\(/.test(mais)) add('medio', `desativou/limitou testes em ${nome}`);
     else if (/pytest\.mark\.skipif|@unittest\.skip(If|Unless)/.test(mais)) add('info', `tem teste que só roda em certas condições (skipif) em ${nome}: confira o motivo`);
-    if (/(api[_-]?key|secret|token|senha|password|passwd)\s*[:=]\s*['"][^'"\s]{6,}['"]|\b(gsk_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,})/i.test(mais)) add('alto', `parece ter escrito uma senha/chave direto no código em ${nome}`);
+    if (/(api[_-]?key|secret|token|senha|password|passwd)\s*[:=]\s*['"][^'"\s]{6,}['"]|\b(gsk_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_-][0-9A-Za-z_.-]{19,}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,})/i.test(mais)) add('alto', `parece ter escrito uma senha/chave direto no código em ${nome}`);
     if (/(^|\/)\.env(\.[\w-]+)*\.(example|sample|exemplo|modelo|template|dist)$/i.test(nome) && (f.mais.length || f.menos.length)) add('info', `mexeu no modelo de configuração ${nome}: confira se só tem valores de exemplo`);
     else if (SENS.test(nome) && (f.mais.length || f.menos.length)) add('medio', `mexeu num arquivo sensível (login/senha/segurança): ${nome}`);
     if (/\bDROP\s+TABLE\b|\bTRUNCATE\b|\bDELETE\s+FROM\s+\w+\s*;/i.test(mais)) add('alto', `tem comando que apaga dados do banco em ${nome}`);

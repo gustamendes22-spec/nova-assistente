@@ -7,7 +7,8 @@ const tools = require('./tools');
 let safe = null; try { const e = require('electron'); safe = e && e.safeStorage; } catch (_) {}
 const cfg = () => tools.getConfig();
 const MARCA = { gemini: 'cofre-gemini', groq: 'gsk_cofre', openrouter: 'sk-or-cofre', artesp: 'cci_cofre', artesp_trilhos: 'cci_trilhos_cofre' };
-const FORMATO = { gemini: /^AIza[0-9A-Za-z_-]{20,}$/, groq: /^gsk_[A-Za-z0-9]{20,}$/, openrouter: /^sk-or-(v1-)?[A-Za-z0-9]{20,}$/, artesp: /^cci_rodovias_ocorrencias_live_[A-Za-z0-9_-]{16,}$/, artesp_trilhos: /^cci_metro_status_live_[A-Za-z0-9_-]{16,}$/ };
+// Gemini: formato antigo (AIza…) e o novo do Google AI Studio (AQ.…, "auth key", desde 2026)
+const FORMATO = { gemini: /^(AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_.-]{20,})$/, groq: /^gsk_[A-Za-z0-9]{20,}$/, openrouter: /^sk-or-(v1-)?[A-Za-z0-9]{20,}$/, artesp: /^cci_rodovias_ocorrencias_live_[A-Za-z0-9_-]{16,}$/, artesp_trilhos: /^cci_metro_status_live_[A-Za-z0-9_-]{16,}$/ };
 const NOME = { gemini: 'Gemini', groq: 'Groq', openrouter: 'OpenRouter', artesp: 'ARTESP', artesp_trilhos: 'API Trilhos da ARTESP' };
 
 function cifra(t) {

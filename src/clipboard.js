@@ -24,7 +24,7 @@ function motivoSensivel(t, cfg = {}) {
   const x = String(t);
   if (/-----BEGIN [A-Z ]*PRIVATE KEY/.test(x) || /-----BEGIN (OPENSSH|PGP) /.test(x)) return 'chave_privada';
   if (/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{5,}/.test(x)) return 'token_jwt';
-  if (/\b(sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|gho_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{16,}|ya29\.[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|rk_live_[A-Za-z0-9]{16,})/.test(x)) return 'chave_de_api';
+  if (/\b(sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|AQ\.[0-9A-Za-z_-][0-9A-Za-z_.-]{19,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|gho_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{16,}|ya29\.[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|rk_live_[A-Za-z0-9]{16,})/.test(x)) return 'chave_de_api';
   if (/\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/i.test(x) || /\b(authorization)\s*[:=]\s*\S{12,}/i.test(x)) return 'token_de_acesso';
   if (/\b(senha|password|passwd|pwd|pass|secret|segredo|api[_ -]?key|apikey|access[_ -]?token|token|client[_ -]?secret|chave)\b\s*(?:é|e|is)?\s*[:=]\s*\S{3,}/i.test(x)) return 'senha_ou_segredo';
   if (/[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i.test(x)) return 'url_com_senha';

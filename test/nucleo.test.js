@@ -5343,3 +5343,15 @@ test('pesquisador: Gemini no limite por minuto espera e tenta de novo; troca de 
     await assert.rejects(P._t.geminiJSON('x', { type: 'OBJECT' }), e => e.limite === true); assert.deepEqual(esperas, [12000, 24000]);
   } finally { global.fetch = fetchOrig; cofre.chave = chaveOrig; P._t.setDep({ espera: ms => new Promise(ok => setTimeout(ok, ms)) }); }
 });
+
+test('chave do Gemini no formato novo (AQ.): o cofre aceita e os registros escondem', async () => {
+  const k = 'AQ.Ab8RN6Lx' + 'kz3PqVf0Tq9mXyZ_aB-cD12345', velha = 'AIza' + 'SyA1b2C3d4E5f6G7h8I9j0KlMnOpQrStUvW';
+  const audit = require('../src/audit');
+  const limpo = JSON.stringify(audit.semSegredos ? audit.semSegredos({ texto: 'minha chave ' + k + ' e ' + velha }) : audit.clean({ texto: 'minha chave ' + k + ' e ' + velha }));
+  assert.ok(!limpo.includes(k) && !limpo.includes(velha), limpo);
+  const cofreSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'cofre.js'), 'utf8');
+  const fmt = new RegExp(cofreSrc.match(/gemini: \/(.+?)\/, groq/)[1]);
+  assert.ok(fmt.test(k) && fmt.test(velha) && !fmt.test('AQ.curta') && !fmt.test('chave qualquer'));
+  for (const f of ['memory.js', 'dev.js', 'trabalho-fluxo.js', 'clipboard.js', 'ai-activity.js']) assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'), /AQ\\\.\[0-9A-Za-z_-\]/, f);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-seguranca.js'), 'utf8'), /AQ\\\.\[0-9A-Za-z_\.-\]\{20,\}/);
+});

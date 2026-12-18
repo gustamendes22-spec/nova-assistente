@@ -35,7 +35,7 @@
   let migrando = false;
   async function migrar() {
     if (!desk() || migrando || typeof cfg === 'undefined') return;
-    const g = cfg.key && cfg.key !== MARCA_G && /^AIza[0-9A-Za-z_-]{20,}$/.test(cfg.key) ? cfg.key : null;
+    const g = cfg.key && cfg.key !== MARCA_G && /^(AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_.-]{20,})$/.test(cfg.key) ? cfg.key : null;   // AQ. = formato novo do Google
     const q = cfg.groqKey && cfg.groqKey !== MARCA_Q && /^gsk_[A-Za-z0-9]{20,}$/.test(cfg.groqKey) ? cfg.groqKey : null;
     if (!g && !q) return;
     migrando = true;

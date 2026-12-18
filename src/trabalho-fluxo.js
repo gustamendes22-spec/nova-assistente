@@ -61,7 +61,7 @@ const proibido = f => PROIBIDOS.some(re => re.test(String(f || '').replace(/\\/g
 const segredo = f => PROIBIDOS.slice(0, 6).some(re => re.test(String(f || '').replace(/\\/g, '/')));
 const REDACOES = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, 'chave privada'],
-  [/\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|cci_[a-z_]+_live_[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|APP_USR-[0-9a-f-]{20,}|sk-or-(?:v1-)?[A-Za-z0-9]{20,})\b/g, 'chave de API'],
+  [/\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|AQ\.[0-9A-Za-z_-][0-9A-Za-z_.-]{19,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|cci_[a-z_]+_live_[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|APP_USR-[0-9a-f-]{20,}|sk-or-(?:v1-)?[A-Za-z0-9]{20,})\b/g, 'chave de API'],
   [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, 'token'],
   // senha dentro de endereço (postgresql://usuario:SENHA@host)
   [/(\b[a-z][\w+.-]*:\/\/[^\s:\/@'"]+:)([^\s@'"\/]{3,})(?=@)/gi, 'senha em endereço', 2],
