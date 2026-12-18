@@ -5167,7 +5167,7 @@ test('setinha da NOVA: termo pesquisado pelo endereço, script do cursor e ITENS
   assert.match(N._t.CURSOR, /pointer-events:none/); assert.match(N._t.CURSOR, /copiar: async/); assert.match(N._t.CURSOR, /pesquisar: async/);
   assert.doesNotThrow(() => new Function('return ' + N._t.CURSOR));
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
-  assert.match(src, /navegadorCursor === false/); assert.match(src, /for \(const it of itens\) delete it\.el;/);
+  assert.match(src, /navegadorCursor === false/); assert.match(src, /const limpos = itens\.map\(it => \(\{ nome: String/);
   assert.equal(require('../src/listas')._t.itemDaPagina(['Nome', 'Nota'], 'Nome', { texto: 'CASA · 4,9 · ★★★★★ · (240) · Loja' }).Nota, '4,9 (240)');
 });
 
