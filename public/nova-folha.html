@@ -23,6 +23,8 @@
   td:nth-child(2) { font-weight:600; }
   tr.entra { animation:entra .35s ease both; } @keyframes entra { from { opacity:0; transform:translateY(6px); } }
   tr.escrevendo { background:linear-gradient(90deg, rgba(var(--id-clara-rgb, 31,143,214), .08), transparent 70%); }
+  tr.total td { font-weight:700; border-bottom:2px solid var(--tinta); padding-bottom:14px; }   /* montagens: a linha do total fecha cada uma */
+  tr.total + tr td { padding-top:22px; }
   td a { color:var(--marca); text-decoration:underline; font-size:12.5px; }
   .faltou { color:var(--apagado); font-style:italic; }
   .cursor { display:inline-block; width:2px; height:1.05em; margin-left:2px; vertical-align:-2px; background:var(--marca); animation:pisca .8s steps(1) infinite; }
@@ -84,7 +86,7 @@ async function iniciar() {
   cols.forEach((c, i) => { $('cab').children[i + 1].textContent = c; });
   $('tab').classList.add('on'); await espera(350);
   for (let k = 0; k < linhas.length; k++) {
-    const x = linhas[k], tr = document.createElement('tr'); tr.className = 'entra escrevendo';
+    const x = linhas[k], tr = document.createElement('tr'); tr.className = 'entra escrevendo' + (/ · TOTAL$/.test(String((x.valores || {})[cols[0]] || '')) ? ' total' : '');
     const tds = ['n', ...cols, 'fonte'].map(() => document.createElement('td'));
     tds[0].className = 'n'; tds[0].textContent = k + 1; tds.forEach(td => tr.appendChild(td));
     $('corpo').appendChild(tr);

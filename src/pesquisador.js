@@ -66,6 +66,7 @@ const PLANO = { type: 'OBJECT', properties: {
   busca: S('termos da busca principal (com a cidade, para lugares)'),
   quantidade: { type: 'INTEGER' },
   orcamento: { type: 'NUMBER', nullable: true },
+  montagens: { type: 'INTEGER', description: 'quantas montagens/configurações ele pediu (0 se nenhuma)' },
   partes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { parte: S('ex.: Placa de vídeo'), busca: S('ex.: placa de vídeo RTX 4060') }, required: ['parte', 'busca'] } },
 }, required: ['nome', 'tipo', 'colunas', 'busca'] };
 function promptPlano(pedido, lista) {
@@ -78,12 +79,12 @@ function promptPlano(pedido, lista) {
 - busca: termos curtos para o buscador (para lugares, com a cidade; corrija nomes que vieram errados da fala, ex.: "São Rock" = São Roque).
 - partes: SÓ se o pedido tiver várias partes diferentes (ex.: peças para montar um PC: processador, placa-mãe, memória RAM, SSD, placa de vídeo, fonte, gabinete). Cada parte com uma busca específica e realista que caiba no orçamento (ex.: "placa de vídeo RTX 4060", "processador Ryzen 5 5600").
 - quantidade: o que ele pediu; se não disse, 10 (com partes, 3 por parte).
-- orcamento: valor em reais se ele disse um limite, senão null.`;
+- orcamento: valor em reais se ele disse um limite, senão null.
+- montagens: se ele pediu para MONTAR computadores/configurações ("faz 3 montagens", "monta um PC", "configurações de PC"), quantas (sem número = 1); senão 0. Montagem é sempre com PEÇAS SEPARADAS e compatíveis entre si: as partes são processador, placa-mãe, memória RAM, SSD, placa de vídeo, fonte e gabinete. NUNCA busque PC pronto, "computador completo" ou "PC gamer montado". O orçamento é o TOTAL de cada montagem: escolha buscas de peças que caibam nele (ex.: até R$ 5000 → "processador ryzen 5 5600", "placa de vídeo rx 7600").`;
 }
-async function planejar(pedido, lista) {
-  const { dados: p, modelo } = await dep.gemini(promptPlano(pedido, lista), PLANO, { sistema: 'Você planeja pesquisas da NOVA. Responda só no formato pedido.' });
-  return { ...arrumarPlano(p, pedido, lista), modelo };
-}
+// as peças de uma montagem (como reconhecer no plano da IA e a busca padrão, se ela esquecer alguma)
+const PECAS = [['Processador', /process|cpu/, 'processador ryzen 5'], ['Placa-mãe', /mae\b|mobo|motherboard/, 'placa mãe b550'], ['Memória RAM', /memoria|\bram\b/, 'memória ram ddr4 16gb'],
+  ['SSD', /ssd|armazen|nvme/, 'ssd nvme 1tb'], ['Placa de vídeo', /video|gpu|grafica/, 'placa de vídeo rtx 4060'], ['Fonte', /fonte|psu/, 'fonte 600w 80 plus'], ['Gabinete', /gabinete/, 'gabinete gamer']];
 function arrumarPlano(p, pedido, lista) {
   p = p || {};
   const tipo = ['lugares', 'produtos', 'geral'].includes(p.tipo) ? p.tipo : 'geral';
@@ -95,6 +96,14 @@ function arrumarPlano(p, pedido, lista) {
   // a coluna que identifica o item não pode ser a da parte (juntaria tudo): ela vai para depois
   if (colParte && norm(colunas[0]) === norm(colParte) && !lista) { colunas = [...colunas.slice(1), colParte]; if (!colunas.some(c => /produto|nome|item|modelo/i.test(c))) colunas.unshift('Produto'); }
   const q = Math.max(1, Math.min(40, parseInt(p.quantidade, 10) || (partes.length ? 3 : 10)));
+  const montagens = Math.max(0, Math.min(6, parseInt(p.montagens, 10) || 0));
+  if (montagens) {   // montagem: peças separadas, uma busca por peça, e a lista mostra as montagens
+    const tem = partes.map(x => norm(x.parte));
+    for (const [parte, re, busca] of PECAS) if (!tem.some(t => re.test(t))) partes.push({ parte, busca });
+    for (const x of partes) x.busca = x.busca.replace(/\b(pc|computador)\s+(gamer\s+)?(completo|montado|pronto)\b/gi, '').trim() || x.parte;
+    return { nome: String(p.nome || (lista && lista.nome) || pedido).slice(0, 80), tipo: 'produtos', colunas: lista ? lista.colunas : ['Item', 'Produto', 'Preço', 'Loja'], chave: 'Item', colParte: '', busca: String(p.busca || pedido).slice(0, 160),
+      quantidade: 5, orcamento: +p.orcamento > 0 ? +p.orcamento : null, partes: partes.slice(0, 9), montagens };
+  }
   return { nome: String(p.nome || (lista && lista.nome) || pedido).slice(0, 80), tipo, colunas, colParte, busca: String(p.busca || pedido).slice(0, 160), quantidade: partes.length ? Math.min(q, 5) : q, orcamento: +p.orcamento > 0 ? +p.orcamento : null, partes };
 }
 
@@ -113,17 +122,17 @@ function esquemaItens(colunas) {
   colunas.forEach((c, k) => { props['c' + k] = S(c); });
   return { type: 'OBJECT', properties: { itens: { type: 'ARRAY', items: { type: 'OBJECT', properties: props, required: ['i', 'c0'] } } }, required: ['itens'] };
 }
-async function lerComIA(plano, alvo, pagina, itens, maximo) {
+async function lerComIA(plano, alvo, pagina, itens, maximo, ia = dep.gemini) {
   const cols = plano.colunas.filter(c => c !== plano.colParte);
   const mapa = cols.map((c, k) => `c${k} = ${c}`).join('; ');
   const corpo = itens.length ? itens.slice(0, 30).map((x, n) => `[${n}] ${(x.nome ? x.nome + ' · ' : '') + String(x.texto || '').slice(0, 420)}`).join('\n')
     : String(pagina.texto || '').slice(0, 14000);
   const p = `Você está montando a lista "${plano.nome}" (pedido: "${alvo}"). Abaixo, ${itens.length ? 'os itens copiados' : 'o texto'} da página "${pagina.titulo || ''}" (${pagina.url || ''}).
-Devolva até ${maximo} itens que REALMENTE atendem ao pedido (descarte anúncios de outra coisa, acessórios quando ele quer o produto, repetidos)` + (plano.orcamento ? `, preferindo os que caibam no orçamento de R$ ${plano.orcamento}` : '') + `.
+Devolva até ${maximo} itens que REALMENTE atendem ao pedido (descarte anúncios de outra coisa, acessórios quando ele quer o produto, PCs prontos quando ele quer a peça, repetidos)` + (plano.montagens ? ', com preços variados (do mais barato ao mais caro que ainda faça sentido) e sempre com preço' : plano.orcamento ? `, preferindo os que caibam no orçamento de R$ ${plano.orcamento}` : '') + `.
 Campos: ${mapa}. Use SÓ o que está escrito; deixe vazio o que não aparecer. Preço como "R$ 1.234,56" (o à vista/PIX, se houver). Nota como "4,8 (382)". i = número do item ([n])${itens.length ? '' : '; use -1'}.
 
 ${corpo}`;
-  const { dados } = await dep.gemini(p, esquemaItens(cols), { sistema: 'Você extrai dados de páginas para a NOVA. Nunca invente.' });
+  const { dados } = await ia(p, esquemaItens(cols), { sistema: 'Você extrai dados de páginas para a NOVA. Nunca invente.' });
   return (dados && Array.isArray(dados.itens) ? dados.itens : []).slice(0, maximo).map(d => {
     const o = {}; cols.forEach((c, k) => { const v = String(d['c' + k] || '').trim(); if (v) o[c] = v.slice(0, 300); });
     const x = itens[+d.i]; o.fonte = (x && x.link) || pagina.url || '';
@@ -140,76 +149,153 @@ function lunaHoje() { const c = cfg(), d = new Date().toISOString().slice(0, 10)
 function contarLuna() { const c = cfg(), d = new Date().toISOString().slice(0, 10); c.listaLunaDia = { d, n: lunaHoje() + 1 }; salvar(); }
 const limiteLuna = () => Math.max(0, +cfg().listaLunaPorDia >= 0 ? +cfg().listaLunaPorDia : 15);
 
-/* ---------- MOTOR GEMINI: o código conduz, a IA planeja e lê ---------- */
-async function motorGemini(j, listaExistente) {
-  const nav = dep.nav(), L = dep.listas();
-  etapa('Planejando a pesquisa');
-  const plano = await planejar(j.pedido, listaExistente); j.modelo = plano.modelo; j.plano = plano; cancelado();
-  const lista = listaExistente ? await L.lista_atualizar_iniciar({ lista: listaExistente.id }) && listaExistente
-    : await L.lista_criar({ nome: plano.nome, colunas: plano.colunas, tarefa: j.pedido });
-  j.lista = lista.id; j.nomeLista = lista.nome || plano.nome;
-  const alvos = plano.partes.length ? plano.partes : [{ parte: '', busca: plano.busca }];
-  let total = 0, falhasIA = 0;
-  for (const a of alvos) {
-    cancelado();
-    const quer = plano.quantidade; let achou = 0;
-    for (const url of fontes(plano.tipo, a.busca)) {
-      if (achou >= quer) break; cancelado();
-      etapa((a.parte ? a.parte + ': ' : '') + 'pesquisando ' + a.busca);
-      let pagina; try { pagina = await nav.navegador_abrir({ url }); } catch (e) { etapa('Não abriu ' + url.split('/')[2] + ': ' + e.message.slice(0, 80)); continue; }
-      for (let rodada = 0; rodada < 3 && achou < quer; rodada++) {
-        cancelado();
-        let r = { itens: [] }; try { r = await nav.navegador_extrair_itens({ mais: rodada > 0, maximo: 30 }); } catch (_) {}
-        const itens = r.itens || [];
-        if (rodada > 0 && r.novos === 0) break;   // rolou e não veio nada novo: não gasta a IA relendo
-        let linhas = [];
-        if (itens.length || rodada === 0) {
-          try { linhas = await lerComIA(plano, a.busca + (plano.orcamento ? ` (orçamento total R$ ${plano.orcamento})` : ''), itens.length ? r : { ...pagina, texto: pagina.texto_inteiro || pagina.texto }, itens, quer - achou); }
-          catch (e) { falhasIA++; if (e.limite || e.semChave) throw e;
-            // a IA não leu: as regras do código preenchem
-            linhas = itens.slice(0, quer - achou).map(x => ({ nome: x.nome, texto: x.texto, link: x.link })); }
-        }
-        if (!linhas.length) break;
-        if (a.parte && plano.colParte) linhas = linhas.map(o => ({ ...o, [plano.colParte]: a.parte }));
-        const ad = await L.lista_adicionar({ lista: j.lista, itens: linhas });
-        // contam os itens novos (numa atualização, também os que já estavam e foram vistos de novo, só na 1ª leitura da página)
-        achou += ad.adicionados + (listaExistente && rodada === 0 ? (ad.atualizados || 0) : 0); total = ad.total;
-        etapa(`${a.parte ? a.parte + ': ' : ''}${ad.adicionados} novos na lista (${ad.total} no total)`);
-        if (r.fim || !itens.length || (rodada > 0 && !ad.adicionados)) break;   // "mais" sem nada novo: próxima fonte
-      }
-    }
-    if (!achou) etapa((a.parte ? a.parte + ': ' : '') + 'não achei nas lojas/buscas');
-  }
-  j.falhasIA = falhasIA;
-  return { lista: j.lista, total, plano };
+/* ---------- A IA que pensa: Gemini (grátis) ou Luna (Codex). A navegação é sempre do código, à vista, com a setinha. ---------- */
+function exemploDe(schema) {   // o formato do esquema, como exemplo em texto (a Luna recebe assim)
+  if (!schema) return '""';
+  if (schema.type === 'ARRAY') return '[' + exemploDe(schema.items) + ']';
+  if (schema.type === 'OBJECT') return '{' + Object.entries(schema.properties || {}).map(([k, v]) => JSON.stringify(k) + ': ' + exemploDe(v)).join(', ') + '}';
+  if (schema.type === 'INTEGER' || schema.type === 'NUMBER') return '0';
+  if (schema.enum) return JSON.stringify(schema.enum.join('|'));
+  return JSON.stringify(schema.description || '...');
 }
-
-/* ---------- MOTOR LUNA: o Codex pesquisa na web e devolve a lista em JSON ---------- */
 function jsonDe(texto) {
   const t = String(texto || ''); const a = t.indexOf('{'), b = t.lastIndexOf('}');
   if (a < 0 || b <= a) return null; try { return JSON.parse(t.slice(a, b + 1)); } catch (_) { return null; }
 }
-async function motorLuna(j, listaExistente) {
-  if (lunaHoje() >= limiteLuna()) throw Object.assign(new Error(`a Luna já fez ${lunaHoje()} listas hoje (limite ${limiteLuna()}; muda em Minhas listas)`), { limite: true });
-  const nav = dep.nav(), L = dep.listas();
-  etapa('Luna (Codex) pesquisando na web');
-  const colunas = listaExistente ? listaExistente.colunas : null;
-  const prompt = `Monte uma LISTA pesquisando na internet (resultados atuais, Brasil). Pedido: "${j.pedido}". Mora em ${cfg().city || 'São Roque-SP'}.` +
-    (colunas ? ` Use exatamente as colunas ${JSON.stringify(colunas)}.` : ' Escolha 3 a 6 colunas úteis (a 1ª identifica o item; lugares: Nome, Nota, Endereço, Telefone; produtos: Produto, Preço, Loja; se o pedido tiver várias partes, inclua a coluna Peça).') +
-    ' Com orçamento, respeite-o e sugira uma combinação. Só dados que você viu em páginas reais, com a URL de cada item em "fonte". ' +
-    'Responda SÓ com um JSON: {"nome": "...", "colunas": ["..."], "itens": [{"<coluna>": "...", "fonte": "https://..."}], "resumo": "1 ou 2 frases"}';
-  const r = await dep.codex({ pergunta: j.pedido, prompt });
-  if (!r || !r.ok) throw Object.assign(new Error('a Luna não está disponível agora' + (r && r.aviso ? ': ' + r.aviso : '')), { limite: r && r.motivo === 'limite' });
-  contarLuna(); j.modelo = r.modelo || 'Luna';
-  const d = jsonDe(r.texto); if (!d || !Array.isArray(d.itens)) throw new Error('a Luna respondeu fora do formato');
-  const cols = colunas || (Array.isArray(d.colunas) && d.colunas.length ? d.colunas.map(String).filter(c => !/^(fonte|link|url)$/i.test(c)).slice(0, 7) : ['Nome', 'Descrição']);
-  const lista = listaExistente ? (await L.lista_atualizar_iniciar({ lista: listaExistente.id }), listaExistente) : await L.lista_criar({ nome: String(d.nome || j.pedido).slice(0, 80), colunas: cols, tarefa: j.pedido });
-  j.lista = lista.id; j.nomeLista = lista.nome || d.nome;
-  const ad = d.itens.length ? await L.lista_adicionar({ lista: j.lista, itens: d.itens.slice(0, 60) }) : { adicionados: 0, total: 0 };
-  etapa(`Luna achou ${ad.total} itens`);
-  // mostra no navegador da NOVA algumas das páginas de onde vieram (com a setinha)
-  for (const f of [...new Set(d.itens.map(x => x && x.fonte).filter(u => /^https?:\/\//.test(u || '')))].slice(0, 2)) { try { cancelado(); await nav.navegador_abrir({ url: f }); } catch (_) {} }
-  return { lista: j.lista, total: ad.total, resumo: String(d.resumo || '').slice(0, 600) };
+async function lunaJSON(j, prompt, schema) {
+  const r = await dep.codex({ pergunta: j.pedido, prompt: prompt + '\n\nResponda SÓ com um JSON neste formato (sem texto antes ou depois): ' + exemploDe(schema) });
+  if (!r || !r.ok) throw Object.assign(new Error('a Luna não está disponível agora' + (r && r.aviso ? ': ' + r.aviso : '')), { limite: r && r.motivo === 'limite', semLuna: true });
+  if (!j.lunaContada) { j.lunaContada = true; contarLuna(); }
+  j.modelo = r.modelo || 'Luna';
+  const d = jsonDe(r.texto); if (!d) throw new Error('a Luna respondeu fora do formato');
+  return { dados: d, modelo: j.modelo };
+}
+const iaDe = j => j.ia === 'luna' ? (prompt, schema) => lunaJSON(j, prompt, schema) : (prompt, schema, o) => dep.gemini(prompt, schema, o);
+
+/* ---------- preço e compatibilidade (o código confere o que a IA montou) ---------- */
+function preco(v) { const m = String(v || '').replace(/\s/g, '').match(/(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?/); return m ? +(m[1].replace(/\./g, '') + '.' + (m[2] || '0')) : NaN; }
+const reais = n => 'R$ ' + (+n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function soqueteCPU(t) { t = norm(t);
+  if (/ryzen\s*\d\s*[789]\d{3}/.test(t)) return 'AM5'; if (/ryzen\s*\d\s*[1-5]\d{3}/.test(t)) return 'AM4';
+  if (/core\s*ultra/.test(t)) return 'LGA1851'; if (/i[3579][\s-]*1[234]\d{3}/.test(t)) return 'LGA1700'; if (/i[3579][\s-]*1[01]\d{3}/.test(t)) return 'LGA1200';
+  const m = t.match(/\b(am4|am5|lga\s?1700|lga\s?1200|lga\s?1851)\b/); return m ? m[1].toUpperCase().replace(/\s/, '') : ''; }
+function soquetePlaca(t) { t = norm(t);
+  if (/\b(a320|a520|b350|b450|b550|x370|x470|x570)m?\b/.test(t)) return 'AM4'; if (/\b(a620|b650e?|x670e?|b850|x870e?)m?\b/.test(t)) return 'AM5';
+  if (/\b(h610|b660|b760|h670|z690|z790|h770)m?\b/.test(t)) return 'LGA1700'; if (/\b(h410|b460|h510|b560|z490|z590)m?\b/.test(t)) return 'LGA1200'; if (/\b(b860|z890|h810)m?\b/.test(t)) return 'LGA1851';
+  const m = t.match(/\b(am4|am5|lga\s?1700|lga\s?1200|lga\s?1851)\b/); return m ? m[1].toUpperCase().replace(/\s/, '') : ''; }
+const ddr = t => { const m = norm(t).match(/\bddr\s?([45])\b/); return m ? 'DDR' + m[1] : ''; };
+function problemasDaMontagem(esc, orcamento) {   // esc: [{parte, produto, preco}]
+  const p = [], achar = re => esc.find(x => re.test(norm(x.parte)));
+  const cpu = achar(/process|cpu/), mb = achar(/mae\b|mobo|placa\s*-?\s*mae/), ram = achar(/memoria|\bram\b/);
+  const sc = cpu && soqueteCPU(cpu.produto), sp = mb && soquetePlaca(mb.produto);
+  if (sc && sp && sc !== sp) p.push(`processador ${sc} não encaixa na placa-mãe ${sp}`);
+  const dm = mb && ddr(mb.produto), dr = ram && ddr(ram.produto);
+  if (dm && dr && dm !== dr) p.push(`placa-mãe ${dm} com memória ${dr}`);
+  if (!dm && dr && (sp === 'AM5' || sp === 'LGA1851') && dr !== 'DDR5') p.push(`placa ${sp} usa DDR5 e a memória é ${dr}`);
+  const semPreco = esc.filter(x => !(x.preco > 0)); if (semPreco.length) p.push('sem preço: ' + semPreco.map(x => x.parte).join(', '));
+  const total = esc.reduce((s, x) => s + (x.preco > 0 ? x.preco : 0), 0);
+  if (orcamento && total > orcamento) p.push(`total ${reais(total)} passa do orçamento de ${reais(orcamento)}`);
+  return { problemas: p, total, compat: [sc || sp, dm || dr].filter(Boolean).join(' · ') };
+}
+
+/* ---------- O TRABALHO: navegar (código, à vista) → ler (IA) → montar (IA + conferência do código) ---------- */
+async function coletar(j, plano, a, alvoRaw) {   // abre as fontes da busca até juntar itens suficientes (sem gastar IA)
+  const nav = dep.nav(), itens = [], vistos = new Set(); let primeira = null;
+  for (const url of fontes(plano.tipo, a.busca)) {
+    if (itens.length >= alvoRaw) break; cancelado();
+    etapa((a.parte ? a.parte + ': ' : '') + 'pesquisando ' + a.busca);
+    let pagina; try { pagina = await nav.navegador_abrir({ url }); } catch (e) { etapa('Não abriu ' + url.split('/')[2] + ': ' + e.message.slice(0, 80)); continue; }
+    if (!primeira) primeira = pagina;
+    for (let rodada = 0; rodada < 3 && itens.length < alvoRaw; rodada++) {
+      cancelado();
+      let r = { itens: [] }; try { r = await nav.navegador_extrair_itens({ mais: rodada > 0, maximo: 30 }); } catch (_) {}
+      let novos = 0;
+      for (const x of r.itens || []) { const k = x.link || norm(x.texto).slice(0, 80); if (!k || vistos.has(k)) continue; vistos.add(k); itens.push({ ...x, link: x.link || r.url || url }); novos++; }
+      if (!novos || r.fim || !(r.itens || []).length) break;
+    }
+  }
+  return { itens: itens.slice(0, 30), pagina: primeira || {} };
+}
+async function lerGrupo(j, plano, a, grupo, maximo) {   // a IA passa os itens para as colunas; se falhar, as regras do código
+  const alvo = a.busca + (plano.orcamento ? ` (orçamento total R$ ${plano.orcamento})` : '');
+  try {
+    const cols = plano.montagens ? ['Produto', 'Preço', 'Loja'] : plano.colunas.filter(c => c !== plano.colParte);
+    return await lerComIA({ ...plano, colunas: cols, montagens: plano.montagens }, alvo, grupo.itens.length ? { url: grupo.pagina.url, titulo: grupo.pagina.titulo } : { ...grupo.pagina, texto: grupo.pagina.texto_inteiro || grupo.pagina.texto }, grupo.itens, maximo, iaDe(j));
+  } catch (e) {
+    if (e.limite || e.semChave || e.semLuna) throw e;
+    j.falhasIA = (j.falhasIA || 0) + 1;
+    return grupo.itens.slice(0, maximo).map(x => ({ nome: x.nome, texto: x.texto, link: x.link }));
+  }
+}
+const MONTAR = { type: 'OBJECT', properties: { montagens: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+  nome: S('ex.: Montagem 1 — custo-benefício'), escolhas: { type: 'ARRAY', items: { type: 'OBJECT', properties: { parte: S('a parte'), op: S('código da opção, ex.: P2-1') } } }, compatibilidade: S('soquete, memória, fonte') } } } } };
+async function montar(j, plano, opcoes) {   // opcoes: { parte: [{produto, preco, loja, fonte}] }
+  const linhas = Object.entries(opcoes).map(([parte, ops], pi) => `${parte}:\n` + ops.map((o, oi) => `  P${pi}-${oi}: ${o.produto} — ${o.preco > 0 ? reais(o.preco) : 'sem preço'}${o.loja ? ' — ' + o.loja : ''}`).join('\n')).join('\n');
+  const partes = Object.keys(opcoes);
+  const pedir = async (extra) => (await iaDe(j)(`Monte ${plano.montagens} ${plano.montagens === 1 ? 'computador' : 'computadores diferentes'} com PEÇAS SEPARADAS escolhidas SÓ entre as opções abaixo (uma por parte: ${partes.join(', ')}).
+Regras: peças compatíveis entre si (soquete do processador = da placa-mãe; memória DDR4/DDR5 igual à da placa; fonte que aguente a placa de vídeo)` + (plano.orcamento ? `; o TOTAL de cada montagem tem que ficar ATÉ R$ ${plano.orcamento} (some os preços)` : '') + `; montagens diferentes entre si (ex.: uma mais barata, uma equilibrada, uma com mais desempenho). Pedido: "${j.pedido}".
+${extra || ''}
+Opções (código: produto — preço — loja):
+${linhas}`, MONTAR)).dados;
+  const avaliar = d => (d && Array.isArray(d.montagens) ? d.montagens : []).slice(0, plano.montagens).map((m, k) => {
+    const esc = partes.map((parte, pi) => { const e = (m.escolhas || []).find(x => x.parte === parte || String(x.op || '').startsWith('P' + pi + '-')) || {};
+      const oi = +(String(e.op || '').match(/^P\d+-(\d+)$/) || [])[1]; const o = opcoes[parte][oi]; return o ? { parte, ...o } : { parte, produto: '', preco: NaN }; });
+    const faltam = esc.filter(x => !x.produto).map(x => x.parte);
+    const av = problemasDaMontagem(esc.filter(x => x.produto), plano.orcamento);
+    if (faltam.length) av.problemas.unshift('faltou: ' + faltam.join(', '));
+    return { nome: String(m.nome || 'Montagem ' + (k + 1)).slice(0, 80), esc, ...av, compat: m.compatibilidade ? String(m.compatibilidade).slice(0, 120) : av.compat };
+  });
+  etapa('Montando as configurações'); let ms = avaliar(await pedir());
+  const ruins = ms.filter(m => m.problemas.length);
+  if (ruins.length) {   // uma chance de corrigir, dizendo exatamente o que está errado
+    etapa('Corrigindo: ' + ruins.map(m => m.problemas[0]).join('; ').slice(0, 140));
+    try { const de = avaliar(await pedir('ATENÇÃO, a resposta anterior tinha erros: ' + ruins.map(m => `${m.nome}: ${m.problemas.join('; ')}`).join(' | ') + '. Corrija.')); if (de.filter(m => !m.problemas.length).length >= ms.filter(m => !m.problemas.length).length) ms = de; } catch (_) {}
+  }
+  return ms;
+}
+async function motor(j, listaExistente) {
+  const L = dep.listas(), ia = iaDe(j);
+  etapa(j.ia === 'luna' ? 'Luna (Codex) planejando a pesquisa' : 'Planejando a pesquisa');
+  const { dados: pl, modelo } = await ia(promptPlano(j.pedido, listaExistente), PLANO, { sistema: 'Você planeja pesquisas da NOVA. Responda só no formato pedido.' });
+  const plano = { ...arrumarPlano(pl, j.pedido, listaExistente), modelo }; j.modelo = j.modelo || modelo; j.plano = plano; cancelado();
+  const lista = listaExistente ? (await L.lista_atualizar_iniciar({ lista: listaExistente.id }), listaExistente)
+    : await L.lista_criar({ nome: plano.nome, colunas: plano.colunas, tarefa: j.pedido, ...(plano.chave ? { chave: plano.chave } : {}) });
+  j.lista = lista.id; j.nomeLista = lista.nome || plano.nome;
+  const alvos = plano.partes.length ? plano.partes : [{ parte: '', busca: plano.busca }];
+  const porParte = plano.montagens ? 5 : plano.quantidade;
+  let total = 0; const opcoes = {};
+  for (const a of alvos) {
+    cancelado();
+    const grupo = await coletar(j, plano, a, plano.montagens ? 14 : Math.max(6, porParte * 2));
+    if (!grupo.itens.length && !grupo.pagina.texto) { etapa((a.parte ? a.parte + ': ' : '') + 'não achei nas lojas/buscas'); continue; }
+    etapa((a.parte ? a.parte + ': ' : '') + 'lendo ' + (grupo.itens.length ? grupo.itens.length + ' resultados' : 'a página'));
+    let linhas = await lerGrupo(j, plano, a, grupo, porParte);
+    if (plano.montagens) {   // guarda as opções desta peça para montar no fim
+      const v = linhas.map(o => { if (o.texto) { const L2 = require('./listas')._t.itemDaPagina(['Produto', 'Preço', 'Loja'], 'Produto', o); return { produto: L2.Produto, preco: preco(L2['Preço']), loja: L2.Loja === 'não achou' ? '' : L2.Loja, fonte: o.link || '' }; }
+        return { produto: o.Produto || '', preco: preco(o['Preço']), loja: o.Loja || '', fonte: o.fonte || '' }; }).filter(o => o.produto);
+      if (v.length) opcoes[a.parte] = v;
+      etapa(`${a.parte}: ${v.length} opções`);
+      continue;
+    }
+    if (!linhas.length) continue;
+    if (a.parte && plano.colParte) linhas = linhas.map(o => ({ ...o, [plano.colParte]: a.parte }));
+    const ad = await L.lista_adicionar({ lista: j.lista, itens: linhas });
+    total = ad.total; etapa(`${a.parte ? a.parte + ': ' : ''}${ad.adicionados} novos na lista (${ad.total} no total)`);
+  }
+  if (plano.montagens) {
+    if (Object.keys(opcoes).length < 3) throw new Error('não achei peças suficientes para montar');
+    const ms = await montar(j, plano, opcoes), boas = ms.filter(m => !m.problemas.length);
+    if (!boas.length) throw new Error('nenhuma montagem ficou dentro das regras: ' + (ms[0] ? ms[0].problemas.join('; ') : 'sem resposta'));
+    const itens = [];
+    boas.forEach((m, k) => {
+      for (const x of m.esc) itens.push({ Item: `${k + 1} · ${x.parte}`, Produto: x.produto, 'Preço': x.preco > 0 ? reais(x.preco) : '', Loja: x.loja || '', fonte: x.fonte || '' });
+      itens.push({ Item: `${k + 1} · TOTAL`, Produto: m.nome + (m.compat ? ' — ' + m.compat : ''), 'Preço': reais(m.total), Loja: '', fonte: '' });
+    });
+    const ad = await L.lista_adicionar({ lista: j.lista, itens });
+    total = ad.total; j.montagens = boas;
+    if (boas.length < plano.montagens) etapa(`Fiz ${boas.length} de ${plano.montagens} montagens (as outras não ficaram dentro das regras)`);
+  }
+  return { lista: j.lista, total, plano };
 }
 
 /* ---------- 5) RESUMO (com orçamento: combinação sugerida) ---------- */
@@ -218,6 +304,7 @@ async function resumir(j, res) {
   const v = await L.lista_ver({ lista: res.lista });
   const linhas = (v.linhas || []).filter(x => !x.sumiu);
   const p = res.plano;
+  if (j.montagens && j.montagens.length) return j.montagens.map((m, k) => `Montagem ${k + 1} (${reais(m.total)}${m.compat ? ', ' + m.compat : ''}): ${m.esc.map(x => x.produto.split(/\s+/).slice(0, 5).join(' ')).join(' + ')}.`).join(' ') + (p && p.orcamento ? ` Todas até ${reais(p.orcamento)}.` : '');
   if (p && p.orcamento && p.partes && p.partes.length && linhas.length) {
     try {
       const { dados } = await dep.gemini(`Com as opções abaixo, monte a melhor combinação (uma opção por parte) que caiba em R$ ${p.orcamento}. Partes: ${p.partes.map(x => x.parte).join(', ')}.
@@ -232,24 +319,26 @@ ${linhas.map(x => JSON.stringify(x.valores)).join('\n')}`, { type: 'OBJECT', pro
 /* ---------- o trabalho inteiro ---------- */
 async function rodar(j) {
   const nav = dep.nav(), L = dep.listas(), A = dep.atividade();
-  const motor = j.motor;
-  try { A && A.iniciar({ id: 'lista:' + j.id, titulo: 'Lista: ' + j.pedido.slice(0, 80), origem: 'pesquisa', provedor: motor === 'luna' ? 'codex' : 'gemini', modelo: motor === 'luna' ? 'Luna (Codex)' : 'Gemini grátis', descricao: 'Montando uma lista navegando' }); } catch (_) {}
+  const escolha = j.motor;
+  j.ia = escolha === 'luna' ? 'luna' : 'gemini';
+  try { A && A.iniciar({ id: 'lista:' + j.id, titulo: 'Lista: ' + j.pedido.slice(0, 80), origem: 'pesquisa', provedor: j.ia === 'luna' ? 'codex' : 'gemini', modelo: j.ia === 'luna' ? 'Luna (Codex)' : 'Gemini grátis', descricao: 'Montando uma lista navegando' }); } catch (_) {}
   try { await nav.navegador_tarefa({ texto: j.pedido }); await nav.navegador_trabalho({ estado: 'inicio', titulo: j.pedido }); } catch (_) {}
   let listaExistente = null;
   if (j.atualizar) { const ls = (await L.lista_listar()).listas; listaExistente = j.atualizar === true ? ls[0] : ls.find(l => l.id === j.atualizar || norm(l.nome).includes(norm(j.atualizar)) || norm(j.atualizar).includes(norm(l.nome))) || null;
     if (!listaExistente) throw new Error('não achei essa lista para atualizar'); }
   let res = null, erroGemini = null;
   try {
-    if (motor === 'luna') res = await motorLuna(j, listaExistente);
+    if (j.ia === 'luna') { if (lunaHoje() >= limiteLuna()) throw Object.assign(new Error(`a Luna já fez ${lunaHoje()} listas hoje (limite ${limiteLuna()}; muda em Minhas listas)`), { limite: true }); res = await motor(j, listaExistente); }
     else {
-      try { res = await motorGemini(j, listaExistente); }
+      try { res = await motor(j, listaExistente); }
       catch (e) { if (e.cancelada) throw e; erroGemini = e; }
-      // automático: o Gemini travou ou não achou nada → a Luna
-      if (motor === 'auto' && (erroGemini || !res || !res.total)) {
+      // automático: o Gemini travou ou não achou nada → a Luna (com a mesma navegação à vista)
+      if (escolha === 'auto' && (erroGemini || !res || !res.total)) {
+        if (lunaHoje() >= limiteLuna()) throw erroGemini || new Error('não achei nada e a Luna já está no limite de hoje');
         etapa('O Gemini não deu conta' + (erroGemini ? ' (' + erroGemini.message.slice(0, 80) + ')' : '') + '; passando para a Luna');
         const velha = j.lista; j.lista = null;   // a lista vazia que o Gemini começou vai para a lixeira da NOVA (dá para restaurar)
         try { if (velha && !listaExistente) { await L.lista_concluir({ lista: velha, completa: false, forcar: true }); await L.lista_apagar({ lista: velha }); } } catch (_) {}
-        j.motor = 'luna'; res = await motorLuna(j, listaExistente);
+        j.motor = 'luna'; j.ia = 'luna'; j.modelo = null; j.montagens = null; res = await motor(j, listaExistente);
       } else if (erroGemini) throw erroGemini;
     }
     cancelado();
@@ -293,5 +382,5 @@ async function pesquisa_lista_config({ motor, luna_por_dia } = {}) {
 
 module.exports = {
   TOOLS: { pesquisa_lista, pesquisa_lista_status, pesquisa_lista_cancelar, pesquisa_lista_config },
-  _t: { geminiJSON, setDep: o => { dep = { ...dep, ...o }; }, arrumarPlano, fontes, jsonDe, esquemaItens, lerComIA, aguardar: async (ms = 60000) => { const t0 = Date.now(); while (ativo() && Date.now() - t0 < ms) await espera(20); return publico(job); }, zerar: () => { job = null; historico.length = 0; } },
+  _t: { geminiJSON, preco, problemasDaMontagem, soqueteCPU, soquetePlaca, exemploDe, setDep: o => { dep = { ...dep, ...o }; }, arrumarPlano, fontes, jsonDe, esquemaItens, lerComIA, aguardar: async (ms = 60000) => { const t0 = Date.now(); while (ativo() && Date.now() - t0 < ms) await espera(20); return publico(job); }, zerar: () => { job = null; historico.length = 0; } },
 };

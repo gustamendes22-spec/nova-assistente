@@ -5296,20 +5296,84 @@ test('pesquisador: a IA de leitura falha → as regras do código preenchem; pá
   const v = await b.L.TOOLS.lista_ver({ lista: fim.lista }); assert.equal(v.linhas[0].valores.Nome, 'Escola Alfa'); assert.match(v.linhas[0].fonte, /google\.com\/search/);
 });
 
-test('pesquisador: automático — Gemini no limite passa para a Luna (com limite por dia); sem nada, avisa o motivo', async () => {
-  const luna = () => ({ ok: true, modelo: 'gpt-6-luna', texto: 'Aqui está:\n{"nome":"Pizzarias Sorocaba","colunas":["Nome","Telefone"],"itens":[{"Nome":"Pizza Um","Telefone":"(15) 3000-0001","fonte":"https://um.exemplo"},{"Nome":"Pizza Dois","Telefone":"(15) 3000-0002","fonte":"https://dois.exemplo"}],"resumo":"Achei 2 pizzarias."}' });
-  const { P, L, reg } = bancadaPesquisador(() => ({}), { plano: {}, falhaPlano: Object.assign(new Error('o Gemini grátis chegou no limite agora'), { limite: true }), luna });
+test('pesquisador: automático — Gemini no limite passa para a Luna, que navega À VISTA (o código abre as páginas); limite por dia', async () => {
+  // a "Luna" responde em texto com um JSON: plano ou leitura dos itens
+  const luna = ({ prompt }) => {
+    if (/Planeje uma pesquisa/.test(prompt)) return { ok: true, modelo: 'gpt-6-luna', texto: '{"nome":"Pizzarias Sorocaba","tipo":"lugares","colunas":["Nome","Telefone"],"busca":"pizzaria Sorocaba","quantidade":3,"montagens":0}' };
+    const its = [...prompt.matchAll(/^\[(\d+)\] ([^·\n]+) · ([^\n]+)$/gm)].map(m => ({ i: +m[1], c0: m[2].trim(), c1: (m[3].match(/\(\d\d\) [\d-]+/) || [''])[0] }));
+    return { ok: true, modelo: 'gpt-6-luna', texto: 'Pronto:\n' + JSON.stringify({ itens: its }) };
+  };
+  const { P, L, reg } = bancadaPesquisador(u => /maps\/search\/pizzaria/.test(u) && { itens: [{ nome: 'Pizza Um', texto: 'Pizza Um · (15) 3000-0001', link: 'https://maps/um' }, { nome: 'Pizza Dois', texto: 'Pizza Dois · (15) 3000-0002', link: 'https://maps/dois' }] },
+    { plano: {}, falhaPlano: Object.assign(new Error('sem chave do Gemini'), { semChave: true }), luna });
   await P.TOOLS.pesquisa_lista_config({ luna_por_dia: 1 });
   await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de 3 pizzarias em Sorocaba', motor: 'auto' });
   let fim = await P._t.aguardar();
-  assert.equal(fim.ok, true, fim.erro); assert.equal(fim.motor, 'luna'); assert.equal(fim.total, 2); assert.equal(fim.resumo, 'Achei 2 pizzarias.');
-  assert.equal((await L.TOOLS.lista_ver({ lista: fim.lista })).linhas[1].fonte, 'https://dois.exemplo');
-  assert.ok(reg.abertas.includes('https://um.exemplo'), 'mostra no navegador de onde veio');
-  // limite da Luna no dia: o segundo pedido não passa
+  assert.equal(fim.ok, true, fim.erro); assert.equal(fim.motor, 'luna'); assert.equal(fim.modelo, 'gpt-6-luna'); assert.equal(fim.total, 2);
+  assert.ok(reg.abertas.some(u => /google\.com\/maps\/search\/pizzaria\+Sorocaba/.test(u)), 'a navegação foi no navegador da NOVA (à vista)');
+  const v = await L.TOOLS.lista_ver({ lista: fim.lista });
+  assert.deepEqual(v.linhas.map(x => [x.valores.Nome, x.valores.Telefone, x.fonte]), [['Pizza Um', '(15) 3000-0001', 'https://maps/um'], ['Pizza Dois', '(15) 3000-0002', 'https://maps/dois']]);
+  assert.equal(reg.codex, 2, 'a Luna só planejou e leu (2 chamadas)');
   await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de padarias', motor: 'auto' });
+  fim = await P._t.aguardar(); assert.equal(fim.ok, false); assert.match(fim.erro, /sem chave do Gemini/);
+  await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de padarias', motor: 'luna' });
   fim = await P._t.aguardar(); assert.equal(fim.ok, false); assert.match(fim.erro, /limite 1/);
-  assert.equal(reg.trabalho.at(-1).ok, false); assert.match(reg.trabalho.at(-1).motivo, /Não consegui montar a lista: .*limite/);
+  assert.match(reg.trabalho.at(-1).motivo, /Não consegui montar a lista: .*limite/);
   await P.TOOLS.pesquisa_lista_config({ luna_por_dia: 15 });
+});
+
+test('pesquisador: MONTAGENS — peças separadas, uma busca por peça, nada de PC pronto; o código confere orçamento e compatibilidade e pede correção', async () => {
+  const lojas = {
+    processador: [['Processador AMD Ryzen 5 5600', 699.9], ['Processador AMD Ryzen 5 7600', 1199.9], ['PC Gamer Completo Ryzen 5', 3999], ['Processador AMD Ryzen 5 5500', 499.9]],
+    'placa-m': [['Placa-Mãe ASUS B550M DDR4', 699.9], ['Placa-Mãe Gigabyte B650M DDR5', 1099.9]],
+    'mem': [['Memória Kingston Fury 16GB DDR4 3200', 249.9], ['Memória Kingston Fury 16GB DDR5 5600', 399.9]],
+    ssd: [['SSD Kingston NV2 1TB NVMe', 399.9]], 'placa-de-v': [['Placa de Vídeo RX 7600 8GB', 1599.9], ['Placa de Vídeo RTX 4060 8GB', 1899.9], ['Placa de Vídeo RTX 4070 12GB', 3999.9]],
+    fonte: [['Fonte MSI 650W 80 Plus Bronze', 349.9]], gabinete: [['Gabinete Gamer Rise Mode', 229.9]] };
+  const paginas = u => { const k = Object.keys(lojas).find(k => u.includes('/busca/' + k)); return k && { itens: lojas[k].map(([n, pr], i) => ({ texto: `${n} · R$ ${pr.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} · KaBuM!`, link: 'https://www.kabum.com.br/produto/' + k + i })) }; };
+  const plano = { nome: '3 montagens de PC até R$ 5000', tipo: 'produtos', colunas: ['Produto', 'Preço'], busca: 'peças pc gamer', orcamento: 5000, montagens: 3,
+    partes: [{ parte: 'Processador', busca: 'processador ryzen' }, { parte: 'Placa-mãe', busca: 'placa-mãe b550' }, { parte: 'Memória RAM', busca: 'memória 16gb' }, { parte: 'SSD', busca: 'ssd 1tb' }, { parte: 'Placa de vídeo', busca: 'placa de vídeo' }, { parte: 'Fonte', busca: 'fonte 650w' }, { parte: 'Gabinete', busca: 'gabinete gamer' }] };
+  const b = bancadaPesquisador(paginas, { plano });
+  // a "IA" monta: na 1ª vez erra (RTX 4070 estoura o orçamento; Ryzen 7600 numa B550), na 2ª corrige
+  let montou = 0; const gOrig = b.reg; const P = b.P;
+  const gemini = async (prompt, schema) => {
+    const pr = schema.properties || {};
+    if (pr.tipo) return { dados: plano, modelo: 'g' };
+    if (pr.montagens) { montou++;
+      const op = (p, nome) => { const m = prompt.match(new RegExp('(P' + p + '-\\d+): ' + nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))); return m ? m[1] : 'P' + p + '-9'; };
+      const idx = n => Object.keys(lojas).length && ['Processador', 'Placa-mãe', 'Memória RAM', 'SSD', 'Placa de vídeo', 'Fonte', 'Gabinete'].indexOf(n);
+      const m = (cpu, mb, ram, gpu) => ({ nome: 'x', escolhas: [['Processador', cpu], ['Placa-mãe', mb], ['Memória RAM', ram], ['SSD', 'SSD Kingston NV2 1TB NVMe'], ['Placa de vídeo', gpu], ['Fonte', 'Fonte MSI 650W 80 Plus Bronze'], ['Gabinete', 'Gabinete Gamer Rise Mode']].map(([p, n]) => ({ parte: p, op: op(idx(p), n) })) });
+      const boa1 = m('Processador AMD Ryzen 5 5600', 'Placa-Mãe ASUS B550M DDR4', 'Memória Kingston Fury 16GB DDR4 3200', 'Placa de Vídeo RX 7600 8GB');
+      const boa2 = m('Processador AMD Ryzen 5 5600', 'Placa-Mãe ASUS B550M DDR4', 'Memória Kingston Fury 16GB DDR4 3200', 'Placa de Vídeo RTX 4060 8GB');
+      const boa3 = m('Processador AMD Ryzen 5 5500', 'Placa-Mãe ASUS B550M DDR4', 'Memória Kingston Fury 16GB DDR4 3200', 'Placa de Vídeo RTX 4060 8GB');
+      return { dados: { montagens: montou === 1 ? [boa1, m('Processador AMD Ryzen 5 5600', 'Placa-Mãe ASUS B550M DDR4', 'Memória Kingston Fury 16GB DDR4 3200', 'Placa de Vídeo RTX 4070 12GB'), m('Processador AMD Ryzen 5 7600', 'Placa-Mãe ASUS B550M DDR4', 'Memória Kingston Fury 16GB DDR4 3200', 'Placa de Vídeo RX 7600 8GB')] : [boa1, boa2, boa3] } };
+    }
+    // leitura: a IA tira PC pronto
+    const linhas = [...prompt.matchAll(/^\[(\d+)\] (.+)$/gm)].filter(x => !/PC Gamer Completo/.test(x[2]));
+    return { dados: { itens: linhas.map(x => ({ i: +x[1], c0: x[2].split(' · ')[0], c1: x[2].split(' · ')[1], c2: 'KaBuM!' })) } };
+  };
+  P._t.setDep({ gemini });
+  await P.TOOLS.pesquisa_lista({ pedido: 'faz uma lista de peças para montar um computador gamer, e faz umas 3 montagens com o preço de até 5000 reais', motor: 'gemini' });
+  const fim = await P._t.aguardar();
+  assert.equal(fim.ok, true, fim.erro); assert.equal(montou, 2, 'pediu correção uma vez');
+  assert.equal(b.reg.abertas.filter(u => /kabum\.com\.br\/busca\//.test(u)).length, 7, 'uma busca por peça');
+  const v = await b.L.TOOLS.lista_ver({ lista: fim.lista });
+  assert.deepEqual(v.colunas, ['Item', 'Produto', 'Preço', 'Loja']); assert.equal(v.chave, 'Item');
+  const tot = v.linhas.filter(x => / · TOTAL$/.test(x.valores.Item));
+  assert.equal(tot.length, 3);
+  for (const t of tot) assert.ok(P._t.preco(t.valores['Preço']) <= 5000, t.valores['Preço']);
+  assert.deepEqual(tot.map(t => t.valores['Preço']), ['R$ 4.229,30', 'R$ 4.529,30', 'R$ 4.329,30']);
+  assert.ok(!v.linhas.some(x => /PC Gamer Completo/.test(x.valores.Produto)), 'nada de PC pronto');
+  assert.equal(v.linhas.filter(x => /^1 · /.test(x.valores.Item)).length, 8, '7 peças + total');
+  assert.match(fim.resumo, /^Montagem 1 \(R\$ 4\.229,30, AM4 · DDR4\)/);
+});
+
+test('montagens: conferência do código (soquete, DDR, orçamento, preço)', () => {
+  const P = require('../src/pesquisador')._t;
+  assert.equal(P.preco('R$ 1.899,90'), 1899.9); assert.equal(P.preco('R$ 699'), 699); assert.ok(isNaN(P.preco('Não exibido')));
+  assert.equal(P.soqueteCPU('Processador AMD Ryzen 5 5600'), 'AM4'); assert.equal(P.soqueteCPU('Ryzen 7 7800X3D'), 'AM5'); assert.equal(P.soqueteCPU('Intel Core i5-12400F'), 'LGA1700');
+  assert.equal(P.soquetePlaca('Placa-Mãe ASUS TUF B550M-Plus'), 'AM4'); assert.equal(P.soquetePlaca('Gigabyte B650M Gaming'), 'AM5'); assert.equal(P.soquetePlaca('ASRock B760M DDR4'), 'LGA1700');
+  const p = P.problemasDaMontagem([{ parte: 'Processador', produto: 'Ryzen 5 7600', preco: 1200 }, { parte: 'Placa-mãe', produto: 'Placa B550M DDR4', preco: 700 }, { parte: 'Memória RAM', produto: 'Fury 16GB DDR5', preco: 400 }, { parte: 'Placa de vídeo', produto: 'RTX 4070', preco: 4000 }], 5000);
+  assert.deepEqual(p.problemas.map(x => x.split(' ')[0]), ['processador', 'placa-mãe', 'total']);
+  assert.deepEqual(P.problemasDaMontagem([{ parte: 'Processador', produto: 'Ryzen 5 5600', preco: 700 }, { parte: 'Placa-mãe', produto: 'B550M DDR4', preco: 700 }], 5000).problemas, []);
 });
 
 test('pesquisador: atualizar uma lista mantém as colunas; uma pesquisa por vez; cancelar', async () => {
