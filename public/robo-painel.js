@@ -31,6 +31,7 @@
     const c = R.confirmacao;
     $('confirmaBar').classList.toggle('on', !!c); document.body.classList.toggle('pergunta', !!c);
     if (!c) return;
+    if (big && document.body.classList.contains('compacto')) $('bPainel').click();
     $('cfTxt').textContent = `❓ ${c.texto}${c.segundos ? ` (${c.segundos} s)` : ''}`;
     if (c.id !== confVista) { confVista = c.id; try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 740; g.gain.value = .15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + .18); setTimeout(() => a.close(), 400); } catch (_) {} }
   }
@@ -76,12 +77,23 @@
   $('bRosto').onclick = () => sys('ui_comando', { cmd: 'abrir_nova' }).catch(() => {});
 
   /* ---------- pergunta rápida ---------- */
+  window.ritmoRobo = async () => {
+    try { $('ritmoLista').value = (await sys('pesquisa_lista_config')).modo; } catch (_) {}
+  };
+  $('ritmoLista').onchange = async e => {
+    try { await sys('pesquisa_lista_config', { modo: e.target.value }); }
+    catch (err) { window.__roboResposta = err.message; window.ritmoRobo(); }
+  };
+  $('enviarPedido').onclick = () => $('pergunta').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+  for (const b of document.querySelectorAll('[data-pedido]')) b.onclick = () => {
+    $('pergunta').value = b.dataset.pedido; $('pergunta').focus(); $('pergunta').select();
+  };
   $('pergunta').addEventListener('keydown', async e => {
     if (e.key === 'Escape') { e.target.value = ''; e.target.blur(); return; }
-    if (e.key !== 'Enter') return;
+    if (e.key !== 'Enter' || e.isComposing || window.__roboPensando) return;
     const t = e.target.value.trim(); if (!t) return;
     e.target.value = ''; window.__roboPensando = true; window.__roboResposta = '“' + t + '”';
-    try { const r = await sys('robo_perguntar', { texto: t }); window.__roboResposta = r.resposta; }
+    try { const r = await sys('robo_perguntar', { texto: t }); window.__roboResposta = r.resposta; if (r.lista) window.__navRobo?.atualizar(); }
     catch (err) { window.__roboResposta = 'Não consegui: ' + err.message; }
     window.__roboPensando = false; roboEstado(); loadTasks && loadTasks();
   });

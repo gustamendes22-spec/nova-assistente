@@ -59,11 +59,13 @@ async function sys(name, args = {}) {
   if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
   return j.result;
 }
-const espera = ms => new Promise(ok => setTimeout(ok, pular ? 0 : ms));
-let pular = false;
+const espera = ms => pular ? Promise.resolve() : new Promise(ok => setTimeout(ok, ms));
+const params = new URLSearchParams(location.search);
+let pular = params.has('rapido') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cursor = () => { const c = document.createElement('span'); c.className = 'cursor'; return c; };
 // escreve um texto letra por letra (rápido; textos longos vão em pedaços maiores)
 async function escrever(el, texto, ms = 18) {
+  if (pular) { el.textContent = texto ?? ''; return; }
   texto = String(texto ?? ''); const c = cursor(); el.textContent = ''; el.appendChild(c);
   const passo = Math.max(1, Math.ceil(texto.length / 40));
   for (let i = 0; i < texto.length; i += passo) { if (pular) break; c.before(texto.slice(i, i + passo)); await espera(ms); }
@@ -73,7 +75,7 @@ const ehLink = v => /^https?:\/\//i.test(String(v || ''));
 async function iniciar() {
   const id = new URLSearchParams(location.search).get('id');
   let l;
-  try { l = await sys('lista_ver', { lista: id }); } catch (e) { $('msg').innerHTML = '<span class="erro">Não consegui abrir a lista: ' + e.message + '</span>'; $('bPular').hidden = true; return; }
+  try { l = await sys('lista_ver', { lista: id }); } catch (e) { $('msg').textContent = 'Não consegui abrir a lista. ' + e.message; $('bPular').hidden = true; return; }
   document.title = 'NOVA · ' + l.nome;
   const linhas = (l.linhas || []).filter(x => !x.sumiu);
   const cols = (l.colunas || []).filter(c => !/^fonte$/i.test(c));
@@ -102,7 +104,7 @@ async function iniciar() {
     await espera(140);
   }
   if (!linhas.length) $('corpo').innerHTML = '<tr><td colspan="9" class="faltou">A lista ficou vazia.</td></tr>';
-  $('msg').textContent = 'Pronta. Fica guardada em Minhas listas.'; $('bPular').hidden = true; $('bExcel').hidden = false;
+  $('msg').textContent = params.has('parcial') ? 'Resultado parcial salvo em Minhas listas.' : 'Pronta. Fica guardada em Minhas listas.'; $('bPular').hidden = true; $('bExcel').hidden = false;
   window.__folha.pronta = true;
 }
 $('bPular').onclick = () => { pular = true; };
@@ -110,7 +112,7 @@ $('bFechar').onclick = () => window.close();
 $('bExcel').onclick = async () => {
   $('bExcel').disabled = true; $('msg').textContent = 'Exportando…';
   try { const r = await sys('lista_exportar', { lista: new URLSearchParams(location.search).get('id') }); $('msg').textContent = 'Salvo em ' + r.arquivo; }
-  catch (e) { $('msg').innerHTML = '<span class="erro">' + e.message + '</span>'; }
+  catch (e) { $('msg').textContent = e.message; }
   $('bExcel').disabled = false;
 };
 addEventListener('keydown', e => { if (e.key === 'Escape') window.close(); if (e.key === ' ' && !window.__folha?.pronta) { e.preventDefault(); pular = true; } });

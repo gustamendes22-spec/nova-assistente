@@ -4326,6 +4326,11 @@ const o=a[a.indexOf('-o')+1];fs.writeFileSync(o,'RESUMO: Cadeiras entre R$ 800 e
     const P = require('../src/pesquisa'); const p = await P.TOOLS.pesquisa_criar({ pergunta: 'preço de cadeira de salão' });
     const pr = await P.TOOLS.pesquisa_resultado({ id: p.id, texto: r.texto, fontes: r.links, via: 'Codex (gpt-6-luna)' });
     assert.equal(pr.achados.find(a => a.tipo === 'confirmado').fontes.length, 1); assert.equal(pr.via, 'Codex (gpt-6-luna)');
+    const simples = await C.organizarLista({ pergunta:'pesquisar cadeiras', prompt:'Apenas JSON', modelo:'gpt-6-luna' });
+    assert.ok(simples.ok, simples.aviso);
+    const local = JSON.parse(fs.readFileSync(log,'utf8'));
+    assert.ok(local.a.includes('web_search="disabled"') && local.a.includes('shell_tool') && local.a.includes('read-only'));
+    assert.ok(!local.a.includes('web_search="live"')); assert.doesNotMatch(local.inp,/FONTES/);
     // etapa de sistema rodando no Codex: a pesquisa NÃO passa na frente
     const falso = { id: 'B1', tipo: 'construir', status: 'rodando' }; C._t.jobs.unshift(falso);
     const o = await C.TOOLS.codex_pesquisar({ pergunta: 'outra coisa' }); assert.equal(o.ok, false); assert.equal(o.motivo, 'ocupado');
@@ -5116,7 +5121,7 @@ test('robô e folha da lista: trabalho de lista (início/fim), tamanho "nav" do 
   v = await N.TOOLS.navegador_ao_vivo({ imagem: false }); assert.ok(v.trabalho.fim); assert.equal(v.trabalho.lista, 'x');
   await assert.rejects(N.TOOLS.navegador_trabalho({ estado: '??' }));
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
-  assert.match(main, /nav: \{ w: 580, h: 420 \}/); assert.match(main, /require\('\.\/navegador'\)\.setBase\(srv\.url\)/);
+  assert.match(main, /dividirTela\(screen.getPrimaryDisplay\(\).workArea\).painel/); assert.match(main, /require\('\.\/navegador'\)\.setBase\(srv\.url\)/);
   const notch = fs.readFileSync(path.join(__dirname, '..', 'public', 'notch.html'), 'utf8');
   assert.ok(!/<script src="[^"]+">\s*[^<\s]/.test(notch), 'nada de código dentro de <script src>');
   assert.match(notch, /id="navView"/);
@@ -5200,7 +5205,7 @@ test('listas de produtos/várias partes: Enter em caixa de busca não pede "sim"
   const nv = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-navegando.js'), 'utf8');
   assert.match(nv, /kabum\.com\.br\/busca/); assert.match(nv, /VÁRIAS PARTES/); assert.match(nv, /fixos: \{ type: 'STRING'/);
   const notch = fs.readFileSync(path.join(__dirname, '..', 'public', 'notch.html'), 'utf8');
-  assert.match(notch, /navEscondido/); assert.match(notch, /closest\('#navView'\)\) return;/);
+  assert.match(notch, /navEscondido/); assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'robo-navegando.js'),'utf8'), /closest\('#navView'\)\) return;/);
 });
 
 test('scripts enviados às páginas COMPILAM como saem do arquivo (barras do texto entre crases)', () => {
@@ -5473,7 +5478,8 @@ test('pesquisador RÁPIDO: as buscas das peças saem juntas (abas invisíveis), 
   };
   const r = await rodar('rapido');
   assert.equal(r.fim.ok, true, r.fim.erro);
-  assert.equal(r.chamadas.varios.length, 7, 'as 7 buscas juntas'); assert.ok(r.chamadas.varios.every(u => /kabum\.com\.br\/busca\//.test(u)));
+  assert.equal(r.chamadas.varios.length, 6, 'seis em segundo plano');
+  assert.equal(new Set([r.chamadas.vista[0], ...r.chamadas.varios]).size, 7, 'a busca da janela visível não se repete'); assert.ok(r.chamadas.varios.every(u => /kabum\.com\.br\/busca\//.test(u)));
   assert.match(r.chamadas.vista[0], /kabum\.com\.br\/busca\/processador/, 'a 1ª à vista');
   assert.ok(r.chamadas.vista.some(u => /udm=28/.test(u) && /fonte/.test(u)), 'a fonte que faltou foi buscada na próxima loja');
   assert.equal(r.b.reg.trabalho[0].rapido, true);
@@ -5549,4 +5555,112 @@ test('textos REAIS da KaBuM! (dez/2026): nome certo apesar de "Avaliação/Cupom
   assert.deepEqual(P.opcoesPeloCodigo('Placa de vídeo', gpu, 5000).map(o => o.preco), [894.45, 1065], 'sem notebook, placa-mãe nem a RTX 5060 (passa de 55% de R$ 5000)');
   assert.equal(L.itemDaPagina(['Nome'], 'Nome', { texto: 'SENHOR CELULAR VENDA E MANUTENÇÃO · SENHOR CELULAR VENDA E MANUTENÇÃO · 4,8 · (382)' }).Nome, 'SENHOR CELULAR VENDA E MANUTENÇÃO');
   assert.deepEqual(P.pedidoDeMontagem('faz uma lista de peças para PCs gamer, e monta 3 modelos de PCs diferentes, valor até 5000 reais cada pc'), { qtd: 3, orcamento: 5000 });
+});
+
+test('robô ao vivo: pedidos rápidos, abertura pelo menu Iniciar e ferramentas de voz', async () => {
+  const R = require('../src/robo'), orig = tools.TOOLS.abrir_programa, chamadas = [];
+  for (const t of ['NOVA, liste 5 oficinas em São Roque', 'Monte um PC gamer até R$ 5.000', 'busque 3 notebooks', 'compare preços de SSD'])
+    assert.ok(R._pedidoDeLista(t), t);
+  for (const t of ['Abra a calculadora', 'minhas listas', 'lista de tarefas', 'abre o spotify']) assert.ok(!R._pedidoDeLista(t));
+  for (const nome of ['abrir_programa','fazer_lista','pesquisar_visivel','controle_lista']) assert.ok(R.FERRAMENTAS.some(f => f.name === nome));
+  tools.TOOLS.abrir_programa = async a => { chamadas.push(a); return { aberto: a.nome }; };
+  try {
+    const t = await R.TOOLS.robo_perguntar({ texto: 'Nova, abra a calculadora.' });
+    assert.match(t.resposta, /calculadora/);
+    await R.TOOLS.robo_executar({ nome: 'abrir_programa', args: { nome: 'Excel' } });
+    assert.deepEqual(chamadas, [{ nome:'calculadora', confirmar_duvida:true }, { nome:'Excel', confirmar_duvida:true }]);
+    R._t.setRemoto(true);
+    for (const nome of ['controle_lista','pesquisar_visivel']) assert.match((await R.TOOLS.robo_executar({ nome })).erro, /de longe/);
+  } finally { R._t.setRemoto(false); tools.TOOLS.abrir_programa = orig; }
+});
+
+test('robô ao vivo: navegador e painel dividem uma tela, reserva protege navegação e ignora controles atrasados', async () => {
+  const N = require('../src/navegador');
+  for (const width of [1024, 1280, 1366, 1920]) {
+    const wa = { x:-300, y:35, width, height:615 };
+    const { painel, pagina } = N.dividirTela(wa);
+    assert.equal(painel.x, pagina.x + pagina.width); assert.equal(painel.width + pagina.width, width);
+    assert.equal(painel.y, wa.y); assert.ok(painel.height <= wa.height && painel.width >= 312);
+  }
+  assert.ok(N._t.mesmaPagina('https://www.google.com/maps/search/abc','https://www.google.com/maps/search/abc/@123'));
+  assert.ok(!N._t.mesmaPagina('https://www.google.com/maps/search/abc','https://www.google.com/maps/search/xyz'));
+  const abort = new AbortController(), pesquisa = 'r123';
+  await N.pesquisa.navegador_trabalho({ estado:'inicio', pesquisa }, abort.signal);
+  try {
+    await assert.rejects(N.TOOLS.navegador_abrir({ url:'https://example.com' }), /reservado/);
+    await assert.rejects(N.TOOLS.navegador_pausar({ id:'outra' }), /reservado/);
+    await assert.rejects(N.TOOLS.navegador_trabalho({ estado:'fim' }), /reservado/);
+    await N.TOOLS.navegador_pausar({ id:pesquisa });
+    const espera = N.pesquisa.aguardarPesquisa(pesquisa);
+    abort.abort(new Error('parou'));
+    await assert.rejects(espera,/parou/);
+  } finally { await N.pesquisa.navegador_trabalho({ estado:'fim', pesquisa }); }
+  assert.equal(N._t.vivo.pausado,false);
+});
+
+test('robô ao vivo: Maps simples grava durante a busca, sem IA, cancelamento rejeita retorno tardio', async () => {
+  const { P,L } = bancadaPesquisador(() => ({}));
+  const cartao = i => ({ nome:'Oficina ' + i, texto:'Oficina ' + i + ' · Rua A, 23 · (11) 4000-000' + i, link:'https://www.google.com/maps/place/' + i });
+  let liberar, etapa;
+  const gravou = new Promise(resolve => { etapa = resolve; });
+  const tardio = new Promise(resolve => { liberar = resolve; });
+  P._t.setDep({ nav: () => ({
+    navegador_tarefa: async () => {}, navegador_trabalho: async () => {}, navegador_abrir: async ({url}) => ({url}),
+    navegador_extrair_itens: async ({mais}) => {
+      if (!mais) return { itens:[cartao(1),cartao(1),cartao(2)] };
+      etapa(); await tardio; return { itens:[cartao(3)],fim:true };
+    },
+  }) });
+  const r = await P.TOOLS.pesquisa_lista({ pedido:'Liste 3 oficinas em São Roque com telefone' });
+  assert.equal(r.motor,'luna'); await gravou;
+  const j = (await P.TOOLS.pesquisa_lista_status()).atual;
+  assert.equal(j.total,2); assert.equal(j.amostra.length,2); assert.equal(j.fim,null);
+  assert.match(j.amostra[0].detalhe,/4000-0001/);
+  await assert.rejects(L.TOOLS.lista_adicionar({lista:j.lista,itens:[cartao(4)]}),/outra pesquisa/);
+  await assert.rejects(L.TOOLS.lista_concluir({lista:j.lista}),/outra pesquisa/);
+  assert.equal((await P.TOOLS.pesquisa_lista_cancelar({id:'outro'})).cancelado,false);
+  await P.TOOLS.pesquisa_lista_cancelar({id:r.id}); liberar();
+  const fim=await P._t.aguardar();
+  assert.ok(fim.cancelada && !fim.ok && fim.parcial);
+  const v = await L.TOOLS.lista_ver({lista:j.lista});
+  assert.equal(v.total,2); assert.equal(v.executando,false); assert.equal(v.linhas[1].fonte,cartao(2).link);
+  assert.ok(!P._t.planoMaps('Liste 3 oficinas em São Roque com nota acima de 4'));
+});
+
+test('robô ao vivo: Luna, uma correção pela Terra nos mesmos dados e nenhuma pesquisa web duplicada', async () => {
+  const modelos = [];
+  const { P,reg } = bancadaPesquisador(() => ({ itens:[{ nome:'Loja Alfa', texto:'Loja Alfa · Rua B', link:'https://loja.exemplo.br/p' }] }), { luna: o => {
+    modelos.push(o.modelo);
+    if (/Planeje uma pesquisa/.test(o.prompt)) return {ok:true,texto:JSON.stringify({tipo:'geral',nome:'Lojas',busca:'lojas',quantidade:2,colunas:['Nome','Endereço']})};
+    if (o.modelo.endsWith('luna')) return {ok:true,texto:'formato inválido'};
+    return {ok:true,texto:JSON.stringify({itens:[{i:0,c0:'Loja Alfa',c1:'Rua B'}]})};
+  } });
+  await P.TOOLS.pesquisa_lista({pedido:'lista de duas lojas especializadas'});
+  const fim = await P._t.aguardar();
+  assert.ok(fim.ok && fim.parcial,fim.erro); assert.equal(fim.total,1); assert.match(fim.resumo,/1 de 2/);
+  assert.deepEqual(modelos,['gpt-6-luna','gpt-6-luna','gpt-6.1-terra']);
+  assert.equal(reg.abertas.length,1); assert.equal(reg.prompts.length,0);
+});
+
+test('robô ao vivo: tentativa vazia de atualizar preserva preços e não usa itens antigos para declarar sucesso', async () => {
+  const { P,L,reg }=bancadaPesquisador(()=>({itens:[]}),{plano:{tipo:'produtos',busca:'SSD',nome:'SSD 1TB',quantidade:2}});
+  const l=await L.TOOLS.lista_criar({nome:'SSD 1TB',colunas:['Produto','Preço']});
+  await L.TOOLS.lista_adicionar({lista:l.id,itens:[{Produto:'SSD Alfa','Preço':'R$ 300,00'}]});
+  await L.TOOLS.lista_concluir({lista:l.id});
+  await P.TOOLS.pesquisa_lista({pedido:'atualize a lista SSD 1TB',atualizar:l.id,motor:'gemini'});
+  const j=await P._t.aguardar(), v=await L.TOOLS.lista_ver({lista:l.id});
+  assert.equal(j.ok,false);assert.equal(j.total,0);assert.equal(v.total,1);assert.equal(v.linhas[0].sumiu,false);
+  assert.equal(v.executando,false);assert.equal(v.linhas[0].valores['Preço'],'R$ 300,00');
+  await P.TOOLS.pesquisa_lista({pedido:'atualize a lista XYZ',atualizar:'XYZ',motor:'gemini'});
+  const erro=await P._t.aguardar();assert.equal(erro.ok,false);assert.match(erro.erro,/não achei/);
+  assert.deepEqual(reg.trabalho.map(x=>x.estado),['inicio','fim','inicio','fim']);
+});
+
+test('listas por voz: um preço de outro cartão e índices inexistentes não viram ofertas', async () => {
+  const P = require('../src/pesquisador')._t;
+  const itens = [{texto:'SSD Alfa · R$ 299,90', link:'https://loja.exemplo/1'}, {texto:'SSD Beta · R$ 399,90', link:'https://loja.exemplo/2'}];
+  const linhas = await P.lerComIA({tipo:'produtos', nome:'SSDs', colunas:['Produto','Preço']}, 'SSDs', {}, itens, 3, async () => ({dados:{itens:[
+    {i:0,c0:'SSD Alfa',c1:'R$ 399,90'}, {i:8,c0:'SSD Fake',c1:'R$ 100,00'}, {i:1,c0:'SSD Beta',c1:'R$ 399,90'}
+  ]}}));
+  assert.deepEqual(linhas,[{ Produto:'SSD Beta', 'Preço':'R$ 399,90', fonte:itens[1].link }]);
 });

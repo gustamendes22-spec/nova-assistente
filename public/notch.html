@@ -148,32 +148,11 @@
   body.barras #avisoBar, body.barras #focoBar { padding:4px 12px; }
   body.alarme #pill { box-shadow:0 0 0 2px #ffb43c, 0 0 18px #ffb43c; animation:alarme 1s ease-in-out infinite; } @keyframes alarme { 50% { box-shadow:0 0 0 2px #ff6b3c, 0 0 4px #ff6b3c; } }
 
-  /* ---- MODO NAVEGANDO: a NOVA montando uma lista; o robô cresce e mostra o navegador ao vivo ---- */
-  #navView { display:none; }
-  body.nav #pill { width:570px; height:410px; border-radius:0 0 24px 24px; flex-direction:column; align-items:stretch; padding:10px 12px 12px; gap:0; }
-  body.nav #pill > .small, body.nav #panel { display:none !important; }
-  body.nav #navView { display:flex; flex-direction:column; gap:8px; height:100%; min-height:0; animation:entra .3s cubic-bezier(.2,.8,.2,1) both; }
-  #navView .cab { display:flex; align-items:center; gap:9px; }
-  #navView .cab canvas { width:34px; height:34px; flex:none; }
-  #navView .cab .tt { flex:1; min-width:0; }
-  #navView .cab .tt b { display:block; font-size:10px; letter-spacing:.2em; color:var(--c); font-weight:600; }
-  #navView .cab .tt span { display:block; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #nvConta { flex:none; font-size:12px; padding:3px 10px; border-radius:20px; border:1px solid var(--line); font-variant-numeric:tabular-nums; }
-  #nvConta.sobe { animation:sobe .5s ease; } @keyframes sobe { 40% { background:rgba(var(--c56-214-255),.3); transform:scale(1.08); } }
-  #nvTela { position:relative; flex:1; min-height:0; border-radius:12px; overflow:hidden; background:rgba(255,255,255,.03); border:1px solid rgba(255,255,255,.08); }
-  #nvTela img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
-  #nvTela .vazio { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:12.5px; color:var(--muted); }
-  #nvTela .aoVivo { position:absolute; top:7px; left:8px; font-size:10px; letter-spacing:.12em; padding:2px 7px; border-radius:7px; background:rgba(0,0,0,.6); color:#fff; display:flex; gap:5px; align-items:center; }
-  #nvTela .aoVivo i { width:6px; height:6px; border-radius:50%; background:var(--sem-erro, #ff5c5c); animation:pisca 1.2s infinite; }
-  #nvPassos { font-size:12px; line-height:1.35; min-height:34px; }
-  #nvPassos div { display:flex; gap:7px; align-items:baseline; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #nvPassos div:last-child { color:rgb(var(--c232-246-255)); }
-  #nvPassos div:last-child::before { content:''; width:7px; height:7px; border-radius:50%; flex:none; align-self:center; background:var(--sem-sucesso, #5fe38a); box-shadow:0 0 6px var(--sem-sucesso, #5fe38a); animation:pisca 1.4s infinite; }
-  #navView .pe { display:flex; gap:6px; } #navView .pe button { padding:4px 11px; font-size:12px; } #navView .pe .sp { flex:1; }
-  body.nav.navFim #nvTela { opacity:.55; transition:opacity .4s; }
-  body.navEscondido #pillTxt::before { content:'📋'; font-size:12px; flex:none; }   /* lista sendo montada com o robô escondido: clique para ver */
+  body.navEscondido #pillTxt::before { content:'↗'; color:var(--c); }
   body.navEscondido #pill { cursor:pointer; }
+  #navView { display:none; }
 </style>
+<link rel="stylesheet" href="robo-navegando.css">
 </head>
 <body>
 <div id="pill">
@@ -184,10 +163,13 @@
     <div class="top">
       <canvas id="face" width="184" height="184"></canvas>
       <div class="who"><div class="nm" id="nm">N.O.V.A</div><div class="st" id="st">Pronta</div><div class="cap" id="cap"></div>
-        <div class="ask" id="askBox"><input id="pergunta" placeholder="Pergunte ou peça algo (Enter)…" maxlength="1500"></div>
+        <div class="ask" id="askBox"><input id="pergunta" placeholder="Peça uma lista, pesquise ou abra um app…" maxlength="1500" aria-label="Pedido"><button id="enviarPedido" class="main" aria-label="Enviar pedido">↑</button></div>
+        <div id="exemplos"><button data-pedido="Liste 5 oficinas em São Roque com telefone">Listar lugares</button><button data-pedido="Monte um PC gamer de até R$ 5.000">Montar PC</button><button data-pedido="Abra a calculadora">Abrir app</button>
+          <select id="ritmoLista" aria-label="Ritmo das listas" title="Rápido usa abas em paralelo. Acompanhar mostra cada busca."><option value="rapido">Rápido</option><option value="acompanhar">Acompanhar</option></select></div>
         <div class="ask" id="trava" style="display:none"><input id="senhaRobo" type="password" placeholder="🔒 Senha da NOVA para desbloquear (Enter)" maxlength="200" autocomplete="off"><button id="bRosto" title="O desbloqueio pelo rosto usa a câmera na NOVA completa">🙂 Rosto</button></div></div>
       <div class="btns">
-        <button class="main" id="bTalk">🎙 Falar</button>
+        <button class="main" id="bTalk"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0 M12 18v4"/></svg> <span id="vozTxt">Falar</span></button>
+        <button id="bPainel">Painel</button>
         <div class="lin2"><button id="bOpen">⬜ Abrir NOVA</button><button id="bClaude" title="Abrir o Claude (claude.ai) numa janela no meio da tela" style="flex:none;width:44px">✦</button></div>
         <div class="lin2"><button id="bFoco" title="Modo foco (Pomodoro): 25 min de foco e 5 de pausa. Seguro os avisos que podem esperar.">🍅 Foco</button><button id="bDesfazer" title="Desfazer a última ação da NOVA">↶</button></div>
         <button id="bRecolher" title="Recolhe o entalhe numa alcinha; passe o mouse para mostrar de novo. Arraste a pílula para mudar de lugar.">⤒ Recolher</button>
@@ -215,12 +197,26 @@
       <div class="card"><h4>NOTAS</h4><textarea id="bloco" placeholder="Escreva aqui; fica salvo."></textarea></div>
     </div>
   </div>
-  <div id="navView">
-    <div class="cab"><canvas id="nvFace" width="68" height="68"></canvas><div class="tt"><b>NAVEGANDO · LISTA</b><span id="nvTarefa">Montando a lista…</span></div><span id="nvConta">0 itens</span></div>
-    <div id="nvTela"><div class="vazio">Abrindo o navegador…</div><img id="nvImg" alt="" hidden><span class="aoVivo"><i></i>AO VIVO</span></div>
-    <div id="nvPassos"></div>
-    <div class="pe"><button id="nvPausar">⏸ Pausar</button><span class="sp"></span><button id="nvEsconder" title="Volta para a pílula; a lista continua sendo montada">⌃ Esconder</button></div>
-  </div>
+  <section id="navView" aria-label="Pesquisa em andamento">
+    <header><canvas id="nvFace" width="80" height="80"></canvas><div><strong>NOVA</strong><span id="nvModelo"></span></div>
+      <time id="nvTempo"></time><button id="nvEsconder" title="Recolher" aria-label="Recolher">−</button>
+    </header>
+    <div class="nvStatus"><i></i><span id="nvEstado">Pesquisando</span><span id="nvRitmo"></span></div>
+    <h2 id="nvTarefa"></h2>
+    <div id="nvPassos" aria-live="polite"></div>
+    <div class="nvResumo"><b id="nvLista">Itens salvos</b><span id="nvConta"></span></div>
+    <progress id="nvBarra" aria-label="Progresso"></progress>
+    <ol id="nvLinhas"></ol>
+    <div id="nvSite"></div>
+    <div class="nvAcoes">
+      <button id="nvPausar">Pausar</button>
+      <button id="nvAssumir">Assumir</button>
+      <button id="nvCancelar">Cancelar</button>
+    </div>
+    <div class="nvPedido"><input id="nvTexto" maxlength="600" placeholder="Outro comando…" aria-label="Outro comando">
+      <button id="nvVoz" title="Usar a voz">Falar</button></div>
+    <div id="nvResposta" role="status"></div>
+  </section>
 </div>
 <script src="mascot.js"></script>
 <script src="nova-escuta.js"></script>
@@ -252,22 +248,26 @@ function recolher(on) {   // on = alcinha fina
   else { document.body.classList.remove('mini'); tam('small'); }
 }
 // chamado pelo app quando o navegador vai para a frente / sai da frente
-window.__recolher = on => { navegador = !!on; if (navModo) return; if (on) { if (!big && !document.activeElement.matches('input')) recolher(true); } else if (recolhido) recolher(false); };
+window.__recolher = on => { navegador = !!on; if (navModo || document.body.classList.contains('navEscondido')) return; if (on) { if (!big && !document.activeElement.matches('input')) recolher(true); } else if (recolhido) recolher(false); };
 document.body.addEventListener('mouseenter', () => {
-  if (navModo) return;
+  if (navModo || document.body.classList.contains('navEscondido')) return;
   clearTimeout(leaveT); clearTimeout(fechandoT);
   if (big) { document.body.classList.remove('saindo'); return; }
   enterT = setTimeout(async () => {
     if (arrastando) return;
     if (recolhido) { recolher(false); return; }          // 1º: a alcinha vira pílula
     big = true;
-    await tam('big');                                    // a janela cresce primeiro (transparente: não aparece)…
+    const compacto = modoRoboAgora() && !window.ROBO?.confirmacao && !window.ROBO?.alarme;
+    document.body.classList.toggle('compacto', compacto);
+    txt('bPainel', compacto ? 'Painel' : 'Compacto');
+    if (compacto) window.ritmoRobo?.();
+    await tam(compacto ? 'comando' : 'big');                                    // a janela cresce primeiro (transparente: não aparece)…
     if (!big) return;
     document.body.classList.add('big', 'abrindo');       // …o painel começa recortado do tamanho da pílula…
     void document.body.offsetWidth;
     requestAnimationFrame(() => requestAnimationFrame(() => {
       document.body.classList.remove('abrindo');         // …e cresce suave até o tamanho todo
-      setTimeout(() => { if (big) refreshBig(); }, 380); // busca os dados depois da animação (não engasga)
+      setTimeout(() => { if (big && !document.body.classList.contains('compacto')) refreshBig(); }, 380); // busca os dados depois da animação (não engasga)
     }));
   }, recolhido ? 350 : 300);
 });
@@ -281,6 +281,14 @@ document.body.addEventListener('mouseleave', () => {
   }, 400);
   else if (!big && navegador && !recolhido) leaveT = setTimeout(() => recolher(true), 1200);   // navegador na frente: volta a recolher
 });
+$('bPainel').onclick = async () => {
+  const compacto = !document.body.classList.contains('compacto');
+  if (compacto) window.ritmoRobo?.();
+  await tam(compacto ? 'comando' : 'big');
+  document.body.classList.toggle('compacto', compacto);
+  txt('bPainel', compacto ? 'Painel' : 'Compacto');
+  if (!compacto) refreshBig();
+};
 $('bRecolher').onclick = () => recolher(true);
 // arrastar a pílula para os lados (a posição fica salva); duplo clique volta ao centro
 let arrastando = false, ultX = 0, acum = 0, rafM = 0;
@@ -301,7 +309,7 @@ $('pill').addEventListener('pointerup', e => {
   $('pill').releasePointerCapture(e.pointerId); $('pill').classList.remove('arrastando');
   if (arrastando) { arrastando = false; setTimeout(() => sys('entalhe_mover', { dx: acum, fim: true }).catch(() => {}), 40); acum = 0; }
 });
-$('pill').addEventListener('dblclick', () => { if (!big) sys('entalhe_mover', { centro: true }).catch(() => {}); });
+$('pill').addEventListener('dblclick', () => { if (!big && !navModo) sys('entalhe_mover', { centro: true }).catch(() => {}); });
 
 let waking = 0;
 window.roboSys = sys;
@@ -339,8 +347,9 @@ async function pollState() {
   const acordando = !on && Date.now() - waking < 30000;
   const busca = on && (S.pesquisas || []).length ? '🔎 Pesquisando: ' + S.pesquisas[0] : '';
   const stRobo = LV.on ? ({ ouvindo: '⚡ Ao vivo · pode falar', falando: '⚡ Ao vivo · falando', pensando: '⚡ Ao vivo · fazendo…', espera: '⚡ Live em espera · Falar abre a escuta' }[LV.estado] || '⚡ Ligando o ao vivo…')
-    : RB && RB.bloqueada ? '🔒 Bloqueada · passe o mouse e digite a senha' : window.__roboPensando ? 'Pensando…' : 'Robô · Falar liga o modo ao vivo';
-  const capRobo = RB && RB.bloqueada && !LV.on ? (window.__roboResposta || 'A NOVA começa bloqueada quando o PC liga. Digite a senha abaixo (ou use o rosto, que abre a NOVA completa).') : LV.on ? (LV.estado === 'ouvindo' && LV.ouvido ? LV.ouvido : (LV.legenda || '')) : (window.__roboResposta || 'Pergunte abaixo por escrito, ou clique em Falar para conversar ao vivo. A NOVA completa só abre em "Abrir NOVA".');
+    : RB && RB.bloqueada ? '🔒 Bloqueada · passe o mouse e digite a senha' : window.__roboPensando ? 'Pensando…' : 'Pronta para ouvir';
+  txt('vozTxt', LV.on ? (LV.estado === 'espera' ? 'Ouvir' : 'Desligar') : 'Falar');
+  const capRobo = RB && RB.bloqueada && !LV.on ? (window.__roboResposta || 'A NOVA começa bloqueada quando o PC liga. Digite a senha abaixo (ou use o rosto, que abre a NOVA completa).') : LV.on ? (LV.estado === 'ouvindo' && LV.ouvido ? LV.ouvido : (LV.legenda || '')) : (window.__roboResposta || 'O que vamos fazer?');
   const st = robo ? stRobo : on ? (S.bloqueada ? '🔒 Bloqueada · diga “Nova” ou clique em Falar' : S.micErro ? '🎙 Microfone bloqueado · abra a NOVA e libere o microfone' : (S.rotulo === 'Aperte Espaço para falar' ? 'Ctrl+Alt+Espaço para falar' : (S.rotulo || ST[S.state] || 'Pronta')))
     : acordando ? 'Ligando a NOVA…' : 'Desligada · clique em Falar';
   const cap = robo ? capRobo : on ? (S.state === 'listening' ? (S.ouvido || '') : (S.legenda || '')) : acordando ? 'Já vou te ouvir, só um instante.' : 'Clique em Falar ou aperte Ctrl+Alt+Espaço para falar com ela.';
@@ -355,7 +364,7 @@ async function pollState() {
     : on && (S.state === 'speaking' || S.state === 'listening') && cap ? cap
     : busca && S.state !== 'speaking' ? busca
     : (music && music.tocando && (!on || S.state === 'idle') ? '♪ ' + music.tocando : st));
-  if (big) { drawWater(); drawTimers(); }
+  if (big && !document.body.classList.contains('compacto')) { drawWater(); drawTimers(); }
   desenhaAtivo(S.andamento || []);
 }
 // o que a NOVA está vigiando agora (zona azul…): um pontinho verde no painel e o ícone na pílula — sem precisar perguntar
@@ -545,66 +554,6 @@ window.__novaMelhorVoz = function (lista) {
 };
 </script>
 <script src="robo-painel.js"></script>
-<script>
-/* ---- MODO NAVEGANDO: enquanto a NOVA monta uma lista, o robô cresce e mostra o navegador dela ao vivo ---- */
-(function () {
-  let escondido = 0, ultInicio = 0, ultTotal = -1, saindo = false, faceNv = null, ativoAgora = null;
-  const cfgEx = ex => /^(repouso|dormindo)$/.test(ex) ? 125 : 40;
-  async function entrar(tb) {
-    navModo = true; saindo = false; clearTimeout(enterT); clearTimeout(leaveT); clearTimeout(fechandoT);
-    if (big) { big = false; document.body.classList.remove('big', 'saindo', 'abrindo'); }
-    if (recolhido) { recolhido = false; document.body.classList.remove('mini'); }
-    await tam('nav');                                   // a janela cresce primeiro (transparente), depois o quadro aparece
-    document.body.classList.remove('navFim'); document.body.classList.add('nav');
-    if (!faceNv) try { faceNv = Mascot.create($('nvFace'), { intervalo: cfgEx }); } catch (_) {}
-    try { faceNv && faceNv.set('pensando'); } catch (_) {}
-    $('nvImg').hidden = true; $('nvPassos').innerHTML = ''; ultTotal = -1; txt('nvConta', '0 itens');
-    txt('nvTarefa', tb.titulo || 'Montando a lista…');
-  }
-  function sair() {
-    if (!navModo) return; navModo = false; saindo = false;
-    document.body.classList.remove('nav', 'navFim');
-    if (navegador) recolher(true); else tam('small');
-  }
-  function fim(tb) {
-    if (saindo) return; saindo = true; document.body.classList.add('navFim'); try { faceNv && faceNv.set(tb.ok ? 'conseguiu' : 'chorando'); } catch (_) {}
-    const d = document.createElement('div'); d.textContent = tb.ok ? 'Pronta! Abrindo a lista…' : (tb.motivo || 'Não consegui montar a lista.');
-    $('nvPassos').appendChild(d); while ($('nvPassos').children.length > 2) $('nvPassos').firstChild.remove();
-    if (!tb.ok) { window.__roboResposta = tb.motivo || 'Não consegui montar a lista.'; d.style.whiteSpace = 'normal'; }
-    setTimeout(sair, tb.ok ? 1800 : 6000);
-  }
-  async function contar() {
-    try { const l = (await sys('lista_listar', {})).listas.find(x => x.executando); if (!l) return;
-      if (l.total !== ultTotal) { if (ultTotal >= 0 && l.total > ultTotal) { $('nvConta').classList.remove('sobe'); void $('nvConta').offsetWidth; $('nvConta').classList.add('sobe'); } ultTotal = l.total; txt('nvConta', l.total + (l.total === 1 ? ' item' : ' itens')); }
-      txt('nvTarefa', l.nome); } catch (_) {}
-  }
-  async function poll() {
-    let espera = 3000;
-    try {
-      const r = await sys('navegador_ao_vivo', { imagem: navModo && !saindo, largura: 560 });
-      const tb = r.trabalho, ativo = !!(tb && !tb.fim && Date.now() - tb.inicio < 30 * 60e3);
-      ativoAgora = ativo ? tb : null;
-      document.body.classList.toggle('navEscondido', !!(ativo && !navModo && escondido === tb.inicio));
-      if (ativo && !navModo && escondido !== tb.inicio && !document.body.classList.contains('pergunta')) { ultInicio = tb.inicio; await entrar(tb); }
-      if (navModo && !ativo && !saindo) fim(tb || {});
-      if (navModo && !saindo) {
-        espera = 1300;
-        if (r.imagem) { $('nvImg').src = r.imagem; $('nvImg').hidden = false; $('nvTela').querySelector('.vazio').hidden = true; }
-        const ps = (r.passos || []).filter(p => !tb || p.t >= tb.inicio - 2000).slice(-2);
-        const h = ps.map(p => '<div>' + esc(p.texto) + '</div>').join('');
-        if ($('nvPassos').innerHTML !== h && ps.length) $('nvPassos').innerHTML = h;
-        $('nvPausar').textContent = r.pausado ? '▶ Continuar' : '⏸ Pausar'; $('nvPausar').dataset.p = r.pausado ? '1' : '';
-        contar();
-      }
-    } catch (_) {}
-    setTimeout(poll, espera);
-  }
-  $('nvPausar').onclick = () => sys('navegador_pausar', { pausado: !$('nvPausar').dataset.p }).catch(() => {});
-  $('nvEsconder').onclick = () => { escondido = ultInicio; sair(); document.body.classList.add('navEscondido'); $('pill').title = 'A NOVA está montando a lista — clique para ver'; };
-  // pílula com 📋: um clique volta a mostrar a navegação
-  $('pill').addEventListener('click', e => { if (e.target.closest && e.target.closest('#navView')) return; if (!navModo && ativoAgora && escondido === ativoAgora.inicio && !arrastou) { escondido = 0; document.body.classList.remove('navEscondido'); $('pill').title = ''; ultInicio = ativoAgora.inicio; entrar(ativoAgora); } });
-  window.__navRobo = { entrar, sair, estado: () => ({ navModo, escondido }) };
-  setTimeout(poll, 1500);
-})();
-</script>
+<script src="robo-navegando.js"></script>
 </body>
+</html>

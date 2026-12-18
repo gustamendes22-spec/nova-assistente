@@ -72,14 +72,14 @@
     dlg.innerHTML = `<div class="nv-top"><span class="nv-marca">N.O.V.A</span>
       <button class="nv-aba${st.aba === 'nav' ? ' on' : ''}" data-aba="nav">Navegando</button><button class="nv-aba${st.aba === 'listas' ? ' on' : ''}" data-aba="listas">Minhas listas</button>
       <span class="nv-st"><span class="nv-ponto" id="nvPonto"></span><span id="nvStatus"></span></span>
-      <label class="nv-muted" style="display:flex;gap:6px;align-items:center" title="Quem pesquisa as listas. Automático: o Gemini grátis e, se ele travar ou chegar no limite, a Luna do Codex (gasta o seu plano do ChatGPT, com limite por dia).">pesquisa:
+      <label class="nv-muted" style="display:flex;gap:6px;align-items:center" title="Padrão Luna (Codex), com uma tentativa pela Terra se necessário. Automático: o Gemini grátis e, se ele travar ou chegar no limite, a Luna do Codex (gasta o seu plano do ChatGPT, com limite por dia).">pesquisa:
         <select id="nvMotor" class="nv-sel"><option value="auto">Automático</option><option value="gemini">Gemini grátis</option><option value="luna">Luna (Codex)</option><option value="antigo">Antigo (Live)</option></select></label>
       <label class="nv-muted" style="display:flex;gap:6px;align-items:center" title="Rápido: várias buscas ao mesmo tempo (você vê uma delas e o resultado de todas). Acompanhar: uma busca por vez, todas à vista.">ritmo:
         <select id="nvModo" class="nv-sel"><option value="rapido">Rápido</option><option value="acompanhar">Acompanhar</option></select></label>
       <label class="nv-muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="nvAuto"${cfg.navegandoAuto ? ' checked' : ''}> abrir sozinha</label>
       <button class="nv-btn" data-a="fechar">Fechar</button></div><div class="nv-corpo" id="nvCorpo"></div>`;
     dlg.querySelector('#nvAuto').onchange = e => { cfg.navegandoAuto = e.target.checked; try { saveCfg(); } catch (_) {} };
-    const sel = dlg.querySelector('#nvMotor'); sel.value = cfg.listaMotor || 'auto';
+    const sel = dlg.querySelector('#nvMotor'); sel.value = cfg.listaMotor || 'luna';
     const selM = dlg.querySelector('#nvModo');
     sys('pesquisa_lista_config', {}).then(r => { cfg.listaMotor = r.motor; sel.value = r.motor; selM.value = r.modo; sel.parentElement.title += ` Luna hoje: ${r.luna_hoje} de ${r.luna_por_dia}.`; }).catch(() => {});
     selM.onchange = () => sys('pesquisa_lista_config', { modo: selM.value }).catch(e => addMsg('⚠ ' + e.message, 'sys'));
@@ -150,7 +150,7 @@
       const v = await sys('navegador_ao_vivo', { desde: st.seq, imagem: st.aba === 'nav', largura: Math.min(1400, Math.round((dlg.clientWidth || 1200) * 0.62)) });
       st.vivo = v; desenharNav(v);
       const l = await sys('lista_listar', {});
-      const ativa = l.listas.find(x => x.executando) || (st.listaAtiva && l.listas.find(x => x.id === st.listaAtiva.id));
+      const ativa = v.pesquisa && !v.pesquisa.fim ? l.listas.find(x => x.id === v.pesquisa.lista) : l.listas.find(x => x.executando) || (st.listaAtiva && l.listas.find(x => x.id === st.listaAtiva.id));
       if (ativa && st.aba === 'nav') { st.listaAtiva = await sys('lista_ver', { lista: ativa.id }); desenharListaAtiva(); }
       else if (st.aba === 'nav' && !st.listaAtiva) desenharListaAtiva();
       if (st.aba === 'listas' && JSON.stringify(l.listas.map(x => [x.id, x.total, x.executando, x.atualizada])) !== JSON.stringify(st.listas.map(x => [x.id, x.total, x.executando, x.atualizada]))) { st.listas = l.listas; desenharListas(); }
@@ -241,6 +241,8 @@
     const n = nrm(semNome).replace(/^(?:por favor|ei|oi|ok)[, ]+/, '');
     if (OUTRAS_LISTAS.test(n) || /\bminhas listas\b/.test(n)) return null;
     const at = n.match(/^(?:atualiza|atualize|atualizar|refaz|refaca)(?: a| essa| aquela)? lista\b(?: d[aeo]s?)? ?(.*)$/);
+    if (/^(?:liste|ache|encontre|busque|pesquise|procure) (?:\d{1,2}|duas?|dois|tres|quatro|cinco|dez) /.test(n) && !/\b(meus?|minhas?|tarefas?|arquivos?|agenda|notas?|documentos?|contatos?)\b/.test(n)
+        || /^(?:monte|monta|montar) (?:um |uma |\d+ )?(?:pcs?|computadores?|configuracoes? de pc)\b/.test(n)) return { tipo:'criar', texto:semNome };
     if (at) return { tipo: 'atualizar', nome: at[1].replace(/[.!?]+$/, '').trim(), texto: semNome };
     if (/^(?:(?:me |pra mim )?(?:faz|faca|fazer|faiz|fais|monta|monte|montar|cria|crie|criar|gera|gere|gerar|prepara|prepare|quero|queria|preciso de|preciso|manda|levanta|levante)\b.{0,40}?\blista\b|lista (?:de|com|das|dos|do|da)\b)/.test(n)) return { tipo: 'criar', texto: semNome };
     return null;
@@ -272,7 +274,10 @@
     let alvo = null;
     if (ped.tipo === 'atualizar') {
       const l = (await sys('lista_listar', {})).listas;
-      alvo = ped.nome ? l.find(x => nrm(x.nome).includes(nrm(ped.nome)) || nrm(ped.nome).includes(nrm(x.nome))) : l[0];
+      const parecidas = ped.nome ? l.filter(x => nrm(x.nome).includes(nrm(ped.nome)) || nrm(ped.nome).includes(nrm(x.nome))) : [];
+      alvo = ped.nome ? parecidas.find(x => nrm(x.nome) === nrm(ped.nome)) : l[0];
+      if (!alvo && parecidas.length > 1) { avisar('Encontrei várias listas parecidas. Diga o nome completo.'); abrir('listas'); return false; }
+      alvo ||= parecidas[0];
       if (!alvo) { avisar(ped.nome ? `Não achei a lista "${ped.nome}". Abri as suas listas.` : 'Você ainda não tem listas.'); abrir('listas'); return true; }
     }
     const trabalhoInicio = Date.now(); trabalho = { texto: ped.texto, inicio: trabalhoInicio }; window.__novaNavegando.ultimaLista = trabalhoInicio;
@@ -330,7 +335,7 @@
     if (!ped.doRobo) avisar(alvo ? `Vou atualizar a lista ${alvo.nome}. Pode acompanhar na tela Navegando.` : 'Vou montar a lista navegando. Pode acompanhar na tela Navegando; aviso quando terminar.');
     let s; for (;;) { await new Promise(ok => setTimeout(ok, 1500)); try { s = (await sys('pesquisa_lista_status', {})).atual; } catch (_) { continue; } if (!s || s.id !== r.id || s.fim) break; }
     if (!s || s.id !== r.id) return true;
-    const final = s.ok ? (s.resumo || `A lista ${s.nome} ficou com ${s.total} itens e está em Minhas listas.`) : 'Não consegui montar a lista' + (s.erro ? ': ' + s.erro : '.');
+    const final = s.resumo || (s.ok ? `A lista ${s.nome} ficou com ${s.total} itens e está em Minhas listas.` : 'Não consegui montar a lista' + (s.erro ? ': ' + s.erro : '.'));
     if (ped.doRobo) { if (!s.ok) addMsg(final, 'sys'); }
     else if (window.Live && window.Live.on) window.liveAnnounce(s.ok ? `A lista terminou. Resumo: ${final.slice(0, 600)}. Conte ao usuário em 1 ou 2 frases.` : final.slice(0, 400));
     else { addMsg((s.ok ? '📋 ' : '') + final, s.ok ? 'bot' : 'sys'); if (s.ok && typeof speak === 'function') { try { speak(final.slice(0, 300)); } catch (_) {} } }
@@ -385,6 +390,7 @@
     lista_listar: L('lista_listar'), lista_exportar: L('lista_exportar'), lista_configurar: L('lista_configurar'),
     lista_adicionar_da_pagina: async a => { const r = await sys('lista_adicionar_da_pagina', a || {}); return r; },
     navegador_extrair_itens: async a => { const r = await sys('navegador_extrair_itens', a || {}); return { ...r, itens: (r.itens || []).map(x => ({ nome: x.nome || undefined, texto: x.texto, link: x.link })) }; },
+    controle_lista: args => sys('robo_executar', { nome:'controle_lista', args }),
     abrir_minhas_listas: async () => { abrir('listas'); return { aberto: true }; },
     fazer_lista: async ({ pedido = '' } = {}) => {
       const p = pedidoDeLista(pedido) || { tipo: /^\s*atualiz/i.test(pedido) ? 'atualizar' : 'criar', nome: '', texto: String(pedido || ultimoPedido).trim() };
@@ -412,6 +418,8 @@
     { name: 'lista_exportar', description: 'LISTAS: exporta para Excel (Documentos\\NOVA Listas).', parameters: { type: 'OBJECT', properties: { lista: { type: 'STRING' } }, required: ['lista'] } },
     { name: 'lista_configurar', description: 'LISTAS: agenda de atualização ("todo dia 08:00", "dias úteis 08:00", "toda segunda 09:00", "a cada 6 horas"; vazio tira) e aviso no Telegram quando mudar.',
       parameters: { type: 'OBJECT', properties: { lista: { type: 'STRING' }, agenda: { type: 'STRING' }, telegram: { type: 'BOOLEAN' } }, required: ['lista'] } },
+    { name:'controle_lista', description:'Pausar, continuar, assumir ou cancelar a pesquisa de lista atual. Para saber quantos itens foram salvos, use status.',
+      parameters:{type:'OBJECT', properties:{acao:{type:'STRING',enum:['pausar','continuar','assumir','cancelar','status']}}, required:['acao']} },
     { name: 'fazer_lista', description: 'USE SEMPRE que o usuário pedir uma LISTA de coisas da internet ("faz uma lista de 5 assistências técnicas em São Roque", "lista de RTX 4070 à venda", "atualiza a lista das RTX"). A NOVA monta navegando e salva em Minhas listas. NÃO responda listas com a busca do Google.',
       parameters: { type: 'OBJECT', properties: { pedido: { type: 'STRING', description: 'O pedido inteiro do usuário' } }, required: ['pedido'] } },
     { name: 'abrir_minhas_listas', description: 'Abre a tela MINHAS LISTAS.', parameters: { type: 'OBJECT', properties: {} } },

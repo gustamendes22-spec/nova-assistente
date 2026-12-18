@@ -201,16 +201,62 @@ const FERRAMENTAS = [
   D('desfazer_ultima', 'Desfaz a última ação que dá para voltar atrás (lembrete, tarefa, anotação, lançamento, arquivo movido…). Diga o que foi desfeito.'),
   D('melhorias_ver', 'Mostra o relatório de melhorias de hoje (sugestões de correções e automações que você mesma fez).'),
   D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir.'),
-  D('fazer_lista', 'USE quando ele pedir uma LISTA de coisas da internet ("faz uma lista das assistências técnicas em São Roque", "lista de RTX 4070 à venda", "atualiza a lista das RTX"). A NOVA monta navegando (aparece aqui no robô) e no fim abre a lista pronta. Passe o pedido inteiro.', { pedido: S('o pedido inteiro, com cidade/quantidade/colunas') }, ['pedido']),
+  D('pesquisar_visivel', 'Abre uma busca simples no navegador visível da NOVA. Para reunir opções, preços ou montar um PC, use fazer_lista.', { termos: S('termos da busca') }, ['termos']),
+  D('controle_lista', 'Controla a pesquisa atual quando o usuário pede. Para saber quantos itens já foram salvos use status.', { acao: { type:'STRING', enum:['pausar','continuar','assumir','cancelar','status'] } }, ['acao']),
+  D('fazer_lista', 'USE para montar um PC, comparar produtos, buscar várias opções ou fazer uma LISTA de coisas da internet ("faz uma lista das assistências técnicas em São Roque", "lista de RTX 4070 à venda", "atualiza a lista das RTX"). A NOVA monta navegando (aparece aqui no robô) e no fim abre a lista pronta. Passe o pedido inteiro.', { pedido: S('o pedido inteiro, com cidade/quantidade/colunas') }, ['pedido']),
 ];
-/* ---------- LISTAS pelo robô: quem monta é a NOVA completa (acordada escondida); o robô mostra a navegação ---------- */
+/* ---------- Comandos locais do robô. Voz e texto usam as mesmas ações. ---------- */
 const nrmL = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 const OUTRAS_LISTAS = /\blista (?:de |da |das |do |dos )?(?:compras?|mercado|supermercado|tarefas?|afazeres|reproducao|musicas?|playlist|contatos|desejos)\b/;
 function pedidoDeLista(texto) {
-  const n = nrmL(texto).replace(/^(?:nova|ei|oi|ok|por favor)[, ]+/, '');
+  const n = nrmL(texto).replace(/^(?:(?:nova|ei|oi|ok|por favor)[, ]+)+/, '');
   if (!n || OUTRAS_LISTAS.test(n) || /\bminhas listas\b/.test(n)) return false;
+  if (/\b(meus?|minhas?|arquivos?|pastas?|tarefas?|email|gmail|whatsapp|agenda|contatos?|documentos?|senhas?|tokens?)\b/.test(n) && !/\blista\b/.test(n)) return false;
+  if (/^(?:(?:me )?(?:pesquisa|pesquise|procura|procure|busca|busque|ache|acha|encontre|encontra|liste|compare|compara))\b/.test(n) &&
+      (/\blista\b|\b(?:opcoes|precos|modelos|oficinas|assistencias|lojas|pizzarias|padarias|restaurantes)\b|^(?:me )?\w+ (?:\d{1,2}|duas?|dois|tres|quatro|cinco|dez) \w/.test(n) || /^(compare|compara) /.test(n))) return true;
+  if (/^(?:monta|monte|montar|faz|faca|quero|cria)\b/.test(n) && require('./pesquisador').pedidoDeMontagem(n)) return true;
   return /^(?:atualiza|atualize|atualizar|refaz|refaca)(?: a| essa| aquela)? lista\b/.test(n)
     || /^(?:(?:me |pra mim )?(?:faz|faca|fazer|faiz|fais|monta|monte|montar|cria|crie|criar|gera|gere|gerar|prepara|prepare|quero|queria|preciso de|preciso|manda|levanta|levante)\b.{0,40}?\blista\b|lista (?:de|com|das|dos|do|da)\b)/.test(n);
+}
+async function controleLista(acao) {
+  const P = require('./pesquisador').TOOLS, N = require('./navegador').TOOLS;
+  const { atual: j, rodando } = await P.pesquisa_lista_status();
+  if (!rodando) return { erro: 'Não há pesquisa em andamento.' };
+  const id = j.id;
+  if (acao === 'status') return { resposta: j.etapa, salvos: j.total };
+  if (acao === 'cancelar') return (await P.pesquisa_lista_cancelar({ id })).cancelado ? { resposta: 'Cancelando a pesquisa. Mantive os itens salvos.' } : { erro: 'A pesquisa já está terminando.' };
+  if (acao === 'assumir') { await N.navegador_controle({ ativo: true, id }); return { resposta: 'O navegador está com você.' }; }
+  if (!['pausar','continuar'].includes(acao)) return { erro: 'Comando inválido.' };
+  if (acao === 'continuar') await N.navegador_controle({ ativo: false, id });
+  await N.navegador_pausar({ pausado: acao === 'pausar', id });
+  return { resposta: acao === 'pausar' ? 'Pesquisa pausada.' : 'Pesquisa retomada.' };
+}
+async function buscaVisivel(termos) {
+  const t = String(termos || '').trim().slice(0, 300);
+  if (!t) return { erro: 'O que pesquisar?' };
+  const url = require('./pesquisador').fontes('geral', t)[0];
+  await require('./navegador').TOOLS.navegador_abrir({ url });
+  return { resposta: 'Abri a busca por “' + t + '” no navegador da NOVA.' };
+}
+async function comandoDireto(texto) {
+  const t = texto.replace(/^(?:(?:nova|ei|oi|ok|por favor)[, ]+)+/i, '').replace(/[.!?]+$/, '');
+  const acao = nrmL(t).match(/^(pausa|pause|pausar|continua|continue|continuar|retoma|retome|cancele|cancela|cancelar|pare|parar|assumir|status)(?: (?:a |da |o )?(?:lista|pesquisa|navegacao|controle))?$/);
+  if (acao) {
+    const a = acao[1];
+    const r = await robo_executar({ nome: 'controle_lista', args: { acao: /^paus/.test(a) ? 'pausar' : /^(cont|ret)/.test(a) ? 'continuar' : /^(canc|par)/.test(a) ? 'cancelar' : a } });
+    if (!r.erro || / (lista|pesquisa|navegacao)$/.test(t)) return { resposta: r.resposta || r.erro };
+  }
+  const busca = t.match(/^(?:pesquise|pesquisa|procure|procura|busca|busque)(?: no google| na internet| na web)?(?: por)? (.+)$/i);
+  if (busca && !/\b(meus?|minhas?|arquivos?|pastas?|notas?|tarefas?|email|gmail|whatsapp|spotify|agenda|contatos?|documentos?|senhas?|tokens?)\b/i.test(nrmL(t))) {
+    const r = await robo_executar({ nome: 'pesquisar_visivel', args: { termos: busca[1] } });
+    return { resposta: r.resposta || r.erro };
+  }
+  const app = t.match(/^(?:abre|abra|abrir|inicie|inicia) (?:o |a )?(?:(app|aplicativo|programa) )?([\p{L}\d +_-]{2,55})$/iu);
+  if (app && (app[1] || /^(?:calculadora|excel|word|powerpoint|bloco de notas|notepad|spotify|chrome|google chrome|edge|microsoft edge|firefox|discord|teams|paint|explorador de arquivos|vs code|visual studio code|outlook|steam|vscode|zoom|telegram|whatsapp)$/i.test(app[2]))) {
+    const r = await robo_executar({ nome: 'abrir_programa', args: { nome: app[2] } });
+    return { resposta: r.erro || (r.ambiguo ? 'Qual deles? ' + r.opcoes.join(' ou ') : r.aberto ? 'Abrindo ' + r.aberto + '.' : 'Não consegui abrir o programa.') };
+  }
+  return null;
 }
 async function mandarLista(pedido) {
   try { if (require('./security').isLocked()) return { erro: 'A NOVA está bloqueada no computador.' }; } catch (_) {}
@@ -219,14 +265,14 @@ async function mandarLista(pedido) {
     try { const r = await require('./pesquisador').TOOLS.pesquisa_lista({ pedido: String(pedido).slice(0, 600) }); if (r && r.ocupado) return { erro: r.aviso + ' Acompanhe aqui no robô.' }; }
     catch (e) { return { erro: 'Não consegui começar a lista: ' + e.message }; }
   } else require('./extras').enfileirar('lista', { texto: String(pedido).slice(0, 600), origem: 'robo' });   // acorda a NOVA escondida, se estiver fechada
-  return { comecou: true, instrucao: 'A NOVA começou a montar a lista navegando; aparece aqui no robô e, no fim, a lista abre sozinha. Diga só UMA frase curta confirmando; não pesquise nem liste nada você mesma.' };
+  return { comecou: true, instrucao: 'A pesquisa começou. Os itens salvos aparecem no painel lateral. Diga só UMA frase curta confirmando; não pesquise nem liste nada você mesma.' };
 }
 const PERMITIDAS = new Set(FERRAMENTAS.map(f => f.name));
 /* ---------- pedidos DE LONGE (Telegram) com a NOVA completa fechada: mesma regra da NOVA completa ----------
    • só ler/consultar: livre;  • mexer na tela/tarefas no PC: não pelo robô (ninguém está no PC para confirmar);
    • o resto (lembretes, música, programas, anotações, zona azul…): pede o PIN do Telegram, se ele definiu um. */
 const SO_LEITURA_REMOTO = new Set(['listar_lembretes', 'zona_azul_status', 'musica_atual', 'listar_notas', 'listar_tarefas', 'status_pc', 'noticias', 'cotacao', 'buscar_na_web', 'memoria_buscar', 'tarefa_status', 'objetivos_listar', 'melhorias_ver']);
-const TELA_REMOTO = /^(tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
+const TELA_REMOTO = /^(controle_lista$|pesquisar_visivel$|tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
 let remoto = false, pinPendente = null;
 const ROTULO = { fazer_lista: 'montar uma lista', criar_lembrete: 'criar um lembrete', cancelar_lembrete: 'cancelar um lembrete', zona_azul_estacionei: 'ligar a vigia da zona azul', zona_azul_sai: 'desligar a vigia da zona azul', zona_azul_tiquete: 'marcar o tíquete da zona azul', controlar_midia: 'controlar a música', robo_volume: 'mexer no volume', spotify_tocar: 'tocar no Spotify', abrir_programa: 'abrir um programa no PC', abrir_site: 'abrir um site no PC', robo_atalho_abrir: 'abrir um atalho no PC', anotar: 'fazer uma anotação', criar_tarefa: 'criar uma tarefa', memoria_salvar: 'salvar na memória', robo_agua: 'marcar água', claude_janela: 'abrir o Claude no PC', gpt_janela: 'abrir o ChatGPT no PC', objetivo_marco: 'marcar um objetivo', foco_iniciar: 'ligar o modo foco', foco_parar: 'desligar o modo foco', desfazer_ultima: 'desfazer a última ação', abrir_nova: 'abrir a NOVA completa', tarefa_pausar: 'pausar a tarefa', tarefa_cancelar: 'cancelar a tarefa' };
 async function robo_executar({ nome, args } = {}) {
@@ -240,6 +286,9 @@ async function robo_executar({ nome, args } = {}) {
     }
   }
   try {
+    if (['controle_lista', 'pesquisar_visivel', 'abrir_programa'].includes(nome) && require('./security').isLocked()) return { erro: 'A NOVA está bloqueada.' };
+    if (nome === 'controle_lista') return await controleLista(args?.acao);
+    if (nome === 'pesquisar_visivel') return await buscaVisivel(args?.termos);
     if (nome === 'fazer_lista') return mandarLista((args && args.pedido) || '');
     if (nome === 'abrir_nova') { await tools.runTool('ui_comando', { cmd: 'abrir_nova' }); return { ok: true }; }
     if (nome === 'criar_lembrete' && args && args.em_minutos == null && !args.data_hora) return { erro: 'Diga quando: em_minutos ou data_hora.' };
@@ -257,7 +306,7 @@ async function robo_contexto({ live } = {}) {
     `Agora: ${agoraTxt()}. Cidade: ${r.cidade || 'São Paulo'}.${zona}${mem} ` +
     `Para mexer em programas: tela_ler e depois tela_clicar_item/tela_digitar_item pelo número (1 passo de cada vez, relendo a tela). Tarefas longas de várias etapas: tarefa_autonoma. Ações que não se desfazem pedem confirmação dele no robô automaticamente. ` +
     `Use as ferramentas para agir (lembretes/timers/alarmes, zona azul, música, volume e microfone, programas, sites, atalhos, notas, tarefas, notícias, pesquisa, memória). Só diga que fez depois que a ferramenta confirmar. ` +
-    `LISTAS de coisas da internet (lugares, produtos, preços): chame fazer_lista com o pedido inteiro. Coisas que o robô não faz (arquivos, e-mail, WhatsApp, programação, navegador da NOVA): diga que isso é com a NOVA completa e ofereça abrir (abrir_nova). Nunca invente números, horários ou notícias.` };
+    `Para montar PC, comparar preços, encontrar várias opções ou criar listas chame fazer_lista uma vez com o pedido inteiro. Pesquisa simples visível usa pesquisar_visivel. Pausar, continuar, assumir, cancelar ou consultar a pesquisa usa controle_lista. Abrir aplicativos usa abrir_programa. Coisas que o robô não faz (arquivos, e-mail, WhatsApp, programação): diga que isso é com a NOVA completa e ofereça abrir (abrir_nova). Nunca invente números, horários ou notícias.` };
 }
 const oai = x => { if (Array.isArray(x)) return x.map(oai); if (!x || typeof x !== 'object') return x; const o = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'type' && typeof v === 'string' ? v.toLowerCase() : oai(v); return o; };
 const GROQ = require('./groq-modelos').LISTA;
@@ -322,9 +371,13 @@ async function robo_perguntar({ texto, origem = 'robo' } = {}) {
   try { if (require('./security').isLocked()) return { resposta: 'A NOVA está bloqueada no computador. Desbloqueie para usar.' }; } catch (_) {}
   // pedido de lista escrito no robô: vai direto para a NOVA montar navegando (sem gastar a IA do robô)
   if (origem === 'robo' && pedidoDeLista(texto)) {
-    const r = await mandarLista(texto); const resposta = r.erro || 'Vou montar a lista navegando. Acompanhe aqui no robô; quando terminar, eu abro a lista.';
+    const r = await mandarLista(texto); const resposta = r.erro || 'Vou montar a lista. Acompanhe os resultados ao lado do navegador.';
     histRobo.push({ role: 'user', content: texto }, { role: 'assistant', content: resposta }); while (histRobo.length > 20) histRobo.shift();
     return { resposta, lista: !r.erro };
+  }
+  if (origem === 'robo') {
+    const r = await comandoDireto(texto);
+    if (r) return r;
   }
   const sys = (await robo_contexto({})).texto + (origem === 'telegram' ? ' A mensagem veio pelo Telegram (ele está longe do PC).' : '');
   const h = histRobo.slice(-10);

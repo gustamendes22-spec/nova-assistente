@@ -17,6 +17,17 @@ let dep = {
   pastaDocs: () => { try { return require('./tools').knownFolders().documents; } catch (_) { return require('os').homedir(); } },
 };
 const ARQ = 'listas';
+// A reserva vive só enquanto a pesquisa estiver rodando. Uma queda não bloqueia a lista no próximo início.
+const reservas = new Map();
+function conferir(l, execucao) {
+  if ((reservas.has(l.id) && reservas.get(l.id) !== execucao) || (execucao && l.exec?.id !== execucao))
+    throw new Error('Esta lista está em outra pesquisa.');
+}
+function reservar(l, pesquisa) {
+  if (!pesquisa) return {};
+  reservas.set(l.id, l.exec.id);
+  return { execucao: l.exec.id };
+}
 const MAX_LINHAS = 2000, MAX_COLUNAS = 12;
 const ler = () => { const d = B.ler(ARQ, { listas: [] }); if (!Array.isArray(d.listas)) d.listas = []; return d; };
 const gravar = d => B.gravar(ARQ, d);
@@ -52,21 +63,22 @@ function publico(l, comLinhas) {
 }
 
 /* ---------- ferramentas ---------- */
-async function lista_criar({ nome, colunas, tarefa = '', chave } = {}) {
+async function lista_criar({ nome, colunas, tarefa = '', chave, pesquisa = false } = {}) {
   nome = txt(nome, 80); if (!nome) throw new Error('Dê um nome para a lista.');
   const cols = [...new Set((Array.isArray(colunas) ? colunas : String(colunas || '').split(/[,;|]/)).map(c => txt(c, 40)).filter(Boolean))].slice(0, MAX_COLUNAS);
   if (!cols.length) throw new Error('Quais colunas? Ex.: nome, telefone, endereço, nota.');
   const d = ler();
   const igual = d.listas.find(l => !l.apagada && norm(l.nome) === norm(nome));
   if (igual) {   // mesma lista pedida de novo: continua nela (sem duplicar) e começa uma passada nova
+    conferir(igual);
     for (const c of cols) if (!igual.colunas.some(x => norm(x) === norm(c)) && igual.colunas.length < MAX_COLUNAS) igual.colunas.push(c);
     igual.exec = { id: crypto.randomBytes(4).toString('hex'), inicio: agora(), vistos: [], completa: false }; gravar(d);
-    return { ...publico(igual), ja_existia: true, instrucao: 'A lista já existia: continue adicionando com lista_adicionar e termine com lista_concluir.' };
+    return { ...publico(igual), ...reservar(igual, pesquisa), ja_existia: true, instrucao: 'A lista já existia: continue adicionando com lista_adicionar e termine com lista_concluir.' };
   }
   const l = { id: crypto.randomUUID(), nome, colunas: cols, chave: cols.find(c => norm(c) === norm(chave)) || cols[0], tarefa: txt(tarefa, 600), criada: agora(), atualizada: agora(),
     linhas: [], historico: [], agenda: '', telegram: false, exec: { id: crypto.randomBytes(4).toString('hex'), inicio: agora(), vistos: [], completa: false, primeira: true } };
   d.listas.unshift(l); gravar(d);
-  return { ...publico(l), instrucao: 'Agora navegue (navegador_abrir/ler/rolar/clicar) e, a cada página, chame lista_adicionar com os itens achados (cada um com "fonte" = URL da página). No fim, lista_concluir.' };
+  return { ...publico(l), ...reservar(l, pesquisa), instrucao: 'Agora navegue (navegador_abrir/ler/rolar/clicar) e, a cada página, chame lista_adicionar com os itens achados (cada um com "fonte" = URL da página). No fim, lista_concluir.' };
 }
 /* ITEM DA PÁGINA → COLUNAS, pelo código (sem depender da IA formatar): o texto vem de navegador_extrair_itens,
    com os pedaços separados por " · " (ex.: "CASA DOS CARTUCHOS · 4,9 · (240) · Loja de Informática · · 517 Rua Rui Barbosa · Aberto · Fecha 18:00 · (11) 98822-1437"). */
@@ -122,8 +134,9 @@ function normalizarItens(l, itens) {
     return temColuna ? x : null;
   }).filter(Boolean);
 }
-async function lista_adicionar({ lista, itens } = {}) {
+async function lista_adicionar({ lista, itens, execucao } = {}) {
   const d = ler(), l = achar(d, lista);
+  conferir(l, execucao);
   const arr = normalizarItens(l, itens).slice(0, 100);
   if (!arr.length) throw new Error(`Nenhum item reconhecido. Mande itens = lista de objetos com as colunas (${l.colunas.join(', ')}) e "fonte", ou use lista_adicionar_da_pagina, que separa e preenche sozinha.`);
   const pc = colPreco(l); let novos = 0, atual = 0; const ignorados = [];
@@ -133,7 +146,7 @@ async function lista_adicionar({ lista, itens } = {}) {
     const fonte = /^https?:\/\//i.test(String(it.fonte || it.url || '')) ? txt(it.fonte || it.url, 500) : '';
     let r = l.linhas.find(x => norm(x.v[l.chave]) === chave);
     if (r) {
-      const antes = { ...r.v }; for (const c of l.colunas) if (v[c] && c !== l.chave) r.v[c] = v[c];   // o nome do item fica como veio da 1ª vez   // não apaga o que já sabia com um campo vazio
+      const antes = { ...r.v }; for (const c of l.colunas) if (v[c] && c !== l.chave && !(r.v[c] && norm(v[c]) === 'nao achou')) r.v[c] = v[c];   // o nome do item fica como veio da 1ª vez   // não apaga o que já sabia com um campo vazio
       if (fonte) r.fonte = fonte; r.atualizado = agora();
       if (l.exec && !l.exec.primeira && pc) { const a = numero(antes[pc]), b = numero(r.v[pc]);
         if (a != null && b != null && Math.abs(a - b) >= 0.01) r.mudanca = { exec: l.exec.id, tipo: b < a ? 'baixou' : 'subiu', de: a, para: b, texto: `${b < a ? '−' : '+'} ${fmtBRL(Math.abs(b - a))}` }; }
@@ -148,17 +161,23 @@ async function lista_adicionar({ lista, itens } = {}) {
     if (l.exec && !l.exec.vistos.includes(r.id)) l.exec.vistos.push(r.id);
   }
   l.atualizada = agora(); gravar(d);
-  return { lista: l.nome, adicionados: novos, atualizados: atual, total: l.linhas.filter(x => !x.sumiu).length, ignorados: ignorados.length ? ignorados.slice(0, 5) : undefined };
+  const progresso = execucao ? { vistos: l.exec.vistos.length, amostra: l.exec.vistos.slice(-8).map(id => {
+    const r = l.linhas.find(x => x.id === id);
+    return { nome: r.v[l.chave], detalhe: l.colunas.filter(c => c !== l.chave).map(c => r.v[c]).filter(v => v && norm(v) !== 'nao achou').join(' · ').slice(0, 140), fonte: r.fonte };
+  }) } : {};
+  return { ...progresso, lista: l.nome, adicionados: novos, atualizados: atual, total: l.linhas.filter(x => !x.sumiu).length, ignorados: ignorados.length ? ignorados.slice(0, 5) : undefined };
 }
 // atualizar: começa uma passada nova (para saber o que sumiu e o que mudou)
-async function lista_atualizar_iniciar({ lista } = {}) {
+async function lista_atualizar_iniciar({ lista, pesquisa = false } = {}) {
   const d = ler(), l = achar(d, lista);
+  conferir(l);
   l.exec = { id: crypto.randomBytes(4).toString('hex'), inicio: agora(), vistos: [], completa: false }; gravar(d);
-  return { ...publico(l), linhas_atuais: l.linhas.filter(x => !x.sumiu).slice(0, 60).map(x => x.v),
+  return { ...publico(l), ...reservar(l, pesquisa), linhas_atuais: l.linhas.filter(x => !x.sumiu).slice(0, 60).map(x => x.v),
     instrucao: `Navegue de novo como na tarefa original ("${l.tarefa || l.nome}") e chame lista_adicionar com TUDO o que achar (inclusive o que já estava). Se olhou tudo, termine com lista_concluir({completa:true}); se não conseguiu ver tudo, lista_concluir({completa:false}).` };
 }
-async function lista_concluir({ lista, completa = true, forcar = false } = {}) {
+async function lista_concluir({ lista, completa = true, forcar = false, execucao, parcial = false } = {}) {
   const d = ler(), l = achar(d, lista);
+  conferir(l, execucao);
   if (!l.exec) return { ...publico(l), aviso: 'Não havia uma passada em andamento.' };
   // lista nova ainda vazia: não desiste antes de tentar tirar os itens da página
   if (l.exec.primeira && !l.linhas.length && !forcar) return { erro: 'A lista ainda está VAZIA. Antes de concluir: lista_adicionar_da_pagina (separa os resultados da página e já coloca na lista); se não vier nada, navegador_rolar e navegador_extrair_itens({mais:true}), ou abra outra busca. Só se nada disso der certo, lista_concluir({forcar:true}).' };
@@ -169,9 +188,10 @@ async function lista_concluir({ lista, completa = true, forcar = false } = {}) {
   const r = resumoDe(l), total = l.linhas.filter(x => !x.sumiu).length;
   const pc = colPreco(l), precos = pc ? l.linhas.filter(x => !x.sumiu).map(x => numero(x.v[pc])).filter(n => n != null && n > 0) : [];
   const partes = ex.primeira ? [`lista criada com ${total} itens`] : [r.baixou && `${r.baixou} baixaram`, r.subiu && `${r.subiu} subiram`, r.novo && `${r.novo} novo(s)`, r.sumiu && `${r.sumiu} sumiram`].filter(Boolean);
-  const texto = (partes.length ? partes.join(', ') : 'nada mudou') + (precos.length && !ex.primeira && (r.baixou || r.novo) ? ` (o menor preço agora é ${fmtBRL(Math.min(...precos))})` : '') + (!completa && !ex.primeira ? ' · passada parcial' : '');
+  const texto = (partes.length ? partes.join(', ') : 'nada mudou') + (precos.length && !ex.primeira && (r.baixou || r.novo) ? ` (o menor preço agora é ${fmtBRL(Math.min(...precos))})` : '') + (parcial || (!completa && !ex.primeira) ? ' · passada parcial' : '');
   l.historico.push({ t: agora(), texto }); if (l.historico.length > 60) l.historico = l.historico.slice(-60);
   gravar(d);
+  reservas.delete(l.id);
   let telegram = false;
   if (l.telegram && !ex.primeira && r.mudancas) { try { await dep.telegram(`NOVA · lista "${l.nome}": ${texto}.`); telegram = true; } catch (_) {} }
   return { ...publico(l), resumo: texto, telegram_enviado: telegram };
@@ -214,7 +234,7 @@ async function lista_configurar({ lista, agenda, telegram, nome } = {}) {
   gravar(d); return publico(l);
 }
 async function lista_apagar({ lista } = {}) {
-  const d = ler(), l = achar(d, lista);
+  const d = ler(), l = achar(d, lista); conferir(l);
   if (l.especialista) { try { await dep.especialistas().especialista_apagar({ arquivo: l.especialista }); } catch (_) {} delete l.especialista; l.agenda = ''; }
   l.apagada = agora(); gravar(d);   // fica guardada no arquivo (lixeira da NOVA); some da tela
   return { apagada: l.nome };

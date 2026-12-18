@@ -47,10 +47,11 @@ function configurarPalmas(ligado) {
 }
 /* ---------------- entalhe no topo da tela ---------------- */
 // mini = alcinha recolhida (com o navegador na frente, para não cobrir as abas); small = pílula; big = painel aberto
-const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 250, h: 40 }, nav: { w: 580, h: 420 }, big: { w: 960, h: 580 } };
+const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 250, h: 40 }, comando: { w: 658, h: 186 }, big: { w: 960, h: 580 } };
 let notchEstado = 'small';
 function notchBounds(estado) {
   const { screen } = require('electron');
+  if (estado === 'nav') return require('./navegador').dividirTela(screen.getPrimaryDisplay().workArea).painel;
   const wa = screen.getPrimaryDisplay().bounds;
   const s = NOTCH[estado === true ? 'big' : estado === false ? 'small' : estado] || NOTCH.small;
   // posição escolhida arrastando (centro do entalhe, em fração da largura da tela)
@@ -560,7 +561,10 @@ app.whenReady().then(async () => {
   tools.startScheduler();
   try {
     srv = await startServer({ port: PORT, onLog: log, version: app.getVersion() });
-    try { require('./navegador').setBase(srv.url); } catch (_) {}
+    try { require('./navegador').setBase(srv.url);
+      require('./navegador').setAvisarRobo(() => {
+        if (notchWin && !notchWin.isDestroyed()) notchWin.webContents.executeJavaScript('window.__navRobo?.atualizar()').catch(() => {});
+      }); } catch (_) {}
   } catch (e) {
     if (e.code === 'EADDRINUSE') {
       // Já existe uma NOVA (talvez de uma versão anterior) rodando: só abre a janela dela

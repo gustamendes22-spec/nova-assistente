@@ -1,0 +1,68 @@
+/* O painel compartilha a área útil com o navegador nativo. Não desenha uma segunda cópia da página. */
+#pill { --suave:color-mix(in srgb, currentColor 65%, transparent); --fundo:color-mix(in srgb, var(--bg) 96%, white); }
+#pill button:focus-visible { outline:2px solid var(--c); outline-offset:1px; }
+#bTalk { display:flex; align-items:center; justify-content:center; gap:6px; }
+#enviarPedido { font-size:20px; padding:0; width:34px; }
+#exemplos { display:none; }
+body.big:not(.compacto) .btns { display:grid; grid-template-columns:1fr 1fr; }
+body.big:not(.compacto) .btns .lin2, #bRecolher { grid-column:span 2; }
+body.big.compacto #pill { width:min(648px, 100vw); height:178px; border-radius:0 0 20px 20px;
+  background:radial-gradient(ellipse at 5% 0%, color-mix(in srgb,var(--c) 10%, transparent), transparent 60%),var(--fundo); }
+body.big.compacto.abrindo #pill,body.big.compacto.saindo #pill {clip-path:inset(0 31% 81% 31% round 0 0 17px 17px)}
+body.big.compacto #panel { padding:18px 20px; justify-content:center; }
+body.big.compacto #panel > :not(.top),body.big.compacto .lin2,body.big.compacto #bRecolher { display:none!important; }
+body.big.compacto .top { gap:16px; }
+body.big.compacto .top canvas { width:68px; height:68px; }
+body.big.compacto .who .nm,body.big.compacto .who .st { display:inline; font-size:11px; }
+body.big.compacto .who .st { margin-left:10px; color:var(--suave); }
+body.big.compacto .who .cap { font-size:15px; max-height:39px; line-height:19px; }
+body.big.compacto #exemplos { display:flex; gap:5px; margin-top:9px; }
+body.big.compacto #askBox[style*="none"] + #exemplos { display:none; }
+#ritmoLista { color:var(--c); background:var(--fundo); border:0; margin-left:auto; font-size:11px; max-width:95px; cursor:pointer; }
+#ritmoLista option { background:var(--bg); }
+.vol input { min-width:0; }
+body.big.compacto #exemplos button { font-size:11px; padding:4px 9px; border-radius:20px; color:inherit; }
+body.big.compacto .btns { width:98px; }
+body.big.compacto .btns button { height:37px; }
+body.big.compacto #pergunta { padding:9px 12px; font-size:14px; }
+body.nav #pill { width:calc(100vw - 8px); height:calc(100vh - 8px); top:4px; border:1px solid var(--line);
+  border-radius:19px; padding:0; background:var(--fundo); box-shadow:none; }
+body.nav #pill > .small,body.nav #panel { display:none!important; }
+body.nav #navView { display:flex; flex-direction:column; width:100%; height:100%; padding:0 17px 14px; box-sizing:border-box; min-height:0; }
+#navView header,#navView .nvStatus,#navView .nvResumo,#navView .nvAcoes,#navView .nvPedido { display:flex; align-items:center; gap:7px; }
+#navView header { padding:12px 0; border-bottom:1px solid var(--line); }
+#navView header canvas { width:38px; height:38px; }
+#navView header strong { color:var(--c); letter-spacing:.25em; font-size:12px; }
+#nvModelo { display:block; font-size:11px; color:var(--suave); }
+#nvTempo { margin-left:auto; color:var(--suave); font-size:12px; font-variant-numeric:tabular-nums; }
+#navView #nvEsconder { font-size:19px; padding:0 8px; background:none; border:0; }
+#navView .nvStatus { font-size:11px; font-weight:600; color:var(--c); margin-top:16px; }
+.nvStatus i { width:7px; height:7px; border-radius:50%; background:currentColor; box-shadow:0 0 9px currentColor; }
+#nvRitmo { margin-left:auto; color:var(--suave); font-weight:400; }
+#nvTarefa { font-size:19px; letter-spacing:-.025em; line-height:1.25; margin:8px 0; font-weight:600;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+#nvPassos,#nvResposta { color:var(--suave); font-size:12px; line-height:1.45; overflow:auto; max-height:53px; overflow-wrap:anywhere; scrollbar-width:thin; }
+#nvPassos { min-height:35px; }
+.nvResumo { margin:13px 0 7px; font-size:12px; }
+#nvConta { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--c); }
+#nvBarra { width:100%; height:3px; border:0; appearance:none; }
+#nvBarra::-webkit-progress-bar { background:var(--line); border-radius:3px; }
+#nvBarra::-webkit-progress-value { background:var(--c); border-radius:3px; transition:width .2s; }
+#nvLinhas { flex:1; margin:6px 0; padding:0; min-height:0; list-style:none; overflow:auto; scrollbar-width:thin; }
+#nvLinhas li { align-items:center; gap:9px; border-bottom:1px solid rgba(255,255,255,.07); padding:9px 0; }
+#nvLinhas li > span { color:var(--c); font-size:11px; min-width:17px; font-variant-numeric:tabular-nums; }
+#nvLinhas li div { min-width:0; }
+#nvLinhas b,#nvLinhas small { display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+#nvLinhas b { font-size:13px; font-weight:500; }
+#nvLinhas small { font-size:11.5px; color:var(--suave); margin-top:2px; }
+#nvSite { color:var(--suave); font-size:11px; padding:6px 0 10px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+#navView button { flex:1; padding:8px 4px; font-size:12px; }
+#navView header button,#navView #nvVoz { flex:none; }
+#navView button[hidden], #navView [hidden] { display:none; }
+#navView #nvPausar,#navView #nvVoz.ouvindo { background:var(--c); color:var(--bg); font-weight:600; }
+#navView #nvCancelar { color:var(--sem-erro, #ff9382); }
+.nvPedido { margin-top:10px; border-top:1px solid var(--line); padding-top:12px; }
+#navView #nvVoz { padding:8px 13px; }
+#nvTexto { flex:1; width:0; font:inherit; font-size:13px; color:inherit; background:transparent; border:0; padding:7px 2px; }
+#nvResposta:not(:empty) { margin-top:8px; }
+@media (max-height:540px) { #navView header { padding:6px 0 } #navView .nvStatus { margin-top:9px } #nvTarefa {font-size:16px} }
