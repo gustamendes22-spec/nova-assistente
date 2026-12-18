@@ -5178,3 +5178,16 @@ test('separação de itens blindada: erro vira texto, reserva simples do Maps, s
   const C = require('../src/navegador')._t.CURSOR;
   assert.ok(!/\.innerHTML\s*=/.test(C), 'sem innerHTML (Trusted Types)'); assert.match(C, /createElementNS/);
 });
+
+test('listas de produtos/várias partes: Enter em caixa de busca não pede "sim", fixos por página, cutucão na IA calada, 📋 no robô', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'navegador.js'), 'utf8');
+  assert.match(src, /const pedeSim = enter && !confirmado && i\.noForm && !i\.busca;/);
+  assert.match(src, /fixos = ''/); assert.match(src, /fx\[kFixo\] \+ ': ' \+ nomeDe\(x\)/);
+  assert.equal(require('../src/navegador')._t.termoDaUrl('https://lista.mercadolivre.com.br/placa-de-video-rtx-4060'), 'placa de video rtx 4060');
+  const lt = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-live-trabalho.js'), 'utf8');
+  assert.match(lt, /cutucoes < 3/); assert.match(lt, /siga por outro caminho/);
+  const nv = fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-navegando.js'), 'utf8');
+  assert.match(nv, /kabum\.com\.br\/busca/); assert.match(nv, /VÁRIAS PARTES/); assert.match(nv, /fixos: \{ type: 'STRING'/);
+  const notch = fs.readFileSync(path.join(__dirname, '..', 'public', 'notch.html'), 'utf8');
+  assert.match(notch, /navEscondido/); assert.match(notch, /closest\('#navView'\)\) return;/);
+});

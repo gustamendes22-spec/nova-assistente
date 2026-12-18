@@ -21,7 +21,12 @@
       const terminar = (erro) => { if (acabou) return; acabou = true; clearTimeout(limite); clearTimeout(semResposta); try { ws.close(); } catch (_) {} nomes.delete(rotulo); erro ? reject(erro) : resolve({ texto: (texto || textoTurno).trim(), chamadas }); };
       const limite = setTimeout(() => terminar(chamadas ? null : new Error(`O Live passou de ${minutos} minutos.`)), minutos * 60e3);
       let semResposta = setTimeout(() => terminar(new Error('O Live não respondeu.')), 25000);
-      const vivo = () => { clearTimeout(semResposta); semResposta = setTimeout(() => terminar(chamadas ? null : new Error('O Live parou de responder.')), 120000); };
+      // a IA ficou calada (sem ferramenta em andamento): cutuca até 3 vezes antes de desistir
+      let cutucoes = 0;
+      const vivo = () => { clearTimeout(semResposta); semResposta = setTimeout(function calado() {
+        if (pendentes) { semResposta = setTimeout(calado, 45000); return; }
+        if (cutucoes < 3 && ws.readyState === 1) { cutucoes++; send({ clientContent: { turns: [{ role: 'user', parts: [{ text: `Continue a tarefa com as ferramentas${fim ? ' até chamar ' + fim : ''}. Se algo foi bloqueado, siga por outro caminho (outra busca ou outro site).` }] }], turnComplete: true } }); semResposta = setTimeout(calado, 45000); return; }
+        terminar(chamadas ? null : new Error('O Live parou de responder.')); }, 45000); };
       const send = o => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
       ws.onopen = () => send({ setup: {
         model: 'models/' + modelo,

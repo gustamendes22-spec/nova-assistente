@@ -201,7 +201,8 @@ async function setinha(w, acao, arg) {
 // o que foi pesquisado, pelo endereço (busca do Google, Maps, lojas)
 function termoDaUrl(u) {
   try { const x = new URL(u); const q = x.searchParams.get('q') || x.searchParams.get('query') || x.searchParams.get('k') || x.searchParams.get('search');
-    if (q) return q; const m = x.pathname.match(/\/(?:maps\/search|search|busca|s)\/([^/@?]+)/i); return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : ''; } catch (_) { return ''; }
+    if (q) return q; if (/^lista\.mercadolivre\./i.test(x.hostname)) return decodeURIComponent(x.pathname.split('/').filter(Boolean)[0] || '').replace(/[-_]+/g, ' ');
+    const m = x.pathname.match(/\/(?:maps\/search|search|busca|s)\/([^/@?]+)/i); return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : ''; } catch (_) { return ''; }
 }
 /* ITENS REPETIDOS da página (resultados do Google Maps, produtos de uma loja, cards de busca): cada um com o texto e o
    link, já separados — é o que a IA usa para montar listas. mais=true rola a coluna de resultados e traz os novos. */
@@ -284,12 +285,18 @@ async function navegador_extrair_itens({ mais = false, maximo = 40 } = {}) {
   return { ...r, instrucao: r.total ? 'Cada item traz o texto da página (nome, nota, endereço, telefone…). Passe para lista_adicionar SÓ o que está no texto, com fonte = link do item (ou a URL da página). Para mais itens: navegador_extrair_itens({mais:true}).' : 'Nada separado: use navegador_ler (texto da página) ou navegador_rolar e tente de novo.' };
 }
 // separa os itens da página e JÁ coloca na lista, com as colunas preenchidas pelo código (nome, nota, endereço, telefone, preço…)
-async function lista_adicionar_da_pagina({ lista, mais = false, maximo = 40 } = {}) {
+async function lista_adicionar_da_pagina({ lista, mais = false, maximo = 40, fixos = '' } = {}) {
   if (!lista) throw new Error('Qual lista? (id ou nome)');
   const r = await navegador_extrair_itens({ mais, maximo });
   if (!r.total) return { adicionados: 0, total_na_pagina: 0, instrucao: 'Não achei itens separados nesta página. Use navegador_ler e lista_adicionar com o que estiver no texto, ou abra outra busca.' };
   const L = require('./listas');
-  const a = await L.TOOLS.lista_adicionar({ lista, itens: r.itens.map(x => ({ nome: x.nome, texto: x.texto, link: x.link || r.url })) });
+  // fixos = "Componente=Placa de vídeo; Categoria=GPU": vai em todos os itens desta página (pedidos com várias partes)
+  const fx = {}; for (const p of String(fixos || '').split(/[;\n]+/)) { const m = p.match(/^\s*([^=:]+?)\s*[=:]\s*(.+?)\s*$/); if (m) fx[m[1]] = m[2]; }
+  // um valor fixo na coluna que identifica o item juntaria tudo num item só: vira "Placa de vídeo: <produto>"
+  const chave = (await L.TOOLS.lista_ver({ lista })).chave;
+  const nomeDe = x => x.nome || String(x.texto || '').split(/\s*[·⋅•]\s*/).find(p => p && !/^(patrocinad|an[uú]ncio)/i.test(p)) || '';
+  const a = await L.TOOLS.lista_adicionar({ lista, itens: r.itens.map(x => { const it = { nome: x.nome, texto: x.texto, link: x.link || r.url, ...fx };
+    const kFixo = Object.keys(fx).find(k => k.toLowerCase() === String(chave).toLowerCase()); if (kFixo) { it[kFixo] = fx[kFixo] + ': ' + nomeDe(x); } return it; }) });
   passo(`Coloquei ${a.adicionados} novos na lista (${a.total} no total)`);
   const v = await L.TOOLS.lista_ver({ lista });
   return { ...a, total_na_pagina: r.total, fim_da_pagina: r.fim, amostra: v.linhas.slice(-3).map(x => x.valores),
@@ -307,7 +314,9 @@ async function infoDe(n) {
     const id = [el.getAttribute('name'), el.id, el.getAttribute('autocomplete'), el.getAttribute('placeholder'), el.getAttribute('aria-label'), el.labels && el.labels[0] && el.labels[0].innerText, el.type].filter(Boolean).join(' ');
     const rot = (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('title') || '').replace(/\\s+/g, ' ').trim().slice(0, 90);
     const form = el.form || el.closest('form');
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2, tag: el.tagName.toLowerCase(), tipo: (el.type || '').toLowerCase(), id, rot, editavel: el.isContentEditable || /^(input|textarea)$/i.test(el.tagName), noForm: !!form, href: el.getAttribute('href') || '' }; })()`);
+    // caixa de BUSCA (Google, Maps, lojas): Enter só pesquisa, não envia dados
+    const busca = el.type === 'search' || /^(q|query|search|busca|k|s|termo|keyword|searchboxinput)$/i.test(el.getAttribute('name') || el.id || '') || !!el.closest('[role=search]') || (form && /search|busca|pesquis/i.test(form.getAttribute('action') || '')) || /pesquis|busca|buscar|search|procur/i.test((el.getAttribute('placeholder') || '') + ' ' + (el.getAttribute('aria-label') || ''));
+    return { busca: !!busca, x: r.left + r.width / 2, y: r.top + r.height / 2, tag: el.tagName.toLowerCase(), tipo: (el.type || '').toLowerCase(), id, rot, editavel: el.isContentEditable || /^(input|textarea)$/i.test(el.tagName), noForm: !!form, href: el.getAttribute('href') || '' }; })()`);
 }
 
 /* ---------------- ferramentas ---------------- */
@@ -352,8 +361,9 @@ async function navegador_digitar({ n, texto = '', enter = false, confirmado = fa
   const w = janela(); const i = await infoDe(n); if (!i) throw new Error(`Não achei o item ${n}. Leia a página de novo.`);
   if (!i.editavel) throw new Error('Esse item não é um campo de texto.');
   if (i.tipo === 'password' || CAMPO_PROIBIDO.test(i.id)) throw new Error('Esse campo é de senha, cartão ou código de segurança: isso você digita. Eu não preencho.');
-  if (!(enter && !confirmado && i.noForm)) { await liberado(); passo(`Digitando em “${(i.rot || i.id.split(' ')[0] || 'campo').slice(0, 50)}”: ${String(texto).slice(0, 60)}`); }
-  if (enter && !confirmado && i.noForm) return { precisa_confirmar: true, acao: `enviar o formulário em ${hostDe(ultimo.url)} (Enter no campo “${i.rot || i.id.split(' ')[0] || n}”)` };
+  const pedeSim = enter && !confirmado && i.noForm && !i.busca;
+  if (!pedeSim) { await liberado(); passo(`Digitando em “${(i.rot || i.id.split(' ')[0] || 'campo').slice(0, 50)}”: ${String(texto).slice(0, 60)}`); }
+  if (pedeSim) return { precisa_confirmar: true, acao: `enviar o formulário em ${hostDe(ultimo.url)} (Enter no campo “${i.rot || i.id.split(' ')[0] || n}”)` };
   await setinha(w, 'ir', { x: i.x, y: i.y, rotulo: (enter ? 'Pesquisando “' : 'Escrevendo “') + String(texto).slice(0, 40) + '”' }); await setinha(w, 'clique');
   await w.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-nova-n="${+n}"]'); el.focus(); if (el.select) el.select(); else document.execCommand('selectAll'); })()`);
   w.webContents.insertText(String(texto));

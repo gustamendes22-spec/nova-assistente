@@ -171,6 +171,8 @@
   #nvPassos div:last-child::before { content:''; width:7px; height:7px; border-radius:50%; flex:none; align-self:center; background:var(--sem-sucesso, #5fe38a); box-shadow:0 0 6px var(--sem-sucesso, #5fe38a); animation:pisca 1.4s infinite; }
   #navView .pe { display:flex; gap:6px; } #navView .pe button { padding:4px 11px; font-size:12px; } #navView .pe .sp { flex:1; }
   body.nav.navFim #nvTela { opacity:.55; transition:opacity .4s; }
+  body.navEscondido #pillTxt::before { content:'📋'; font-size:12px; flex:none; }   /* lista sendo montada com o robô escondido: clique para ver */
+  body.navEscondido #pill { cursor:pointer; }
 </style>
 </head>
 <body>
@@ -546,7 +548,7 @@ window.__novaMelhorVoz = function (lista) {
 <script>
 /* ---- MODO NAVEGANDO: enquanto a NOVA monta uma lista, o robô cresce e mostra o navegador dela ao vivo ---- */
 (function () {
-  let escondido = 0, ultInicio = 0, ultTotal = -1, saindo = false, faceNv = null;
+  let escondido = 0, ultInicio = 0, ultTotal = -1, saindo = false, faceNv = null, ativoAgora = null;
   const cfgEx = ex => /^(repouso|dormindo)$/.test(ex) ? 125 : 40;
   async function entrar(tb) {
     navModo = true; saindo = false; clearTimeout(enterT); clearTimeout(leaveT); clearTimeout(fechandoT);
@@ -581,6 +583,8 @@ window.__novaMelhorVoz = function (lista) {
     try {
       const r = await sys('navegador_ao_vivo', { imagem: navModo && !saindo, largura: 560 });
       const tb = r.trabalho, ativo = !!(tb && !tb.fim && Date.now() - tb.inicio < 30 * 60e3);
+      ativoAgora = ativo ? tb : null;
+      document.body.classList.toggle('navEscondido', !!(ativo && !navModo && escondido === tb.inicio));
       if (ativo && !navModo && escondido !== tb.inicio && !document.body.classList.contains('pergunta')) { ultInicio = tb.inicio; await entrar(tb); }
       if (navModo && !ativo && !saindo) fim(tb || {});
       if (navModo && !saindo) {
@@ -596,7 +600,9 @@ window.__novaMelhorVoz = function (lista) {
     setTimeout(poll, espera);
   }
   $('nvPausar').onclick = () => sys('navegador_pausar', { pausado: !$('nvPausar').dataset.p }).catch(() => {});
-  $('nvEsconder').onclick = () => { escondido = ultInicio; sair(); };
+  $('nvEsconder').onclick = () => { escondido = ultInicio; sair(); document.body.classList.add('navEscondido'); $('pill').title = 'A NOVA está montando a lista — clique para ver'; };
+  // pílula com 📋: um clique volta a mostrar a navegação
+  $('pill').addEventListener('click', e => { if (e.target.closest && e.target.closest('#navView')) return; if (!navModo && ativoAgora && escondido === ativoAgora.inicio && !arrastou) { escondido = 0; document.body.classList.remove('navEscondido'); $('pill').title = ''; ultInicio = ativoAgora.inicio; entrar(ativoAgora); } });
   window.__navRobo = { entrar, sair, estado: () => ({ navModo, escondido }) };
   setTimeout(poll, 1500);
 })();
