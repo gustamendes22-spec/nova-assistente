@@ -5695,6 +5695,8 @@ test('Vitrine GSM revalida um Astra recusado pelo CLI antigo sem mudar os outros
     if(a[0]==='login')console.log('Logged in using ChatGPT');
     else if(a[0]==='--version')console.log('codex-cli 0.179.0');
     else if(a[0]==='exec' && a[a.indexOf('-m')+1]==='gpt-6.3-astra' && fs.existsSync(a[a.indexOf('-i')+1])){
+      const schema=JSON.parse(fs.readFileSync(a[a.indexOf('--output-schema')+1],'utf8'));
+      if(!schema.required.includes('nome') || !schema.required.includes('descricao'))throw Error('esquema inválido');
       fs.writeFileSync(a[a.indexOf('-o')+1],JSON.stringify({nome:'Dell',descricao:'Teste'}))
     }else process.exitCode=1;
   `);
@@ -5709,4 +5711,47 @@ test('Vitrine GSM revalida um Astra recusado pelo CLI antigo sem mudar os outros
     assert.equal(r.modelo,'gpt-6.3-astra');
     assert.deepEqual(config.codexModelosRecusados,['outro']);
   }finally{process.env.PATH=env;config.codexModelosRecusados=old;}
+});
+
+test('Vitrine GSM lê fichas envoltas em texto, preserva o recorte e separa valores em reais', () => {
+  const {interpretar}=require('../src/vitrine-gsm');
+  const p=[[10,10],[900,10],[900,900],[10,900]];
+  const json=JSON.stringify({ficha:{titulo:'Dell',legenda:'Notebook {15}',preco:'R$ 1.800,00'},contornos:[p]});
+  const d=interpretar('Aqui está a ficha:\n'+json+'\nConfira os dados.',1);
+  assert.equal(d.nome,'Dell');assert.equal(d.descricao,'Notebook {15}');assert.equal(d.parcial,false);
+  assert.deepEqual(d.contornos,[p]);assert.equal(d.preco,1800);
+  const parcial=interpretar(JSON.stringify({nome:'Dell',contornos:[p],revisar:'Revisar garantia'}),2,'Notebook Dell\nWindows 11 Pro');
+  assert.ok(parcial.parcial);assert.match(parcial.revisar,/Revisar garantia/);
+  assert.deepEqual(parcial.contornos,[p,[]]);assert.equal(parcial.descricao,'Windows 11 Pro');
+  for (const brief of ['Inspiron 3000\ni5\nSSD 120GB','Dell\nValor: 10 x 200','Dell\nValor: 2000 no cartão ou 1800 à vista']) {
+    assert.equal(interpretar('sem ficha',1,brief).preco,null);
+  }
+});
+
+test('Vitrine GSM recupera o Dell pelo texto quando o Sol 6.2 responde fora do formato, sem nova chamada',async()=>{
+  const {gerar,interpretar}=require('../src/vitrine-gsm');
+  const fotos=['data:image/jpeg;base64,'+Buffer.from('ffd8ff'+'11'.repeat(40)+'ffd9','hex').toString('base64')];
+  const descricao='Notebook Dell inspiron 15 serie 3000\nProcessador I5 setima geração\nMemória 8gb ddr4\nSSD 120gb\nWindows 11 pro\nValor: 1800 reais a vista e 2000 em até 10X no cartão';
+  const modelo='gpt-6.2-sol';
+  let chamadas=0,dir;
+  const cli={codex_status:async()=>({login:'chatgpt'}),execCodex:async o=>{
+    chamadas++;dir=o.dir;
+    assert.equal(o.modelo,modelo);assert.equal(o.modeloFixo,true);
+    assert.equal(path.dirname(o.esquemaSaida),dir);
+    const schema=JSON.parse(fs.readFileSync(o.esquemaSaida,'utf8'));
+    assert.equal(schema.additionalProperties,false);
+    assert.deepEqual(schema.required,Object.keys(schema.properties));
+    assert.deepEqual(schema.properties.preco.type,['number','null']);
+    assert.equal(schema.properties.contornos.items.items.items.type,'number');
+    return {ok:true,texto:'Resposta truncada {"nome":"texto interno"'};
+  }};
+  const d=await gerar({fotos,descricao,modelo},cli);
+  assert.equal(chamadas,1);assert.ok(!fs.existsSync(dir));assert.equal(d.modelo,modelo);
+  assert.ok(d.parcial);assert.match(d.revisar,/rascunho/);assert.doesNotMatch(JSON.stringify(d),/texto interno/);
+  assert.equal(d.preco,1800);assert.equal(d.pagamento,'a vista e 2000 em até 10X no cartão');
+  assert.equal(d.nome,descricao.split('\n')[0]);assert.equal(d.descricao,'Windows 11 pro');
+  assert.equal(d.destaques.length,3);assert.deepEqual(d.contornos,[[]]);
+  const troca=interpretar('{"nome":"Dell","descricao":"Notebook","preco":2000}',1,descricao);
+  assert.equal(troca.preco,1800);assert.match(troca.revisar,/diverge/);
+  await assert.rejects(gerar({fotos,descricao,modelo},{...cli,execCodex:async()=>({ok:false,erro:'Limite de uso'})}),/Limite/);
 });

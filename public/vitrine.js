@@ -20,7 +20,7 @@ function fill(d){
   for(const k of ['nome','tipo','estado','descricao','pagamento','garantia','preco']) by(k).value=d[k]??'';
   by('specs').value=(d.destaques||[]).join('\n');
   by('review').textContent=d.revisar||'';
-  origin=d.modelo||'Manual';
+  origin=d.parcial?'Revisão necessária':d.modelo||'Manual';
   ready=!!d.nome;
 }
 function record(){
@@ -82,8 +82,14 @@ async function generate(){
     const res=await fetch('/api/tool',{method:'POST',headers:{'Content-Type':'application/json','x-nova-token':window.NOVA_TOKEN},
       body:JSON.stringify({name:'vitrine_gsm_gerar',args:{modelo,descricao,fotos:photos.map(toJpeg)}})});
     const {result,error}=await res.json();if(!res.ok||!result)throw Error(error||'Falha na resposta do Codex.');
-    fill(result);photos.forEach((p,i)=>{p.points=result.contornos[i];p.original=false});
-    current=0;showEditor(true);note('Revise o contorno de cada foto, os dados e as duas artes.');
+    fill(result);
+    photos.forEach((p,i)=>{
+      // Uma nova tentativa sem contorno não deve apagar um recorte já conferido.
+      if(result.contornos[i]?.length){p.points=result.contornos[i];p.original=false}
+    });
+    const missing=photos.findIndex(p=>!p.points.length&&!p.original);
+    current=Math.max(0,missing);showEditor(true);
+    note(missing>=0?'Clique em Recorte para marcar o produto ou manter a foto original.':'Revise o contorno de cada foto, os dados e as duas artes.');
   }catch(e){note(e.message+' Seus arquivos continuam aqui.')}
   finally{lock(false);render()}
 }
