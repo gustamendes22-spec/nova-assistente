@@ -5798,3 +5798,13 @@ test('Vitrine GSM reconhece rotações nos dois sentidos, poupa perfis ambíguos
   }
   assert.equal(plan([[0,0],[100,48],[100,100],[0,100]]).detected,false);
 });
+
+test('Vitrine GSM ajusta a limpeza de bordas pelo produto e permite zerar o efeito',()=>{
+  const {edgeWidth}=require('../public/vitrine-alinhamento');
+  const produto=[[0,0],[1200,0],[1200,800],[0,800]];
+  assert.equal(edgeWidth(produto,0),0);
+  assert.equal(edgeWidth(produto,40),3.2);
+  assert.equal(edgeWidth(produto.map(([x,y])=>[x+500,y+250]),40),3.2);
+  assert.equal(edgeWidth(produto,100),8);
+  assert.ok(edgeWidth([[0,0],[20,0],[20,10],[0,10]],100)<0.5);
+});

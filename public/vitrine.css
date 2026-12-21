@@ -55,6 +55,6 @@ dialog{width:min(820px,94vw);background:#171512;color:inherit;border:1px solid v
 #alignedPreview{cursor:default}
 #alignment input{accent-color:var(--gold);padding:0;min-width:0}
 #alignment input[type=checkbox]{width:auto}
-#alignment label{margin:10px 0}
-#degrees{min-width:54px;text-align:right;font-variant-numeric:tabular-nums;color:var(--gold)}
+#alignment label{margin:10px 0;white-space:nowrap}#alignment input[type=range]{flex:1}
+#degrees,#edgeValue{min-width:54px;text-align:right;font-variant-numeric:tabular-nums;color:var(--gold)}
 #align{color:var(--gold)}

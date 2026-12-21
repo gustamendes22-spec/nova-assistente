@@ -95,6 +95,13 @@ const VitrineAlinhamento = (() => {
     const scale = Math.min(width*0.86/Math.max(1,box.width),height*0.78/Math.max(1,box.height));
     return {angle,scale,box};
   }
-  return {plan,fit,bounds};
+  // A largura acompanha o tamanho do produto, mesmo com margens grandes na foto.
+  function edgeWidth(points, strength) {
+    const {width,height}=bounds(points);
+    const shortSide=Math.min(width,height);
+    const normal=Math.min(shortSide*0.01, Math.max(1.25,shortSide*0.004));
+    return normal*Math.max(0,Math.min(strength,100))/40;
+  }
+  return {plan,fit,bounds,edgeWidth};
 })();
 if (typeof module !== 'undefined') module.exports = VitrineAlinhamento;
