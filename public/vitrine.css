@@ -49,3 +49,12 @@ dialog{width:min(820px,94vw);background:#171512;color:inherit;border:1px solid v
   h1{font-size:33px}h2{font-size:24px}#output{padding-block:13px}
   #controls{margin-bottom:4px}article>.between{margin-bottom:9px}
 }
+#alignment{width:min(680px,94vw)}
+#alignment .grid{position:relative;max-width:70vh;margin:14px auto}
+#alignment .grid::after{content:"";position:absolute;inset:0;background:linear-gradient(#fff3 1px,transparent 1px) 0 0/100% 12.5%,linear-gradient(90deg,#fff3 1px,transparent 1px) 0 0/12.5% 100%;pointer-events:none}
+#alignedPreview{cursor:default}
+#alignment input{accent-color:var(--gold);padding:0;min-width:0}
+#alignment input[type=checkbox]{width:auto}
+#alignment label{margin:10px 0}
+#degrees{min-width:54px;text-align:right;font-variant-numeric:tabular-nums;color:var(--gold)}
+#align{color:var(--gold)}

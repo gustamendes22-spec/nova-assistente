@@ -5755,3 +5755,46 @@ test('Vitrine GSM recupera o Dell pelo texto quando o Sol 6.2 responde fora do f
   assert.equal(troca.preco,1800);assert.match(troca.revisar,/diverge/);
   await assert.rejects(gerar({fotos,descricao,modelo},{...cli,execCodex:async()=>({ok:false,erro:'Limite de uso'})}),/Limite/);
 });
+
+test('Vitrine GSM nivela a tela e a base, corrige a perspectiva e centraliza as duas artes', () => {
+  const {plan,fit}=require('../public/vitrine-alinhamento');
+  const contorno=[[156,122],[423,114],[423,291],[500,358],[500,368],[76,370],[76,359],[164,291]];
+  const antes=JSON.stringify(contorno);
+  const {mapped,detected,perspective}=plan(contorno);
+  assert.ok(detected && perspective!==0);
+  assert.ok(Math.abs(mapped[0][1]-mapped[1][1])<1e-6);
+  assert.ok(Math.abs(mapped[4][1]-mapped[5][1])<1e-6);
+  assert.ok(Math.abs(mapped[0][0]+mapped[1][0]-mapped[4][0]-mapped[5][0])<1e-6);
+  for(const [w,h] of [[1440,1080],[1080,708]]) {
+    for(const degrees of [0,-12,28]) {
+      const {angle,scale,box}=fit(mapped,w,h,degrees);
+      const xs=mapped.map(([x,y])=>w/2+scale*(x*Math.cos(angle)-y*Math.sin(angle)-box.cx));
+      const ys=mapped.map(([x,y])=>h/2+scale*(x*Math.sin(angle)+y*Math.cos(angle)-box.cy));
+      assert.ok(Math.abs(Math.min(...xs)+Math.max(...xs)-w)<1e-6);
+      assert.ok(Math.abs(Math.min(...ys)+Math.max(...ys)-h)<1e-6);
+      assert.ok(Math.min(...xs)>0 && Math.min(...ys)>0);
+    }
+  }
+  assert.equal(JSON.stringify(contorno),antes);
+});
+
+test('Vitrine GSM reconhece rotações nos dois sentidos, poupa perfis ambíguos e permite desativar', () => {
+  const {plan,bounds}=require('../public/vitrine-alinhamento');
+  const pontos=[[0,0],[150,0],[300,0],[300,160],[340,200],[-40,200],[0,160]];
+  for(const angle of [-.35,0,.27]) {
+    const c=Math.cos(angle),s=Math.sin(angle);
+    const rotated=pontos.map(([x,y])=>[x*c-y*s+280,x*s+y*c+45]);
+    const {mapped,matrix,perspective,detected}=plan(rotated);
+    assert.ok(detected);
+    assert.equal(perspective,0);
+    assert.ok(Math.abs(bounds(mapped).width-380)<1e-6);
+    assert.ok(Math.abs(bounds(mapped).height-200)<1e-6);
+    const [a,b,d,e,tx,ty]=matrix;
+    rotated.forEach(([x,y],i)=>{
+      assert.ok(Math.abs(a*x+d*y+tx-mapped[i][0])<1e-6);
+      assert.ok(Math.abs(b*x+e*y+ty-mapped[i][1])<1e-6);
+    });
+    assert.deepEqual(plan(rotated,false).matrix.slice(0,4).map(v=>v+0),[1,0,0,1]);
+  }
+  assert.equal(plan([[0,0],[100,48],[100,100],[0,100]]).detected,false);
+});

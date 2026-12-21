@@ -14,7 +14,7 @@ function showEditor(edit){
 }
 function lock(v){
   busy=v;
-  for(const id of ['inputs','fields','reset','source','edit','pack','cover','mask','back','next']) by(id).disabled=v;
+  for(const id of ['inputs','fields','reset','source','edit','pack','cover','align','mask','back','next']) by(id).disabled=v;
 }
 function fill(d){
   for(const k of ['nome','tipo','estado','descricao','pagamento','garantia','preco']) by(k).value=d[k]??'';
@@ -47,7 +47,7 @@ async function load(file){
   const image=cleanCanvas(Math.max(1,Math.round(bitmap.width*ratio)),Math.max(1,Math.round(bitmap.height*ratio)));
   image.getContext('2d').drawImage(bitmap,0,0,image.width,image.height);bitmap.close();
   const t=cleanCanvas(120,90);t.getContext('2d').drawImage(image,0,0,120,90);
-  return {image,points:[],thumb:t.toDataURL(),original:false};
+  return {image,points:[],thumb:t.toDataURL(),original:false,auto:true,angle:0};
 }
 async function add(files){
   if(busy||!files.length)return;
@@ -64,7 +64,7 @@ function thumbs(){
     const wrap=document.createElement('div'),btn=document.createElement('button'),del=document.createElement('button'),img=new Image();
     img.src=p.thumb;img.alt='Foto '+(i+1);btn.append(img);btn.onclick=()=>{current=i;render()};
     btn.className=current===i?'active':'';del.textContent='×';del.title='Retirar foto';
-    del.onclick=()=>{photos.splice(i,1);current=0;ready=false;render()};
+    del.onclick=()=>{adjustments.delete(p.points);photos.splice(i,1);current=0;ready=false;render()};
     wrap.append(btn,del);by('photos').append(wrap);
   });
 }
@@ -107,22 +107,82 @@ function background(x,w,h){
   [0,.22,.36,.65,.8,1].forEach((v,i)=>beam.addColorStop(v,'#fff0cc'+['00','12','00','00','09','00'][i]));
   x.fillStyle=beam;x.fillRect(0,0,w,h);
 }
-function product(x,p,w,h){
-  const im=p.image,points=p.points.map(([a,b])=>[a*im.width/1000,b*im.height/1000]);
-  const mask=points.length>2;
-  let sx=0,sy=0,sw=im.width,sh=im.height;
-  if(mask){
-    const xs=points.map(v=>v[0]),ys=points.map(v=>v[1]);
-    sx=Math.min(...xs);sy=Math.min(...ys);sw=Math.max(...xs)-sx;sh=Math.max(...ys)-sy;
+// Corrige somente a área ocupada pelo produto. A transformação inversa evita
+// lacunas entre pixels e usa a foto original em cada mudança de recorte.
+function rectify(image, plan) {
+  const {box,cos,sin,perspective,shear,offset,mapped}=plan;
+  const area=VitrineAlinhamento.bounds(mapped);
+  const left=Math.floor(area.left)-1, top=Math.floor(area.top)-1;
+  const w=Math.ceil(area.width)+3, h=Math.ceil(area.height)+3;
+  const canvas=cleanCanvas(w,h),ctx=canvas.getContext('2d');
+  const source=image.getContext('2d').getImageData(0,0,image.width,image.height).data;
+  const out=ctx.createImageData(w,h),pixels=out.data;
+  const stride=image.width*4;
+  for(let row=0;row<h;row++){
+    const y=top+row+0.5;
+    for(let col=0;col<w;col++){
+      const x=left+col+0.5+shear*y;
+      const factor=1/(1-perspective*x);
+      const u=x*factor, v=y*factor+offset;
+      const sx=box.cx+cos*u+sin*v-0.5, sy=box.cy-sin*u+cos*v-0.5;
+      const ix=Math.floor(sx),iy=Math.floor(sy);
+      if(ix<0||iy<0||ix>=image.width-1||iy>=image.height-1)continue;
+      const fx=sx-ix,fy=sy-iy;
+      const src=iy*stride+ix*4, dest=(row*w+col)*4;
+      for(let ch=0;ch<4;ch++){
+        const a=src+ch, b=a+stride;
+        pixels[dest+ch]=(source[a]*(1-fx)+source[a+4]*fx)*(1-fy)
+                       +(source[b]*(1-fx)+source[b+4]*fx)*fy;
+      }
+    }
   }
-  const ratio=Math.min(w*.86/Math.max(1,sw),h*.78/Math.max(1,sh)),tw=sw*ratio,th=sh*ratio;
+  ctx.putImageData(out,0,0);
+  return {canvas,left,top};
+}
+
+// Apenas a capa e a foto em revisão precisam ficar prontas para redesenho.
+const adjustments=new Map();
+function alignment(p,auto) {
+  const cached=adjustments.get(p.points);
+  if(cached && cached.auto===auto)return cached;
+  const {width,height}=p.image;
+  const mask=p.points.length>=3;
+  const points=mask?p.points.map(([x,y])=>[x*width/1000,y*height/1000]):
+    [[0,0],[width,0],[width,height],[0,height]];
+  const plan=VitrineAlinhamento.plan(points,auto && mask);
+  const corrected=plan.perspective?rectify(p.image,plan):null;
+  const entry={auto,plan,corrected,mask};
+  if(adjustments.size>=2)adjustments.delete(adjustments.keys().next().value);
+  adjustments.set(p.points,entry);
+  return entry;
+}
+function product(x,p,w,h,auto=p.auto,angle=p.angle){
+  const {plan,corrected,mask}=alignment(p,auto);
+  const fit=VitrineAlinhamento.fit(plan.mapped,w,h,angle);
+  const tw=fit.box.width*fit.scale,th=fit.box.height*fit.scale;
   x.save();x.translate(w/2,(h+th)/2);
-  x.save();x.scale(1,.077);const shadow=x.createRadialGradient(0,0,0,0,0,tw*.59);
+  x.scale(1,.077);const shadow=x.createRadialGradient(0,0,0,0,0,tw*.59);
   shadow.addColorStop(0,'#000e');shadow.addColorStop(.65,'#0009');shadow.addColorStop(1,'#0000');
   x.fillStyle=shadow;x.fillRect(-tw,-tw,tw*2,tw*2);x.restore();
-  x.translate(-tw/2,-th);x.scale(ratio,ratio);x.translate(-sx,-sy);
-  if(mask){x.beginPath();points.forEach(([a,b])=>x.lineTo(a,b));x.closePath();x.clip()}
-  x.imageSmoothingQuality='high';x.drawImage(im,0,0);x.restore();
+  x.save();
+  x.translate(w/2,h/2);
+  x.scale(fit.scale,fit.scale);
+  x.translate(-fit.box.cx,-fit.box.cy);
+  x.rotate(fit.angle);
+  if(mask){
+    x.beginPath();
+    plan.mapped.forEach(([a,b])=>x.lineTo(a,b));
+    x.closePath();
+    x.clip();
+  }
+  x.imageSmoothingQuality='high';
+  if(corrected)x.drawImage(corrected.canvas,corrected.left,corrected.top);
+  else {
+    x.transform(...plan.matrix);
+    x.drawImage(p.image,0,0);
+  }
+  x.restore();
+  return plan.detected;
 }
 function siteImage(p,c){
   const x=c.getContext('2d');background(x,c.width,c.height);product(x,p,c.width,c.height);
@@ -196,6 +256,37 @@ async function pack(){
   }catch(e){note(e.message)}finally{lock(false);render()}
 }
 // Correção manual em coordenadas relativas à foto, sem alterar a imagem de origem.
+const alignDialog=by('alignment'), angleControl=by('angle'), autoControl=by('autoAlign');
+function previewAlignment(){
+  const canvas=by('alignedPreview'),ctx=canvas.getContext('2d');
+  const angle=angleControl.valueAsNumber;
+  by('degrees').value=angle.toLocaleString('pt-BR',{minimumFractionDigits:1})+'°';
+  background(ctx,canvas.width,canvas.height);
+  const detected=product(ctx,photos[current],canvas.width,canvas.height,autoControl.checked,angle);
+  by('alignmentInfo').textContent=autoControl.disabled?'Use Recorte para detectar as bordas do produto.':
+    autoControl.checked&&!detected?'Bordas incertas. Ajuste a inclinação pela grade.':'';
+}
+by('align').onclick=()=>{
+  const p=photos[current];
+  angleControl.value=p.angle;
+  autoControl.disabled=!p.points.length;
+  autoControl.checked=p.auto&&!autoControl.disabled;
+  previewAlignment();
+  alignDialog.showModal();
+};
+autoControl.onchange=angleControl.oninput=previewAlignment;
+by('resetAngle').onclick=()=>{
+  autoControl.checked=!autoControl.disabled;
+  angleControl.value=0;
+  previewAlignment();
+};
+by('applyAngle').onclick=()=>{
+  const p=photos[current];
+  if(!autoControl.disabled)p.auto=autoControl.checked;
+  p.angle=angleControl.valueAsNumber;
+  alignDialog.close();
+  render();
+};
 const cut=$('#cut canvas');
 let points=[],history=[],drag=-1,drawing=false;
 function draw(){
@@ -266,7 +357,7 @@ by('drop').ondrop=e=>{e.preventDefault();add(Array.from(e.dataTransfer.files))};
 document.addEventListener('paste',e=>{if(e.clipboardData.files.length&&!by('inputs').hidden){e.preventDefault();add(Array.from(e.clipboardData.files))}});
 by('reset').onclick=()=>{
   if((photos.length||by('brief').value)&&!confirm('Descartar este rascunho e iniciar outro anúncio?'))return;
-  photos.length=current=0;fill({tipo:'notebook'});by('brief').value='';by('style').value='gold';note('');showEditor(false);render()
+  adjustments.clear();photos.length=current=0;fill({tipo:'notebook'});by('brief').value='';by('style').value='gold';note('');showEditor(false);render()
 };
 by('close').hidden=parent===window;
 by('close').onclick=()=>parent.postMessage('fechar-vitrine',location.origin);
