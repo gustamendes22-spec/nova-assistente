@@ -13,6 +13,7 @@ Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./
 const iaUso = require('./ia-uso'); iaUso.instalar();
 Object.assign(tools.TOOLS, iaUso.TOOLS, require('./transcricao').TOOLS, require('./limpeza').TOOLS, require('./planejador').TOOLS, require('./sistema-novo').TOOLS, require('./olho').TOOLS, require('./olho-camadas').TOOLS, require('./memoria-extra').TOOLS, require('./trabalho-fluxo').TOOLS, require('./cerebro').TOOLS, require('./pesquisa').TOOLS, require('./autopilot').TOOLS, require('./especialistas').TOOLS, require('./ai-activity').TOOLS, require('./codex').TOOLS, require('./dia-a-dia').TOOLS, require('./garantias').TOOLS, require('./diario').TOOLS, require('./precos').TOOLS, require('./compras').TOOLS, require('./clipboard').TOOLS, require('./viagens').TOOLS, require('./agenda').TOOLS, require('./sincronia').TOOLS, require('./celular-push').TOOLS, require('./sistema-etapas').TOOLS, require('./agentes-vivo').TOOLS, require('./chat-agentes').TOOLS, require('./chat-publicar').TOOLS, require('./prototipo').TOOLS, require('./projecao-pro').TOOLS, require('./listas').TOOLS);
 tools.TOOLS.missao_aviso = () => require('./celular-push').avisar('A NOVA concluiu uma missão. Veja os detalhes no PC.');
+tools.TOOLS.vitrine_gsm_gerar = require('./vitrine-gsm').gerar;
 tools.TOOLS.gsm_consultar = require('./gsm-direto').gsm_consultar;
 Object.assign(tools.TOOLS, require('./modelagem3d').TOOLS, require('./cotacao-itens').TOOLS);
 const atividadeIA = require('./ai-activity');
@@ -80,6 +81,12 @@ function startServer({ port, onLog = () => {}, version = '' }) {
     // Olho de Deus: repasse do vídeo das câmeras públicas da base (só esses servidores; exige o token da página)
     if (url.pathname === '/olho/proxy' && req.method === 'GET') return require('./olho').proxy(req, res, url, token);
 
+    if (req.method === 'GET' && url.pathname === '/vitrine-zip.js') {
+      return fs.readFile(path.join(__dirname, '../node_modules/jszip/dist/jszip.min.js'), (err, data) => {
+        res.writeHead(err ? 404 : 200, { 'Content-Type': 'text/javascript' });
+        res.end(err ? '' : data);
+      });
+    }
     // Biblioteca já instalada. Carregada apenas no worker ao importar o Excel.
     if (req.method === "GET" && url.pathname === "/gsm-excel.js") {
       return fs.readFile(path.join(__dirname, "../node_modules/exceljs/dist/exceljs.min.js"), (err, data) => {

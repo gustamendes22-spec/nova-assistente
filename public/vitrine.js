@@ -1,0 +1,281 @@
+(() => {
+'use strict';
+const $=s=>document.querySelector(s), by=id=>document.getElementById(id);
+const demo=!window.NOVA_TOKEN, photos=[];
+let current=0, ready=false, busy=false, origin='', timer;
+const logo=new Image();
+logo.onload=()=>{if(photos.length) render();};
+logo.src='gsm-marca.svg';
+const note=s=>by('msg').textContent=s;
+function showEditor(edit){
+  by('inputs').hidden=edit;by('fields').hidden=!edit;
+  by('source').setAttribute('aria-pressed',!edit);by('edit').setAttribute('aria-pressed',edit);
+  by('editor').scrollTop=0;
+}
+function lock(v){
+  busy=v;
+  for(const id of ['inputs','fields','reset','source','edit','pack','cover','mask','back','next']) by(id).disabled=v;
+}
+function fill(d){
+  for(const k of ['nome','tipo','estado','descricao','pagamento','garantia','preco']) by(k).value=d[k]??'';
+  by('specs').value=(d.destaques||[]).join('\n');
+  by('review').textContent=d.revisar||'';
+  origin=d.modelo||'Manual';
+  ready=!!d.nome;
+}
+function record(){
+  const value=id=>by(id).value.trim();
+  return {nome:value('nome'),tipo:value('tipo'),estado:value('estado'),preco:Number(value('preco'))||null,
+    pagamento:value('pagamento'),garantia:value('garantia'),descricao:value('descricao'),
+    destaques:value('specs').split('\n').map(x=>x.trim()).filter(Boolean)};
+}
+function price(d){return d.preco?d.preco.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'Sob consulta'}
+function caption(d){
+  return [[d.nome,d.estado].filter(Boolean).join(' · '),d.descricao,d.destaques.map(x=>'• '+x).join('\n'),
+    [price(d),d.pagamento,d.garantia&&'Garantia de '+d.garantia].filter(Boolean).join('\n'),
+    'GSM Assistência Técnica\nCentro de São Roque · SP'].filter(Boolean).join('\n\n');
+}
+function showZoom(img,text){
+  const el=$('#zoom img');el.hidden=!img;if(img)el.src=img.toDataURL('image/jpeg',.96);
+  $('#zoom pre').textContent=text||'';by('zoom').showModal();
+}
+function cleanCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+async function load(file){
+  if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>20000000) throw Error('Use JPG, PNG ou WebP de até 20 MB.');
+  const bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});
+  const ratio=Math.min(1,2000/Math.max(bitmap.width,bitmap.height));
+  const image=cleanCanvas(Math.max(1,Math.round(bitmap.width*ratio)),Math.max(1,Math.round(bitmap.height*ratio)));
+  image.getContext('2d').drawImage(bitmap,0,0,image.width,image.height);bitmap.close();
+  const t=cleanCanvas(120,90);t.getContext('2d').drawImage(image,0,0,120,90);
+  return {image,points:[],thumb:t.toDataURL(),original:false};
+}
+async function add(files){
+  if(busy||!files.length)return;
+  if(photos.length+files.length>6)return note('A vitrine aceita até seis fotos por produto.');
+  lock(true);note('Preparando fotos…');
+  try{
+    const items=[];for(const f of files)items.push(await load(f));
+    photos.push(...items);ready=false;note('Confira a descrição e escolha o modelo antes de gerar.');
+  }catch(e){note(e.message)}finally{lock(false);render()}
+}
+function thumbs(){
+  by('photos').replaceChildren();
+  photos.forEach((p,i)=>{
+    const wrap=document.createElement('div'),btn=document.createElement('button'),del=document.createElement('button'),img=new Image();
+    img.src=p.thumb;img.alt='Foto '+(i+1);btn.append(img);btn.onclick=()=>{current=i;render()};
+    btn.className=current===i?'active':'';del.textContent='×';del.title='Retirar foto';
+    del.onclick=()=>{photos.splice(i,1);current=0;ready=false;render()};
+    wrap.append(btn,del);by('photos').append(wrap);
+  });
+}
+function toJpeg(p){
+  const scale=Math.min(1,1280/Math.max(p.image.width,p.image.height));
+  const c=cleanCanvas(Math.max(1,p.image.width*scale),Math.max(1,p.image.height*scale)),x=c.getContext('2d');
+  x.drawImage(p.image,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.92);
+}
+async function generate(){
+  if(busy||demo)return;
+  const descricao=by('brief').value.trim(),modelo=by('model').value;
+  if(!photos.length||!descricao)return note('Adicione pelo menos uma foto e descreva o produto.');
+  lock(true);note('O Codex está preparando a legenda e os recortes. Aguarde…');
+  try{
+    const res=await fetch('/api/tool',{method:'POST',headers:{'Content-Type':'application/json','x-nova-token':window.NOVA_TOKEN},
+      body:JSON.stringify({name:'vitrine_gsm_gerar',args:{modelo,descricao,fotos:photos.map(toJpeg)}})});
+    const {result,error}=await res.json();if(!res.ok||!result)throw Error(error||'Falha na resposta do Codex.');
+    fill(result);photos.forEach((p,i)=>{p.points=result.contornos[i];p.original=false});
+    current=0;showEditor(true);note('Revise o contorno de cada foto, os dados e as duas artes.');
+  }catch(e){note(e.message+' Seus arquivos continuam aqui.')}
+  finally{lock(false);render()}
+}
+function background(x,w,h){
+  const kind=by('style').value;
+  const palette={gold:['#100e0b','#49311d','#b0783c','#19130e'],coal:['#0e1014','#323942','#808895','#1b1d21'],cream:['#dec6a7','#fff8e7','#fff','#ede2d4']}[kind];
+  const g=x.createRadialGradient(w*.55,h*.4,0,w*.5,h*.48,w*.7);
+  g.addColorStop(0,palette[1]);g.addColorStop(1,palette[0]);
+  x.fillStyle=g;x.fillRect(0,0,w,h);
+  x.save();x.scale(1,.33);
+  const floor=x.createRadialGradient(w*.51,h*2.45,0,w*.51,h*2.45,w*.75);
+  floor.addColorStop(0,palette[2]);floor.addColorStop(1,palette[3]+'00');
+  x.fillStyle=floor;x.fillRect(0,0,w,h*3.1);x.restore();
+  const beam=x.createLinearGradient(0,0,w,h*.5);
+  [0,.22,.36,.65,.8,1].forEach((v,i)=>beam.addColorStop(v,'#fff0cc'+['00','12','00','00','09','00'][i]));
+  x.fillStyle=beam;x.fillRect(0,0,w,h);
+}
+function product(x,p,w,h){
+  const im=p.image,points=p.points.map(([a,b])=>[a*im.width/1000,b*im.height/1000]);
+  const mask=points.length>2;
+  let sx=0,sy=0,sw=im.width,sh=im.height;
+  if(mask){
+    const xs=points.map(v=>v[0]),ys=points.map(v=>v[1]);
+    sx=Math.min(...xs);sy=Math.min(...ys);sw=Math.max(...xs)-sx;sh=Math.max(...ys)-sy;
+  }
+  const ratio=Math.min(w*.86/Math.max(1,sw),h*.78/Math.max(1,sh)),tw=sw*ratio,th=sh*ratio;
+  x.save();x.translate(w/2,(h+th)/2);
+  x.save();x.scale(1,.077);const shadow=x.createRadialGradient(0,0,0,0,0,tw*.59);
+  shadow.addColorStop(0,'#000e');shadow.addColorStop(.65,'#0009');shadow.addColorStop(1,'#0000');
+  x.fillStyle=shadow;x.fillRect(-tw,-tw,tw*2,tw*2);x.restore();
+  x.translate(-tw/2,-th);x.scale(ratio,ratio);x.translate(-sx,-sy);
+  if(mask){x.beginPath();points.forEach(([a,b])=>x.lineTo(a,b));x.closePath();x.clip()}
+  x.imageSmoothingQuality='high';x.drawImage(im,0,0);x.restore();
+}
+function siteImage(p,c){
+  const x=c.getContext('2d');background(x,c.width,c.height);product(x,p,c.width,c.height);
+}
+function storyImage(d){
+  const c=by('story'),x=c.getContext('2d'),gold='#e1b677',cream='#f8f1e5';
+  const bg=x.createLinearGradient(0,0,0,1920);bg.addColorStop(0,'#100e0c');bg.addColorStop(.5,'#2e2115');bg.addColorStop(1,'#0e0c0b');
+  x.fillStyle=bg;x.fillRect(0,0,1080,1920);
+  let overflow=false;
+  function line(s,y,size,col=cream,serif=false,width=925,min=27){
+    if(!s)return;
+    x.textAlign='center';x.fillStyle=col;
+    do{x.font=(serif?'normal ':'500 ')+size+'px '+(serif?'Georgia,serif':'"Segoe UI",Arial,sans-serif');size--}while(x.measureText(s).width>width&&size>=min);
+    if(x.measureText(s).width>width){overflow=true;return}
+    x.fillText(s,540,y);
+  }
+  if(logo.naturalWidth)x.drawImage(logo,350,135,380,76);else line('GSM',204,74,gold,true);
+  x.fillStyle='#e1b67760';x.fillRect(100,265,880,2);
+  line(d.estado.toUpperCase(),333,32,gold);
+  line(d.nome||'Seu produto',439,94,cream,true,980,46);
+  x.save();x.translate(0,480);background(x,1080,708);product(x,photos[0],1080,708);x.restore();
+  const rows=d.destaques.slice(0,3);
+  rows.forEach((s,i)=>line(s,1260+(3-rows.length)*29+i*58,41));
+  line(price(d),1515,100,gold,true);
+  line(d.pagamento,1586,38);
+  line(d.garantia&&'Garantia de '+d.garantia,1645,36);
+  x.fillStyle='#e1b67758';x.fillRect(100,1699,880,2);
+  line('GSM  ·  CENTRO DE SÃO ROQUE, SP',1775,30,gold);
+  return overflow;
+}
+function render(){
+  clearTimeout(timer);
+  thumbs();const d=record(),p=photos[current];
+  by('mode').textContent=demo?'Demonstração · sem envio':ready?origin+' · rascunho':'Rascunho local';
+  $('.previews').hidden=by('export').hidden=!p;by('empty').hidden=!!p;
+  if(!p)return;
+  by('counter').textContent=(current+1)+' / '+photos.length;
+  by('cover').disabled=!current||busy;by('cover').textContent=current?'Usar como capa':'Capa do Status';
+  by('tag').textContent=[d.tipo==='pc'?'PC':'Notebook',d.estado].filter(Boolean).join(' · ').toUpperCase();
+  by('name').textContent=d.nome||'Seu produto';
+  by('summary').textContent=d.destaques.slice(0,3).map(s=>s.replace(/^[^:]+:\s*/,'')).join(' · ');
+  by('cost').textContent=price(d);
+  siteImage(p,by('site'));const exceeds=storyImage(d);
+  const missing=photos.findIndex(f=>!f.original&&!f.points.length);
+  const warning=!ready||!d.nome||!d.descricao?'Gere ou preencha o nome e a descrição para revisar.':
+    !by('preco').validity.valid?'Confira o preço.':exceeds?'Encurte os textos para caberem no Status.':
+    missing>=0?'Foto '+(missing+1)+' sem recorte. Selecione Recorte para ajustar ou manter a foto original.':'';
+  by('hint').textContent=warning||'Revise fotos e valores. O download não publica o anúncio.';
+  by('pack').disabled=busy||!!warning;
+}
+const blob=(c,q)=>new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Falha ao converter JPEG.')),'image/jpeg',q));
+async function pack(){
+  if(busy||by('pack').disabled)return;
+  lock(true);note('Preparando os arquivos…');
+  try{
+    const zip=new JSZip(),d=record(),fotos=[];
+    for(const [i,p] of photos.entries()){
+      const c=cleanCanvas(1440,1080);siteImage(p,c);
+      let photo;for(const q of [.95,.89,.82,.74,.65,.52,.4,.3]){photo=await blob(c,q);if(photo.size<=450000)break}
+      if(photo.size>450000)throw Error('A foto '+(i+1)+' excedeu 450 KB. Tente outro recorte.');
+      const arquivo='vitrine-'+(i+1)+'.jpg';zip.file(arquivo,photo);fotos.push({arquivo,alt:d.nome+' · foto '+(i+1)});
+    }
+    zip.file('status.jpg',await blob(by('story'),.95));
+    zip.file('legenda.txt',caption(d));
+    const especificacoes=Object.fromEntries(d.destaques.map((s,i)=>{const at=s.indexOf(':');return at>0?[s.slice(0,at).trim(),s.slice(at+1).trim()]:['Item '+(i+1),s]}));
+    if(d.garantia)especificacoes.Garantia=d.garantia;
+    zip.file('ficha.json',JSON.stringify({...d,especificacoes,fotos},null,2));
+    const url=URL.createObjectURL(await zip.generateAsync({type:'blob'}));
+    const a=document.createElement('a');a.href=url;a.download='GSM-'+d.nome.replace(/[^a-z0-9-]+/gi,'-')+'.zip';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);note('Pacote preparado. Nenhuma postagem realizada.');
+  }catch(e){note(e.message)}finally{lock(false);render()}
+}
+// Correção manual em coordenadas relativas à foto, sem alterar a imagem de origem.
+const cut=$('#cut canvas');
+let points=[],history=[],drag=-1,drawing=false;
+function draw(){
+  const x=cut.getContext('2d'),w=cut.width,h=cut.height;
+  x.drawImage(photos[current].image,0,0,w,h);
+  const xy=([a,b])=>[a*w/1000,b*h/1000];
+  x.lineWidth=2;x.strokeStyle='#ffbf41';x.beginPath();
+  points.forEach(p=>x.lineTo(...xy(p)));if(points.length>=3)x.closePath();x.stroke();
+  if(points.length>2){x.rect(0,0,w,h);x.fillStyle='#0008';x.fill('evenodd')}
+  for(const p of points){x.beginPath();x.arc(...xy(p),5,0,2*Math.PI);x.fillStyle='#ffdc8d';x.fill();x.strokeStyle='#382403';x.stroke()}
+}
+function point(e){
+  const r=cut.getBoundingClientRect(),norm=t=>Math.round(Math.min(1,Math.max(0,t))*1000);
+  return [norm((e.clientX-r.left)/r.width),norm((e.clientY-r.top)/r.height)];
+}
+function dist(a,b){return Math.hypot((a[0]-b[0])*cut.clientWidth/1000,(a[1]-b[1])*cut.clientHeight/1000)}
+function nearest(p){return points.findIndex(q=>dist(p,q)<11)}
+function save(){history.push(points.slice());if(history.length>80)history.shift()}
+cut.onpointerdown=e=>{
+  cut.setPointerCapture(e.pointerId);save();const p=point(e);drag=nearest(p);
+  if(drag<0){
+    drag=points.length;
+    if(!drawing&&points.length>=3){
+      let best=Infinity;
+      points.forEach((a,i)=>{const b=points[(i+1)%points.length],s=dist(a,p)+dist(b,p)-dist(a,b);if(s<best){best=s;drag=i+1}});
+    }
+    points.splice(drag,0,p);
+  }
+  draw();
+};
+cut.onpointermove=e=>{if(drag>=0){points[drag]=point(e);draw()}};
+cut.onlostpointercapture=()=>{drag=-1};
+cut.ondblclick=e=>{const i=nearest(point(e));if(i>=0){save();points.splice(i,1);draw()}};
+by('mask').onclick=()=>{
+  const p=photos[current],im=p.image;
+  const scale=Math.min(760/im.width,innerHeight*.59/im.height);
+  cut.width=im.width*scale;cut.height=im.height*scale;cut.style.width=cut.width+'px';
+  points=p.points.slice();history=[];drawing=!points.length;draw();by('cut').showModal();
+};
+by('clear').onclick=()=>{save();points=[];drawing=true;draw()};
+by('undo').onclick=()=>{if(history.length){points=history.pop();draw()}};
+by('apply').onclick=()=>{
+  const area=points.reduce((s,[a,b],i)=>{const [u,v]=points[(i+1)%points.length];return s+a*v-b*u},0);
+  if(Math.abs(area)<2000)return alert('Marque pelo menos três pontos ao redor do produto.');
+  photos[current].points=points;photos[current].original=false;by('cut').close();render()
+};
+by('original').onclick=()=>{photos[current].points=[];photos[current].original=true;by('cut').close();render()};
+for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
+by('back').onclick=()=>{current=(current+photos.length-1)%photos.length;render()};
+by('next').onclick=()=>{current=(current+1)%photos.length;render()};
+by('cover').onclick=()=>{photos.unshift(...photos.splice(current,1));current=0;render()};
+by('source').onclick=()=>showEditor(false);
+by('edit').onclick=by('manual').onclick=()=>{
+  if(!by('descricao').value)by('descricao').value=by('brief').value.slice(0,700);
+  ready=true;showEditor(true);render();
+};
+by('brief').oninput=()=>{ready=false;render()};
+by('fields').oninput=()=>{clearTimeout(timer);by('pack').disabled=true;timer=setTimeout(render,100)};
+by('generate').onclick=generate;
+by('pack').onclick=pack;
+by('site').onclick=()=>showZoom(by('site'));
+by('story').onclick=()=>showZoom(by('story'));
+by('details').onclick=()=>showZoom(null,caption(record()));
+by('copy').onclick=async()=>{try{await navigator.clipboard.writeText(caption(record()));note('Legenda copiada.')}catch{showZoom(null,caption(record()))}};
+by('file').onchange=async e=>{await add(Array.from(e.target.files));e.target.value=''};
+by('drop').ondragover=e=>e.preventDefault();
+by('drop').ondrop=e=>{e.preventDefault();add(Array.from(e.dataTransfer.files))};
+document.addEventListener('paste',e=>{if(e.clipboardData.files.length&&!by('inputs').hidden){e.preventDefault();add(Array.from(e.clipboardData.files))}});
+by('reset').onclick=()=>{
+  if((photos.length||by('brief').value)&&!confirm('Descartar este rascunho e iniciar outro anúncio?'))return;
+  photos.length=current=0;fill({tipo:'notebook'});by('brief').value='';by('style').value='gold';note('');showEditor(false);render()
+};
+by('close').hidden=parent===window;
+by('close').onclick=()=>parent.postMessage('fechar-vitrine',location.origin);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]'))by('close').click()});
+if(demo){
+  by('generate').hidden=true;by('model').disabled=true;
+  by('notice').textContent='Prévia local com edição manual. A geração pelo Codex funciona dentro da NOVA.';
+  if(window.exemploGSM){
+    const {foto,...d}=window.exemploGSM;
+    lock(true);
+    fetch(foto).then(r=>r.blob()).then(load).then(p=>{
+      p.points=d.contornos[0];photos.push(p);fill(d);
+      by('brief').value=caption(d);showEditor(true);
+    }).catch(()=>note('Não foi possível carregar a foto de exemplo.')).finally(()=>{lock(false);render()});
+  }
+}
+showEditor(false);render();
+})();

@@ -243,8 +243,12 @@ function modelosRecusados() { const c = tools.getConfig() || {}; return Array.is
 async function execCodex(o) {
   const pedido = nomeModelo(o.modelo);
   if (o.modeloFixo) {
-    if (modelosRecusados().includes(pedido)) return { ok: false, recusado: true, erro: 'Modelo não aceito pela conta.' };
+    if (!o.revalidarModelo && modelosRecusados().includes(pedido)) return { ok: false, recusado: true, erro: 'Modelo não aceito pela conta.' };
     const r = await execCodex1(o);
+    if (r.ok && o.revalidarModelo && modelosRecusados().includes(pedido)) {
+      tools.getConfig().codexModelosRecusados = modelosRecusados().filter(m => m !== pedido);
+      try { tools.saveConfig(); } catch (_) {}
+    }
     return { ...r, modelo_usado: pedido, recusado: !r.ok && RECUSA_MODELO.test(r.erro || '') };
   }
   if (pedido && modelosRecusados().includes(pedido)) {

@@ -246,6 +246,7 @@
       <button id="btnMem" title="Memória de longo prazo">🧠 Memória</button>
       <button id="btnCentral" title="Central de Controle: IAs, especialistas e tarefas ao vivo">◈ Central</button>
       <button id="btnAgenda" title="Agenda: compromissos, prazos e avisos">📅 Agenda</button>
+      <button id="btnVitrineGsm" title="Criar anúncios para a vitrine e o Status">Vitrine GSM</button>
       <button id="btnCom" title="Central de Comunicações: e-mails e WhatsApp filtrados (somente leitura)">📨 Comunicações</button>
       <button id="btnEsp" title="Central dos Especialistas: quem está trabalhando, agenda e relatórios">🧑‍🔧 Especialistas</button>
       <button id="btnLog">☰ Registro</button>
@@ -1083,6 +1084,7 @@ function calc(expr){
 
 async function processInput(raw){
   if (window.NovaLocked) return;
+  if (!pendingConfirm && /^(?:nova[ ,]+)?(?:(?:abrir|abra|abrir a|abra a) )?(?:vitrine(?: gsm)?|criar anuncio|criar um anuncio)[.!]?$/i.test(norm(raw).trim())) return window.abrirVitrineGsm();
   if (!pendingConfirm && window.novaCapturarCotacao?.(raw)) return;
   if (window.Live && Live.on && !window.__semLive){ addMsg(raw,'user'); return liveSendText(raw); }   // __semLive: trabalho interno (ex.: montar lista) roda no chat de texto
   addMsg(raw,'user');
@@ -1738,6 +1740,7 @@ if (!DESK){
 <script src="nova-central.js"></script>
 <script src="nova-agentes.js"></script>
 <script src="nova-comunicacoes.js"></script>
+<script src="nova-vitrine.js"></script>
 <script src="nova-nucleo.js"></script>
 <script src="nova-atalhos.js"></script>
 <script src="nova-cenarios.js"></script>

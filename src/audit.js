@@ -28,6 +28,7 @@ function clean(v, d = 0) {
 // ctx (opcional): de onde veio o pedido — { via: 'atalho' | 'ia', pedido: frase dele } — para o relatório de melhorias
 function registrar(nome, args, ok, erro, ctx) {
   if (!nome || QUIET.test(nome)) return;
+  if (nome === "vitrine_gsm_gerar") args = { modelo: args?.modelo, quantidade: args?.fotos?.length };
   if (/^seg_pin_/.test(nome) || /^(diario_|clip_)/.test(nome)) args = {};   // senha e texto pessoal (diário, área de transferência) nunca vão para o registro
   if (nome === 'agenda_configurar') args = { url: args && args.url ? '[endereço secreto omitido]' : '' };
   try {

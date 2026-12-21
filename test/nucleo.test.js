@@ -4479,13 +4479,13 @@ fs.writeFileSync(a[a.indexOf('-o')+1],'=== REVISÃO ===\\nCONCLUSÃO: APROVADO\\
   } finally { process.env.PATH = PATH0; }
 });
 
-test('sistemas: plano antigo com gpt-6.3-astra passa a usar o modelo atual (gpt-6.2-astra)', () => {
+test('sistemas: preserva a escolha explícita do Astra 6.3 no plano', () => {
   const sn = require('../src/sistema-novo');
   const arq = path.join(TMP, 'sist-antigo.json');
   fs.writeFileSync(arq, JSON.stringify({ sistemas: [{ id: 'S1', plano: { etapas: [{ n: 1, modelo: 'opus', modelo_revisao: 'gpt-6.3-astra' }, { n: 2, modelo: 'gpt-6.3-astra', modelo_revisao: 'opus' }] } }] }));
   sn._t.setArquivo(arq);
   const e = sn.ler().sistemas[0].plano.etapas;
-  assert.equal(e[0].modelo_revisao, 'gpt-6.2-astra'); assert.equal(e[1].modelo, 'gpt-6.2-astra'); assert.equal(e[0].modelo, 'opus');
+  assert.equal(e[0].modelo_revisao, 'gpt-6.3-astra'); assert.equal(e[1].modelo, 'gpt-6.3-astra'); assert.equal(e[0].modelo, 'opus');
   assert.equal(sn.MODELOS_PADRAO.codex.topo, 'gpt-6.2-astra'); assert.equal(sn.MODELOS_PADRAO.codex.leve, 'gpt-6-luna');
 });
 
@@ -5663,4 +5663,50 @@ test('listas por voz: um preço de outro cartão e índices inexistentes não vi
     {i:0,c0:'SSD Alfa',c1:'R$ 399,90'}, {i:8,c0:'SSD Fake',c1:'R$ 100,00'}, {i:1,c0:'SSD Beta',c1:'R$ 399,90'}
   ]}}));
   assert.deepEqual(linhas,[{ Produto:'SSD Beta', 'Preço':'R$ 399,90', fonte:itens[1].link }]);
+});
+
+test('Vitrine GSM mantém a escolha do Astra 6.3, isola fotos e limpa temporários', async () => {
+  const {gerar}=require('../src/vitrine-gsm');
+  const jpeg='data:image/jpeg;base64,'+Buffer.from('ffd8ff'+'11'.repeat(40)+'ffd9','hex').toString('base64');
+  const a={fotos:[jpeg,jpeg],descricao:'Dell',modelo:'gpt-6.3-astra'};
+  const points=[[1,1],[999,1],[999,999],[1,999]];
+  let temp;
+  const fake={codex_status:async()=>({login:'chatgpt',caminho:'codex'}),execCodex:async o=>{
+    temp=o.dir;
+    assert.equal(o.modelo,a.modelo);assert.equal(o.modeloFixo,true);assert.equal(o.revalidarModelo,true);
+    assert.equal(o.sandbox,'read-only');assert.equal(o.imagens.length,2);
+    assert.ok(o.imagens.every(f=>path.dirname(f)===temp&&fs.existsSync(f)));
+    return {ok:true,texto:JSON.stringify({nome:'Dell',descricao:'Notebook',preco:null,contornos:[points,[[2,-3]]]})};
+  }};
+  const r=await gerar(a,fake);
+  assert.deepEqual(r.contornos,[points,[]]);assert.equal(r.preco,null);assert.ok(!fs.existsSync(temp));
+  await assert.rejects(gerar(a,{...fake,execCodex:async o=>{temp=o.dir;return {ok:false,recusado:true}}}),/indisponível/);
+  assert.ok(!fs.existsSync(temp));
+  await assert.rejects(gerar({...a,fotos:Array(7).fill(jpeg)},fake),/6 fotos/);
+  await assert.rejects(gerar({...a,modelo:'auto'},fake),/modelo/);
+  await assert.rejects(gerar(a,{codex_status:async()=>({login:'api'})}),/ChatGPT/);
+  await assert.rejects(gerar({...a,fotos:['file:///foto.jpg']},fake),/inválida/);
+});
+
+test('Vitrine GSM revalida um Astra recusado pelo CLI antigo sem mudar os outros modelos', async () => {
+  const bin=fs.mkdtempSync(path.join(TMP,'vitrine-cli-'));
+  fs.writeFileSync(path.join(bin,'fake.js'),`
+    const a=process.argv.slice(2),fs=require('fs');
+    if(a[0]==='login')console.log('Logged in using ChatGPT');
+    else if(a[0]==='--version')console.log('codex-cli 0.179.0');
+    else if(a[0]==='exec' && a[a.indexOf('-m')+1]==='gpt-6.3-astra' && fs.existsSync(a[a.indexOf('-i')+1])){
+      fs.writeFileSync(a[a.indexOf('-o')+1],JSON.stringify({nome:'Dell',descricao:'Teste'}))
+    }else process.exitCode=1;
+  `);
+  if(process.platform==='win32')fs.writeFileSync(path.join(bin,'codex.cmd'),'@node "%~dp0fake.js" %*\r\n');
+  else fs.writeFileSync(path.join(bin,'codex'),'#!/usr/bin/env node\nrequire("./fake.js")\n',{mode:0o755});
+  const env=process.env.PATH,config=require('../src/tools').getConfig(),old=config.codexModelosRecusados;
+  try {
+    process.env.PATH=bin+path.delimiter+env;
+    config.codexModelosRecusados=['outro','gpt-6.3-astra'];
+    const foto='data:image/jpeg;base64,'+Buffer.from('ffd8ff'+'11'.repeat(40)+'ffd9','hex').toString('base64');
+    const r=await require('../src/vitrine-gsm').gerar({modelo:'gpt-6.3-astra',fotos:[foto],descricao:'Dell'});
+    assert.equal(r.modelo,'gpt-6.3-astra');
+    assert.deepEqual(config.codexModelosRecusados,['outro']);
+  }finally{process.env.PATH=env;config.codexModelosRecusados=old;}
 });
