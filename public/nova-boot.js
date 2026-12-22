@@ -1,4 +1,5 @@
-/* NOVA — sequência de inicialização (tela preta estilo terminal) e tela cheia.
+/* NOVA — sequência de inicialização e tela cheia. A abertura é a cinematográfica (nova-cine.js): completa na primeira vez do
+   dia, curta nas outras. O terminal daqui ficou de reserva (sem WebGL ou com "menos movimento" ligado no Windows).
    Roda quando a janela abre. Com a NOVA escondida, a tela já fica preta esperando, para não aparecer a interface antes. */
 (function () {
   const DEF = { boot: 'sempre', bootTelaCheia: false, bootSom: true };
@@ -66,12 +67,26 @@
   function arm() {
     if (!shouldPlay() || state === 'running') return;
     state = 'armed'; el.style.display = 'block'; el.classList.remove('hide'); libera();
-    el.innerHTML = '<div id="bootArm"><span class="cur"></span></div>';
+    el.innerHTML = temCine() ? '' : '<div id="bootArm"><span class="cur"></span></div>';
     clearInterval(armTimer);
     // se a janela aparecer sem o aviso de "boot", começa sozinha
     armTimer = setInterval(() => { if (state === 'armed' && !document.hidden && document.hasFocus()) { if (!window.__novaVisivel) setVis(true); play(); } }, 700);
   }
   const today = () => new Date().toDateString();
+  const temCine = () => !!window.novaCine && window.novaCine.disponivel();
+  const menosMovimento = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) { return false; } };
+  function saudacao() {
+    const h = new Date().getHours(), s = h < 5 || h >= 18 ? 'Boa noite' : h < 12 ? 'Bom dia' : 'Boa tarde', n = cfg.user || cfg.userName || '';
+    return s + (n ? ', ' + n : '') + '.';
+  }
+  // abertura cinematográfica; devolve false se não der para tocar (aí entra o terminal)
+  async function cinema(my, versao) {
+    try {
+      const foi = await window.novaCine.tocar(el, { versao, som: cfg.bootSom !== false, nomeIA: cfg.name || 'Nova', saudacao: saudacao() });
+      if (my === runId) { state = 'off'; clearInterval(armTimer); libera(); el.style.display = 'none'; el.innerHTML = ''; }
+      return foi || true;
+    } catch (e) { console.warn('abertura:', e.message); return false; }
+  }
   function shouldPlay() {
     if (cfg.boot === 'off') return false;
     try { if (cfg.boot === 'dia' && localStorage.getItem('nova.bootDia') === today()) return false; } catch (_) {}
@@ -86,13 +101,15 @@
   const hex = () => '0x' + Math.floor(Math.random() * 0xffffffff).toString(16).toUpperCase().padStart(8, '0');
   const MODS = ['nucleo_neural.sys', 'voz_ptbr.dll', 'visao_tela.mod', 'memoria_lp.db', 'rotinas.cfg', 'hud_holo.gpu', 'seguranca.kex', 'groq_link.net', 'gemini_live.ws', 'diario.idx', 'telegram.ch', 'spotify.ctl', 'pesquisa_web.eng', 'galeria.img', 'agenda.tmr'];
 
-  async function play(force) {
+  // versao: 'completa' | 'curta' (pedida à mão); sem ela, completa na primeira vez do dia e curta depois
+  async function play(force, versao) {
     clearInterval(armTimer);
     if (!force && state !== 'armed' && !shouldPlay()) return;
     if (state === 'running') return;
     const my = ++runId; state = 'running'; skipFast = false;
-    try { localStorage.setItem('nova.bootDia', today()); } catch (_) {}
+    let primeira = true; try { primeira = localStorage.getItem('nova.bootDia') !== today(); localStorage.setItem('nova.bootDia', today()); } catch (_) {}
     el.style.display = 'block'; el.classList.remove('hide'); libera();
+    if (temCine() && (versao || !menosMovimento())) { if (await cinema(my, versao || (primeira ? 'completa' : 'curta'))) return; if (my !== runId || state !== 'running') return; }
     el.innerHTML = `<div id="bootMain"></div><div id="bootSide"></div><div id="bootRing"></div>
       <div id="bootPct"><span id="bootStage">INICIALIZANDO</span><span id="bootNum">0%</span></div><div id="bootBar"><i></i></div>
       <div id="bootEnd"><div class="logo">N.O.V.A</div><div class="s1">SISTEMA ONLINE</div><div class="s2"></div><div class="s3">PRESSIONE QUALQUER TECLA PARA ENTRAR</div></div>
@@ -180,7 +197,8 @@
     ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation && ev.stopImmediatePropagation();
     if (state === 'await') { goFull(true); state = 'off'; finish(runId); return; }
     if (state === 'armed') { play(true); return; }
-    if (state === 'running') { if (ev.type === 'keydown' && !/Escape|Enter| /.test(ev.key)) return; skipFast = true; }
+    if (state === 'running') { if (ev.type === 'keydown' && !/^(Escape|Enter| )$/.test(ev.key)) return;
+      if (window.novaCine && window.novaCine.tocando()) { if (cfg.bootTelaCheia && !DESK) goFull(true); window.novaCine.pular(); return; } skipFast = true; }
   }
   window.addEventListener('keydown', onInput, true);
   el.addEventListener('mousedown', onInput, true);
@@ -226,8 +244,10 @@
   /* ---------- comandos vindos do app ---------- */
   window.__novaCmdHandlers = window.__novaCmdHandlers || {};
   window.__novaCmdHandlers.boot = () => { if (!window.__novaVisivel) setVis(true); ensureFull(); if (state === 'armed' || shouldPlay()) play(true); else finish(runId); };
-  window.__novaCmdHandlers.preboot = () => { setVis(false); arm(); };
-  window.novaBoot = () => play(true);
+  window.__novaCmdHandlers.preboot = () => { const noMeio = window.novaCine && window.novaCine.tocando(); setVis(false);
+    if (noMeio) { window.novaCine.pular(true); runId++; state = 'off'; }   // fechou no meio da abertura: para e já deixa a tela preta pronta
+    arm(); };
+  window.novaBoot = versao => play(true, versao === 'curta' ? 'curta' : 'completa');
 
   // ao carregar: escondida → tela preta esperando; aberta direto → toca agora
   if (FUNDO) arm(); else { ensureFull(); if (shouldPlay()) play(true); }
@@ -237,13 +257,14 @@
   const box = document.createElement('div');
   box.innerHTML = `
     <label>Tela de inicialização (ao abrir a janela)</label>
-    <select id="cfgBoot"><option value="sempre">Sempre que abrir</option><option value="dia">Só na primeira vez do dia</option><option value="off">Desligada</option></select>
+    <select id="cfgBoot"><option value="sempre">Sempre que abrir (completa na 1ª vez do dia, depois a curta)</option><option value="dia">Só na primeira vez do dia</option><option value="off">Desligada</option></select>
     <div class="check"><input type="checkbox" id="cfgBootFull"><span>Abrir sempre em tela cheia</span></div>
     <div class="check"><input type="checkbox" id="cfgBootSom"><span>Sons da inicialização</span></div>
-    <div class="row" style="margin-top:6px"><button type="button" id="cfgBootTest">▶ Ver a inicialização</button></div>`;
+    <div class="row" style="margin-top:6px"><button type="button" id="cfgBootTest">▶ Ver a abertura</button><button type="button" id="cfgBootCurta">▶ Ver a versão curta</button></div>`;
   const anchor = $('claudeBox') || $('cfgMusicApp');
   if (anchor) anchor.parentNode.insertBefore(box, anchor);
   $('btnSettings').addEventListener('click', () => { $('cfgBoot').value = cfg.boot || 'sempre'; $('cfgBootFull').checked = !!cfg.bootTelaCheia; $('cfgBootSom').checked = cfg.bootSom !== false; });
-  $('cfgBootTest').onclick = () => { $('settings').classList.remove('open'); play(true); };
+  $('cfgBootTest').onclick = () => { $('settings').classList.remove('open'); window.novaBoot(); };
+  $('cfgBootCurta').onclick = () => { $('settings').classList.remove('open'); window.novaBoot('curta'); };
   $('cfgSave').addEventListener('click', () => { cfg.boot = $('cfgBoot').value; cfg.bootTelaCheia = $('cfgBootFull').checked; cfg.bootSom = $('cfgBootSom').checked; saveCfg(); syncPref(); if (cfg.bootTelaCheia) ensureFull(); });
 })();

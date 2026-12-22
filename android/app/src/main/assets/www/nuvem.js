@@ -108,6 +108,8 @@
   let estadoCel = 'idle'; const antes = window.nucleoEstado; window.nucleoEstado = s => { estadoCel = s; if (antes) antes(s); }; const estadoAgora = () => estadoCel;   // "state" é a variável global do index.html
 
   /* ---------- quadro ---------- */
+  window.__nucleoDados = dados;   // a abertura (nova-cine.js) termina exatamente nesta forma
+  window.__nucleoTempo = () => tt;   // relógio do movimento (a abertura emenda nele)
   let ult = 0, tt = 0, giro = 0, amp = .05, luz = .9, vozS = 0, cent = 1;
   function tamanho(r) { if (!r.width) return false; const alvo = Math.min(1400, Math.round(r.width * Math.min(2, window.devicePixelRatio || 1)));
     if (cv.width !== alvo) { cv.width = alvo; cv.height = alvo; } return true; }

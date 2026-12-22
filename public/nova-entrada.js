@@ -1,4 +1,5 @@
 /* NOVA — ENTRADA CINEMATOGRÁFICA com a interface de verdade.
+   Desde a v3.15 a abertura é a do nova-cine.js; esta entrada (íris) ficou de reserva para quando não há WebGL.
    Depois da sequência de inicialização (ou ao abrir, se ela estiver desligada): risco de luz → título N.O.V.A →
    íris abrindo a partir do núcleo → o núcleo acende → barra de cima, painéis (em 3D), legenda e botões entram em cena →
    as faixas de cinema recolhem → uma varredura de luz passa pela tela. Não muda nenhum elemento da interface: só
@@ -28,6 +29,7 @@
   #novaEntrada .pular{position:absolute;right:28px;bottom:calc(11vh + 14px);z-index:4;font:11px Consolas,monospace;letter-spacing:.25em;color:rgba(var(--c159-220-240),.6)}`;
   D.head.appendChild(css);
 
+  const cineNova = () => !!(window.novaBoot && window.novaCine && window.novaCine.disponivel());
   let rodando = false, ultima = 0, anims = [], timers = [], ov = null;
   const ESP = { ease: 'cubic-bezier(.16,.84,.24,1)', back: 'cubic-bezier(.3,1.4,.4,1)' };
   const anima = (el, quadros, o) => { if (!el || !el.animate) return null; try { const a = el.animate(quadros, { fill: 'backwards', easing: ESP.ease, ...o }); anims.push(a); return a; } catch (_) { return null; } };
@@ -104,6 +106,7 @@
     if (rodando) return;
     if (!forcar && (cfg.entrada === 'off' || reduz())) return;
     if (!forcar && Date.now() - ultima < 20000) return;
+    if (cineNova()) { if (forcar) window.novaBoot('completa'); return; }   // a abertura nova já faz a entrada; sozinha, quem decide é o nova-boot.js
     rodando = true; ultima = Date.now(); anims = []; timers = [];
     ov = D.createElement('div'); ov.id = 'novaEntrada'; ov.title = 'Clique ou Esc para pular';
     const nome = (cfg.name || 'Nova').toUpperCase().split('').join('.');
@@ -164,7 +167,7 @@
   // ajuste nas configurações: "Entrada cinematográfica ao abrir"
   try {
     const ref = $q('#cfgProactive'); const linha = ref && ref.closest('.check');
-    if (linha && !$q('#cfgEntrada')) {
+    if (linha && !$q('#cfgEntrada') && !cineNova()) {   // com a abertura nova, vale só o ajuste "Tela de inicialização"
       linha.insertAdjacentHTML('afterend', '<div class="check"><input type="checkbox" id="cfgEntrada"><span>Entrada cinematográfica ao abrir</span></div>');
       const cb = $q('#cfgEntrada'); cb.checked = cfg.entrada !== 'off';
       cb.onchange = () => { cfg.entrada = cb.checked ? 'sempre' : 'off'; try { saveCfg(); } catch (_) {} };
@@ -172,12 +175,12 @@
   } catch (_) {}
 
   window.novaEntrada = () => entrada(true);
-  // "mostra a entrada", "repete a entrada", "entrada cinematográfica"
+  // "mostra a abertura", "repete a entrada", "abertura cinematográfica"
   if (typeof processInput === 'function') {
     const orig = processInput;
     processInput = async function (txt, ...r) {
       const t = String(txt || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[!?.]+$/, '').trim();
-      if (/^(nova,? )?((mostra|repete|faz|faca|toca) (a|de novo a) entrada( cinematografica)?|entrada cinematografica)$/.test(t)) { entrada(true); return; }
+      if (/^(nova,? )?((mostra|repete|faz|faca|toca) (a|de novo a) (entrada|abertura)( cinematografica)?|(entrada|abertura) cinematografica)$/.test(t)) { entrada(true); return; }
       return orig.call(this, txt, ...r);
     };
   }

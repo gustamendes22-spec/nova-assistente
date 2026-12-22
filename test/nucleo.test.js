@@ -4584,6 +4584,23 @@ test('entrada cinematográfica: carrega depois do boot, pode ser desligada, resp
   assert.ok(!/\.style\.(display|visibility)\s*=(?!=)/.test(src), 'não esconde nem mostra elementos da interface');
 });
 
+test('abertura "a nova": completa na 1ª vez do dia, curta depois, emenda no núcleo real e tem o terminal de reserva', () => {
+  const ler = n => fs.readFileSync(path.join(__dirname, '..', 'public', n), 'utf8');
+  const html = ler('index.html'), cine = ler('nova-cine.js'), boot = ler('nova-boot.js'), entrada = ler('nova-entrada.js'), nucleo = ler('nova-nucleo.js');
+  assert.ok(html.indexOf('nova-cine.js') > 0 && html.indexOf('nova-cine.js') < html.indexOf('nova-boot.js'), 'carrega antes do boot');
+  assert.match(boot, /primeira \? 'completa' : 'curta'/); assert.match(boot, /menosMovimento\(\)/); assert.match(boot, /id="bootMain"/, 'o terminal continua de reserva');
+  assert.match(entrada, /if \(cineNova\(\)\)/, 'a íris antiga não toca junto');
+  assert.match(nucleo, /window\.__nucleoDados = dados/); assert.match(nucleo, /window\.__nucleoTempo/);
+  // o número de pontos tem de ser o mesmo do núcleo, senão a emenda vira uma esfera
+  assert.equal(cine.match(/NN=(\d+)/)[1], nucleo.match(/NV = (\d+)/)[1]);
+  assert.match(cine, /guarda=setTimeout/, 'a NOVA nunca fica presa atrás da abertura'); assert.match(cine, /nova-escondida/);
+  assert.ok(!/https?:\/\//.test(cine), 'sem rede');
+  const w = { }, doc = { createElement: () => ({}), head: { appendChild() {} } };
+  new Function('window', 'document', cine)(w, doc);
+  for (const v of Object.values(w.novaCine.VERSOES)) assert.ok(v.ini < v.nova && v.nova < v.n0 && v.n0 < v.n1 && v.ui < v.n1 && v.n1 + .75 < v.fim, 'roteiro em ordem');
+  assert.ok(w.novaCine.VERSOES.curta.fim - w.novaCine.VERSOES.curta.ini <= 5);
+});
+
 test('chat com os agentes: sessões com nome, Claude continua a sessão, Codex recebe o histórico, anexos, modo pasta e lixeira', async () => {
   require('../src/chat-agentes')._t.setRaizNova(path.join(TMP, 'nova-falsa'));
   const CH = require('../src/chat-agentes'), Bb = require('../src/pessoal-base');
