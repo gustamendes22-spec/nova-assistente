@@ -65,7 +65,7 @@ function startServer({ port, onLog = () => {}, version = '' }) {
             // Central de Controle: a tela diz de qual conversa/especialista veio o pedido (__exec); só serve para atribuir as chamadas às IAs
             const a = j.args && typeof j.args === 'object' ? j.args : {}; const ex = a.__exec; if ('__exec' in a) delete a.__exec;
             result = await atividadeIA.contexto({ exec: atividadeIA.execValida(ex), tool: j.name }, () => tools.runTool(j.name, j.args)); try { require('./activity').noteTool(j.name, j.args); } catch (_) {} audit.registrar(j.name, j.args, true); }
-          if (!/^(navegador_ao_vivo|pesquisa_lista_status|pedido_estado|eventos|seg_status|ui_\w+|entalhe_\w+|musica_atual|robo_estado|robo_monitor|melhorias_ver|palmas_estado|palmas_sensor|cotacao_resultado)$/.test(name)) onLog(`ok ${name}`);
+          if (!/^(navegador_ao_vivo|pesquisa_lista_status|pedido_estado|pedido_falando|eventos|seg_status|ui_\w+|entalhe_\w+|musica_atual|robo_estado|robo_monitor|melhorias_ver|palmas_estado|palmas_sensor|cotacao_resultado)$/.test(name)) onLog(`ok ${name}`);
           res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ result }));
         } catch (e) {
           onLog(`erro ${name}: ${e.message}`);

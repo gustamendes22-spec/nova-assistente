@@ -2,7 +2,7 @@
    Só mostra o que src/robo-tarefas.js está fazendo; quem executa é o servidor. */
 (function () {
   'use strict';
-  let P = null, idAtual = '', fechado = '', tamanho = '', timer = 0, fimT = 0, rosto, lidoDe = '', frases = [], lendo = false, vez = 0, pendente = false;
+  let vivoFechado = '', P = null, idAtual = '', fechado = '', tamanho = '', timer = 0, fimT = 0, rosto, lidoDe = '', frases = [], lendo = false, vez = 0, pendente = false;
   const bloqueada = () => S.bloqueada || window.ROBO?.bloqueada;
   const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 
@@ -42,7 +42,7 @@
   }
   function sair(semTam) {
     clearTimeout(fimT); if (!pedModo) return;
-    parar(); pedModo = false; tamanho = ''; fechado = idAtual;
+    parar(); pedModo = false; tamanho = ''; if (P?.aoVivo) vivoFechado = P.aoVivo; else fechado = idAtual;
     document.body.classList.remove('pedido', 'cartao'); if (document.activeElement?.closest?.('#pedView')) document.activeElement.blur();
     if (!semTam) { if (navegador) recolher(true); else tam('small'); }
   }
@@ -50,7 +50,7 @@
   /* ---------- desenhar ---------- */
   const SINAL = { feito: '✓', falhou: '!' };
   function passos() {
-    const so = P.passos.length === 1 && P.passos[0].acao === 'explicar', ol = $('pdPassos'); ol.hidden = so;
+    const so = !P.passos.length && !P.planejando || P.passos.length === 1 && P.passos[0].acao === 'explicar', ol = $('pdPassos'); ol.hidden = so;
     const l = P.passos.map(p => [p.estado, p.texto, p.detalhe]); if (P.planejando) l.push(['fazendo', 'Pensando nos próximos passos', '']);
     const k = JSON.stringify(l); if (ol.dataset.k === k) return; ol.dataset.k = k;
     ol.replaceChildren(...l.map(([e, t, d]) => { const li = el('li', e); li.append(el('i', '', SINAL[e] || ''), el('span', '', t)); if (d) li.append(el('small', '', d)); return li; }));
@@ -75,9 +75,9 @@
   function desenhar() {
     const c = P.cartao, ruins = P.passos.filter(p => p.estado === 'falhou').length;
     txt('pdTitulo', c ? (c.titulo || c.pergunta) : P.passos.length ? P.pedido : 'Entendendo o pedido');
+    if (P.aoVivo) { txt('pdMotor', 'Ao vivo'); $('pdCancelar').hidden = true; $('pdCopiar').hidden = false; passos(); cartao(); return; }
     const m = P.motor ? (/Luna|Terra/.test(P.motor) ? 'Codex · ' + P.motor : P.motor) : '';
     txt('pdMotor', P.pergunta ? 'Falta uma informação' : (P.fim ? (P.cancelado ? 'Parado' : ruins ? (ruins === 1 ? 'Um passo não deu certo' : ruins + ' passos não deram certo') : c?.modelo ? 'Explicado por ' + c.modelo : 'Pronto') : c?.estado === 'pensando' ? 'Preparando a explicação' + (m ? ' · ' + m : '') : P.planejando && m ? 'Planejando · ' + m : 'Fazendo'));
-    $('pdTexto').placeholder = P.pergunta ? 'www.seusite.com.br' : 'Outro pedido…';
     $('pdCancelar').hidden = !!P.fim; $('pdCopiar').hidden = c?.estado !== 'pronto'; passos(); cartao();
     if (!lendo) rosto?.set(!P.fim ? 'pensando' : ruins ? 'repouso' : 'conseguiu');
   }
@@ -99,6 +99,20 @@
     } catch (_) { logo = pedModo; }
     finally { pendente = false; if (logo) timer = setTimeout(atualizar, 350); }
   }
+  // o ao vivo precisa RESPONDER: o texto abre aqui enquanto a voz dela fala (a leitura é a voz do ao vivo, não a do Windows)
+  async function falar(id, pergunta, texto) {
+    if (!texto || id === vivoFechado || bloqueada() || navModo || document.body.classList.contains('pergunta')) return;
+    if (P?.aoVivo !== id) { parar(); clearTimeout(fimT); $('pdCartao').dataset.k = $('pdPassos').dataset.k = ''; }
+    const antes = P && !P.aoVivo && !P.fim;   // passos ainda rodando continuam no servidor; a resposta tem a vez
+    P = { id: 'aovivo' + id, aoVivo: id, pedido: pergunta, fim: Date.now(), passos: [], motor: '', cartao: { pergunta, titulo: pergunta, fala: texto, secoes: [], comparacao: null, estado: 'pronto', t: texto.length, modelo: '' } };
+    lidoDe = P.id + 'pronto' + texto.length;
+    if (antes) clearTimeout(timer);
+    await entrar(texto.length > 260 ? 'cartao' : tamanho === 'cartao' ? 'cartao' : 'passos'); if (P?.aoVivo !== id) return; desenhar(); clearTimeout(fimT);
+    const some = () => { if (P?.aoVivo !== id) return; if (document.body.matches(':hover') || $('pdTexto').value || lendo) fimT = setTimeout(some, 5000); else sair(); };
+    fimT = setTimeout(some, 12000 + texto.length * 75);   // dá tempo de ler
+  }
+  // com o ao vivo ligado, o rodapé mostra o que ela está ouvindo
+  setInterval(() => { if (!pedModo) return; const v = window.RoboLive?.on; $('pdTexto').placeholder = v ? (RoboLive.ouvido || (RoboLive.estado === 'espera' ? 'Ao vivo em espera' : 'Ouvindo…')) : P?.pergunta ? 'www.seusite.com.br' : 'Outro pedido…'; document.body.classList.toggle('ouvindo', !!v); }, 300);
   // chamado pelo painel: um pedido começou (daqui, pelo ao vivo ou pela IA do robô)
   function ver(id, agora, fim) {
     if (agora) fechado = '';
@@ -125,5 +139,5 @@
     catch (err) { txt('pdMotor', err.message); }
   });
   addEventListener('keydown', e => { if (e.key === 'Escape' && pedModo) { e.preventDefault(); if (lendo) parar(); else sair(); } });
-  window.__pedRobo = { ver, sair, ler, parar, estado: () => ({ pedModo, tamanho, lendo, id: idAtual, fechado }) };
+  window.__pedRobo = { falar, ver, sair, ler, parar, estado: () => ({ pedModo, tamanho, lendo, id: idAtual, fechado }) };
 })();

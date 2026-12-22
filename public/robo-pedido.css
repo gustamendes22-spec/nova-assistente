@@ -44,6 +44,7 @@ body.cartao #pdPassos li { display:flex; gap:6px; padding:2px 0; font-weight:400
 @keyframes pdPulsa { to { opacity:.22; } }
 #pedView footer { display:flex; gap:8px; align-items:center; padding:9px 14px 11px 18px; border-top:1px solid var(--line); }
 #pdTexto { flex:1; min-width:0; font:inherit; font-size:14px; color:inherit; background:transparent; border:0; padding:6px 4px; outline-offset:2px; }
+body.ouvindo #pdTexto::placeholder { color:var(--c); opacity:.9; }
 #pdQual { font:inherit; font-size:12px; color:var(--c); background:var(--fundo); border:0; cursor:pointer; }
 #pdQual option { background:var(--bg); }
 #pedView :focus-visible { outline:2px solid var(--c); }

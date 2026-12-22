@@ -116,6 +116,7 @@ function reconhecer(seg, ctx = {}) {
     q = q.replace(/(?:^|\s+)(?:l[áa] )?(?:no|na|pelo) (youtube|you tube|google maps|maps|google|internet|web|spotify|mercado livre|olx|amazon|shopee|kabum|github|wikip[ée]dia|aliexpress)\b/i, (_, a) => { onde = nrm(a).replace('you tube', 'youtube'); return ''; }).trim().replace(/^(?:por|sobre|pel[oa]s?)\s+/i, '').trim();
     if (!q) return null;
     if (/^(?:internet|web)$/.test(onde)) onde = 'google';
+    if (!onde && !ctx.site && ctx.vivo) return null;   // ao vivo, "pesquisa quanto está o dólar" é pergunta: quem responde é a IA
     return { acao: 'pesquisar', alvo: q, onde: onde || (ctx.site === 'spotify' || Object.hasOwn(BUSCA, ctx.site || '') ? ctx.site : 'google') };
   }
   // abrir
@@ -154,8 +155,10 @@ function variosAlvos(s, ctx) {
   const partes = alvoDeAbrir(s).split(/\s*,\s*(?:e\s+)?|\s+e\s+/i).filter(Boolean); if (partes.length < 2 || partes.length > 6) return null;
   const ps = partes.map(x => reconhecer('abre ' + x, ctx)); return ps.every(Boolean) ? ps : null;
 }
-function entender(texto) {   // { passos, resto, partes }: resto = o que o código não reconheceu (vai para a Luna)
-  const segs = separar(texto), ctx = {}, passos = []; let resto = '';
+// { passos, resto, partes }: resto = o que o código não reconheceu (vai para a Luna)
+const entender = (texto, vivo) => montar(separar(texto), vivo);
+function montar(segs, vivo) {
+  const ctx = { vivo: !!vivo }, passos = []; let resto = '';
   for (let i = 0; i < segs.length; i++) {
     let p = reconhecer(segs[i], ctx);
     if (!p) { const v = variosAlvos(segs[i], ctx); if (v) { passos.push(...v.slice(0, -1)); p = v[v.length - 1]; } }
@@ -357,6 +360,7 @@ function comecar(pedido, passos, resto = '') {
 /* devolve null quando o pedido não é daqui (o robô segue pelo caminho de sempre) */
 function tentar(texto) {
   const t = String(texto || '').trim(), n = nrm(t).replace(/[.!?]+$/, '');
+  const v = vozDoAoVivo(n); if (v) return { resposta: v };
   if (vivo() && /^(?:para|pare|parar|cancela|cancele|cancelar|chega|deixa(?: pra la)?)(?: tudo| isso| ai)?$/.test(n)) { P.abort.abort(); return { resposta: 'Parei.', pedido: P.id }; }
   if (siteFalta && Date.now() - siteFalta < 10 * 60e3) {   // ele está dizendo qual é o site dele
     const u = (t.match(/(?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?/i) || [])[0];
@@ -369,6 +373,84 @@ function tentar(texto) {
   }
   const j = comecar(t, e.passos, e.resto);
   return { resposta: p && e.partes < 2 ? (p.acao === 'explicar' ? 'Vou explicar aqui.' : rotulo(p) + '.') : 'Fazendo, passo a passo.', pedido: j.id };
+}
+
+/* ---------- 7. AO VIVO: age enquanto ele ainda está falando ----------
+   O texto da fala chega aos pedaços. Cada pedido que já se fechou ("abre o Gmail E…") roda na hora; o último, ainda aberto,
+   espera uma pausa ou o fim da frase. Só o que é imediato e sem risco roda no meio; explicação, lista e o resto esperam o fim.
+   Cada ação roda UMA vez por fala, mesmo que o texto mude ou que a IA do ao vivo peça a mesma coisa depois. */
+const IMEDIATAS = new Set(['site', 'atalho', 'programa', 'tocar', 'pesquisar', 'volume', 'midia']);
+const chaveDe = p => [p.acao, nrm(p.acao === 'site' ? (() => { try { return new URL(p.alvo).hostname; } catch (_) { return p.alvo; } })() : p.alvo), p.onde || '', p.valor ?? ''].join('|');
+// "abre o YouTube... não, o Spotify" → "abre o Spotify"
+const reTroca = /(?:[,;.…]\s*|\s+)(?:(?:ah|opa|ops)[,.… ]+)?(?:(?:n[ãa]o)(?=[,.…])|quer dizer|ali[áa]s|digo)[,.…\s]+(?:(?:n[ãa]o|na verdade|pera[íi]?|melhor)[,.…\s]+)*/iu;
+function corrigir(texto) {
+  let t = String(texto || '');
+  for (let i = 0; i < 4; i++) {
+    const m = t.match(reTroca); if (!m || !m.index) break;
+    const antes = t.slice(0, m.index), depois = t.slice(m.index + m[0].length); if (!depois.trim()) return antes;   // ainda vai dizer o certo
+    const ult = separar(antes).pop() || '', corte = antes.lastIndexOf(ult), verbo = (ult.match(new RegExp('^' + VERBO + FIM, 'iu')) || [''])[0];
+    if (corte < 0 || !verbo) break;
+    t = antes.slice(0, corte) + (new RegExp('^' + VERBO + FIM, 'iu').test(depois) ? '' : verbo + ' ') + depois;
+  }
+  return t;
+}
+let F = null;   // a fala atual
+function comecarFala(texto, passos, resto = '') {
+  if (P && P.fala === F.id && !P.abort.signal.aborted) {
+    P.pedido = String(texto).slice(0, 600); P.passos.push(...passos.map(novo));
+    if (resto) { P.resto = resto; P.plano = planejar(P, resto); }
+    if (P.fim) { P.fim = 0; P.promessa = rodar(P).catch(e => { P.fim = Date.now(); P.erro = e.message; }); }
+    return P;
+  }
+  const j = comecar(texto, passos, resto); j.fala = F.id; return j;
+}
+async function pedido_falando({ fala, texto, pausa, fim } = {}) {
+  try { if (require('./security').isLocked()) return { bloqueada: true }; } catch (_) {}
+  fala = String(fala || ''); if (!fala) throw new Error('Falta a fala.');
+  if (!F || F.id !== fala) F = { id: fala, chaves: new Set(), feitos: [], resto: '', fechada: false, tratado: false };
+  if (F.fechada) return { ignorado: true, tratado: F.tratado };   // o texto que chega atrasado não repete nada
+  const t = corrigir(texto).trim(), n = nrm(t).replace(/[.!?]+$/, '');
+  if (fim) {
+    F.fechada = true;
+    const v = vozDoAoVivo(n); if (v) { F.tratado = true; return { tratado: true, voz: cfg().roboLiveVoz, resposta: v }; }
+    if (vivo() && /^(?:para|pare|parar|cancela|cancele|chega)(?: tudo| isso| ai)?$/.test(n)) { P.abort.abort(); F.tratado = true; return { tratado: true, pedido: P.id }; }
+  }
+  const segs = separar(t), aberto = pausa || fim ? '' : segs.pop() || '', e = montar(segs, true); let ps = e.passos;
+  const ult = ps[ps.length - 1];   // "abre o YouTube e toca…": espera para não abrir duas abas
+  if (ult && aberto && /^(?:to(?:ca|que|car)|colo|bota|po[en]|pesquis|procur|bus[cq])/.test(nrm(aberto)) && (ult.acao === 'pesquisar' || ult.acao === 'site' && Object.hasOwn(BUSCA, ult.nome || '') || nrm(ult.alvo) === 'spotify')) ps = ps.slice(0, -1);
+  // numa pausa, o que ainda pode crescer ("toca Racionais… ao vivo", "abre o YouTube… e toca") espera o fim da frase
+  if (pausa && !fim && ps.length && !e.resto) { const u = ps[ps.length - 1]; if (['tocar', 'pesquisar'].includes(u.acao) || u.acao === 'site' && Object.hasOwn(BUSCA, u.nome || '') || nrm(u.alvo) === 'spotify') ps = ps.slice(0, -1); }
+  if (!fim) { const k = ps.findIndex(p => !IMEDIATAS.has(p.acao)); if (k >= 0) ps = ps.slice(0, k); }
+  const novos = ps.filter(p => { const k = chaveDe(p); if (F.chaves.has(k)) return false; F.chaves.add(k); return true; });
+  F.feitos.push(...novos.map(p => ({ acao: p.acao, alvo: p.alvo, texto: rotulo(p) })));
+  let j = null; if (novos.length) j = comecarFala(t, novos);
+  if (fim) { F.resto = e.resto; F.tratado = !e.resto && F.feitos.length > 0; }
+  return { novos: novos.length, feitos: F.feitos.map(x => x.texto), tratado: F.tratado, resto: fim ? F.resto : undefined, pedido: j ? j.id : undefined };
+}
+// a IA do ao vivo pediu uma ferramenta: se a frase já resolveu, não faz de novo. null = pode executar normalmente
+const SILENCIO = 'Já está feito e aparece na tela. Não repita com outra ferramenta e não fale nada.';
+const EQUIVALE = { abrir_site: ['site', 'atalho', 'tocar', 'pesquisar'], robo_atalho_abrir: ['atalho', 'site'], abrir_programa: ['programa', 'site'], spotify_tocar: ['tocar'], robo_volume: ['volume'], controlar_midia: ['midia', 'volume', 'tocar'],
+  pesquisar_visivel: ['pesquisar', 'tocar'], fazer_lista: ['lista'], explicar: ['explicar'] };
+function antesDaFerramenta(nome, args, fala) {
+  if (!F || F.id !== fala) return null; F.fechada = true;
+  if (F.tratado && (nome === 'fazer_passos' || EQUIVALE[nome])) return { ja_feito: F.feitos.map(x => x.texto), instrucao: SILENCIO };
+  if (nome === 'fazer_passos') {
+    const e = entender(corrigir(args && args.pedido)), novos = e.passos.filter(p => { const k = chaveDe(p); if (F.chaves.has(k)) return false; F.chaves.add(k); return true; });
+    F.feitos.push(...novos.map(p => ({ acao: p.acao, alvo: p.alvo, texto: rotulo(p) }))); F.tratado = true;
+    if (!novos.length && !e.resto) return { ja_feito: F.feitos.map(x => x.texto), instrucao: SILENCIO };
+    const j = comecarFala(args.pedido, novos, e.resto); return { comecou: true, pedido: j.id, instrucao: SILENCIO };
+  }
+  const parecidos = F.feitos.filter(x => (EQUIVALE[nome] || []).includes(x.acao)); if (!parecidos.length) return null;
+  const alvo = nrm(args && (args.nome || args.busca || args.termos || '')); let host = ''; try { host = new URL(urlSegura(args.url)).hostname; } catch (_) {}
+  const mesmo = nome === 'abrir_site' ? parecidos.some(x => x.acao === 'site' && host && x.alvo.includes(host) || x.acao === 'tocar' && /youtube|spotify/.test(host) || x.acao === 'atalho' && atalhos().some(a => host && a.alvo.includes(host)))
+    : ['abrir_programa', 'robo_atalho_abrir'].includes(nome) ? parecidos.some(x => alvo && (nrm(x.texto).includes(alvo) || alvo.includes(nrm(x.alvo)))) : true;
+  return mesmo ? { ja_feito: parecidos.map(x => x.texto), instrucao: SILENCIO } : null;
+}
+// como ela se comunica no ao vivo: 'cartao' (padrão: calada; resposta vira texto lido) ou 'sempre' (conversa por voz, como antes)
+function vozDoAoVivo(n) {
+  if (/^(?:pode falar|volta a falar|fala comigo)(?: de novo)? (?:no|em) (?:modo )?(?:ao vivo|live)$/.test(n)) { cfg().roboLiveVoz = 'sempre'; tools.saveConfig(); return 'Certo: no ao vivo eu volto a conversar por voz.'; }
+  if (/^(?:fica|fique|ficar) (?:calad[oa]|quiet[oa]|em silencio)(?: (?:no|em) (?:modo )?(?:ao vivo|live))?$/.test(n)) { cfg().roboLiveVoz = 'cartao'; tools.saveConfig(); return 'Certo: no ao vivo eu só faço. Se precisar responder, abro um texto.'; }
+  return '';
 }
 
 /* ---------- ferramentas ---------- */
@@ -393,5 +475,5 @@ async function explicar({ pergunta } = {}) {
   comecar(t, [{ acao: 'explicar', alvo: t }]);
   return { comecou: true, instrucao: 'O texto vai abrir na tela e será lido por ele mesmo. Não explique com a sua voz: fique em silêncio.' };
 }
-const TOOLS = { pedido_estado, pedido_cancelar, pedido_config, fazer_passos, explicar };
-module.exports = { TOOLS, tentar, emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, _t: { separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, zerar: () => { P = null; siteFalta = 0; } } };
+const TOOLS = { pedido_falando, pedido_estado, pedido_cancelar, pedido_config, fazer_passos, explicar };
+module.exports = { TOOLS, tentar, antesDaFerramenta, vozLive: () => cfg().roboLiveVoz === 'sempre' ? 'sempre' : 'cartao', emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, _t: { separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, corrigir, zerar: () => { P = F = null; siteFalta = 0; } } };

@@ -4650,6 +4650,29 @@ test('robô, pedidos grandes: executa, segue depois de uma falha, a Luna planeja
   } finally { robo._t.setRemoto(false); Object.assign(d, orig); delete d.pausa; T.zerar(); c.robo = guardado.robo; for (const [k, v] of [['roboMotor', guardado.motor], ['roboLunaUso', guardado.uso], ['roboLunaPorDia', guardado.lim]]) v === undefined ? delete c[k] : c[k] = v; }
 });
 
+test('robô ao vivo: age no meio da frase, corrige "não, o Spotify", espera o que pode crescer e nunca repete a mesma ação', async () => {
+  const M = require('../src/robo-tarefas'), T = M._t, d = T.dep, orig = { ...d }, robo = require('../src/robo'), c = tools.getConfig(), g = { robo: c.robo, voz: c.roboLiveVoz }, fez = [];
+  c.robo = { atalhos: [{ nome: 'Meu site', alvo: 'https://gsm.com.br' }] }; d.pausa = 0; d.central = () => ({ iniciar() {}, evento() {}, concluir() {} }); d.fetch = async () => ({ ok: false });
+  d.robo = () => ({ ...robo, TOOLS: { ...robo.TOOLS, robo_executar: async ({ nome, args }) => { fez.push(args.url || args.nome || args.acao); return nome === 'abrir_programa' ? { aberto: args.nome } : {}; } } });
+  const F = M.TOOLS.pedido_falando, fala = async (id, frase) => { fez.length = 0; const w = frase.split(' '); let cedo = 0; for (let i = 1; i <= w.length; i++) cedo += (await F({ fala: id, texto: w.slice(0, i).join(' ') })).novos || 0; const r = await F({ fala: id, texto: frase, fim: true }); if (T.atual()) await T.atual().promessa; return { ...r, cedo }; };
+  try {
+    T.zerar(); let r = await fala('a', 'abre o gmail e depois abre o meu site e aumenta o volume');
+    assert.equal(r.cedo, 2, 'dois passos antes de a frase acabar'); assert.equal(r.tratado, true); assert.deepEqual(fez, ['https://mail.google.com', 'Meu site', 'mais']);
+    // a IA pede de novo a mesma coisa; e o texto atrasado chega depois do fim
+    assert.ok(M.antesDaFerramenta('fazer_passos', { pedido: 'abre o gmail e o meu site' }, 'a').ja_feito); assert.ok(M.antesDaFerramenta('abrir_site', { url: 'mail.google.com' }, 'a').ja_feito);
+    assert.equal((await F({ fala: 'a', texto: 'abre o github e abre o canva', fim: true })).ignorado, true); assert.equal(M.antesDaFerramenta('cotacao', {}, 'a'), null, 'consulta segue normal'); assert.equal(M.antesDaFerramenta('abrir_site', { url: 'uol.com.br' }, 'outra'), null);
+    r = await fala('b', 'abre o YouTube... não, o Spotify'); assert.deepEqual(fez, ['spotify']);
+    r = await fala('c', 'abre o youtube e coloca uma música do Djavan'); assert.equal(fez.length, 1, 'uma aba só'); assert.match(fez[0], /search_query=Djavan/);
+    fez.length = 0; await F({ fala: 'd', texto: 'toca Racionais no youtube', pausa: true }); await F({ fala: 'd', texto: 'toca Racionais no youtube', pausa: true }); assert.deepEqual(fez, [], 'na pausa a música ainda pode crescer');
+    // não age quando não é pedido, e deixa a pergunta para a IA
+    for (const [i, t] of ['eu tava pensando em abrir uma loja e vender capinha', 'pesquisa quanto está o dólar', 'abre o youtube, não o spotify'].entries()) { r = await fala('e' + i, t); assert.equal(r.tratado, false, t); assert.deepEqual(fez, [], t); }
+    // o que sobrou só repete se for outra coisa
+    r = await fala('f', 'abre o gmail, depois entra no portal da prefeitura'); assert.equal(r.tratado, false); assert.ok(M.antesDaFerramenta('abrir_site', { url: 'https://mail.google.com/x' }, 'f').ja_feito); assert.equal(M.antesDaFerramenta('abrir_site', { url: 'https://saoroque.sp.gov.br' }, 'f'), null);
+    // calada por padrão; ele troca falando
+    delete c.roboLiveVoz; assert.equal(M.vozLive(), 'cartao'); assert.equal((await F({ fala: 'g', texto: 'pode falar no ao vivo.', fim: true })).voz, 'sempre'); assert.match(M.tentar('fica calada no ao vivo').resposta, /só faço/); assert.equal(M.vozLive(), 'cartao');
+  } finally { Object.assign(d, orig); delete d.pausa; T.zerar(); c.robo = g.robo; g.voz === undefined ? delete c.roboLiveVoz : c.roboLiveVoz = g.voz; }
+});
+
 test('listas de produtos: preço escrito "R$ · 3.299,99" (KaBuM!) é aceito e preço que não está no cartão continua recusado', async () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/pesquisador.js'), 'utf8'); const re = src.match(/matchAll\((\/R\\\$.+?\/gi)\)/)[1];
   const acha = t => [...t.matchAll(eval(re))].map(m => m[0].replace(/[^\d,.]/g, ''));

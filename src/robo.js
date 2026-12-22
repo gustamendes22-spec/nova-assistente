@@ -278,8 +278,9 @@ const SO_LEITURA_REMOTO = new Set(['listar_lembretes', 'zona_azul_status', 'musi
 const TELA_REMOTO = /^(controle_lista$|fazer_passos$|explicar$|pesquisar_visivel$|tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
 let remoto = false, pinPendente = null;
 const ROTULO = { fazer_lista: 'montar uma lista', criar_lembrete: 'criar um lembrete', cancelar_lembrete: 'cancelar um lembrete', zona_azul_estacionei: 'ligar a vigia da zona azul', zona_azul_sai: 'desligar a vigia da zona azul', zona_azul_tiquete: 'marcar o tíquete da zona azul', controlar_midia: 'controlar a música', robo_volume: 'mexer no volume', spotify_tocar: 'tocar no Spotify', abrir_programa: 'abrir um programa no PC', abrir_site: 'abrir um site no PC', robo_atalho_abrir: 'abrir um atalho no PC', anotar: 'fazer uma anotação', criar_tarefa: 'criar uma tarefa', memoria_salvar: 'salvar na memória', robo_agua: 'marcar água', claude_janela: 'abrir o Claude no PC', gpt_janela: 'abrir o ChatGPT no PC', objetivo_marco: 'marcar um objetivo', foco_iniciar: 'ligar o modo foco', foco_parar: 'desligar o modo foco', desfazer_ultima: 'desfazer a última ação', abrir_nova: 'abrir a NOVA completa', tarefa_pausar: 'pausar a tarefa', tarefa_cancelar: 'cancelar a tarefa' };
-async function robo_executar({ nome, args } = {}) {
+async function robo_executar({ nome, args, fala } = {}) {   // fala: veio do ao vivo (para não repetir o que já foi feito no meio da frase)
   if (!PERMITIDAS.has(nome)) return { erro: 'Essa ação não está disponível no robô. Para isso, abra a NOVA completa.' };
+  if (fala) { const r = require('./robo-tarefas').antesDaFerramenta(nome, args || {}, String(fala)); if (r) return r; }
   if (remoto) {
     if (TELA_REMOTO.test(nome)) return { erro: 'Por segurança, mexer na tela do PC de longe não é feito pelo robô (não há ninguém no PC para confirmar as ações). Diga que isso fica para quando ele estiver no computador.' };
     let pin = false; try { pin = !!tools.getConfig().telegramPin; } catch (_) {}
@@ -422,6 +423,7 @@ async function robo_pin_resposta({ texto } = {}) {
   const res = await robo_executar({ nome: p.nome, args: p.args });
   return { resposta: res && res.erro ? `✅ PIN certo, mas não consegui ${ROTULO[p.nome] || p.nome}: ${res.erro}` : `✅ PIN certo. Feito: ${ROTULO[p.nome] || p.nome}.` };
 }
+const CALADA = ' MODO CALADO: quando ele pede para FAZER algo, chame a ferramenta e não diga NADA (nem "certo", nem "abrindo"); a tela já mostra. Só responda com palavras quando ele faz uma pergunta, quando falta uma informação para continuar ou quando algo deu errado: aí responda direto, em 1 a 4 frases completas, porque o texto aparece na tela enquanto você fala. Se ele só estiver pensando alto ou falando com outra pessoa, fique em silêncio.';
 let modeloLive = { m: '', t: 0 };
 async function robo_live_config() {
   if (!chaveDe('gemini')) throw new Error('Para o modo Live, a chave do Gemini precisa estar no cofre (Configurar da NOVA).');
@@ -435,7 +437,8 @@ async function robo_live_config() {
     } catch (_) {}
     modeloLive = { m, t: Date.now() };
   }
-  return { modelo: modeloLive.m, nome: R().nome || 'Nova', atencao: require('../public/nova-escuta').modo(R().liveAtencao), voz: R().vozLive || 'Kore', sistema: (await robo_contexto({ live: true })).texto, ferramentas: FERRAMENTAS };
+  return { modelo: modeloLive.m, nome: R().nome || 'Nova', atencao: require('../public/nova-escuta').modo(R().liveAtencao), voz: R().vozLive || 'Kore', calada: require('./robo-tarefas').vozLive() === 'cartao',
+    sistema: (await robo_contexto({ live: true })).texto + (require('./robo-tarefas').vozLive() === 'cartao' ? CALADA : ''), ferramentas: FERRAMENTAS };
 }
 
 const TOOLS = { robo_pin_resposta, robo_estado, robo_modo, robo_agua, robo_alarme_ok, robo_monitor, robo_volume, robo_atalho_salvar, robo_atalho_apagar, robo_atalho_abrir, robo_bloco, robo_perguntar, robo_executar, robo_live_config };

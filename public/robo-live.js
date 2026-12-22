@@ -1,6 +1,8 @@
 /* NOVA — modo Live NO ROBÔ (entalhe), com a NOVA completa fechada.
    A chave não vem para cá: o cofre cria um token temporário (uso único, 30 min), como na NOVA completa.
    As ações passam por robo_executar (só as ferramentas liberadas para o robô).
+   Age enquanto ele fala: o texto vai chegando aos pedaços e o servidor (pedido_falando) faz cada parte que já se fechou.
+   Calada (padrão): o que ela FAZ não tem voz; quando precisa responder, o texto abre num cartão e a voz dela lê.
    Para não gastar a cota à toa, desliga sozinho depois de ~40 s sem ninguém falar. */
 (function () {
   'use strict';
@@ -80,7 +82,7 @@
       let soma = 0; const i16 = new Int16Array(f32.length);
       for (let i = 0; i < f32.length; i++) { const v = Math.max(-1, Math.min(1, f32[i])); i16[i] = v * 0x7fff; soma += v * v; }
       const rms = Math.sqrt(soma / f32.length);
-      if (!falando()) { L.nivel = Math.min(1, rms * 12); if (rms > 0.02) marcarFala(); }
+      if (!falando()) { L.nivel = Math.min(1, rms * 12); if (rms > 0.02) { marcarFala(); ultimaVoz = Date.now(); } }
       // enquanto ela fala, o som dela não volta pelo microfone (a não ser que você fale alto para interromper)
       const mudo = falando() && rms < 0.08 || !!window.__roboLendo && rms < 0.12;   // nem a leitura do cartão
       L.audioEnviado = true;
@@ -117,32 +119,72 @@
   }
 
   let txtEla = '', txtEu = '';
+  /* ---------- a fala atual: agir no meio da frase e decidir se ela fala ---------- */
+  // só estas têm resposta para contar; as outras ferramentas são ações e, caladas, já aparecem na tela
+  const CONTA = /^(listar_|zona_azul_status|musica_atual|status_pc|noticias|cotacao|buscar_na_web|memoria_buscar|tela_entender|tarefa_status|objetivos_listar|melhorias_ver)/;
+  let seq = 0, fala = null, ultimaVoz = 0, pausaT = 0;
+  const novaFala = (inicio = Date.now()) => { clearTimeout(pausaT); fala = { id: 'v' + Date.now().toString(36) + (++seq), inicio, antes: fala, fila: Promise.resolve({}), fim: null }; if (fala.antes) fala.antes.antes = null; txtEu = txtEla = ''; return fala; };
+  function enviarFala(extra) {   // manda o texto em ordem; devolve o que o servidor já fez
+    const f = fala, texto = txtEu.trim();
+    f.fila = f.fila.then(() => window.roboSys('pedido_falando', { fala: f.id, texto, ...extra })).then(r => { if (r.pedido) window.__pedRobo?.ver(r.pedido, true); if (r.novos) f.agiu = true; return r; }).catch(() => ({}));
+    return f.fila;
+  }
+  function chegouTexto(t) {
+    if (!fala) novaFala(0);
+    // pedaço atrasado da frase anterior: acabou de começar uma fala nova e o microfone não ouviu voz desde então
+    if (!fala.fim && !txtEu && Date.now() - fala.inicio < 1500 && ultimaVoz < fala.inicio) return;
+    txtEu += t; escuta.prolongar(Date.now(), 8000);   // pedido comprido não é cortado no meio
+    if (fala.fim) return;
+    enviarFala(); clearTimeout(pausaT); pausaT = setTimeout(() => { if (fala && !fala.fim && txtEu.trim()) enviarFala({ pausa: true }); }, 600);
+  }
+  function fimDaFala() {   // o Gemini começou a responder: a frase acabou
+    if (!fala) novaFala(0); if (fala.fim) return fala.fim;
+    clearTimeout(pausaT); const f = fala, a = f.antes; f.pergunta = txtEu.trim();
+    if (!f.pergunta && a && a.usou && Date.now() - a.usou < 30000) Object.assign(f, { tratado: a.tratado, agiu: a.agiu, conta: a.conta, erro: a.erro, pergunta: a.pergunta });   // continuação depois de uma ferramenta
+    return f.fim = (txtEu.trim() ? enviarFala({ fim: true }) : Promise.resolve({})).then(r => { if (r.tratado) f.tratado = true; if (r.voz) { L.calada = r.voz === 'cartao'; if (r.resposta) mostrar(f, r.resposta); } return r; });
+  }
+  // calada: só tem voz o que precisa ser dito (resposta, dúvida ou erro)
+  const temVoz = f => !L.calada || !f.tratado && (f.conta || f.erro || !f.agiu);
+  function mostrar(f, texto) { window.__pedRobo?.falar(f.id, f.pergunta || 'Resposta', texto); }
   async function aoMensagem(ev) {
     let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch (_) { return; }
-    if (m.setupComplete) { L.ok = true; L.tentativas = 0; abrirEscuta(); chamarPeloNome(); vigiaSilencio(); return; }
+    if (m.setupComplete) { fala = null; txtEu = txtEla = ''; L.ok = true; L.tentativas = 0; abrirEscuta(); chamarPeloNome(); vigiaSilencio(); return; }
     const sc = m.serverContent;
     if (sc) {
-      if (sc.interrupted) calar();
+      if (sc.interrupted) { calar(); if (fala && fala.fim) { fala.interrompida = true; novaFala().emendou = true; } }   // ele começou outra frase por cima
       if (L.atencao === 'cada' && L.audioEnviado && (sc.modelTurn || sc.outputTranscription)) fecharEscuta();
-      (sc.modelTurn && sc.modelTurn.parts || []).forEach(p => { if (p.inlineData && /audio/.test(p.inlineData.mimeType || '')) tocar(p.inlineData.data); });
-      if (sc.inputTranscription && sc.inputTranscription.text) { txtEu += sc.inputTranscription.text; L.ouvido = txtEu.trim(); marcarFala(); L.mudou && L.mudou(); }
-      if (sc.outputTranscription && sc.outputTranscription.text) { txtEla += sc.outputTranscription.text; L.legenda = txtEla.trim(); L.mudou && L.mudou(); }
+      if (sc.inputTranscription && sc.inputTranscription.text) { chegouTexto(sc.inputTranscription.text); L.ouvido = txtEu.trim(); marcarFala(); L.mudou && L.mudou(); }
+      const audios = (sc.modelTurn && sc.modelTurn.parts || []).filter(p => p.inlineData && /audio/.test(p.inlineData.mimeType || '')), dito = sc.outputTranscription && sc.outputTranscription.text;
+      const soFechou = sc.turnComplete && !audios.length && !dito;
+      if (soFechou && fala && fala.emendou && !fala.fim) { fala.emendou = false; return; }   // é o fecho da resposta que ele interrompeu
+      const f = audios.length || dito || sc.turnComplete ? (fimDaFala(), fala) : null;
+      if (f) {
+        await f.fim; if (f.interrompida || f !== fala) return;
+        if (temVoz(f)) {
+          audios.forEach(p => tocar(p.inlineData.data));
+          if (dito) { txtEla += dito; f.dito = (f.dito || '') + dito; L.legenda = txtEla.trim(); if (L.calada) mostrar(f, f.dito.trim()); L.mudou && L.mudou(); }
+        }
+      }
       if (sc.turnComplete) {
         if (L.atencao === 'chamar' && (txtEu || txtEla)) {
           const restante = L.playCtx ? Math.max(0, L.nextT-L.playCtx.currentTime) : 0;
           escuta.abrir(Date.now(),8000+restante*1000);
         }
-        txtEla = ''; txtEu = '';
+        L.ouvido = ''; novaFala();
+        if (!falando() && L.on && L.estado !== 'espera') { L.estado = L.atencao === 'livre' || escuta.ativa(Date.now()) ? 'ouvindo' : 'espera'; if (L.calada) L.legenda = ''; L.mudou && L.mudou(); }
       }
     }
     if (m.toolCall && m.toolCall.functionCalls) {
       L.estado = 'pensando'; L.mudou && L.mudou();
+      fimDaFala(); const f0 = fala; f0.usou = Date.now(); await f0.fim;
       const resp = [];
       for (const f of m.toolCall.functionCalls) {
         let r;
         if (f.name === 'abrir_cotacao_itens') r = await window.roboSys('ui_comando',{cmd:'cotacao',dados:f.args || {}}).catch(e=>({erro:e.message}));
         else if (f.name === 'encerrar_conversa') { r = { ok: true }; setTimeout(parar, 2500); }
-        else { try { r = await window.roboSys('robo_executar', { nome: f.name, args: f.args || {} }); } catch (e) { r = { erro: e.message }; } }
+        else { try { r = await window.roboSys('robo_executar', { nome: f.name, args: f.args || {}, fala: f0.id }); } catch (e) { r = { erro: e.message }; } }
+        if (r && (r.erro || r.ambiguo || r.motivo)) f0.erro = true; else if (CONTA.test(f.name)) f0.conta = true; else f0.agiu = true;
+        if (r && r.pedido) window.__pedRobo?.ver(r.pedido, true);
         resp.push({ id: f.id, name: f.name, response: r && typeof r === 'object' ? r : { resultado: r } });
       }
       send({ toolResponse: { functionResponses: resp } }); marcarFala();
@@ -162,7 +204,7 @@
     L.on = true; L.ok = false; L.estado = 'pensando'; aviso('Ligando o modo ao vivo…');
     try {
       const c = await window.roboSys('robo_live_config', {});
-      L.nome = c.nome; L.atencao = window.NovaEscuta.modo(c.atencao);
+      L.calada = c.calada !== false; L.nome = c.nome; L.atencao = window.NovaEscuta.modo(c.atencao);
       if (!L.stream) await microfone();
       if (!L.on) return;
       const destino = await url();
@@ -174,7 +216,7 @@
         systemInstruction: { parts: [{ text: c.sistema + ' Quando ele se despedir ("tchau", "valeu, é só isso"), responda curto e chame encerrar_conversa.' }] },
         tools: [{ functionDeclarations: c.ferramentas.concat([{ name:'abrir_cotacao_itens', description:'Abre a NOVA completa na tela de cotação de produtos quando o usuário pede para cotar. Informe a lista ou pedido.', parameters:{ type:'OBJECT', properties:{ pedido:{type:'STRING'}, agente:{type:'STRING',enum:['codex','claude']} } } }, { name: 'encerrar_conversa', description: 'Desliga o modo ao vivo (ele se despediu).', parameters: { type: 'OBJECT', properties: {} } }]) }],
         inputAudioTranscription: {}, outputAudioTranscription: {},
-        realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 700 } },
+        realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 900 } },
         contextWindowCompression: { slidingWindow: {} },
       } });
       ws.onmessage = aoMensagem;
@@ -196,7 +238,7 @@
     desligarReconhecedor(); escuta.fechar(); L.audioEnviado = false;
     L.on = false; L.ok = false; L.estado = 'off'; L.nivel = 0; L.tentativas = 0; clearInterval(fimT);
     try { L.ws && L.ws.close(); } catch (_) {} L.ws = null;
-    limparAudio(); txtEla = ''; txtEu = ''; L.ouvido = '';
+    clearTimeout(pausaT); fala = null; limparAudio(); txtEla = ''; txtEu = ''; L.ouvido = '';
     L.mudou && L.mudou();
   }
   L.iniciar = () => iniciar(false); L.parar = parar; L.alternar = () => (L.on ? (L.estado === 'espera' ? abrirEscuta() : parar()) : iniciar(false));
