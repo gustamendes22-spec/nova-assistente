@@ -13,6 +13,7 @@
   }
   async function entrar(tb) {
     clearTimeout(fimTimer); clearTimeout(enterT); clearTimeout(leaveT); clearTimeout(fechandoT);
+    window.__pedRobo?.sair(true);   // a lista usa a tela inteira do robô
     navModo = true; big = recolhido = false; oculto = null; ultimaLista = '';
     document.body.classList.remove('mini','compacto','big','saindo','abrindo','navFim','navEscondido');
     $('nvResposta').dataset.texto = '';

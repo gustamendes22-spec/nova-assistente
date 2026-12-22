@@ -82,7 +82,7 @@
       const rms = Math.sqrt(soma / f32.length);
       if (!falando()) { L.nivel = Math.min(1, rms * 12); if (rms > 0.02) marcarFala(); }
       // enquanto ela fala, o som dela não volta pelo microfone (a não ser que você fale alto para interromper)
-      const mudo = falando() && rms < 0.08;
+      const mudo = falando() && rms < 0.08 || !!window.__roboLendo && rms < 0.12;   // nem a leitura do cartão
       L.audioEnviado = true;
       send({ realtimeInput: { audio: { data: b64(new Uint8Array((mudo ? new Int16Array(i16.length) : i16).buffer)), mimeType: 'audio/pcm;rate=16000' } } });
     };

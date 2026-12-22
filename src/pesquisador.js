@@ -152,8 +152,9 @@ ${corpo}`;
       cols.forEach((c, k) => {
         const v = String(d['c' + k] || '').trim().slice(0, 300);
         if (!v) return;
+        // (na KaBuM! o texto chega como "R$ · 3.299,99": o "·" separa os pedaços da página)
         // Preços e telefones precisam estar no próprio cartão, mesmo que a IA troque os índices.
-        if (/preco|valor|custo/.test(norm(c)) && ![...String(texto).matchAll(/R\$\s*[\d.]+(?:,\d{1,2})?/gi)].some(m => preco(m[0]) === preco(v))) return;
+        if (/preco|valor|custo/.test(norm(c)) && ![...String(texto).matchAll(/R\$[\s·]*[\d.]+(?:,\d{1,2})?/gi)].some(m => preco(m[0]) === preco(v))) return;
         if (/telefone|whats|fone/.test(norm(c)) && !String(texto).replace(/\D/g,'').includes(v.replace(/\D/g,''))) return;
         o[c] = v;
       });

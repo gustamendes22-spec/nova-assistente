@@ -1,0 +1,129 @@
+/* NOVA — a tela dos PEDIDOS GRANDES no robô: passos sendo marcados e o cartão de explicação, que ela lê em voz alta.
+   Só mostra o que src/robo-tarefas.js está fazendo; quem executa é o servidor. */
+(function () {
+  'use strict';
+  let P = null, idAtual = '', fechado = '', tamanho = '', timer = 0, fimT = 0, rosto, lidoDe = '', frases = [], lendo = false, vez = 0, pendente = false;
+  const bloqueada = () => S.bloqueada || window.ROBO?.bloqueada;
+  const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+
+  /* ---------- voz do Windows, frase por frase (vozes online cortam textos longos) ---------- */
+  function parar() { vez++; lendo = false; window.__roboLendo = false; try { speechSynthesis.cancel(); } catch (_) {} marca(-1); botaoLer(); }
+  function marca(n) { document.querySelectorAll('#pdCartao .fala span').forEach((s, i) => s.classList.toggle('agora', i === n)); }
+  function botaoLer() { const b = $('pdLer'); b.hidden = !frases.length || !('speechSynthesis' in window); b.classList.toggle('lendo', lendo); b.textContent = lendo ? 'Parar de ler' : 'Ler em voz alta'; }
+  function ler() {
+    if (!frases.length || !('speechSynthesis' in window)) return;
+    parar(); const minha = vez; lendo = window.__roboLendo = true; botaoLer(); rosto?.set('falando');
+    const diz = i => {
+      if (minha !== vez) return;
+      if (i >= frases.length) { parar(); rosto?.set('repouso'); return; }
+      marca(i);
+      const u = new SpeechSynthesisUtterance(frases[i]); u.lang = 'pt-BR'; u.rate = 1.03;
+      const v = window.__novaMelhorVoz?.(speechSynthesis.getVoices()); if (v) u.voice = v;
+      u.onend = u.onerror = () => { if (minha === vez) diz(i + 1); };
+      speechSynthesis.speak(u);
+    };
+    diz(0);
+  }
+
+  /* ---------- entrar e sair ---------- */
+  async function entrar(estado) {
+    if (tamanho === estado && pedModo) return;
+    const novo = !pedModo; tamanho = estado; pedModo = true;
+    clearTimeout(enterT); clearTimeout(leaveT); clearTimeout(fechandoT); big = false; recolhido = false;
+    await tam(estado); if (!pedModo || tamanho !== estado) return;
+    document.body.classList.remove('mini', 'compacto', 'big', 'saindo', 'abrindo');
+    document.body.classList.add('pedido'); document.body.classList.toggle('cartao', estado === 'cartao');
+    if (novo) {
+      botaoLer();
+      rosto ||= Mascot.create($('pdFace'), { intervalo: ritmo });
+      rosto.cor(getComputedStyle(document.documentElement).getPropertyValue('--c').trim() || '#ffb43c');
+      sys('pedido_config', {}).then(c => { $('pdQual').value = c.motor; }).catch(() => {});
+    }
+  }
+  function sair(semTam) {
+    clearTimeout(fimT); if (!pedModo) return;
+    parar(); pedModo = false; tamanho = ''; fechado = idAtual;
+    document.body.classList.remove('pedido', 'cartao'); if (document.activeElement?.closest?.('#pedView')) document.activeElement.blur();
+    if (!semTam) { if (navegador) recolher(true); else tam('small'); }
+  }
+
+  /* ---------- desenhar ---------- */
+  const SINAL = { feito: '✓', falhou: '!' };
+  function passos() {
+    const so = P.passos.length === 1 && P.passos[0].acao === 'explicar', ol = $('pdPassos'); ol.hidden = so;
+    const l = P.passos.map(p => [p.estado, p.texto, p.detalhe]); if (P.planejando) l.push(['fazendo', 'Pensando nos próximos passos', '']);
+    const k = JSON.stringify(l); if (ol.dataset.k === k) return; ol.dataset.k = k;
+    ol.replaceChildren(...l.map(([e, t, d]) => { const li = el('li', e); li.append(el('i', '', SINAL[e] || ''), el('span', '', t)); if (d) li.append(el('small', '', d)); return li; }));
+    ol.querySelector('.fazendo')?.scrollIntoView({ block: 'nearest' });
+  }
+  function cartao() {
+    const c = P.cartao, box = $('pdCartao'), k = c ? P.id + c.estado + (c.t || 0) : ''; if (box.dataset.k === k) return; box.dataset.k = k;
+    box.replaceChildren(); frases = []; botaoLer();
+    if (!c) return;
+    if (c.estado !== 'pronto') { const e = el('div', 'espera'); for (const w of [92, 98, 71, 84, 45]) { const s = el('span'); s.style.width = w + '%'; e.append(s); } box.append(e); return; }
+    frases = (c.fala.match(/[^.!?…]+(?:[.!?…]+(?=\s|$)|$)|[.!?…]+/g) || [c.fala]).map(x => x.trim()).filter(Boolean);
+    const f = el('p', 'fala'); frases.forEach((x, i) => f.append(el('span', '', x), i < frases.length - 1 ? ' ' : '')); box.append(f);
+    if (c.comparacao) {
+      const t = el('table'), h = el('thead'), b = el('tbody'), r = el('tr'); r.append(el('th'), el('th', '', c.comparacao.a), el('th', '', c.comparacao.b)); h.append(r);
+      for (const x of c.comparacao.linhas) { const l = el('tr'); l.append(el('th', '', x.item), el('td', '', x.a), el('td', '', x.b)); b.append(l); }
+      t.append(h, b); box.append(t);
+    }
+    for (const s of c.secoes || []) { if (s.titulo) box.append(el('h3', '', s.titulo)); box.append(el('p', '', s.texto)); }
+    $('pdCorpo').scrollTop = 0; botaoLer();
+    if (lidoDe !== k) { lidoDe = k; ler(); }
+  }
+  function desenhar() {
+    const c = P.cartao, ruins = P.passos.filter(p => p.estado === 'falhou').length;
+    txt('pdTitulo', c ? (c.titulo || c.pergunta) : P.passos.length ? P.pedido : 'Entendendo o pedido');
+    const m = P.motor ? (/Luna|Terra/.test(P.motor) ? 'Codex · ' + P.motor : P.motor) : '';
+    txt('pdMotor', P.pergunta ? 'Falta uma informação' : (P.fim ? (P.cancelado ? 'Parado' : ruins ? (ruins === 1 ? 'Um passo não deu certo' : ruins + ' passos não deram certo') : c?.modelo ? 'Explicado por ' + c.modelo : 'Pronto') : c?.estado === 'pensando' ? 'Preparando a explicação' + (m ? ' · ' + m : '') : P.planejando && m ? 'Planejando · ' + m : 'Fazendo'));
+    $('pdTexto').placeholder = P.pergunta ? 'www.seusite.com.br' : 'Outro pedido…';
+    $('pdCancelar').hidden = !!P.fim; $('pdCopiar').hidden = c?.estado !== 'pronto'; passos(); cartao();
+    if (!lendo) rosto?.set(!P.fim ? 'pensando' : ruins ? 'repouso' : 'conseguiu');
+  }
+  function agendarSaida() {   // só passos: some sozinha; cartão e pergunta ficam até ele fechar
+    clearTimeout(fimT); if (!P?.fim || P.cartao || P.pergunta) return;
+    const ruins = P.passos.some(p => p.estado === 'falhou');
+    fimT = setTimeout(() => { if (document.body.matches(':hover') || $('pdTexto').value) return agendarSaida(); sair(); }, ruins ? 12000 : 3500);
+  }
+  async function atualizar() {
+    clearTimeout(timer); if (pendente) return; pendente = true; let logo = false;
+    try {
+      if (bloqueada() || document.body.classList.contains('pergunta') || navModo) { const aberta = pedModo; sair(navModo); if (aberta && !navModo) fechado = ''; logo = !navModo && !bloqueada() && !!P && !P.fim; return; }   // a confirmação e a lista têm a vez; depois da confirmação ela volta
+      const r = (await sys('pedido_estado')).pedido; if (!r || r.id !== idAtual && r.id === fechado) return;
+      const acabou = P && !P.fim && r.fim, trocou = !P || P.id !== r.id; P = r; idAtual = r.id; logo = !r.fim;
+      if (fechado === r.id) { if (acabou) window.__roboResposta = r.passos.some(p => p.estado === 'falhou') ? 'Terminei, mas um passo não deu certo.' : 'Pronto.'; return; }
+      if (trocou) { parar(); clearTimeout(fimT); $('pdPassos').dataset.k = $('pdCartao').dataset.k = ''; }
+      await entrar(P.cartao ? 'cartao' : 'passos'); desenhar();
+      if (r.fim && (acabou || trocou)) agendarSaida();
+    } catch (_) { logo = pedModo; }
+    finally { pendente = false; if (logo) timer = setTimeout(atualizar, 350); }
+  }
+  // chamado pelo painel: um pedido começou (daqui, pelo ao vivo ou pela IA do robô)
+  function ver(id, agora, fim) {
+    if (agora) fechado = '';
+    if (id === idAtual && P?.fim && !agora) return;
+    if (id !== idAtual && fim && !agora) { idAtual = id; fechado = id; P = null; return; }   // pedido antigo, de antes de abrir a tela
+    if (id !== idAtual) fechado = ''; idAtual = id; if (!timer || agora || P?.fim || P?.id !== id) atualizar();
+  }
+
+  /* ---------- botões ---------- */
+  $('pdLer').onclick = () => { if (lendo) { parar(); rosto?.set('repouso'); } else ler(); };
+  $('pdFechar').onclick = () => sair();
+  $('pdCancelar').onclick = () => { parar(); sys('pedido_cancelar').finally(atualizar); };
+  $('pdCopiar').onclick = async () => {
+    const c = P?.cartao; if (!c) return;
+    const t = [c.titulo, c.fala, ...(c.comparacao ? c.comparacao.linhas.map(l => `${l.item}: ${c.comparacao.a} = ${l.a}; ${c.comparacao.b} = ${l.b}`) : []), ...(c.secoes || []).map(s => (s.titulo ? s.titulo + '\n' : '') + s.texto)].filter(Boolean).join('\n\n');
+    try { await sys('copiar_para_area_de_transferencia', { texto: t }); $('pdCopiar').textContent = 'Copiado'; } catch (_) { $('pdCopiar').textContent = 'Não copiou'; }
+    setTimeout(() => { $('pdCopiar').textContent = 'Copiar'; }, 1600);
+  };
+  $('pdQual').onchange = e => sys('pedido_config', { motor: e.target.value }).catch(err => txt('pdMotor', err.message));
+  $('pdTexto').addEventListener('keydown', async e => {
+    if (e.key !== 'Enter' || e.isComposing) return; const t = e.target.value.trim(); if (!t) return;
+    e.target.value = ''; parar(); txt('pdMotor', 'Entendendo…'); clearTimeout(fimT);
+    try { const r = await sys('robo_perguntar', { texto: t }); if (r.pedido) return ver(r.pedido, true); window.__roboResposta = r.resposta; if (r.lista) window.__navRobo?.atualizar(); else txt('pdMotor', r.resposta); }
+    catch (err) { txt('pdMotor', err.message); }
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && pedModo) { e.preventDefault(); if (lendo) parar(); else sair(); } });
+  window.__pedRobo = { ver, sair, ler, parar, estado: () => ({ pedModo, tamanho, lendo, id: idAtual, fechado }) };
+})();

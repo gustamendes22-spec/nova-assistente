@@ -1,0 +1,50 @@
+/* Pedidos grandes do robô: passos sendo marcados e cartão de explicação (public/robo-pedido.js) */
+body.big.compacto #exemplos button { white-space:nowrap; }
+#pedView { display:none; }
+body.pedido #pill { width:calc(100vw - 12px); height:calc(100vh - 8px); padding:0; border-radius:0 0 22px 22px; background:var(--fundo); align-items:stretch; }
+body.pedido #pill > .small, body.pedido #panel, body.pedido #navView { display:none!important; }
+body.pedido #pedView { display:flex; flex-direction:column; width:100%; min-height:0; box-sizing:border-box; animation:entra .28s cubic-bezier(.2,.8,.2,1) both; }
+#pedView header { display:flex; align-items:center; gap:7px; padding:11px 14px 9px 16px; }
+#pedView header canvas { width:36px; height:36px; }
+#pedView header > div { margin-right:auto; padding-left:4px; }
+#pedView header strong { color:var(--c); letter-spacing:.25em; font-size:12px; }
+#pdMotor { display:block; font-size:11.5px; color:var(--suave); min-height:15px; }
+#pedView header button { padding:5px 11px; font-size:12px; }
+#pedView header #pdFechar { font-size:18px; line-height:1; padding:3px 9px; background:none; border:0; }
+#pedView [hidden] { display:none!important; }
+#pdLer.lendo { background:var(--c); color:var(--bg); font-weight:600; }
+#pdCorpo { flex:1; min-height:0; overflow:auto; padding:2px 22px 14px; scrollbar-width:thin; user-select:text; }
+#pdTitulo { margin:4px 0 10px; font-size:18px; line-height:1.3; font-weight:600; letter-spacing:-.015em; overflow-wrap:anywhere; }
+body.cartao #pdTitulo { font-size:25px; line-height:1.2; margin:6px 0 12px; }
+#pdPassos { list-style:none; margin:0; padding:0; font-size:14px; }
+#pdPassos li { display:grid; grid-template-columns:20px minmax(0,1fr); gap:1px 10px; padding:7px 0; align-items:center; color:var(--suave); }
+#pdPassos i { width:16px; height:16px; box-sizing:border-box; border-radius:50%; border:1.5px solid currentColor; opacity:.6; display:grid; place-items:center; font:700 10px/1 'Segoe UI',sans-serif; }
+#pdPassos small { grid-column:2; font-size:12px; line-height:1.35; color:var(--suave); overflow-wrap:anywhere; }
+#pdPassos .fazendo { color:inherit; font-weight:600; }
+#pdPassos .fazendo i { opacity:1; border-color:var(--c); border-right-color:transparent; animation:pdGira .8s linear infinite; }
+#pdPassos .feito { color:inherit; }
+#pdPassos .feito i { opacity:1; border:0; background:var(--c); color:var(--bg); }
+#pdPassos .falhou i { opacity:1; border:0; background:var(--sem-erro,#ff4d6d); color:#fff; }
+#pdPassos .falhou small { color:color-mix(in srgb, var(--sem-erro,#ff4d6d) 55%, white); }
+#pdPassos .cancelado { opacity:.5; text-decoration:line-through; }
+@keyframes pdGira { to { transform:rotate(360deg); } }
+/* com o cartão aberto, os passos viram uma linha só */
+body.cartao #pdPassos { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12px; margin:0 0 6px; }
+body.cartao #pdPassos li { display:flex; gap:6px; padding:2px 0; font-weight:400; } body.cartao #pdPassos i { width:14px; height:14px; font-size:9px; } body.cartao #pdPassos small { display:none; }
+#pdCartao { font-size:15px; line-height:1.55; }
+#pdCartao p { margin:0; max-width:66ch; }
+#pdCartao .fala { font-size:17px; line-height:1.5; }
+#pdCartao .fala span.agora { background:color-mix(in srgb, var(--c) 26%, transparent); border-radius:4px; box-shadow:0 0 0 2px color-mix(in srgb, var(--c) 26%, transparent); }
+#pdCartao table { width:100%; border-collapse:collapse; margin:18px 0 4px; font-size:14px; line-height:1.4; table-layout:fixed; }
+#pdCartao th, #pdCartao td { text-align:left; vertical-align:top; padding:9px 12px 9px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+#pdCartao thead th { border:0; font-size:15px; color:var(--c); padding-top:0; }
+#pdCartao tbody th { font-weight:400; color:var(--suave); width:25%; }
+#pdCartao h3 { margin:18px 0 3px; font-size:15px; font-weight:600; }
+#pdCartao .espera span { display:block; height:13px; border-radius:6px; margin:11px 0; background:currentColor; opacity:.1; animation:pdPulsa 1.3s ease-in-out infinite alternate; }
+@keyframes pdPulsa { to { opacity:.22; } }
+#pedView footer { display:flex; gap:8px; align-items:center; padding:9px 14px 11px 18px; border-top:1px solid var(--line); }
+#pdTexto { flex:1; min-width:0; font:inherit; font-size:14px; color:inherit; background:transparent; border:0; padding:6px 4px; outline-offset:2px; }
+#pdQual { font:inherit; font-size:12px; color:var(--c); background:var(--fundo); border:0; cursor:pointer; }
+#pdQual option { background:var(--bg); }
+#pedView :focus-visible { outline:2px solid var(--c); }
+@media (prefers-reduced-motion:reduce) { #pedView, #pdPassos i, #pdCartao .espera span { animation:none!important; } }

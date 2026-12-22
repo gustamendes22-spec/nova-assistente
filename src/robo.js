@@ -49,6 +49,7 @@ async function robo_estado() {
     bloqueada: (() => { try { return require('./security').isLocked(); } catch (_) { return false; } })(),
     temIA: { groq: !!chaveDe('groq'), gemini: !!chaveDe('gemini') },
     confirmacao: (() => { try { return require('./confirmar').estado(); } catch (_) { return null; } })(),
+    pedido: (() => { try { return require('./robo-tarefas').resumoCurto(); } catch (_) { return null; } })(),
     extras: (() => { try { return require('./robo-extras').estado(); } catch (_) { return null; } })(),
     tarefa: (() => { try { const t = require('./autonomia').resumoTarefa(); return t && (!t.fim || agora - t.fim < 10 * 60000) ? t : null; } catch (_) { return null; } })(),
   };
@@ -203,6 +204,8 @@ const FERRAMENTAS = [
   D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir.'),
   D('pesquisar_visivel', 'Abre uma busca simples no navegador visível da NOVA. Para reunir opções, preços ou montar um PC, use fazer_lista.', { termos: S('termos da busca') }, ['termos']),
   D('controle_lista', 'Controla a pesquisa atual quando o usuário pede. Para saber quantos itens já foram salvos use status.', { acao: { type:'STRING', enum:['pausar','continuar','assumir','cancelar','status'] } }, ['acao']),
+  D('fazer_passos', 'USE quando ele pede VÁRIAS coisas seguidas ("entra no YouTube, coloca Racionais e depois abre meu site"), tocar algo no YouTube, ou abrir o site dele. Passe o pedido inteiro, uma vez só.', { pedido: S('o pedido inteiro, na ordem em que ele falou') }, ['pedido']),
+  D('explicar', 'USE quando ele pede uma explicação ou a diferença entre coisas ("qual a diferença entre SSD e NVMe", "como funciona X"). Abre um texto na tela que é lido em voz alta.', { pergunta: S('a pergunta inteira') }, ['pergunta']),
   D('fazer_lista', 'USE para montar um PC, comparar produtos, buscar várias opções ou fazer uma LISTA de coisas da internet ("faz uma lista das assistências técnicas em São Roque", "lista de RTX 4070 à venda", "atualiza a lista das RTX"). A NOVA monta navegando (aparece aqui no robô) e no fim abre a lista pronta. Passe o pedido inteiro.', { pedido: S('o pedido inteiro, com cidade/quantidade/colunas') }, ['pedido']),
 ];
 /* ---------- Comandos locais do robô. Voz e texto usam as mesmas ações. ---------- */
@@ -272,7 +275,7 @@ const PERMITIDAS = new Set(FERRAMENTAS.map(f => f.name));
    • só ler/consultar: livre;  • mexer na tela/tarefas no PC: não pelo robô (ninguém está no PC para confirmar);
    • o resto (lembretes, música, programas, anotações, zona azul…): pede o PIN do Telegram, se ele definiu um. */
 const SO_LEITURA_REMOTO = new Set(['listar_lembretes', 'zona_azul_status', 'musica_atual', 'listar_notas', 'listar_tarefas', 'status_pc', 'noticias', 'cotacao', 'buscar_na_web', 'memoria_buscar', 'tarefa_status', 'objetivos_listar', 'melhorias_ver']);
-const TELA_REMOTO = /^(controle_lista$|pesquisar_visivel$|tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
+const TELA_REMOTO = /^(controle_lista$|fazer_passos$|explicar$|pesquisar_visivel$|tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
 let remoto = false, pinPendente = null;
 const ROTULO = { fazer_lista: 'montar uma lista', criar_lembrete: 'criar um lembrete', cancelar_lembrete: 'cancelar um lembrete', zona_azul_estacionei: 'ligar a vigia da zona azul', zona_azul_sai: 'desligar a vigia da zona azul', zona_azul_tiquete: 'marcar o tíquete da zona azul', controlar_midia: 'controlar a música', robo_volume: 'mexer no volume', spotify_tocar: 'tocar no Spotify', abrir_programa: 'abrir um programa no PC', abrir_site: 'abrir um site no PC', robo_atalho_abrir: 'abrir um atalho no PC', anotar: 'fazer uma anotação', criar_tarefa: 'criar uma tarefa', memoria_salvar: 'salvar na memória', robo_agua: 'marcar água', claude_janela: 'abrir o Claude no PC', gpt_janela: 'abrir o ChatGPT no PC', objetivo_marco: 'marcar um objetivo', foco_iniciar: 'ligar o modo foco', foco_parar: 'desligar o modo foco', desfazer_ultima: 'desfazer a última ação', abrir_nova: 'abrir a NOVA completa', tarefa_pausar: 'pausar a tarefa', tarefa_cancelar: 'cancelar a tarefa' };
 async function robo_executar({ nome, args } = {}) {
@@ -305,15 +308,16 @@ async function robo_contexto({ live } = {}) {
     `Responda em português do Brasil, curto e natural${live ? ' para ouvir' : ''} (1 a 3 frases; sem listas nem markdown). ` +
     `Agora: ${agoraTxt()}. Cidade: ${r.cidade || 'São Paulo'}.${zona}${mem} ` +
     `Para mexer em programas: tela_ler e depois tela_clicar_item/tela_digitar_item pelo número (1 passo de cada vez, relendo a tela). Tarefas longas de várias etapas: tarefa_autonoma. Ações que não se desfazem pedem confirmação dele no robô automaticamente. ` +
+    `Vários pedidos numa frase, tocar no YouTube ou abrir o site dele: fazer_passos uma vez com a frase inteira. Explicações e diferenças: explicar. ` +
     `Use as ferramentas para agir (lembretes/timers/alarmes, zona azul, música, volume e microfone, programas, sites, atalhos, notas, tarefas, notícias, pesquisa, memória). Só diga que fez depois que a ferramenta confirmar. ` +
     `Para montar PC, comparar preços, encontrar várias opções ou criar listas chame fazer_lista uma vez com o pedido inteiro. Pesquisa simples visível usa pesquisar_visivel. Pausar, continuar, assumir, cancelar ou consultar a pesquisa usa controle_lista. Abrir aplicativos usa abrir_programa. Coisas que o robô não faz (arquivos, e-mail, WhatsApp, programação): diga que isso é com a NOVA completa e ofereça abrir (abrir_nova). Nunca invente números, horários ou notícias.` };
 }
 const oai = x => { if (Array.isArray(x)) return x.map(oai); if (!x || typeof x !== 'object') return x; const o = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'type' && typeof v === 'string' ? v.toLowerCase() : oai(v); return o; };
 const GROQ = require('./groq-modelos').LISTA;
 const foraG = {};
-async function viaGroq(sys, hist, texto) {
+async function viaGroq(sys, hist, texto, sem = []) {
   const k = chaveDe('groq'); if (!k) throw new Error('sem chave do Groq');
-  const tools_ = FERRAMENTAS.map(f => ({ type: 'function', function: { name: f.name, description: f.description, parameters: oai(f.parameters) } }));
+  const tools_ = FERRAMENTAS.filter(f => !sem.includes(f.name)).map(f => ({ type: 'function', function: { name: f.name, description: f.description, parameters: oai(f.parameters) } }));
   let ultimo = '';
   for (const m of GROQ) {
     if (foraG[m] > Date.now()) continue;
@@ -340,13 +344,13 @@ async function viaGroq(sys, hist, texto) {
   }
   throw new Error(ultimo || 'Groq indisponível');
 }
-async function viaGemini(sys, hist, texto) {
+async function viaGemini(sys, hist, texto, sem = []) {
   const k = chaveDe('gemini'); if (!k) throw new Error('sem chave do Gemini');
   const contents = [...hist.map(h => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content }] })), { role: 'user', parts: [{ text: texto }] }];
   for (const m of ['gemini-3.8-flash', 'gemini-flash-latest']) {
     let ok404 = false;
     for (let passo = 0; passo < 5; passo++) {
-      const corpo = { systemInstruction: { parts: [{ text: sys }] }, contents, tools: [{ functionDeclarations: FERRAMENTAS }], generationConfig: { temperature: .4, maxOutputTokens: 700 } };
+      const corpo = { systemInstruction: { parts: [{ text: sys }] }, contents, tools: [{ functionDeclarations: FERRAMENTAS.filter(f => !sem.includes(f.name)) }], generationConfig: { temperature: .4, maxOutputTokens: 700 } };
       let r, j = {};
       try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': k, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(45000) }); j = await r.json().catch(() => ({})); }
       catch (e) { throw new Error('sem conexão'); }
@@ -366,9 +370,20 @@ async function viaGemini(sys, hist, texto) {
   throw new Error('Gemini sem resposta');
 }
 const histRobo = [];   // conversa recente do robô (só na memória enquanto o app está aberto)
+// um passo que só a IA do robô resolve (lembrete, nota, zona azul…): ela age com as ferramentas de sempre, menos as que reabririam o pedido
+async function perguntarIA(texto) {
+  const sys = (await robo_contexto({})).texto + ' Este é UM passo de um pedido maior: faça só ele e responda em uma frase curta.';
+  let erro = ''; for (const f of [viaGroq, viaGemini]) { try { return await f(sys, [], texto, ['fazer_passos', 'explicar', 'fazer_lista']); } catch (e) { erro = e.message; } }
+  throw new Error(/429/.test(erro) ? 'As IAs grátis chegaram no limite agora' : /sem chave/.test(erro) ? 'Falta a chave da IA no cofre' : 'A IA não respondeu');
+}
 async function robo_perguntar({ texto, origem = 'robo' } = {}) {
   texto = String(texto || '').trim().slice(0, 2000); if (!texto) throw new Error('Pergunte algo.');
   try { if (require('./security').isLocked()) return { resposta: 'A NOVA está bloqueada no computador. Desbloqueie para usar.' }; } catch (_) {}
+  // vários passos numa frase, tocar no YouTube, "meu site" e explicações: o maestro do robô (src/robo-tarefas.js)
+  if (origem === 'robo') {
+    const r = require('./robo-tarefas').tentar(texto);
+    if (r) { histRobo.push({ role: 'user', content: texto }, { role: 'assistant', content: r.resposta }); while (histRobo.length > 20) histRobo.shift(); return r; }
+  }
   // pedido de lista escrito no robô: vai direto para a NOVA montar navegando (sem gastar a IA do robô)
   if (origem === 'robo' && pedidoDeLista(texto)) {
     const r = await mandarLista(texto); const resposta = r.erro || 'Vou montar a lista. Acompanhe os resultados ao lado do navegador.';
@@ -425,4 +440,4 @@ async function robo_live_config() {
 
 const TOOLS = { robo_pin_resposta, robo_estado, robo_modo, robo_agua, robo_alarme_ok, robo_monitor, robo_volume, robo_atalho_salvar, robo_atalho_apagar, robo_atalho_abrir, robo_bloco, robo_perguntar, robo_executar, robo_live_config };
 function pedidosDoDia() { const p = R().pedidos; return p && p.d === hoje() ? p.l : []; }
-module.exports = { _pedidoDeLista: pedidoDeLista, TOOLS, espelhar, notarAlarme, modoRobo, FERRAMENTAS, pedidosDoDia, temPinPendente: () => !!pinPendente, _t: { aguaHoje, PERMITIDAS, setRemoto: v => { remoto = v; } } };
+module.exports = { perguntarIA, _pedidoDeLista: pedidoDeLista, TOOLS, espelhar, notarAlarme, modoRobo, FERRAMENTAS, pedidosDoDia, temPinPendente: () => !!pinPendente, _t: { aguaHoje, PERMITIDAS, setRemoto: v => { remoto = v; } } };

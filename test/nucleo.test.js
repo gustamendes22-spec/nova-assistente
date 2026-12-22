@@ -4601,6 +4601,61 @@ test('abertura "a nova": completa na 1ª vez do dia, curta depois, emenda no nú
   assert.ok(w.novaCine.VERSOES.curta.fim - w.novaCine.VERSOES.curta.ini <= 5);
 });
 
+test('robô, pedidos grandes: separa a frase em passos sem IA, junta o que é uma coisa só e não quebra o que já existia', () => {
+  const T = require('../src/robo-tarefas')._t, antes = tools.getConfig().robo; tools.getConfig().robo = { atalhos: [{ nome: 'Loja GSM', alvo: 'gsm.com.br' }] };
+  const p = t => { const e = T.entender(t); return e.passos.map(x => x.acao + ':' + x.alvo + (x.onde ? '@' + x.onde : '')).join(' | ') + (e.resto ? ' >> ' + e.resto : ''); };
+  try {
+    assert.equal(p('nova, entrar no youtube pesquisar Racionais, colocar a musica dele, logo em seguida abrir o meu website'), 'tocar:Racionais@youtube | atalho:Meu site');
+    assert.equal(p('abre o youtube e toca Charlie Brown Jr e depois abre meu site e aumenta o volume'), 'tocar:Charlie Brown Jr@youtube | atalho:Meu site | volume:mais');
+    assert.equal(p('toca Vem e Vai no youtube'), 'tocar:Vem e Vai@youtube');
+    assert.equal(p('toca Depois do Prazer no youtube'), 'tocar:Depois do Prazer@youtube');
+    assert.equal(p('entra no mercado livre pra pesquisar iphone 13, depois abre a olx'), 'pesquisar:iphone 13@mercado livre | site:https://www.olx.com.br');
+    assert.equal(p('abre a loja gsm e o gmail'), 'atalho:Loja GSM | site:https://mail.google.com');
+    assert.equal(p('me explica como abrir e fechar uma empresa'), 'explicar:me explica como abrir e fechar uma empresa');
+    assert.equal(p('abre o gmail, depois dá uma olhada naquele portal'), 'site:https://mail.google.com >> dá uma olhada naquele portal');
+    assert.equal(p('me lembra de comprar pão e abrir a loja amanhã'), ' >> me lembra de comprar pão e abrir a loja amanhã');
+    assert.equal(T.entender('faz uma lista de oficinas e monta uma tabela').partes, 1);
+    for (const t of ['qual a diferença de preço do dólar hoje', 'o que é isso na minha tela', 'o que aconteceu depois da guerra']) assert.ok(!T.ehExplicacao(t), t);
+    // continuam no caminho de sempre: um pedido só que o robô já fazia
+    T.zerar(); for (const t of ['abre a calculadora', 'pesquisa carros e motos', 'toca Racionais', 'liste 5 oficinas em São Roque', 'cancela a pesquisa']) assert.equal(require('../src/robo-tarefas').tentar(t), null, t);
+  } finally { tools.getConfig().robo = antes; }
+});
+
+test('robô, pedidos grandes: executa, segue depois de uma falha, a Luna planeja uma vez, a Terra só corrige e a reserva é grátis', async () => {
+  const M = require('../src/robo-tarefas'), T = M._t, d = T.dep, orig = { ...d }, feitos = [], modelos = [];
+  const c = tools.getConfig(), guardado = { robo: c.robo, motor: c.roboMotor, uso: c.roboLunaUso, lim: c.roboLunaPorDia }; c.robo = { atalhos: [] }; delete c.roboLunaUso; delete c.roboMotor;
+  const robo = require('../src/robo'); d.pausa = 0; d.central = () => ({ iniciar() {}, evento() {}, concluir() {} });
+  d.robo = () => ({ ...robo, _pedidoDeLista: robo._pedidoDeLista, TOOLS: { ...robo.TOOLS, robo_executar: async ({ nome, args }) => { feitos.push([nome, args.url || args.nome || args.busca]); return nome === 'abrir_programa' ? { aberto: args.nome } : {}; } } });
+  const vr = (id, t) => ({ videoRenderer: { videoId: id, title: { runs: [{ text: id }] }, lengthText: { simpleText: t } } });
+  d.fetch = async () => ({ ok: true, text: async () => '<script>var ytInitialData = ' + JSON.stringify({ a: [vr('curtinho_11', '0:20'), vr('certo_video', '4:10')] }) + ';</script>' });
+  const plano = JSON.stringify({ passos: [{ acao: 'site', alvo: 'http://127.0.0.1:47811/', titulo: 'x' }, { acao: 'apagar_tudo', alvo: 'C:' }, { acao: 'site', alvo: 'https://www.uol.com.br', titulo: 'Abrir o UOL' }] });
+  try {
+    d.codex = async a => { modelos.push(a.modelo); return modelos.length === 1 ? { ok: true, texto: 'desculpe' } : { ok: true, texto: plano }; };
+    let r = M.tentar('toca Racionais no youtube, abre meu site e depois dá uma olhada no portal'); await T.atual().promessa;
+    assert.deepEqual(T.atual().passos.map(p => p.estado), ['feito', 'falhou', 'feito'], 'a falha do meio não para o resto');
+    assert.deepEqual(feitos.map(f => f[1]), ['https://www.youtube.com/watch?v=certo_video&list=RDcerto_video', 'https://www.uol.com.br/'], 'pula o short; endereço interno e ação inventada pela IA não passam');
+    assert.deepEqual(modelos, ['gpt-6-luna', 'gpt-6.1-terra']); assert.equal((await M.TOOLS.pedido_estado()).uso.hoje, 2);
+    // diz o endereço: guarda e abre
+    r = M.tentar('gsmcelulares.com.br'); await T.atual().promessa; assert.match(r.resposta, /Guardei/); assert.equal(c.robo.atalhos[0].nome, 'Meu site');
+    // no limite do dia não chama o Codex: vai para a IA grátis
+    c.roboLunaPorDia = 2; modelos.length = 0; d.iaJSON = async () => ({ titulo: 'T', fala: '**Oi**. Tudo bem.', comparacao: null, secoes: [{ titulo: 'a', texto: 'b' }] });
+    M.tentar('qual a diferença entre SSD e NVMe?'); await T.atual().promessa; assert.deepEqual(modelos, []); assert.equal(T.atual().cartao.fala, 'Oi. Tudo bem.'); assert.equal(T.atual().cartao.modelo, 'IA grátis');
+    // rápido nunca usa o Codex; cancelar para na hora
+    c.roboLunaPorDia = 60; await M.TOOLS.pedido_config({ motor: 'rapido' }); M.tentar('o que é um relé'); await T.atual().promessa; assert.deepEqual(modelos, []);
+    d.fetch = (u, o) => new Promise((_, no) => o.signal.addEventListener('abort', () => no(new Error('x')))); feitos.length = 0;
+    M.tentar('toca Djavan no youtube e abre o gmail'); await new Promise(r => setTimeout(r, 20)); assert.equal(M.tentar('para').resposta, 'Parei.'); await T.atual().promessa;
+    assert.deepEqual(T.atual().passos.map(p => p.estado), ['cancelado', 'cancelado']); assert.deepEqual(feitos, []);
+    // de longe (Telegram) não mexe na tela
+    robo._t.setRemoto(true); assert.match((await robo.TOOLS.robo_executar({ nome: 'fazer_passos', args: { pedido: 'abre o gmail' } })).erro, /de longe/);
+  } finally { robo._t.setRemoto(false); Object.assign(d, orig); delete d.pausa; T.zerar(); c.robo = guardado.robo; for (const [k, v] of [['roboMotor', guardado.motor], ['roboLunaUso', guardado.uso], ['roboLunaPorDia', guardado.lim]]) v === undefined ? delete c[k] : c[k] = v; }
+});
+
+test('listas de produtos: preço escrito "R$ · 3.299,99" (KaBuM!) é aceito e preço que não está no cartão continua recusado', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/pesquisador.js'), 'utf8'); const re = src.match(/matchAll\((\/R\\\$.+?\/gi)\)/)[1];
+  const acha = t => [...t.matchAll(eval(re))].map(m => m[0].replace(/[^\d,.]/g, ''));
+  assert.deepEqual(acha('Notebook · R$ 4.119,18 · R$ · 3.299,99 · 10x de R$ 329,90'), ['4.119,18', '3.299,99', '329,90']);
+});
+
 test('chat com os agentes: sessões com nome, Claude continua a sessão, Codex recebe o histórico, anexos, modo pasta e lixeira', async () => {
   require('../src/chat-agentes')._t.setRaizNova(path.join(TMP, 'nova-falsa'));
   const CH = require('../src/chat-agentes'), Bb = require('../src/pessoal-base');

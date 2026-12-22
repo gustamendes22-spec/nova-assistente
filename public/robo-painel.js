@@ -16,6 +16,7 @@
     if (!travada) $('senhaRobo').dataset.foco = '';
     if (R.bloqueada !== estavaTravada) { const antes = estavaTravada; estavaTravada = R.bloqueada; if (antes && !R.bloqueada && big) { window.__roboResposta = '🔓 Desbloqueada.'; refreshBig(); } }
     desenharConfirmacao(); desenharTarefa(); desenharExtras();
+    if (R.pedido) window.__pedRobo?.ver(R.pedido.id, false, R.pedido.fim);
     if (big) { desenharAtalhos(); desenharZona(); drawTimers(); drawWater(); }
     const b = $('bloco'); if (b && document.activeElement !== b && Date.now() - blocoMexido > 3000 && b.value !== (R.bloco || '')) b.value = R.bloco || '';
     // alarme/timer tocou: o robô pisca e apita (até 30 s ou até clicar)
@@ -93,7 +94,7 @@
     if (e.key !== 'Enter' || e.isComposing || window.__roboPensando) return;
     const t = e.target.value.trim(); if (!t) return;
     e.target.value = ''; window.__roboPensando = true; window.__roboResposta = '“' + t + '”';
-    try { const r = await sys('robo_perguntar', { texto: t }); window.__roboResposta = r.resposta; if (r.lista) window.__navRobo?.atualizar(); }
+    try { const r = await sys('robo_perguntar', { texto: t }); window.__roboResposta = r.resposta; if (r.lista) window.__navRobo?.atualizar(); if (r.pedido) window.__pedRobo?.ver(r.pedido, true); }
     catch (err) { window.__roboResposta = 'Não consegui: ' + err.message; }
     window.__roboPensando = false; roboEstado(); loadTasks && loadTasks();
   });

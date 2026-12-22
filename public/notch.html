@@ -153,6 +153,7 @@
   #navView { display:none; }
 </style>
 <link rel="stylesheet" href="robo-navegando.css">
+<link rel="stylesheet" href="robo-pedido.css">
 </head>
 <body>
 <div id="pill">
@@ -163,8 +164,8 @@
     <div class="top">
       <canvas id="face" width="184" height="184"></canvas>
       <div class="who"><div class="nm" id="nm">N.O.V.A</div><div class="st" id="st">Pronta</div><div class="cap" id="cap"></div>
-        <div class="ask" id="askBox"><input id="pergunta" placeholder="Peça uma lista, pesquise ou abra um app…" maxlength="1500" aria-label="Pedido"><button id="enviarPedido" class="main" aria-label="Enviar pedido">↑</button></div>
-        <div id="exemplos"><button data-pedido="Liste 5 oficinas em São Roque com telefone">Listar lugares</button><button data-pedido="Monte um PC gamer de até R$ 5.000">Montar PC</button><button data-pedido="Abra a calculadora">Abrir app</button>
+        <div class="ask" id="askBox"><input id="pergunta" placeholder="Peça várias coisas de uma vez, ou pergunte algo…" maxlength="1500" aria-label="Pedido"><button id="enviarPedido" class="main" aria-label="Enviar pedido">↑</button></div>
+        <div id="exemplos"><button data-pedido="Entra no YouTube, coloca Racionais e depois abre o meu site">Vários passos</button><button data-pedido="Qual a diferença entre SSD e NVMe?">Explicar</button><button data-pedido="Liste 5 oficinas em São Roque com telefone">Lista</button><button data-pedido="Monte um PC gamer de até R$ 5.000">Montar PC</button>
           <select id="ritmoLista" aria-label="Ritmo das listas" title="Rápido usa abas em paralelo. Acompanhar mostra cada busca."><option value="rapido">Rápido</option><option value="acompanhar">Acompanhar</option></select></div>
         <div class="ask" id="trava" style="display:none"><input id="senhaRobo" type="password" placeholder="🔒 Senha da NOVA para desbloquear (Enter)" maxlength="200" autocomplete="off"><button id="bRosto" title="O desbloqueio pelo rosto usa a câmera na NOVA completa">🙂 Rosto</button></div></div>
       <div class="btns">
@@ -217,6 +218,17 @@
       <button id="nvVoz" title="Usar a voz">Falar</button></div>
     <div id="nvResposta" role="status"></div>
   </section>
+  <section id="pedView" aria-label="Pedido em andamento">
+    <header><canvas id="pdFace" width="80" height="80"></canvas><div><strong>NOVA</strong><span id="pdMotor"></span></div>
+      <button id="pdLer"></button><button id="pdCopiar">Copiar</button><button id="pdCancelar">Parar</button><button id="pdFechar" title="Fechar" aria-label="Fechar">×</button></header>
+    <div id="pdCorpo">
+      <h2 id="pdTitulo"></h2>
+      <ol id="pdPassos" aria-live="polite"></ol>
+      <article id="pdCartao" aria-live="polite"></article>
+    </div>
+    <footer><input id="pdTexto" maxlength="1500" placeholder="Outro pedido…" aria-label="Outro pedido">
+      <select id="pdQual" aria-label="Motor do robô" title="Rápido: só código e IA grátis. Equilibrado: a Luna planeja e explica. Caprichado: a Terra explica."><option value="rapido">Rápido</option><option value="equilibrado">Equilibrado</option><option value="caprichado">Caprichado</option></select></footer>
+  </section>
 </div>
 <script src="mascot.js"></script>
 <script src="nova-escuta.js"></script>
@@ -240,7 +252,7 @@ const ST = { idle: 'Pronta', listening: 'Ouvindo…', thinking: 'Pensando…', s
 
 /* ---- abrir/fechar ao passar o mouse; recolher; arrastar ---- */
 // só abre se o mouse PARAR em cima (~0,3 s): passar por cima indo para as abas do navegador não abre
-let enterT = null, fechandoT = null, recolhido = false, navegador = false, arrastou = false, navModo = false;
+let enterT = null, fechandoT = null, recolhido = false, navegador = false, arrastou = false, navModo = false, pedModo = false;   // navModo/pedModo: uma tela própria ocupa o entalhe
 const tam = estado => sys('entalhe_tamanho', { estado }).catch(() => {});
 function recolher(on) {   // on = alcinha fina
   recolhido = on; clearTimeout(enterT); clearTimeout(leaveT);
@@ -248,9 +260,9 @@ function recolher(on) {   // on = alcinha fina
   else { document.body.classList.remove('mini'); tam('small'); }
 }
 // chamado pelo app quando o navegador vai para a frente / sai da frente
-window.__recolher = on => { navegador = !!on; if (navModo || document.body.classList.contains('navEscondido')) return; if (on) { if (!big && !document.activeElement.matches('input')) recolher(true); } else if (recolhido) recolher(false); };
+window.__recolher = on => { navegador = !!on; if (navModo || pedModo || document.body.classList.contains('navEscondido')) return; if (on) { if (!big && !document.activeElement.matches('input')) recolher(true); } else if (recolhido) recolher(false); };
 document.body.addEventListener('mouseenter', () => {
-  if (navModo || document.body.classList.contains('navEscondido')) return;
+  if (navModo || pedModo || document.body.classList.contains('navEscondido')) return;
   clearTimeout(leaveT); clearTimeout(fechandoT);
   if (big) { document.body.classList.remove('saindo'); return; }
   enterT = setTimeout(async () => {
@@ -272,7 +284,7 @@ document.body.addEventListener('mouseenter', () => {
   }, recolhido ? 350 : 300);
 });
 document.body.addEventListener('mouseleave', () => {
-  if (navModo) return;
+  if (navModo || pedModo) return;
   clearTimeout(enterT); clearTimeout(leaveT);
   const ae = document.activeElement, digitando = ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'range' && (ae.value || ae.id === 'bloco' || ae.closest('#formAt'));
   if (big && !digitando) leaveT = setTimeout(() => {
@@ -293,7 +305,7 @@ $('bRecolher').onclick = () => recolher(true);
 // arrastar a pílula para os lados (a posição fica salva); duplo clique volta ao centro
 let arrastando = false, ultX = 0, acum = 0, rafM = 0;
 $('pill').addEventListener('pointerdown', e => {
-  if (big || recolhido || navModo || e.button !== 0) return;
+  if (big || recolhido || navModo || pedModo || e.button !== 0) return;
   arrastando = false; arrastou = false; ultX = e.screenX; acum = 0;
   $('pill').setPointerCapture(e.pointerId);
 });
@@ -555,5 +567,6 @@ window.__novaMelhorVoz = function (lista) {
 </script>
 <script src="robo-painel.js"></script>
 <script src="robo-navegando.js"></script>
+<script src="robo-pedido.js"></script>
 </body>
 </html>

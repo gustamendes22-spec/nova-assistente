@@ -47,7 +47,7 @@ function configurarPalmas(ligado) {
 }
 /* ---------------- entalhe no topo da tela ---------------- */
 // mini = alcinha recolhida (com o navegador na frente, para não cobrir as abas); small = pílula; big = painel aberto
-const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 250, h: 40 }, comando: { w: 658, h: 186 }, big: { w: 960, h: 580 } };
+const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 250, h: 40 }, comando: { w: 658, h: 186 }, passos: { w: 560, h: 330 }, cartao: { w: 760, h: 560 }, big: { w: 960, h: 580 } };
 let notchEstado = 'small';
 function notchBounds(estado) {
   const { screen } = require('electron');
