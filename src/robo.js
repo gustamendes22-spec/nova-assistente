@@ -380,6 +380,8 @@ async function perguntarIA(texto) {
 async function robo_perguntar({ texto, origem = 'robo' } = {}) {
   texto = String(texto || '').trim().slice(0, 2000); if (!texto) throw new Error('Pergunte algo.');
   try { if (require('./security').isLocked()) return { resposta: 'A NOVA está bloqueada no computador. Desbloqueie para usar.' }; } catch (_) {}
+  // anúncio preenchido no site esperando a decisão: "publica", "salva como rascunho", "cancela"
+  { const r = require('./vitrine-postar').falar(texto); if (r) return { resposta: r }; }
   // vários passos numa frase, tocar no YouTube, "meu site" e explicações: o maestro do robô (src/robo-tarefas.js)
   if (origem === 'robo') {
     const r = require('./robo-tarefas').tentar(texto);

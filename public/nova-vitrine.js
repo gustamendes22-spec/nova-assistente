@@ -17,4 +17,15 @@
     dialog.showModal();
   };
   document.getElementById('btnVitrineGsm').onclick=window.abrirVitrineGsm;
+  // Anúncio preenchido no site: "publica", "salva como rascunho" ou "cancela", falado ou escrito.
+  if (typeof processInput==='function' && typeof sysCall==='function') {
+    const antes=processInput;
+    processInput=async function(raw,...resto){
+      if(!window.NovaLocked && !(typeof pendingConfirm!=='undefined'&&pendingConfirm) && /public|posta|poste|rascunho|cancel|anuncio|anúncio/i.test(raw) && String(raw).length<60){
+        const r=await sysCall('vitrine_site_falar',{texto:String(raw)}).catch(()=>null);
+        if(r?.resposta){addMsg(raw,'user');addMsg(r.resposta,'bot');if(typeof speak==='function')speak(r.resposta);return;}
+      }
+      return antes.call(this,raw,...resto);
+    };
+  }
 })();

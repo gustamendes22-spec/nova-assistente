@@ -66,3 +66,10 @@ dialog{width:min(820px,94vw);background:#171512;color:inherit;border:1px solid v
   #controls{justify-content:center;gap:4px}
   #controls button{padding-inline:7px}
 }
+
+/* Postar no site */
+#postar{width:min(720px,94vw)}#postar h2{margin:0}#postar>div,#postar>form{margin-top:16px}#postar form{display:grid;gap:14px}#postar p{margin:0 0 4px;line-height:1.55;color:var(--dim)}#postar[open]{max-height:94vh;overflow:auto}
+#fichaCampos{gap:12px}#postar input[type=checkbox]{width:18px;accent-color:var(--gold)}#postar label.row{display:flex;grid-template-columns:none}#postar .between small{max-width:60%}#postar button.primary{flex:none}
+#ficha>.between:last-child{position:sticky;bottom:-18px;margin:0 -18px -18px;padding:14px 18px;background:#171512;border-top:1px solid var(--line)}#conectar{display:grid;gap:14px}#sobras:empty{display:none}#faseTexto{font:normal 26px/1.25 Georgia,serif;color:var(--cream)!important;letter-spacing:-.02em;margin:6px 0 14px!important}
+.barra{height:3px;background:var(--line);margin-bottom:18px}.barra i{display:block;height:100%;width:0;background:var(--gold);transition:width .3s}
+@media(max-width:600px){#fichaCampos{grid-template-columns:1fr}#postar .between{flex-wrap:wrap}#postar .between small{max-width:none}}

@@ -9,10 +9,12 @@ const string = {type:'string'};
 const lista = items => ({type:'array',items});
 const {validScreen} = require('../public/vitrine-alinhamento');
 const polygons=lista(lista(lista({type:'number'})));
+const {CAMPOS} = require('../public/vitrine-ficha');
+const fichaSite={type:'object',properties:Object.fromEntries(CAMPOS.map(k=>[k,string])),required:CAMPOS,additionalProperties:false};
 const campos = {
   nome:string, tipo:{type:'string',enum:['pc','notebook']}, estado:string,
   preco:{type:['number','null']}, pagamento:string, garantia:string, descricao:string,
-  destaques:lista(string), revisar:string, contornos:polygons, telas:polygons
+  destaques:lista(string), especificacoes:fichaSite, revisar:string, contornos:polygons, telas:polygons
 };
 const esquema = {type:'object',properties:campos,required:Object.keys(campos),additionalProperties:false};
 function contorno(p) {
@@ -82,6 +84,7 @@ function interpretar(raw, n, brief='') {
     tipo,
     estado:texto(d.estado,40), pagamento:divergencia ? base.pagamento : pagamento||base.pagamento, garantia:texto(d.garantia,60),
     preco:base.preco??informado, destaques:destaques.length?destaques:base.destaques,
+    especificacoes:Object.fromEntries(CAMPOS.map(k=>[k,texto(d.especificacoes?.[k],140)])),
     parcial, revisar:avisos.join(' '),
     contornos,telas
   };
@@ -114,6 +117,7 @@ Preencha nome e descricao com o nome comercial curto e a descrição comercial e
 Em preco use o valor à vista em reais como número ou null se ausente. Em pagamento preserve a condição à vista, o total a prazo e o número de parcelas informados. Não suponha que sejam sem juros.
 Se houver esses dados, prefira o formato "à vista ou R$ [total] em até [N]x no cartão" sem repetir o valor à vista. Preserve outras restrições literalmente. Em nome use marca e modelo sem repetir a categoria ou as especificações.
 Em destaques use até 6 pares curtos "Chave: valor" em ordem de importância. Os primeiros 3 vão no Status. Priorize processador com geração, memória RAM e armazenamento com tipo e capacidade, se informados.
+Em especificacoes separe os mesmos dados nos campos da ficha técnica do site. Use string vazia em todo campo que o vendedor não informou. Nunca complete a ficha pelo que você sabe do modelo.
 Para cada uma das ${fotos.length} fotos, na ordem, devolva em contornos uma lista de pontos [x,y] formando um polígono fechado, sentido horário, rente à borda externa de TODO o equipamento, incluindo a base e a tela. Coordenadas de 0 a 1000 independentes por eixo, origem no canto superior esquerdo. Marque os dois extremos da borda superior e da base frontal na inclinação original, com pontos adicionais nas curvas. A NOVA usa esses trechos retos para nivelar a foto. Use 8 a 40 vértices nos cantos e curvas. Se impossível determinar, use [] para aquela foto.
 Para cada foto, também preencha telas, na mesma ordem. Só em notebook aberto, frontal e com tela inteira visível: marque exatamente 4 pontos [x,y] na mesma escala de 0 a 1000, nos cantos INTERNOS da área de exibição, sem incluir a moldura. Ordem: superior esquerdo, superior direito, inferior direito, inferior esquerdo. Use [] para a foto em caso de dúvida, danos na tela, ângulo lateral, tampa fechada ou PC.
 Dados do vendedor: ${JSON.stringify(descricao)}`;

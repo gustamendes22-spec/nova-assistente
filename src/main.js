@@ -609,6 +609,7 @@ app.whenReady().then(async () => {
   vigias.setHooks({ hud: it => extras.TOOLS.hud_popup(it), emailListar: a => require('./email').TOOLS.email_listar(a) });
   vigias.start();
   try { const cb = require('./clipboard'), el = require('electron'); cb.setHooks({ hud: it => extras.TOOLS.hud_popup(it), lerClipboard: () => ({ texto: el.clipboard.readText(), formatos: el.clipboard.availableFormats() }), escrever: t => el.clipboard.writeText(String(t)), marcarCopia: t => require('./robo-extras').marcarCopiaNova(t) }); } catch (_) {}
+  try { require('./vitrine-postar').setHooks({ hud: it => extras.TOOLS.hud_popup(it) }); } catch (_) {}
   try { const pr = require('./precos'); pr.setHooks({ hud: it => extras.TOOLS.hud_popup(it) }); pr.start(); } catch (_) {}
   // zona azul (eFácil): só enquanto ele está estacionado; login feito por ele numa janela própria
   const zona = require('./zonaazul'), portal = require('./zonaportal');

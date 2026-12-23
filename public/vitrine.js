@@ -4,7 +4,7 @@ const $=s=>document.querySelector(s), by=id=>document.getElementById(id);
 const defaultEdge=40;
 const demo=!window.NOVA_TOKEN, photos=[];
 let current=0, ready=false, busy=false, origin='', timer;
-let artReady=false;
+let artReady=false, fichaCodex=null;
 VitrineArte.ready.then(()=>{artReady=true;if(photos.length)render()});
 const note=s=>by('msg').textContent=s;
 function showEditor(edit){
@@ -14,12 +14,13 @@ function showEditor(edit){
 }
 function lock(v){
   busy=v;
-  for(const id of ['inputs','fields','reset','source','edit','pack','cover','align','mask','screen','back','next']) by(id).disabled=v;
+  for(const id of ['inputs','fields','reset','source','edit','pack','post','cover','align','mask','screen','back','next']) by(id).disabled=v;
 }
 function fill(d){
   for(const k of ['nome','tipo','estado','descricao','pagamento','garantia','preco']) by(k).value=d[k]??'';
   by('specs').value=(d.destaques||[]).join('\n');
   by('review').textContent=d.revisar||'';
+  fichaCodex=d.especificacoes||null;
   origin=d.parcial?'Revisão necessária':d.modelo||'Manual';
   ready=!!d.nome;
 }
@@ -267,18 +268,25 @@ function render(){
   by('hint').textContent=warning||(d.tipo==='notebook'?
     (hasScreen(p)?'Confira os cantos da tela. Em Tela, você pode ajustar o G ou voltar à tela original.':
     'Tela original. Para aplicar o G, clique em Tela e marque os quatro cantos internos.'):'Revise fotos e valores. O download não publica o anúncio.');
-  by('pack').disabled=busy||!artReady||!!warning;
+  by('pack').disabled=by('post').disabled=busy||!artReady||!!warning;
 }
 const blob=(c,q)=>new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Falha ao converter JPEG.')),'image/jpeg',q));
+async function fotosProntas(){
+  const prontas=[];
+  for(const [i,p] of photos.entries()){
+    const c=cleanCanvas(1440,1080);siteImage(p,c);
+    let photo;for(const q of [.95,.89,.82,.74,.65,.52,.4,.3]){photo=await blob(c,q);if(photo.size<=450000)break}
+    if(photo.size>450000)throw Error('A foto '+(i+1)+' excedeu 450 KB. Tente outro recorte.');
+    prontas.push(photo);
+  }
+  return prontas;
+}
 async function pack(){
   if(busy||by('pack').disabled)return;
   lock(true);note('Preparando os arquivos…');
   try{
     const zip=new JSZip(),d=record(),fotos=[];
-    for(const [i,p] of photos.entries()){
-      const c=cleanCanvas(1440,1080);siteImage(p,c);
-      let photo;for(const q of [.95,.89,.82,.74,.65,.52,.4,.3]){photo=await blob(c,q);if(photo.size<=450000)break}
-      if(photo.size>450000)throw Error('A foto '+(i+1)+' excedeu 450 KB. Tente outro recorte.');
+    for(const [i,photo] of (await fotosProntas()).entries()){
       const arquivo='vitrine-'+(i+1)+'.jpg';zip.file(arquivo,photo);fotos.push({arquivo,alt:d.nome+' · foto '+(i+1)});
     }
     zip.file('status.jpg',await blob(by('story'),.95));
@@ -405,7 +413,7 @@ by('edit').onclick=by('manual').onclick=()=>{
   ready=true;showEditor(true);render();
 };
 by('brief').oninput=()=>{ready=false;render()};
-by('fields').oninput=()=>{clearTimeout(timer);by('pack').disabled=true;timer=setTimeout(render,100)};
+by('fields').oninput=()=>{clearTimeout(timer);by('pack').disabled=by('post').disabled=true;timer=setTimeout(render,100)};
 by('generate').onclick=generate;
 by('pack').onclick=pack;
 by('site').onclick=()=>showZoom(by('site'));
@@ -435,5 +443,80 @@ if(demo){
     }).catch(()=>note('Não foi possível carregar a foto de exemplo.')).finally(()=>{lock(false);render()});
   }
 }
+/* ---------- postar no site: a NOVA abre o painel no Chrome e preenche; você decide ---------- */
+const ferramenta=async(name,args={})=>{
+  const res=await fetch('/api/tool',{method:'POST',headers:{'Content-Type':'application/json','x-nova-token':window.NOVA_TOKEN},body:JSON.stringify({name,args})});
+  const {result,error}=await res.json();if(!res.ok)throw Error(error||'A NOVA não respondeu.');return result;
+};
+const janela=by('postar'), partes=['conectar','ficha','andamento'];
+const parte=id=>partes.forEach(p=>by(p).hidden=p!==id);
+let olho;
+by('condicao').append(new Option('Escolha',''),...VitrineFicha.CONDICOES.map(c=>new Option(c,c)));
+VitrineFicha.CAMPOS.forEach((k,i)=>{
+  const l=document.createElement('label'),campo=document.createElement('input');
+  campo.id='ficha'+i;campo.maxLength=140;l.append(k,campo);by('fichaCampos').append(l);
+});
+function abrirFicha(){
+  const d=record(),r=VitrineFicha.site({...d,especificacoes:fichaCodex},by('brief').value);
+  by('resumo').textContent=[d.nome,price(d),photos.length+(photos.length>1?' fotos':' foto')].join(' · ')+'. Confira a ficha técnica. O que ficar vazio não aparece no site.';
+  by('condicao').value=r.condicao;
+  VitrineFicha.CAMPOS.forEach((k,i)=>by('ficha'+i).value=r.ficha[k]);
+  by('sobras').textContent=r.sobras.length?'Não achei um campo para: '+r.sobras.join('; ')+'.':'';
+  parte('ficha');
+}
+by('post').hidden=demo;
+by('post').onclick=async()=>{
+  if(busy||by('post').disabled)return;
+  try{
+    const [cfg,e]=[await ferramenta('vitrine_site_config'),await ferramenta('vitrine_site_estado')];
+    if(cfg.configurado&&e.estado!=='nenhum'&&!FIM.includes(e.estado)){parte('andamento');acompanhar();}
+    else if(cfg.configurado)abrirFicha();
+    else{by('conectarMsg').textContent='';parte('conectar');}
+    janela.showModal();
+  }catch(e){note(e.message)}
+};
+by('guardar').onclick=async()=>{
+  try{await ferramenta('vitrine_site_config',{endereco:by('endereco').value});by('endereco').value='';abrirFicha();}
+  catch(e){by('conectarMsg').textContent=e.message}
+};
+by('ficha').onsubmit=async e=>{
+  e.preventDefault();if(busy)return;
+  const d=record();by('enviar').disabled=true;by('enviar').textContent='Preparando as fotos…';
+  try{
+    const fotos=await Promise.all((await fotosProntas()).map(b=>new Promise((ok,falha)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>falha(Error('Falha ao ler a foto.'));r.readAsDataURL(b)})));
+    const especificacoes=Object.fromEntries(VitrineFicha.CAMPOS.map((k,i)=>[k,by('ficha'+i).value.trim()]));
+    await ferramenta('vitrine_site_postar',{fotos,item:{nome:d.nome,tipo:d.tipo,estado:by('condicao').value,codigo:by('codigo').value,preco:d.preco,pagamento:d.pagamento,descricao:d.descricao,destaque:by('destacar').checked,especificacoes}});
+    parte('andamento');acompanhar();
+  }catch(err){by('sobras').textContent=err.message}
+  finally{by('enviar').disabled=false;by('enviar').textContent='Abrir e preencher'}
+};
+const FIM=['publicado','rascunho','cancelado','erro'];
+const FASES={abrindo:['Abrindo o Chrome',e=>e.ha>12?'Se o Chrome pediu o PIN, digite. Se pediu acesso a este dispositivo, clique em Permitir.':'Abrindo o seu painel'],
+  preenchendo:['Preenchendo',e=>e.etapa||'Começando'],pausado:['Pausado',()=>'Você assumiu o controle no Chrome'],
+  pronto:['Pronto para conferir',e=>'Publicar “'+e.nome+'” por '+price(e)+'?'],publicando:['Enviando',e=>e.nome],
+  publicado:['Publicado',e=>e.conferido===true?'“'+e.nome+'” está na sua vitrine':e.conferido===false?e.mensagem:'Conferindo na vitrine pública'],
+  rascunho:['Rascunho salvo',()=>'Só você vê. Publique pelo painel quando quiser'],cancelado:['Cancelado',e=>e.mensagem||'Nada foi enviado'],erro:['Não deu certo',e=>e.mensagem||'Nada foi enviado']};
+function mostrarFase(e){
+  const [nome,frase]=FASES[e.estado]||FASES.erro;
+  by('faseNome').textContent=nome;
+  by('faseTexto').textContent=e.sem_resposta?'O painel não responde. Veja se a aba do Chrome continua aberta':frase(e);
+  $('#andamento .barra i').style.width=(['pronto','publicando','publicado','rascunho'].includes(e.estado)?100:e.total?e.feito/e.total*100:0)+'%';
+  const botoes=e.estado==='pronto'?[['Publicar','publicar','primary'],['Salvar rascunho','rascunho'],['Cancelar','cancelar']]:
+    FIM.includes(e.estado)?[]:e.estado==='publicando'?[]:e.estado==='pausado'?[['Continuar','continuar','primary'],['Cancelar','cancelar']]:[['Cancelar','cancelar']];
+  const chave=botoes.map(b=>b[1]).join();
+  if(by('faseBotoes').dataset.chave===chave)return;
+  by('faseBotoes').dataset.chave=chave;
+  by('faseBotoes').replaceChildren(...botoes.map(([t,acao,cls])=>{const b=document.createElement('button');b.textContent=t;b.className=cls||'';
+    b.onclick=async()=>{b.disabled=true;try{await ferramenta('vitrine_site_decidir',{acao})}catch(err){by('faseTexto').textContent=err.message}};return b}));
+}
+async function acompanhar(){
+  clearTimeout(olho);
+  try{
+    const e=await ferramenta('vitrine_site_estado');mostrarFase(e);
+    if(FIM.includes(e.estado)&&!(e.estado==='publicado'&&e.conferido===undefined))return;
+  }catch{}
+  olho=setTimeout(acompanhar,700);
+}
+janela.addEventListener('close',()=>clearTimeout(olho));
 showEditor(false);render();
 })();

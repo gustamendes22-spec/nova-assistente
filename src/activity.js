@@ -53,7 +53,7 @@ function record(sample) {
   try { fs.appendFileSync(path.join(dir(), k + '.jsonl'), JSON.stringify({ t: Date.now(), p: current.p, w: current.w }) + '\n'); } catch (_) {}
 }
 function noteTool(name, args) {
-  if (/^(navegador_ao_vivo|pedido_estado|pedido_falando|pesquisa_lista_status|ui_|entalhe_|eventos|habilidades_listar|vigias_listar|atividade_buscar|seg_|musica_atual|atividade_agora|buscar_na_web|saude|listar_|ver_tela|memoria_|claude_status|spotify_tocando|spotify_status|pesquisas_status|diario_|clip_)/.test(name)) return;
+  if (/^(navegador_ao_vivo|vitrine_site_|pedido_estado|pedido_falando|pesquisa_lista_status|ui_|entalhe_|eventos|habilidades_listar|vigias_listar|atividade_buscar|seg_|musica_atual|atividade_agora|buscar_na_web|saude|listar_|ver_tela|memoria_|claude_status|spotify_tocando|spotify_status|pesquisas_status|diario_|clip_)/.test(name)) return;
   const a = A(); if (a.ligado === false || Date.now() < (a.pausado_ate || 0)) return;
   const x = args || {};
   const arg = x.nome || x.url || x.caminho || x.o_que && (x.o_que + (x.busca ? ':' + x.busca : '')) || x.acao || '';

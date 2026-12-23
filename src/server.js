@@ -14,6 +14,7 @@ const iaUso = require('./ia-uso'); iaUso.instalar();
 Object.assign(tools.TOOLS, iaUso.TOOLS, require('./transcricao').TOOLS, require('./limpeza').TOOLS, require('./planejador').TOOLS, require('./sistema-novo').TOOLS, require('./olho').TOOLS, require('./olho-camadas').TOOLS, require('./memoria-extra').TOOLS, require('./trabalho-fluxo').TOOLS, require('./cerebro').TOOLS, require('./pesquisa').TOOLS, require('./autopilot').TOOLS, require('./especialistas').TOOLS, require('./ai-activity').TOOLS, require('./codex').TOOLS, require('./dia-a-dia').TOOLS, require('./garantias').TOOLS, require('./diario').TOOLS, require('./precos').TOOLS, require('./compras').TOOLS, require('./clipboard').TOOLS, require('./viagens').TOOLS, require('./agenda').TOOLS, require('./sincronia').TOOLS, require('./celular-push').TOOLS, require('./sistema-etapas').TOOLS, require('./agentes-vivo').TOOLS, require('./chat-agentes').TOOLS, require('./chat-publicar').TOOLS, require('./prototipo').TOOLS, require('./projecao-pro').TOOLS, require('./listas').TOOLS);
 tools.TOOLS.missao_aviso = () => require('./celular-push').avisar('A NOVA concluiu uma missão. Veja os detalhes no PC.');
 tools.TOOLS.vitrine_gsm_gerar = require('./vitrine-gsm').gerar;
+Object.assign(tools.TOOLS, require('./vitrine-postar').TOOLS);
 tools.TOOLS.gsm_consultar = require('./gsm-direto').gsm_consultar;
 Object.assign(tools.TOOLS, require('./modelagem3d').TOOLS, require('./cotacao-itens').TOOLS);
 const atividadeIA = require('./ai-activity');
@@ -65,7 +66,7 @@ function startServer({ port, onLog = () => {}, version = '' }) {
             // Central de Controle: a tela diz de qual conversa/especialista veio o pedido (__exec); só serve para atribuir as chamadas às IAs
             const a = j.args && typeof j.args === 'object' ? j.args : {}; const ex = a.__exec; if ('__exec' in a) delete a.__exec;
             result = await atividadeIA.contexto({ exec: atividadeIA.execValida(ex), tool: j.name }, () => tools.runTool(j.name, j.args)); try { require('./activity').noteTool(j.name, j.args); } catch (_) {} audit.registrar(j.name, j.args, true); }
-          if (!/^(navegador_ao_vivo|pesquisa_lista_status|pedido_estado|pedido_falando|eventos|seg_status|ui_\w+|entalhe_\w+|musica_atual|robo_estado|robo_monitor|melhorias_ver|palmas_estado|palmas_sensor|cotacao_resultado)$/.test(name)) onLog(`ok ${name}`);
+          if (!/^(navegador_ao_vivo|pesquisa_lista_status|pedido_estado|pedido_falando|vitrine_site_estado|eventos|seg_status|ui_\w+|entalhe_\w+|musica_atual|robo_estado|robo_monitor|melhorias_ver|palmas_estado|palmas_sensor|cotacao_resultado)$/.test(name)) onLog(`ok ${name}`);
           res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ result }));
         } catch (e) {
           onLog(`erro ${name}: ${e.message}`);
@@ -76,6 +77,8 @@ function startServer({ port, onLog = () => {}, version = '' }) {
       return;
     }
 
+    // o painel do site da GSM, aberto no Chrome do usuário, busca aqui o anúncio que a NOVA preparou (só esse site, com código de uso único)
+    if (url.pathname === '/gsm-ponte') return require('./vitrine-postar').ponte(req, res);
     // retorno do login do Spotify (aberto no navegador padrão)
     if (url.pathname === '/spotify/callback' && req.method === 'GET') return spotify.handleCallback(url, res);
     // Olho de Deus: repasse do vídeo das câmeras públicas da base (só esses servidores; exige o token da página)

@@ -48,7 +48,7 @@
 </article>
 </div>
 <div id="empty"><div>GSM</div>Adicione fotos para visualizar a vitrine e o Status.</div>
-<div id="export"><div class="between"><small id="hint">Confira o recorte, o preço e as condições. Nada é publicado automaticamente.</small><button id="pack" class="primary">Baixar anúncios ↓</button></div></div>
+<div id="export"><div class="between"><small id="hint">Confira o recorte, o preço e as condições. Nada é publicado automaticamente.</small><div class="row"><button id="pack">Baixar anúncios ↓</button><button id="post" class="primary">Postar no site →</button></div></div></div>
 </section></main>
 <dialog id="zoom"><button data-close>Fechar ×</button><img alt="Prévia ampliada"><pre></pre></dialog>
 <dialog id="alignment" aria-labelledby="alignTitle">
@@ -61,4 +61,25 @@
 <div class="between"><button id="resetAngle">Restaurar automático</button><button id="applyAngle" class="primary">Aplicar</button></div>
 </dialog>
 <dialog id="cut"><div class="between"><h2 id="cutTitle">Recorte da foto</h2><button data-close>Cancelar</button></div><p id="cutHelp">Arraste os pontos para ajustar. Clique para inserir e dê dois cliques para remover. Para refazer, marque os cantos em ordem ao redor do produto.</p><canvas></canvas><div class="row"><button id="clear">Refazer</button><button id="undo">Desfazer</button><button id="original">Manter original</button><button class="primary" id="apply">Aplicar</button></div></dialog>
+<dialog id="postar" aria-labelledby="postarTitle">
+<div class="between"><h2 id="postarTitle">Postar no site</h2><button data-close>Fechar</button></div>
+<div id="conectar" hidden>
+<p>Falta uma vez só: cole o endereço de entrada do seu painel, a tela que tem o botão “Entrar com minha chave”. Ele fica guardado neste PC, criptografado.</p>
+<label>Endereço do painel<input id="endereco" type="url" autocomplete="off" spellcheck="false" placeholder="https://gsm-site…"></label>
+<div class="between"><small id="conectarMsg"></small><button id="guardar" class="primary">Guardar endereço</button></div>
+</div>
+<form id="ficha" hidden>
+<p id="resumo"></p>
+<div class="pair"><label>Condição<select id="condicao" required></select></label><label>Código<input id="codigo" maxlength="32" placeholder="Opcional. Ex. NB-001"></label></div>
+<div id="fichaCampos" class="pair"></div>
+<small id="sobras"></small>
+<label class="row"><input type="checkbox" id="destacar">Destacar no início da vitrine</label>
+<div class="between"><small>O Chrome abre no painel e a NOVA preenche na sua frente. Nada é publicado sem você mandar.</small><button id="enviar" class="primary">Abrir e preencher</button></div>
+</form>
+<div id="andamento" hidden>
+<div class="kicker" id="faseNome"></div><p id="faseTexto" role="status"></p>
+<div class="barra"><i></i></div>
+<div class="row" id="faseBotoes"></div>
+</div>
+</dialog>
 </body></html>
