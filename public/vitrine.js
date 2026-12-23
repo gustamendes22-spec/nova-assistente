@@ -14,7 +14,7 @@ function showEditor(edit){
 }
 function lock(v){
   busy=v;
-  for(const id of ['inputs','fields','reset','source','edit','pack','post','cover','align','mask','screen','back','next']) by(id).disabled=v;
+  for(const id of ['inputs','fields','reset','source','edit','pack','post','phone','cover','align','mask','screen','back','next']) by(id).disabled=v;
 }
 function fill(d){
   for(const k of ['nome','tipo','estado','descricao','pagamento','garantia','preco']) by(k).value=d[k]??'';
@@ -268,7 +268,7 @@ function render(){
   by('hint').textContent=warning||(d.tipo==='notebook'?
     (hasScreen(p)?'Confira os cantos da tela. Em Tela, você pode ajustar o G ou voltar à tela original.':
     'Tela original. Para aplicar o G, clique em Tela e marque os quatro cantos internos.'):'Revise fotos e valores. O download não publica o anúncio.');
-  by('pack').disabled=by('post').disabled=busy||!artReady||!!warning;
+  by('pack').disabled=by('post').disabled=by('phone').disabled=busy||!artReady||!!warning;
 }
 const blob=(c,q)=>new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Falha ao converter JPEG.')),'image/jpeg',q));
 async function fotosProntas(){
@@ -413,7 +413,7 @@ by('edit').onclick=by('manual').onclick=()=>{
   ready=true;showEditor(true);render();
 };
 by('brief').oninput=()=>{ready=false;render()};
-by('fields').oninput=()=>{clearTimeout(timer);by('pack').disabled=by('post').disabled=true;timer=setTimeout(render,100)};
+by('fields').oninput=()=>{clearTimeout(timer);by('pack').disabled=by('post').disabled=by('phone').disabled=true;timer=setTimeout(render,100)};
 by('generate').onclick=generate;
 by('pack').onclick=pack;
 by('site').onclick=()=>showZoom(by('site'));
@@ -463,7 +463,26 @@ function abrirFicha(){
   VitrineFicha.CAMPOS.forEach((k,i)=>by('ficha'+i).value=r.ficha[k]);
   by('sobras').textContent=r.sobras.length?'Não achei um campo para: '+r.sobras.join('; ')+'.':'';
   parte('ficha');
+  // Sem Telegram conectado não há para onde mandar: a opção aparece, mas explica o que falta.
+  const opcao=by('statusAuto');opcao.disabled=true;opcao.checked=false;
+  ferramenta('telegram_status').then(t=>{
+    opcao.disabled=!t.conectado;opcao.checked=t.conectado&&lembrar()!=='nao';
+    by('statusAutoTexto').textContent=t.conectado?'Quando publicar, mandar o Status para o meu Telegram':'Para mandar o Status ao celular, ligue o Telegram em Configurar';
+  }).catch(()=>{});
 }
+const dataURL=b=>new Promise((ok,falha)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>falha(Error('Falha ao ler a imagem.'));r.readAsDataURL(b)});
+const arteStatus=async()=>dataURL(await blob(by('story'),.95));
+const lembrar=v=>{try{if(v)localStorage.setItem('vitrine.statusCelular',v);return localStorage.getItem('vitrine.statusCelular')}catch{return null}};
+by('statusAuto').onchange=e=>lembrar(e.target.checked?'sim':'nao');
+by('phone').hidden=demo;
+by('phone').onclick=async()=>{
+  if(busy||by('phone').disabled)return;
+  const nome=record().nome;lock(true);
+  // o aviso aparece ao lado do botão, que é para onde você está olhando
+  const dizer=s=>{note(s);by('hint').textContent=s};dizer('Mandando o Status para o seu Telegram…');
+  let fim;try{await ferramenta('vitrine_status_celular',{nome,imagem:await arteStatus()});fim='Status enviado. Está no seu Telegram.'}
+  catch(e){fim=e.message}finally{lock(false);render();dizer(fim)}
+};
 by('post').hidden=demo;
 by('post').onclick=async()=>{
   if(busy||by('post').disabled)return;
@@ -483,9 +502,10 @@ by('ficha').onsubmit=async e=>{
   e.preventDefault();if(busy)return;
   const d=record();by('enviar').disabled=true;by('enviar').textContent='Preparando as fotos…';
   try{
-    const fotos=await Promise.all((await fotosProntas()).map(b=>new Promise((ok,falha)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>falha(Error('Falha ao ler a foto.'));r.readAsDataURL(b)})));
+    const fotos=await Promise.all((await fotosProntas()).map(dataURL));
+    const status=by('statusAuto').checked?await arteStatus():undefined;
     const especificacoes=Object.fromEntries(VitrineFicha.CAMPOS.map((k,i)=>[k,by('ficha'+i).value.trim()]));
-    await ferramenta('vitrine_site_postar',{fotos,item:{nome:d.nome,tipo:d.tipo,estado:by('condicao').value,codigo:by('codigo').value,preco:d.preco,pagamento:d.pagamento,descricao:d.descricao,destaque:by('destacar').checked,especificacoes}});
+    await ferramenta('vitrine_site_postar',{fotos,status,item:{nome:d.nome,tipo:d.tipo,estado:by('condicao').value,codigo:by('codigo').value,preco:d.preco,pagamento:d.pagamento,descricao:d.descricao,destaque:by('destacar').checked,especificacoes}});
     parte('andamento');acompanhar();
   }catch(err){by('sobras').textContent=err.message}
   finally{by('enviar').disabled=false;by('enviar').textContent='Abrir e preencher'}
@@ -501,6 +521,8 @@ function mostrarFase(e){
   by('faseNome').textContent=nome;
   by('faseTexto').textContent=e.sem_resposta?'O painel não responde. Veja se a aba do Chrome continua aberta':frase(e);
   $('#andamento .barra i').style.width=(['pronto','publicando','publicado','rascunho'].includes(e.estado)?100:e.total?e.feito/e.total*100:0)+'%';
+  const cel=e.estado==='publicado'?({esperando:'O Status vai para o seu Telegram em seguida.',enviando:'Mandando o Status para o seu Telegram…',enviado:'O Status já está no seu Telegram.'}[e.celular]||e.celularMsg||''):'';
+  by('faseCelular').hidden=!cel;by('faseCelular').textContent=cel;
   const botoes=e.estado==='pronto'?[['Publicar','publicar','primary'],['Salvar rascunho','rascunho'],['Cancelar','cancelar']]:
     FIM.includes(e.estado)?[]:e.estado==='publicando'?[]:e.estado==='pausado'?[['Continuar','continuar','primary'],['Cancelar','cancelar']]:[['Cancelar','cancelar']];
   const chave=botoes.map(b=>b[1]).join();
@@ -513,7 +535,7 @@ async function acompanhar(){
   clearTimeout(olho);
   try{
     const e=await ferramenta('vitrine_site_estado');mostrarFase(e);
-    if(FIM.includes(e.estado)&&!(e.estado==='publicado'&&e.conferido===undefined))return;
+    if(FIM.includes(e.estado)&&!(e.estado==='publicado'&&(e.conferido===undefined||['esperando','enviando'].includes(e.celular))))return;
   }catch{}
   olho=setTimeout(acompanhar,700);
 }

@@ -79,3 +79,41 @@ test('Postar no site · ficha técnica encaixa só o que foi informado', () => {
   for (const [e, c] of [['usado', 'Usado'], ['Novo, lacrado', 'Novo'], ['semi-novo', 'Seminovo'], ['Recondicionado', 'Recondicionado'], ['', ''], ['bom estado', '']]) assert.equal(F.condicao ? F.condicao(e) : F.site({ estado: e }).condicao, c);
   assert.deepEqual(V.CAMPOS, F.CAMPOS); assert.deepEqual(V.CONDICOES, F.CONDICOES);
 });
+
+test('Status no celular · vai como arquivo para o Telegram só depois de conferido na vitrine, e uma vez', async () => {
+  const enviados = []; let falha = null;
+  V.setHooks({ telegram: async (...a) => { if (falha) throw falha; enviados.push(a); } });
+  const rodar = async (final, lista) => {
+    enviados.length = 0; catalogo = lista;
+    await T.vitrine_site_postar({ item: { ...item, nome: 'Acer Aspire É1' }, fotos: [jpeg], status: jpeg });
+    const c = aberto.split('#nova=')[1]; await falar({ codigo: c, acao: 'pegar' }); await falar({ codigo: c, acao: 'estado', estado: 'pronto' });
+    assert.equal(enviados.length, 0); assert.equal((await T.vitrine_site_estado()).celular, 'esperando');
+    await falar({ codigo: c, acao: 'estado', estado: final }); await falar({ codigo: c, acao: 'estado', estado: final });
+    await new Promise(r => setTimeout(r, 60)); return T.vitrine_site_estado();
+  };
+  let e = await rodar('publicado', [{ nome: 'Acer Aspire É1', preco: item.preco }]);
+  assert.equal(e.celular, 'enviado'); assert.equal(enviados.length, 1);
+  const [buf, nome, tipo, legenda] = enviados[0];
+  assert.ok(Buffer.isBuffer(buf)); assert.equal(nome, 'Status-Acer-Aspire-E1.jpg'); assert.equal(tipo, 'image/jpeg');
+  assert.match(legenda, /Acer Aspire É1/); assert.match(legenda, /workers\.dev\/#vitrine/); assert.ok(!legenda.includes('segredo-longo')); assert.doesNotMatch(legenda, /^(🚨|⏱|📅)/u);
+  e = await rodar('publicado', [{ nome: 'Acer Aspire É1', preco: 999 }]); assert.equal(enviados.length, 0); assert.equal(e.celular, 'nao_enviado');
+  for (const f of ['rascunho', 'cancelado']) { e = await rodar(f, []); assert.equal(enviados.length, 0); assert.equal(e.celular, ''); }
+  falha = new Error('Bad Request'); huds = [];
+  e = await rodar('publicado', [{ nome: 'Acer Aspire É1', preco: item.preco }]);
+  assert.equal(e.estado, 'publicado'); assert.equal(e.conferido, true); assert.equal(e.celular, 'falhou'); assert.ok(huds.some(h => /não chegou/.test(h)));
+  await assert.rejects(T.vitrine_status_celular({ imagem: jpeg, nome: 'X' }), /Bad Request/); falha = null;
+  await assert.rejects(T.vitrine_status_celular({ imagem: 'data:image/png;base64,AAAA', nome: 'X' })); await assert.rejects(T.vitrine_status_celular({ imagem: jpeg }));
+  assert.deepEqual(await T.vitrine_status_celular({ imagem: jpeg, nome: 'X' }), { enviado: true, nome: 'X' });
+});
+test('Telegram · sendDocument manda o arquivo original, avisa quando não está conectado e repete só queda de rede', async () => {
+  const tg = require('../src/telegram'), cfg = tools.getConfig(), real = global.fetch; let n = 0, corpo;
+  delete cfg.telegram; await assert.rejects(tg.sendDocument(Buffer.from('a'), 'a.jpg', 'image/jpeg'), /não está conectado/);
+  cfg.telegram = { token: '12345:' + 'x'.repeat(30), chatId: 77 };
+  try {
+    global.fetch = async (u, o) => { n++; if (n === 1) throw new TypeError('fetch failed'); corpo = o.body; assert.match(u, /\/sendDocument$/); return { json: async () => ({ ok: true, result: {} }) }; };
+    await tg.sendDocument(Buffer.from('original'), 'Status.jpg', 'image/jpeg', 'oi');
+    assert.equal(n, 2); assert.equal(corpo.get('chat_id'), '77'); assert.equal(corpo.get('caption'), 'oi'); assert.equal(corpo.get('document').name, 'Status.jpg'); assert.equal(await corpo.get('document').text(), 'original');
+    n = 5; global.fetch = async () => { n++; return { json: async () => ({ ok: false, description: 'Forbidden' }) }; };
+    await assert.rejects(tg.sendDocument(Buffer.from('a'), 'a.jpg', 'image/jpeg'), /Forbidden/); assert.equal(n, 6);
+  } finally { global.fetch = real; delete cfg.telegram; }
+});

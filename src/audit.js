@@ -29,7 +29,8 @@ function clean(v, d = 0) {
 function registrar(nome, args, ok, erro, ctx) {
   if (!nome || QUIET.test(nome)) return;
   if (nome === "vitrine_gsm_gerar") args = { modelo: args?.modelo, quantidade: args?.fotos?.length };
-  if (nome === 'vitrine_site_postar') args = { nome: args?.item?.nome, preco: args?.item?.preco, quantidade: args?.fotos?.length };
+  if (nome === 'vitrine_site_postar') args = { nome: args?.item?.nome, preco: args?.item?.preco, quantidade: args?.fotos?.length, status_celular: !!args?.status };
+  if (nome === 'vitrine_status_celular') args = { nome: args?.nome };
   if (nome === 'vitrine_site_config') args = { endereco: args?.endereco ? '[endereço privado omitido]' : '' };
   if (/^seg_pin_/.test(nome) || /^(diario_|clip_)/.test(nome)) args = {};   // senha e texto pessoal (diário, área de transferência) nunca vão para o registro
   if (nome === 'agenda_configurar') args = { url: args && args.url ? '[endereço secreto omitido]' : '' };

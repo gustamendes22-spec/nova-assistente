@@ -3,6 +3,7 @@
 //  • a NOVA não vê nem digita a chave, o PIN ou a sessão: quem entra é você, no Chrome;
 //  • o endereço privado do painel fica só no config deste PC, criptografado (o repositório é público);
 //  • a ponte só responde ao próprio site, com um código aleatório que vale para um anúncio e vence sozinho;
+//  • depois de publicado e conferido, a arte do Status vai para o SEU Telegram; quem posta no WhatsApp é você;
 //  • nada é publicado sem você mandar, e depois a NOVA confere na vitrine pública se o anúncio entrou.
 const crypto = require('crypto');
 const fs = require('fs');
@@ -20,7 +21,7 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
 const txt = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, n);
 
 let envio = null;
-let hooks = { abrir: abrirNoChrome, hud: () => {}, buscar: (u) => fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(8000) }) };
+let hooks = { abrir: abrirNoChrome, hud: () => {}, telegram: (...a) => require('./telegram').sendDocument(...a), buscar: (u) => fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(8000) }) };
 const setHooks = h => { hooks = { ...hooks, ...h }; };
 
 /* ---------- endereço do painel ---------- */
@@ -65,29 +66,56 @@ function validarFotos(fotos) {
 }
 // a aba pergunta a cada segundo; escondida, o Chrome deixa ela perguntar só uma vez por minuto
 const mudo = e => e.estado !== 'abrindo' && Date.now() - e.visto > 75e3;
+/* ---------- Status no celular (pelo Telegram do usuário) ---------- */
+function validarStatus(s) {
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+=*)$/.exec(typeof s === 'string' ? s : ''), b = m && Buffer.from(m[1], 'base64');
+  if (!b || b.length < 30 || b.length > 10e6 || b[0] !== 255 || b[1] !== 216) throw new Error('A arte do Status não ficou pronta. Tente de novo.');
+  return b;
+}
+async function mandarStatus(imagem, nome) {
+  const u = painel(), arquivo = 'Status-' + (nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'GSM') + '.jpg';
+  await hooks.telegram(imagem, arquivo, 'image/jpeg', `Status pronto: ${nome}\nAbra a imagem e toque em compartilhar → WhatsApp → Meu status.` + (u ? `\n\nLink para a legenda: ${u.origin}/#vitrine` : ''));
+}
+async function vitrine_status_celular({ imagem, nome } = {}) {
+  const n = txt(nome, 90); if (!n) throw new Error('Informe a marca e o modelo.');
+  await mandarStatus(validarStatus(imagem), n);
+  return { enviado: true, nome: n };
+}
+// Só depois de o anúncio estar conferido na vitrine: se o preço mudou no painel, a arte ficou com o valor antigo.
+async function statusAutomatico(e) {
+  const imagem = e.status; e.status = null; if (!imagem) return;
+  if (!e.conferido) { e.celular = 'nao_enviado'; e.celularMsg = 'Não mandei o Status para o celular, porque ele pode estar diferente do anúncio. Confira a arte e use “Status no celular”.'; return; }
+  e.celular = 'enviando';
+  try { await mandarStatus(imagem, e.item.nome); e.celular = 'enviado'; }
+  catch (err) {
+    e.celular = 'falhou'; e.celularMsg = 'O Status não chegou no Telegram: ' + txt(err.message, 120) + ' Use “Status no celular” para tentar de novo.';
+    try { hooks.hud({ id: 'vitrine-status-' + e.id, tipo: 'lembrete', quando: 'VITRINE GSM', texto: e.celularMsg, semAdiar: true }); } catch (_) {}
+  }
+}
 const vencido = () => envio && !envio.fim && Date.now() - envio.visto > VALIDADE;
 function encerrar(estado, mensagem = '') {
   if (!envio || envio.fim) return;
   Object.assign(envio, { estado, mensagem, fim: Date.now(), fotos: null, codigo: null, comando: null });
+  if (estado !== 'publicado') { envio.status = null; envio.celular = ''; }
 }
 function atual() { if (vencido()) encerrar('erro', 'O pedido venceu sem resposta do painel. Nada foi enviado.'); return envio; }
 
-async function vitrine_site_postar({ item, fotos } = {}) {
+async function vitrine_site_postar({ item, fotos, status } = {}) {
   const u = painel(); if (!u) throw new Error('Informe primeiro o endereço do painel.');
   const e = atual();
   if (e && e.estado === 'publicando') throw new Error('O anúncio anterior está sendo enviado. Aguarde um instante.');
-  const dados = validar(item), imagens = validarFotos(fotos);
+  const dados = validar(item), imagens = validarFotos(fotos), arte = status ? validarStatus(status) : null;
   if (e && !e.fim) encerrar('cancelado');   // o painel antigo perde o código e para
   const codigo = crypto.randomBytes(24).toString('hex');
-  envio = { id: crypto.randomUUID(), codigo, item: dados, fotos: imagens, criado: Date.now(), visto: Date.now(), estado: 'abrindo', etapa: '', feito: 0, total: 0, aviso: '', mensagem: '', comando: null, fim: null };
+  envio = { id: crypto.randomUUID(), codigo, item: dados, fotos: imagens, status: arte, celular: arte ? 'esperando' : '', celularMsg: '', criado: Date.now(), visto: Date.now(), estado: 'abrindo', etapa: '', feito: 0, total: 0, aviso: '', mensagem: '', comando: null, fim: null };
   try { envio.navegador = await hooks.abrir(u.origin + u.pathname + '#nova=' + codigo); }
   catch (_) { encerrar('erro', 'Não consegui abrir o Chrome.'); throw new Error('Não consegui abrir o Chrome.'); }
   return vitrine_site_estado();
 }
 async function vitrine_site_estado() {
   const e = atual(); if (!e) return { estado: 'nenhum' };
-  const { id, estado, etapa, feito, total, aviso, mensagem, conferido } = e;
-  return { id, estado, etapa, feito, total, aviso, mensagem, conferido, sem_resposta: !e.fim && mudo(e), nome: e.item.nome, preco: e.item.preco, ha: Math.round((Date.now() - e.criado) / 1000) };
+  const { id, estado, etapa, feito, total, aviso, mensagem, conferido, celular, celularMsg } = e;
+  return { id, estado, etapa, feito, total, aviso, mensagem, conferido, celular, celularMsg, sem_resposta: !e.fim && mudo(e), nome: e.item.nome, preco: e.item.preco, ha: Math.round((Date.now() - e.criado) / 1000) };
 }
 async function vitrine_site_decidir({ acao } = {}) {
   const e = atual(); if (!e || e.fim) throw new Error('Não há anúncio esperando.');
@@ -159,7 +187,7 @@ function ponte(req, res) {
     if (comando) e.comando = null;
     if (FINAIS.includes(j.estado)) {
       encerrar(j.estado, txt(j.aviso, 200));
-      if (j.estado === 'publicado') conferir(e, u.origin).then(() => avisar(e)); else avisar(e);
+      if (j.estado === 'publicado') conferir(e, u.origin).then(() => { avisar(e); return statusAutomatico(e); }); else avisar(e);
     } else if (j.estado === 'pronto' && antes !== 'pronto' && antes !== 'publicando') avisar(e);
     responde(200, { comando: comando || null });
   });
@@ -167,4 +195,4 @@ function ponte(req, res) {
 
 async function vitrine_site_falar({ texto } = {}) { return { resposta: falar(texto) }; }
 
-module.exports = { ponte, falar, setHooks, CAMPOS, CONDICOES, TOOLS: { vitrine_site_config, vitrine_site_postar, vitrine_site_estado, vitrine_site_decidir, vitrine_site_falar }, _t: { envio: () => envio, zerar: () => { envio = null; }, abrirNoChrome } };
+module.exports = { ponte, falar, setHooks, CAMPOS, CONDICOES, TOOLS: { vitrine_site_config, vitrine_site_postar, vitrine_site_estado, vitrine_site_decidir, vitrine_site_falar, vitrine_status_celular }, _t: { envio: () => envio, zerar: () => { envio = null; }, abrirNoChrome } };

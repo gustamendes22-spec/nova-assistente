@@ -73,3 +73,5 @@ dialog{width:min(820px,94vw);background:#171512;color:inherit;border:1px solid v
 #ficha>.between:last-child{position:sticky;bottom:-18px;margin:0 -18px -18px;padding:14px 18px;background:#171512;border-top:1px solid var(--line)}#conectar{display:grid;gap:14px}#sobras:empty{display:none}#faseTexto{font:normal 26px/1.25 Georgia,serif;color:var(--cream)!important;letter-spacing:-.02em;margin:6px 0 14px!important}
 .barra{height:3px;background:var(--line);margin-bottom:18px}.barra i{display:block;height:100%;width:0;background:var(--gold);transition:width .3s}
 @media(max-width:600px){#fichaCampos{grid-template-columns:1fr}#postar .between{flex-wrap:wrap}#postar .between small{max-width:none}}
+
+#export .row button{white-space:nowrap}#export .row{flex-wrap:wrap;justify-content:flex-end}.rodape{display:grid;gap:5px}.rodape .row{gap:10px;align-items:center}#faseCelular{margin:0 0 16px!important;color:var(--gold)!important}

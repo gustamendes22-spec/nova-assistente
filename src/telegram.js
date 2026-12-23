@@ -11,6 +11,12 @@ let running = false, offset = 0, botName = '', lastError = '', hooks = {};
 const interceptores = [];   // respostas que um módulo espera (ex.: o captcha da zona azul) antes de virar pedido para a NOVA
 function interceptar(f) { interceptores.push(f); }
 async function sendPhoto(png, legenda) { if (!T().chatId || !png) return; const fd = new FormData(); fd.append('chat_id', String(T().chatId)); if (legenda) fd.append('caption', String(legenda).slice(0, 1000)); fd.append('photo', new Blob([png], { type: 'image/png' }), 'captcha.png'); await api('sendPhoto', fd, 60000).catch(e => { lastError = e.message; }); }
+// como arquivo, a imagem chega no celular igual à original (o envio como foto recomprime). Lança erro se não chegar.
+async function sendDocument(buf, nome, tipo, legenda) {
+  if (!T().token || !T().chatId) throw new Error('O Telegram não está conectado. Ligue em Configurar → Telegram.');
+  const manda = () => { const fd = new FormData(); fd.append('chat_id', String(T().chatId)); if (legenda) fd.append('caption', String(legenda).slice(0, 1000)); fd.append('document', new Blob([buf], { type: tipo }), nome); return api('sendDocument', fd, 60000); };
+  try { return await manda(); } catch (e) { if (e.name !== 'TypeError') throw e; await new Promise(r => setTimeout(r, 1500)); return manda(); }   // caiu antes de chegar no Telegram: tenta mais uma vez
+}
 function setHooks(h) { hooks = { ...hooks, ...h }; }
 
 async function api(method, body, ms = 20000) {
@@ -104,4 +110,4 @@ async function telegram_ligacao_teste() {
   return { enviado: true, hora, ...(push ? { firebase: !!push.enviado, ...(push.enviado ? {} : { firebase_erro: push.motivo }) } : {}), dica: 'Se chegou só a notificação e não tocou: no app NOVA do celular, ligue "Avisos pelo Telegram", confira o nome do bot (como aparece no topo da conversa) e as permissões (acesso às notificações, tela cheia, bateria sem restrições).' };
 }
 const TOOLS = { telegram_ligacao_teste, telegram_config, telegram_status, telegram_desconectar, telegram_enviar, telegram_enviar_arquivo };
-module.exports = { TOOLS, start, setHooks, send, sendPhoto, interceptar, _t: { handle } };
+module.exports = { TOOLS, start, setHooks, send, sendPhoto, sendDocument, interceptar, _t: { handle } };

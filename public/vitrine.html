@@ -48,7 +48,7 @@
 </article>
 </div>
 <div id="empty"><div>GSM</div>Adicione fotos para visualizar a vitrine e o Status.</div>
-<div id="export"><div class="between"><small id="hint">Confira o recorte, o preço e as condições. Nada é publicado automaticamente.</small><div class="row"><button id="pack">Baixar anúncios ↓</button><button id="post" class="primary">Postar no site →</button></div></div></div>
+<div id="export"><div class="between"><small id="hint">Confira o recorte, o preço e as condições. Nada é publicado automaticamente.</small><div class="row"><button id="pack">Baixar anúncios ↓</button><button id="phone">Status no celular</button><button id="post" class="primary">Postar no site →</button></div></div></div>
 </section></main>
 <dialog id="zoom"><button data-close>Fechar ×</button><img alt="Prévia ampliada"><pre></pre></dialog>
 <dialog id="alignment" aria-labelledby="alignTitle">
@@ -74,11 +74,12 @@
 <div id="fichaCampos" class="pair"></div>
 <small id="sobras"></small>
 <label class="row"><input type="checkbox" id="destacar">Destacar no início da vitrine</label>
-<div class="between"><small>O Chrome abre no painel e a NOVA preenche na sua frente. Nada é publicado sem você mandar.</small><button id="enviar" class="primary">Abrir e preencher</button></div>
+<div class="between"><div class="rodape"><label class="row"><input type="checkbox" id="statusAuto"><span id="statusAutoTexto">Quando publicar, mandar o Status para o meu Telegram</span></label><small>Nada é publicado sem você mandar.</small></div><button id="enviar" class="primary">Abrir e preencher</button></div>
 </form>
 <div id="andamento" hidden>
 <div class="kicker" id="faseNome"></div><p id="faseTexto" role="status"></p>
 <div class="barra"><i></i></div>
+<p id="faseCelular" role="status" hidden></p>
 <div class="row" id="faseBotoes"></div>
 </div>
 </dialog>
