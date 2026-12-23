@@ -31,7 +31,7 @@ function dentroDoPublic(rel) {
   return file;
 }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.png': 'image/png', '.bin': 'application/octet-stream', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
+  '.woff2': 'font/woff2', '.png': 'image/png', '.bin': 'application/octet-stream', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 function startServer({ port, onLog = () => {}, version = '' }) {
   const token = crypto.randomBytes(24).toString('hex');

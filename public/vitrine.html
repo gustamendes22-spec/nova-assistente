@@ -5,6 +5,8 @@
 <link rel="stylesheet" href="vitrine.css">
 <script defer src="vitrine-zip.js"></script>
 <script defer src="vitrine-alinhamento.js"></script>
+<script defer src="vitrine-ficha.js"></script>
+<script defer src="vitrine-arte.js"></script>
 <script defer src="vitrine.js"></script>
 </head><body>
 <header><div><b>N.O.V.A</b><span> / </span> Vitrine GSM</div><div class="row"><span id="mode">Rascunho local</span><button id="close" aria-label="Fechar">✕</button></div></header>
@@ -28,7 +30,7 @@
 <label>Descrição da vitrine<textarea id="descricao" rows="4" maxlength="700"></textarea></label>
 <div class="pair"><label>Preço em R$<input id="preco" type="number" min="0.01" max="9999999" step="0.01" placeholder="Sob consulta"></label><label>Garantia<input id="garantia" maxlength="60"></label></div>
 <label>Pagamento<input id="pagamento" maxlength="100"></label>
-<label>Fundo<select id="style"><option value="gold">GSM · Ouro</option><option value="coal">GSM · Grafite</option><option value="cream">GSM · Marfim</option></select></label>
+<label>Fundo<select id="style"><option value="gold">GSM · Signature</option><option value="coal">GSM · Grafite</option><option value="cream">GSM · Marfim</option></select></label>
 <button id="copy">Copiar legenda completa</button>
 </fieldset>
 <p role="status" id="msg"></p>
@@ -39,7 +41,7 @@
 <article><div class="between"><strong>Vitrine</strong><small>4:3 · JPEG</small></div>
 <div class="card"><canvas id="site" width="1440" height="1080" title="Ampliar foto"></canvas>
 <div class="caption"><div id="tag" class="kicker"></div><h2 id="name"></h2><p id="summary"></p><div class="between"><b id="cost"></b><button id="details">Ver legenda</button></div></div></div>
-<div class="between" id="controls"><button id="back">‹</button><small id="counter"></small><button id="next">›</button><button id="cover">Usar como capa</button><button id="mask">Recorte</button><button id="align">Alinhar</button></div>
+<div class="between" id="controls"><button id="back">‹</button><small id="counter"></small><button id="next">›</button><button id="cover">Usar como capa</button><button id="mask">Recorte</button><button id="align">Alinhar</button><button id="screen">Tela</button></div>
 </article>
 <article><div class="between"><strong>Status</strong><small>1080 × 1920</small></div>
 <canvas id="story" width="1080" height="1920" title="Ampliar Status"></canvas>
@@ -58,5 +60,5 @@
 <label class="row">Limpeza de borda<input type="range" id="edge" min="0" max="100" step="1"><output id="edgeValue" for="edge"></output></label>
 <div class="between"><button id="resetAngle">Restaurar automático</button><button id="applyAngle" class="primary">Aplicar</button></div>
 </dialog>
-<dialog id="cut"><div class="between"><h2>Recorte da foto</h2><button data-close>Cancelar</button></div><p>Arraste os pontos para ajustar. Clique para inserir e dê dois cliques para remover. Para refazer, marque os cantos em ordem ao redor do produto.</p><canvas></canvas><div class="row"><button id="clear">Refazer</button><button id="undo">Desfazer</button><button id="original">Manter original</button><button class="primary" id="apply">Aplicar</button></div></dialog>
+<dialog id="cut"><div class="between"><h2 id="cutTitle">Recorte da foto</h2><button data-close>Cancelar</button></div><p id="cutHelp">Arraste os pontos para ajustar. Clique para inserir e dê dois cliques para remover. Para refazer, marque os cantos em ordem ao redor do produto.</p><canvas></canvas><div class="row"><button id="clear">Refazer</button><button id="undo">Desfazer</button><button id="original">Manter original</button><button class="primary" id="apply">Aplicar</button></div></dialog>
 </body></html>

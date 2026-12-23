@@ -85,14 +85,14 @@ const VitrineAlinhamento = (() => {
     // Com bordas paralelas, o canvas aplica a matriz diretamente à foto.
     const [tx,ty] = project([0,0]);
     const matrix = [cos-shear*sin, sin, -sin-shear*cos, cos, tx, ty];
-    return {mapped,matrix,box,cos,sin,perspective,shear,offset,detected:!!correction.detected};
+    return {project,mapped,matrix,box,cos,sin,perspective,shear,offset,detected:!!correction.detected};
   }
 
-  function fit(mapped,width,height,degrees) {
+  function fit(mapped,width,height,degrees,fill=0.78) {
     const angle = degrees*rad;
     const cos = Math.cos(angle), sin = Math.sin(angle);
     const box = bounds(mapped.map(([x,y]) => [x*cos-y*sin, x*sin+y*cos]));
-    const scale = Math.min(width*0.86/Math.max(1,box.width),height*0.78/Math.max(1,box.height));
+    const scale = Math.min(width*0.86/Math.max(1,box.width),height*fill/Math.max(1,box.height));
     return {angle,scale,box};
   }
   // A largura acompanha o tamanho do produto, mesmo com margens grandes na foto.
@@ -102,6 +102,27 @@ const VitrineAlinhamento = (() => {
     const normal=Math.min(shortSide*0.01, Math.max(1.25,shortSide*0.004));
     return normal*Math.max(0,Math.min(strength,100))/40;
   }
-  return {plan,fit,bounds,edgeWidth};
+  // Cantos internos, em ordem horária a partir do superior esquerdo.
+  function validScreen(quad, outline=[]) {
+    if (!Array.isArray(quad) || quad.length!==4 ||
+        !quad.every(p=>Array.isArray(p) && p.length===2 && p.every(n=>Number.isFinite(n) && n>=0 && n<=1000))) return false;
+    const [a,b,c,d]=quad;
+    if(a[0]>=b[0] || d[0]>=c[0] || a[1]>=d[1] || b[1]>=c[1])return false;
+    if (!quad.every(([x,y],i)=>{
+      const [u,v]=quad[(i+1)%4], [r,s]=quad[(i+2)%4];
+      return (u-x)*(s-y)-(v-y)*(r-x)>1000;
+    })) return false;
+    if(!outline.length)return true;
+    // Descarta coordenadas externas ao equipamento, inclusive em recortes côncavos.
+    return quad.every(([x,y])=>{
+      let inside=false;
+      outline.forEach(([a,b],i)=>{
+        const [c,d]=outline[(i+1)%outline.length];
+        if((b>y)!==(d>y) && x<(c-a)*(y-b)/(d-b)+a)inside=!inside;
+      });
+      return inside;
+    });
+  }
+  return {plan,fit,bounds,edgeWidth,validScreen};
 })();
 if (typeof module !== 'undefined') module.exports = VitrineAlinhamento;

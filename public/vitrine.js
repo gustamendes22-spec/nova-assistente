@@ -4,9 +4,8 @@ const $=s=>document.querySelector(s), by=id=>document.getElementById(id);
 const defaultEdge=40;
 const demo=!window.NOVA_TOKEN, photos=[];
 let current=0, ready=false, busy=false, origin='', timer;
-const logo=new Image();
-logo.onload=()=>{if(photos.length) render();};
-logo.src='gsm-marca.svg';
+let artReady=false;
+VitrineArte.ready.then(()=>{artReady=true;if(photos.length)render()});
 const note=s=>by('msg').textContent=s;
 function showEditor(edit){
   by('inputs').hidden=edit;by('fields').hidden=!edit;
@@ -15,7 +14,7 @@ function showEditor(edit){
 }
 function lock(v){
   busy=v;
-  for(const id of ['inputs','fields','reset','source','edit','pack','cover','align','mask','back','next']) by(id).disabled=v;
+  for(const id of ['inputs','fields','reset','source','edit','pack','cover','align','mask','screen','back','next']) by(id).disabled=v;
 }
 function fill(d){
   for(const k of ['nome','tipo','estado','descricao','pagamento','garantia','preco']) by(k).value=d[k]??'';
@@ -32,8 +31,10 @@ function record(){
 }
 function price(d){return d.preco?d.preco.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'Sob consulta'}
 function caption(d){
+  const pay=VitrineFicha.payment(d.preco,d.pagamento);
+  const amount=price(d)+(pay.cash?' à vista':'');
   return [[d.nome,d.estado].filter(Boolean).join(' · '),d.descricao,d.destaques.map(x=>'• '+x).join('\n'),
-    [price(d),d.pagamento,d.garantia&&'Garantia de '+d.garantia].filter(Boolean).join('\n'),
+    [[amount,pay.line].filter(Boolean).join(pay.cash?' ':'\n'),pay.total,d.garantia&&'Garantia de '+d.garantia].filter(Boolean).join('\n'),
     'GSM Assistência Técnica\nCentro de São Roque · SP'].filter(Boolean).join('\n\n');
 }
 function showZoom(img,text){
@@ -48,7 +49,7 @@ async function load(file){
   const image=cleanCanvas(Math.max(1,Math.round(bitmap.width*ratio)),Math.max(1,Math.round(bitmap.height*ratio)));
   image.getContext('2d').drawImage(bitmap,0,0,image.width,image.height);bitmap.close();
   const t=cleanCanvas(120,90);t.getContext('2d').drawImage(image,0,0,120,90);
-  return {image,points:[],thumb:t.toDataURL(),original:false,auto:true,angle:0,edge:defaultEdge};
+  return {image,points:[],screen:[],thumb:t.toDataURL(),original:false,auto:true,angle:0,edge:defaultEdge};
 }
 async function add(files){
   if(busy||!files.length)return;
@@ -86,7 +87,10 @@ async function generate(){
     fill(result);
     photos.forEach((p,i)=>{
       // Uma nova tentativa sem contorno não deve apagar um recorte já conferido.
-      if(result.contornos[i]?.length){p.points=result.contornos[i];p.original=false}
+      if(result.contornos[i]?.length){
+        p.points=result.contornos[i];p.original=false;
+        if(!p.manualScreen)p.screen=result.telas?.[i]||[];
+      }
     });
     const missing=photos.findIndex(p=>!p.points.length&&!p.original);
     current=Math.max(0,missing);showEditor(true);
@@ -96,7 +100,8 @@ async function generate(){
 }
 function background(x,w,h){
   const kind=by('style').value;
-  const palette={gold:['#100e0b','#49311d','#b0783c','#19130e'],coal:['#0e1014','#323942','#808895','#1b1d21'],cream:['#dec6a7','#fff8e7','#fff','#ede2d4']}[kind];
+  if(kind==='gold')return VitrineArte.studio(x,w,h);
+  const palette={coal:['#0e1014','#323942','#808895','#1b1d21'],cream:['#dec6a7','#fff8e7','#fff','#ede2d4']}[kind];
   const g=x.createRadialGradient(w*.55,h*.4,0,w*.5,h*.48,w*.7);
   g.addColorStop(0,palette[1]);g.addColorStop(1,palette[0]);
   x.fillStyle=g;x.fillRect(0,0,w,h);
@@ -188,10 +193,13 @@ function cleanBorder(image,entry,strength){
   entry.cleaned={canvas,left,top,strength};
   return entry.cleaned;
 }
+function hasScreen(p){
+  return by('tipo').value==='notebook' && VitrineAlinhamento.validScreen(p.screen,p.points);
+}
 function product(x,p,w,h,auto=p.auto,angle=p.angle,edge=p.edge){
   const entry=alignment(p,auto);
   const {plan,corrected,mask}=entry;
-  const fit=VitrineAlinhamento.fit(plan.mapped,w,h,angle);
+  const fit=VitrineAlinhamento.fit(plan.mapped,w,h,angle,by('style').value==='gold' ? .90 : .78);
   const tw=fit.box.width*fit.scale,th=fit.box.height*fit.scale;
   x.save();x.translate(w/2,(h+th)/2);
   x.scale(1,.077);const shadow=x.createRadialGradient(0,0,0,0,0,tw*.59);
@@ -210,6 +218,7 @@ function product(x,p,w,h,auto=p.auto,angle=p.angle,edge=p.edge){
     x.clip();
   }
   x.imageSmoothingQuality='high';
+  x.save();
   if(cleaned){
     if(!corrected)x.transform(...plan.matrix);
     x.drawImage(cleaned.canvas,cleaned.left,cleaned.top);
@@ -219,36 +228,21 @@ function product(x,p,w,h,auto=p.auto,angle=p.angle,edge=p.edge){
     x.drawImage(p.image,0,0);
   }
   x.restore();
+  if(hasScreen(p)){
+    const quad=p.screen.map(([a,b])=>plan.project([a*p.image.width/1000,b*p.image.height/1000]));
+    VitrineArte.wallpaper(x,quad);
+  }
+  x.restore();
   return plan.detected;
 }
 function siteImage(p,c){
   const x=c.getContext('2d');background(x,c.width,c.height);product(x,p,c.width,c.height);
 }
 function storyImage(d){
-  const c=by('story'),x=c.getContext('2d'),gold='#e1b677',cream='#f8f1e5';
-  const bg=x.createLinearGradient(0,0,0,1920);bg.addColorStop(0,'#100e0c');bg.addColorStop(.5,'#2e2115');bg.addColorStop(1,'#0e0c0b');
-  x.fillStyle=bg;x.fillRect(0,0,1080,1920);
-  let overflow=false;
-  function line(s,y,size,col=cream,serif=false,width=925,min=27){
-    if(!s)return;
-    x.textAlign='center';x.fillStyle=col;
-    do{x.font=(serif?'normal ':'500 ')+size+'px '+(serif?'Georgia,serif':'"Segoe UI",Arial,sans-serif');size--}while(x.measureText(s).width>width&&size>=min);
-    if(x.measureText(s).width>width){overflow=true;return}
-    x.fillText(s,540,y);
-  }
-  if(logo.naturalWidth)x.drawImage(logo,350,135,380,76);else line('GSM',204,74,gold,true);
-  x.fillStyle='#e1b67760';x.fillRect(100,265,880,2);
-  line(d.estado.toUpperCase(),333,32,gold);
-  line(d.nome||'Seu produto',439,94,cream,true,980,46);
-  x.save();x.translate(0,480);background(x,1080,708);product(x,photos[0],1080,708);x.restore();
-  const rows=d.destaques.slice(0,3);
-  rows.forEach((s,i)=>line(s,1260+(3-rows.length)*29+i*58,41));
-  line(price(d),1515,100,gold,true);
-  line(d.pagamento,1586,38);
-  line(d.garantia&&'Garantia de '+d.garantia,1645,36);
-  x.fillStyle='#e1b67758';x.fillRect(100,1699,880,2);
-  line('GSM  ·  CENTRO DE SÃO ROQUE, SP',1775,30,gold);
-  return overflow;
+  return VitrineArte.story(by('story').getContext('2d'),d,(ctx,w,h)=>{
+    background(ctx,w,h);
+    product(ctx,photos[0],w,h);
+  });
 }
 function render(){
   clearTimeout(timer);
@@ -258,6 +252,9 @@ function render(){
   if(!p)return;
   by('counter').textContent=(current+1)+' / '+photos.length;
   by('cover').disabled=!current||busy;by('cover').textContent=current?'Usar como capa':'Capa do Status';
+  by('screen').hidden=d.tipo!=='notebook';
+  by('screen').setAttribute('aria-pressed',hasScreen(p));
+  by('screen').textContent=hasScreen(p)?'Tela · G':'Tela';
   by('tag').textContent=[d.tipo==='pc'?'PC':'Notebook',d.estado].filter(Boolean).join(' · ').toUpperCase();
   by('name').textContent=d.nome||'Seu produto';
   by('summary').textContent=d.destaques.slice(0,3).map(s=>s.replace(/^[^:]+:\s*/,'')).join(' · ');
@@ -267,8 +264,10 @@ function render(){
   const warning=!ready||!d.nome||!d.descricao?'Gere ou preencha o nome e a descrição para revisar.':
     !by('preco').validity.valid?'Confira o preço.':exceeds?'Encurte os textos para caberem no Status.':
     missing>=0?'Foto '+(missing+1)+' sem recorte. Selecione Recorte para ajustar ou manter a foto original.':'';
-  by('hint').textContent=warning||'Revise fotos e valores. O download não publica o anúncio.';
-  by('pack').disabled=busy||!!warning;
+  by('hint').textContent=warning||(d.tipo==='notebook'?
+    (hasScreen(p)?'Confira os cantos da tela. Em Tela, você pode ajustar o G ou voltar à tela original.':
+    'Tela original. Para aplicar o G, clique em Tela e marque os quatro cantos internos.'):'Revise fotos e valores. O download não publica o anúncio.');
+  by('pack').disabled=busy||!artReady||!!warning;
 }
 const blob=(c,q)=>new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Falha ao converter JPEG.')),'image/jpeg',q));
 async function pack(){
@@ -331,7 +330,8 @@ by('applyAngle').onclick=()=>{
   render();
 };
 const cut=$('#cut canvas');
-let points=[],history=[],drag=-1,drawing=false;
+const cutHelp=by('cutHelp').textContent;
+let points=[],history=[],drag=-1,drawing=false,editingScreen=false;
 function draw(){
   const x=cut.getContext('2d'),w=cut.width,h=cut.height;
   x.drawImage(photos[current].image,0,0,w,h);
@@ -351,6 +351,7 @@ function save(){history.push(points.slice());if(history.length>80)history.shift(
 cut.onpointerdown=e=>{
   cut.setPointerCapture(e.pointerId);save();const p=point(e);drag=nearest(p);
   if(drag<0){
+    if(editingScreen && points.length>=4)return;
     drag=points.length;
     if(!drawing&&points.length>=3){
       let best=Infinity;
@@ -362,21 +363,38 @@ cut.onpointerdown=e=>{
 };
 cut.onpointermove=e=>{if(drag>=0){points[drag]=point(e);draw()}};
 cut.onlostpointercapture=()=>{drag=-1};
-cut.ondblclick=e=>{const i=nearest(point(e));if(i>=0){save();points.splice(i,1);draw()}};
-by('mask').onclick=()=>{
+cut.ondblclick=e=>{if(editingScreen)return;const i=nearest(point(e));if(i>=0){save();points.splice(i,1);draw()}};
+function openCut(screen){
+  editingScreen=screen;
+  by('cutTitle').textContent=screen?'Tela do notebook':'Recorte da foto';
+  by('cutHelp').textContent=screen?'Marque os quatro cantos internos da tela, começando pelo superior esquerdo e seguindo em sentido horário. Arraste para ajustar.':cutHelp;
+  by('original').textContent=screen?'Tela original':'Manter original';
   const p=photos[current],im=p.image;
   const scale=Math.min(760/im.width,innerHeight*.59/im.height);
   cut.width=im.width*scale;cut.height=im.height*scale;cut.style.width=cut.width+'px';
-  points=p.points.slice();history=[];drawing=!points.length;draw();by('cut').showModal();
-};
+  points=(screen?p.screen:p.points).slice();history=[];drag=-1;drawing=!points.length;
+  draw();by('cut').showModal();
+}
+by('mask').onclick=()=>openCut(false);
+by('screen').onclick=()=>openCut(true);
 by('clear').onclick=()=>{save();points=[];drawing=true;draw()};
 by('undo').onclick=()=>{if(history.length){points=history.pop();draw()}};
 by('apply').onclick=()=>{
+  if(editingScreen){
+    const p=photos[current];
+    if(!VitrineAlinhamento.validScreen(points,p.points))return alert('Marque quatro cantos dentro do recorte, na ordem indicada.');
+    p.screen=points;p.manualScreen=true;by('cut').close();render();return;
+  }
   const area=points.reduce((s,[a,b],i)=>{const [u,v]=points[(i+1)%points.length];return s+a*v-b*u},0);
   if(Math.abs(area)<2000)return alert('Marque pelo menos três pontos ao redor do produto.');
   photos[current].points=points;photos[current].original=false;by('cut').close();render()
 };
-by('original').onclick=()=>{photos[current].points=[];photos[current].original=true;by('cut').close();render()};
+by('original').onclick=()=>{
+  const p=photos[current];
+  p.screen=[];p.manualScreen=true;
+  if(!editingScreen){p.points=[];p.original=true}
+  by('cut').close();render();
+};
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
 by('back').onclick=()=>{current=(current+photos.length-1)%photos.length;render()};
 by('next').onclick=()=>{current=(current+1)%photos.length;render()};
