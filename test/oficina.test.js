@@ -1,11 +1,13 @@
 // Oficina (modo trabalho novo): o caminho inteiro de um pedido, com Git de verdade e agentes de mentira.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
+const fs = require('fs'), path = require('path'), http = require('http');
 const { execFileSync } = require('child_process');
 const { EventEmitter } = require('events');
 
-const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'nova-oficina-')));   // no Windows, o nome longo da pasta (o Git devolve ele)
+// dentro do projeto, como nos testes do núcleo: no Windows o temporário fica em AppData, que a NOVA (corretamente) não toca
+const BASE = path.join(__dirname, '..', '.tmp-testes'); fs.mkdirSync(BASE, { recursive: true });
+const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(BASE, 'o-')));   // no Windows, o nome longo da pasta (o Git devolve ele)
 const tools = require('../src/tools'), B = require('../src/pessoal-base'), SN = require('../src/sistema-novo'), SE = require('../src/sistema-etapas'), P = require('../src/prototipo'), dev = require('../src/dev'), OF = require('../src/oficina'), PV = require('../src/oficina-previa');
 const T = OF.TOOLS, g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const cfg = { allowedRoots: [TMP], oficinaAvisar: 'tudo' };
@@ -220,4 +222,4 @@ test('prévia: página solta servida só neste PC, sem arquivos ocultos; comando
   const c = await PV.abrir({ pasta }); assert.equal(c.precisa_confirmar, true); assert.equal((await PV.estado(pasta)).aberta, false);
   await PV.abrir({ pasta, liberado: true }); const s = await ate(async () => { const x = await PV.estado(pasta); return x.pronta && x; }); assert.equal(s.embute, false, 'página que recusa moldura abre no navegador'); PV.fechar(pasta);
 });
-test.after(() => { PV.fecharTudo(); try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (_) {} });
+test.after(() => { PV.fecharTudo(); try { fs.rmSync(TMP, { recursive: true, force: true }); fs.rmdirSync(BASE); } catch (_) {} });
