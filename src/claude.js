@@ -128,7 +128,7 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
   }
   if (!fs.statSync(dir).isDirectory()) throw new Error('O caminho precisa ser uma pasta.');
   // uma sessão por pasta: se já tem uma trabalhando ali, espera
-  if (jobs.some(j => j.status === 'rodando' && j.pasta.toLowerCase() === dir.toLowerCase())) throw new Error('O Claude já está trabalhando nessa pasta. Espere terminar ou cancele.');
+  if (jobs.some(j => j.status === 'rodando' && !j.soLeitura && j.pasta.toLowerCase() === dir.toLowerCase())) throw new Error('O Claude já está trabalhando nessa pasta. Espere terminar ou cancele.');
 
   const exe = await findClaude();
   if (!exe) throw new Error(NAO_INSTALADO);

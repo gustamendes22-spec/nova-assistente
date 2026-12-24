@@ -177,5 +177,6 @@ async function publicar_estado({ pasta } = {}) {
 
 module.exports = {
   TOOLS: { repo_listar_github, repo_preparar, repo_issue, publicar_receita, publicar_receita_salvar, publicar_previa, publicar_executar, publicar_estado },
+  _gh: (args, o) => gh(args, o),
   _t: { setDep: o => { dep = { ...dep, ...o }; }, subir, sugerirReceita, nomeRepo, PREVIAS, PUBLICANDO, esperar: async dir => { while ((PUBLICANDO.get(chave(dir)) || {}).status === 'rodando') await new Promise(r => setTimeout(r, 20)); } },
 };

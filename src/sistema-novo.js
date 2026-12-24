@@ -17,6 +17,8 @@ const arquivo = () => ARQ ||= path.join(electron && electron.app ? electron.app.
 const ler = () => { try { const j = JSON.parse(fs.readFileSync(arquivo(), 'utf8')); return Array.isArray(j.sistemas) ? j : { sistemas: [] }; } catch (_) { return { sistemas: [] }; } };
 const gravar = d => { try { fs.mkdirSync(path.dirname(arquivo()), { recursive: true }); fs.writeFileSync(arquivo(), JSON.stringify(d)); } catch (_) {} };
 const achar = (d, id) => { const s = d.sistemas.find(x => x.id === id); if (!s) throw new Error('Esse planejamento não existe mais.'); return s; };
+// guarda até 20 planejamentos soltos; os que já viraram projeto (e as mudanças da Oficina) nunca saem da lista
+const podar = d => { let n = 0; d.sistemas = d.sistemas.filter(s => s.pasta || s.oficina || ++n <= 20); };
 let perguntarClaude = a => require('./claude').TOOLS.claude_perguntar(a);
 let perguntarCodex = a => require('./codex').TOOLS.codex_perguntar(a);
 let dev = () => require('./dev').TOOLS;
@@ -117,7 +119,7 @@ async function sistema_planejar({ id, nome, ideia, mensagem, com } = {}) {
   else {
     const i = String(ideia || '').trim(); if (!i) throw new Error('Conte a ideia do sistema.');
     s = { id: 'S' + Date.now().toString(36), criado: new Date().toISOString(), nome: String(nome || '').trim().slice(0, 60), ideia: i.slice(0, 3000), conversa: [], plano: null, pronto: false, etapas_feitas: [], pasta: null };
-    d.sistemas.unshift(s); d.sistemas = d.sistemas.slice(0, 20);
+    d.sistemas.unshift(s); podar(d);
   }
   if (s.pasta) throw new Error('Esse sistema já foi criado; o plano está no PLANO.md do projeto.');
   if (AGENTES.includes(com)) s.com = com;
@@ -153,7 +155,7 @@ async function sistema_prompt_chatgpt({ id, nome, ideia } = {}) {
   else {
     const i = String(ideia || '').trim(); if (!i) throw new Error('Conte a ideia do sistema.');
     s = { id: 'S' + Date.now().toString(36), criado: new Date().toISOString(), nome: String(nome || '').trim().slice(0, 60), ideia: i.slice(0, 3000), conversa: [], plano: null, pronto: false, etapas_feitas: [], pasta: null, via: 'chatgpt' };
-    d.sistemas.unshift(s); d.sistemas = d.sistemas.slice(0, 20);
+    d.sistemas.unshift(s); podar(d);
   }
   if (s.pasta) throw new Error('Esse sistema já foi criado; o plano está no PLANO.md do projeto.');
   s.atualizado = new Date().toISOString(); gravar(d);
@@ -273,9 +275,9 @@ async function estadoGit(dir) {
   const web = (remoto.match(/github\.com[:/]([\w.-]+\/[\w.-]+?)(\.git)?$/) || [])[1];
   return { ligado: !!remoto, remoto, link: web ? 'https://github.com/' + web : '', alterados, a_enviar, enviado_alguma_vez: ab.code === 0 };
 }
-async function sistema_listar() { return { sistemas: ler().sistemas.map(s => ({ id: s.id, nome: s.nome, ideia: s.ideia.slice(0, 160), pronto: s.pronto, pasta: s.pasta, etapas: s.plano ? s.plano.etapas.length : 0, etapas_feitas: s.etapas_feitas || [], atualizado: s.atualizado || s.criado })) }; }
+async function sistema_listar() { return { sistemas: ler().sistemas.filter(s => !s.oficina).map(s => ({ id: s.id, nome: s.nome, ideia: s.ideia.slice(0, 160), pronto: s.pronto, pasta: s.pasta, etapas: s.plano ? s.plano.etapas.length : 0, etapas_feitas: s.etapas_feitas || [], atualizado: s.atualizado || s.criado })) }; }
 async function sistema_ver({ id } = {}) { const s = achar(ler(), id); return s; }
 async function sistema_apagar({ id } = {}) { const d = ler(); const s = achar(d, id); if (s.pasta) throw new Error('Esse já virou projeto: o planejamento fica guardado com ele.'); d.sistemas = d.sistemas.filter(x => x.id !== id); gravar(d); return { apagado: true }; }
 
-module.exports = { ler, gravar, achar, modelos, MODELOS_PADRAO, TOOLS: { sistema_planejar, sistema_plano_editar, sistema_prompt_chatgpt, sistema_importar_plano, sistema_criar, sistema_etapa, sistema_etapa_feita, sistema_github, github_estado, sistema_listar, sistema_ver, sistema_apagar },
+module.exports = { ler, gravar, achar, podar, modelos, MODELOS_PADRAO, TOOLS: { sistema_planejar, sistema_plano_editar, sistema_prompt_chatgpt, sistema_importar_plano, sistema_criar, sistema_etapa, sistema_etapa_feita, sistema_github, github_estado, sistema_listar, sistema_ver, sistema_apagar },
   _t: { montarEtapas, regrasMd, cadernoMd, setArquivo: f => { ARQ = f; }, setPerguntarClaude: f => { perguntarClaude = f; }, setPerguntarCodex: f => { perguntarCodex = f; }, setDev: f => { dev = f; }, planoMd, limparPlano } };

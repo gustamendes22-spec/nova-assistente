@@ -1,0 +1,381 @@
+/* NOVA — MODO TRABALHO (Oficina): um pedido do começo ao fim, numa tela só.
+   Pedido → Protótipo → Plano → Construção → Teste → Entrega. Quem coordena é src/oficina.js; aqui é só a tela.
+   O ouro é sempre a vez do Gustavo; cobre é o Claude; aço é o Codex.
+   Os protótipos rodam em molduras isoladas (sem acesso à NOVA e sem internet) e não são recriados quando a tela se atualiza:
+   só muda o pedaço que mudou, para não perder o que ele estava clicando ou escrevendo. */
+(() => {
+'use strict';
+const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const I = { ok: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></svg>', faz: '<svg class="gira" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-9 9"/></svg>', vaz: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg>', nao: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  env: '<svg viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></svg>', conv: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg>', git: '<svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.3"/><circle cx="6" cy="19" r="2.3"/><circle cx="18" cy="8" r="2.3"/><path d="M6 7.3v9.4M18 10.3c0 4-6 3-11 6.5"/></svg>' };
+const FASES = ['Pedido', 'Protótipo', 'Plano', 'Construção', 'Teste', 'Entrega'], SUA = [0, 1, 2, 4, 5];
+const ESF = { low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Extra', max: 'Máximo' };
+const PAPEL = [['d1', 'Desenha o protótipo', 'a primeira versão'], ['d2', 'Desenha outra versão', 'para você comparar'], ['c', 'Constrói', 'faz o plano e escreve o sistema'], ['r', 'Confere', 'revisa sem poder alterar']];
+const GH = { pc: ['Só no meu PC', 'Nada sai deste computador. O histórico de versões fica na pasta do projeto.'], ramo: ['Num ramo do GitHub', 'Vai para uma cópia separada do repositório. O seu código principal só muda quando você aceitar.'], principal: ['No principal, depois que eu aprovar', 'O que você aprovou vai direto para o repositório principal.'] };
+const GHN = { ...GH, ramo: ['Num repositório privado', 'A NOVA cria um repositório só seu no GitHub e envia quando você aprovar tudo.'] };
+
+/* ---------- conversa com a NOVA ---------- */
+async function api(name, args = {}) {
+  const r = await fetch('/api/tool', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-nova-token': window.NOVA_TOKEN || '' }, body: JSON.stringify({ name, args }) }).catch(() => { throw new Error('Sem contato com a NOVA. Ela está aberta?'); });
+  const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw new Error(j.error || 'A NOVA não respondeu.'); return j.result;
+}
+let D = null, V = null;   // início (listas) e o pedido aberto
+const S = { tela: 'pedido', ped: null, proj: null, vendo: null, rasc: '', tipoN: 'novo', projN: '', imgs: [], mot: null, gav: null, resp: {}, ver: null, modo: 'usar', cel: false, duplo: false, ad: 50, comp: true, conv: false, como: 'perguntar', pins: {}, npin: 0, novoC: null, prev: {}, conf: null, prob: {}, ent: null, arq: null, dif: {}, pj: {}, aba: null, manual: null };
+const cp = o => JSON.parse(JSON.stringify(o));
+const mot = id => (D && D.motores.find(m => m.id === id)) || { id, nome: id || '?', agente: 'claude', gasto: 1 };
+const cor = id => mot(id).agente === 'codex' ? 'X' : 'C', nm = id => mot(id).nome, ag = id => `<span class="ag ${cor(id)}">${esc(nm(id))}</span>`;
+const data = t => { if (!t) return ''; const d = new Date(t), h = new Date(), dia = x => x.toDateString(), hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); if (dia(d) === dia(h)) return 'hoje, ' + hora; h.setDate(h.getDate() - 1); if (dia(d) === dia(h)) return 'ontem, ' + hora; return d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }); };
+const avisar = (t, ms = 5200) => { $('#aviso').innerHTML = `<div class="aviso">${esc(t)}</div>`; clearTimeout(avisar.t); avisar.t = setTimeout(() => { $('#aviso').innerHTML = ''; }, ms); };
+const falha = e => avisar(e && e.message || String(e), 9000);
+// uma ação por vez, em fila (nenhum clique se perde); o botão clicado espera. As demoradas correm por fora da fila.
+let fila = Promise.resolve();
+function fazer(f, b, solta) {
+  if (b) { if (b.disabled) return; b.disabled = true; }
+  const roda = async () => { try { await f(); } catch (e) { falha(e); } finally { if (b && b.isConnected) b.disabled = false; } };
+  return solta ? roda() : (fila = fila.then(roda));
+}
+
+/* pinta um pedaço da tela só se ele mudou; devolve foco, rolagem e o que estava escrito */
+function pinta(el, html) {
+  if (!el || el.__h === html) return false;
+  const vals = {}, f = document.activeElement, fid = f && el.contains(f) ? f.id : '', sel = fid && 'selectionStart' in f ? [f.selectionStart, f.selectionEnd] : null, rol = el.scrollTop;
+  $$('textarea[id],input[id]:not([type=range]):not([type=file])', el).forEach(x => { if (x.value !== x.defaultValue) vals[x.id] = x.value; });
+  const abertos = $$('details[open][id]', el).map(x => x.id);
+  el.innerHTML = html; el.__h = html; el.scrollTop = rol;
+  for (const [k, v] of Object.entries(vals)) { const x = document.getElementById(k); if (x && el.contains(x)) x.value = v; }
+  abertos.forEach(k => { const x = document.getElementById(k); if (x) x.open = true; });
+  if (fid) { const x = document.getElementById(fid); if (x) { x.focus({ preventScroll: true }); try { if (sel && sel[0] != null) x.setSelectionRange(...sel); } catch (_) {} } }
+  return true;
+}
+const limparCampo = id => { const x = document.getElementById(id); if (x) x.value = ''; };
+
+/* ---------- lateral ---------- */
+const pontoDe = p => p.fim ? 'ok' : p.trab ? 'faz' : p.vez ? 'vez' : '';
+const abertos = () => D.pedidos.filter(p => !p.fim);
+function rail() {
+  const L = abertos();
+  pinta($('#rail'), `<div class="marca"><b><i>N</i>OVA</b><span>Trabalho</span><button class="fecha" data-a="sair" aria-label="Fechar o modo trabalho">${I.nao}</button></div><button class="btn" data-a="novo">Novo pedido</button><h4>Em andamento</h4>${L.map(p => `<button class="item" data-a="ped" data-v="${p.id}" ${S.tela === 'ped' && S.ped === p.id ? 'aria-current="page"' : ''}><i class="dot ${pontoDe(p)}"></i><b>${esc(p.titulo)}</b><small>${esc(p.nome)}, ${esc(p.estado.charAt(0).toLowerCase() + p.estado.slice(1))}</small></button>`).join('') || '<p class="vaz">Nenhum pedido aberto.</p>'}<h4>Meus sistemas</h4>${D.projetos.map(p => `<button class="item" data-a="proj" data-v="${esc(p.nome)}" ${S.tela === 'proj' && S.proj === p.nome ? 'aria-current="page"' : ''}><i class="dot"></i><b>${esc(p.nome)}</b><small>${esc(p.repo ? p.repo.split('/').pop() : p.no_pc ? 'só no PC' : '')}</small></button>`).join('') || '<p class="vaz">Nenhum sistema na lista.</p>'}<button class="item" data-a="procurar"><i class="dot"></i><b style="color:var(--gold)">Procurar mais sistemas</b></button><div class="cota"><button class="link" data-a="regras">Regras e motores</button><button class="link" data-a="antigas" style="color:var(--dim)">Conversa livre e telas antigas</button></div>`);
+}
+
+/* ---------- trilha: dois fios (Claude e Codex) que se cruzam; nos losangos quem decide é você ---------- */
+const roT = new ResizeObserver(() => fio());
+const trilha = v => `<div class="trilha" id="trilha">${FASES.map((f, i) => `<button data-a="fase" data-v="${i}" style="left:${(i + .5) / 6 * 100}%" class="${i < v.fase || v.fim ? 'feito' : ''} ${i === S.vendo ? 'vendo' : ''} ${i === v.fase && v.vez && !v.fim ? 'vez' : ''}" ${podeVer(v, i) ? '' : 'disabled'} ${i === S.vendo ? 'aria-current="step"' : ''}>${f}</button>`).join('')}</div>`;
+const podeVer = (v, i) => i <= v.fase && !(i === 4 && v.fase === 5 && !v.fim) && !(v.fim && [3, 4].includes(i));
+function fio() {
+  const el = $('#trilha'); if (!el || !V) return; const w = el.clientWidth, x = i => (i + .5) / 6 * w, y = 24, o = 5; let a = '';
+  for (let i = 0; i < 5; i++) { const A = x(i) + 15, Z = x(i + 1) - 15, m = (A + Z) / 2, on = i === V.fase - 1 && V.trab, op = i < V.fase || V.fim ? 1 : .2; const c = s => `M${A} ${y}l${o} ${-s * o}H${m - o}l${2 * o} ${s * 2 * o}H${Z - o}l${o} ${-s * o}`;
+    a += `<path d="${c(1)}" stroke="var(--cobre)" opacity="${op}"/><path d="${c(-1)}" stroke="var(--aco)" opacity="${op}"/>`; if (on) a += `<path class="corre" pathLength="100" d="${c(1)}" stroke="#ffd9c6" stroke-width="3"/><path class="corre" style="animation-delay:-1.3s" pathLength="100" d="${c(-1)}" stroke="#e4f1ff" stroke-width="3"/>`; }
+  FASES.forEach((_, i) => { const f = i < V.fase || V.fim, cur = i === V.fase && !V.fim, X = x(i); a += SUA.includes(i) ? `<path d="M${X} ${y - 10}l10 10-10 10-10-10z" fill="${f || cur ? (cur ? 'var(--gold)' : '#5f4b2e') : 'var(--coal)'}" stroke="${f || cur ? 'var(--gold)' : '#5a5146'}"/>` : `<circle cx="${X}" cy="${y}" r="9" fill="var(--coal)" stroke="${f || cur ? 'var(--cream)' : '#5a5146'}"/>${cur ? `<circle cx="${X}" cy="${y}" r="4" fill="var(--cobre)" stroke="none"/>` : ''}`; if (i === S.vendo) a += `<path d="M${X - 26} 77h52" stroke="var(--gold)" stroke-width="2"/>`; });
+  let s = $('svg', el); if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('aria-hidden', 'true'); el.prepend(s); } if (s.__h !== a) { s.innerHTML = a; s.__h = a; }
+}
+
+/* ---------- molduras dos protótipos ---------- */
+const FR = new Map();   // chave → { el, html }
+const cacheHtml = new Map();
+async function htmlDe(id, n, estado) { const k = [id, n, estado || ''].join('|'); if (!cacheHtml.has(k)) cacheHtml.set(k, api('oficina_prototipo', { id, n, estado }).then(r => r.html).catch(e => { cacheHtml.delete(k); throw e; })); return cacheHtml.get(k); }
+// preenche <div data-q="n|estado"> com a página isolada; mantém a que já está lá
+function molduras() {
+  $$('[data-q]').forEach(async el => { if (el.__q === el.dataset.q) return; el.__q = el.dataset.q; const [n, est] = el.dataset.q.split('|');
+    const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts allow-forms'); f.title = est === 'antes' ? 'A tela de hoje' : 'Protótipo'; f.className = 'usa'; el.prepend(f);
+    try { f.srcdoc = await htmlDe(V.id, +n, est || undefined); } catch (e) { f.remove(); el.__q = ''; falha(e); } });
+}
+const pinsDe = n => (S.pins[V.id + '|' + n] ||= []);
+const visAtiva = () => $('.mold:not([hidden]) .vis[data-n]');
+addEventListener('message', e => {   // recados da página do protótipo: onde foi o clique, onde estão os comentários, a altura
+  const d = e.data || {}; if (d.nova !== 1) return; const f = $$('.vis iframe').find(x => x.contentWindow === e.source); if (!f) return; const vis = f.closest('.vis');
+  if (d.tipo === 'altura' && vis.classList.contains('comp')) { const c = $('.duas', vis); const h = Math.max(+c.dataset.h || 0, Math.min(6000, +d.h || 0)); c.dataset.h = h; c.style.height = h > vis.clientHeight ? h + 'px' : ''; }
+  if (d.tipo === 'alvo' && S.novoC && S.novoC.id === d.id) { S.novoC.onde = String(d.onde || '').slice(0, 200); const p = $('.novo-c p', vis); if (p) p.textContent = S.novoC.onde; }
+  if (d.tipo === 'pins' && vis.dataset.n) { vis.__pos = d.pos; posicionar(vis); }
+});
+function capa(vis) {   // comentários por cima da página
+  let c = $('.capa', vis); if (!c) { c = document.createElement('div'); c.className = 'capa'; vis.append(c); }
+  const P = pinsDe(+vis.dataset.n), nv = S.novoC && S.novoC.n === +vis.dataset.n ? S.novoC : null;
+  pinta(c, P.map((p, i) => `<button class="pin" data-a="pin" data-v="${p.id}" data-pin="${p.id}" aria-label="Comentário ${i + 1}: ${esc(p.t)}">${i + 1}</button>`).join('') + (nv ? `<form class="novo-c" data-s="coment" style="left:${Math.max(6, Math.min(nv.x, vis.clientWidth - 276))}px;top:${Math.max(6, Math.min(nv.y + 14, vis.clientHeight - 190))}px"><p>${esc(nv.onde || '')}</p><textarea id="ctx" rows="2" aria-label="Comentário" placeholder="O que mudar aqui?"></textarea><div><button type="button" class="btn" data-a="semC">Cancelar</button><button class="btn vez">Comentar</button></div></form>` : ''));
+  posicionar(vis);
+}
+function posicionar(vis) { const f = $('iframe', vis); if (!f) return; const dx = f.offsetLeft + f.clientLeft, dy = f.offsetTop + f.clientTop; $$('.capa .pin', vis).forEach(b => { const q = (vis.__pos || {})[b.dataset.pin]; b.hidden = !q || !q[2]; if (q) { b.style.left = q[0] + dx + 'px'; b.style.top = q[1] + dy + 'px'; } }); }
+const folhas = v => { const pais = new Set(v.prototipos.map(x => x.de).filter(Boolean)); return v.prototipos.filter(x => !pais.has(x.n)).sort((a, b) => a.n - b.n); };   // a última versão de cada linha
+const cabMold = (t, o = {}) => `<header><span>${t}</span>${o.ad ? '<button data-a="comp">Comparar</button>' : ''}${o.com || o.ad ? '<button data-a="modo" data-v="usar">Usar</button>' : ''}${o.com ? '<button data-a="modo" data-v="com">Comentar</button>' : ''}<button data-a="cel">Celular</button><button data-a="cheio">Ampliar</button></header>`;
+const moldP = (n, t, o) => `<div class="mold" data-m="${n}">${cabMold(t, o)}<div class="vis" data-n="${n}" data-q="${n}|${o && o.est || ''}"></div></div>`;
+const moldAD = (n, com) => `<div class="mold" data-m="ad" data-ad="1">${cabMold('Antes e depois', { ad: 1, com })}<div class="vis comp" style="--x:${S.ad}%"><div class="duas"><div data-q="${n}|antes"></div><div class="dep" data-q="${n}|depois"></div><u></u><input type="range" id="adx" min="4" max="96" value="${S.ad}" aria-label="Comparar antes e depois"></div></div><span class="rot" style="left:12px">Antes</span><span class="rot" style="right:12px">Depois</span></div>`;
+
+/* ---------- fases ---------- */
+const erroBox = v => v.erro ? `<div class="erro">${esc(v.erro)}</div>` : '';
+const espera = (t, s, b = '') => `<div class="espera"><svg class="gira" style="width:46px;height:46px;color:var(--gold);stroke-width:.9" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-9 9"/></svg><h2>${esc(t)}</h2><p>${s}</p>${b}</div>`;
+const SAIA = 'Você pode sair desta tela. A NOVA avisa quando for a sua vez.';
+const optMot = (v, vazio) => (vazio ? `<option value="" ${v ? '' : 'selected'}>${vazio}</option>` : '') + ['claude', 'codex'].map(a => `<optgroup label="${a === 'claude' ? 'Claude' : 'Codex'}">${D.motores.filter(m => m.agente === a).map(m => `<option value="${esc(m.id)}" ${v === m.id ? 'selected' : ''} ${m.recusado && v !== m.id ? 'disabled' : ''}>${esc(m.nome)}${m.recusado ? ' (a conta não aceitou)' : ''}</option>`).join('')}</optgroup>`).join('');
+const resumoMot = m => m.d1.m === m.c.m && m.c.m === m.r.m ? ag(m.c.m) : `${ag(m.c.m)}${ag(m.r.m)}`;
+const F = [
+v => v.fase === 0 ? `<div style="max-width:760px">${erroBox(v)}<h1 style="margin-bottom:8px">Três perguntas <em>antes de desenhar.</em></h1><p style="margin-bottom:18px">Quanto mais certo o pedido, menos ida e volta depois.</p>${v.perguntas.map(q => `<div class="perg"><h3>${esc(q.texto)}</h3><div class="seg">${q.opcoes.map(o => `<button data-a="resp" data-q1="${q.id}" data-v="${esc(o)}" aria-pressed="${S.resp[q.id] === o}">${esc(o)}</button>`).join('')}</div></div>`).join('')}<div class="acao"><p>Pode pular. Eles escolhem o mais simples.</p><div><button class="btn" data-a="descartar">Descartar</button><button class="btn vez" data-a="desenhar">${Object.keys(S.resp).length ? 'Desenhar o protótipo' : 'Pular e desenhar'}</button></div></div></div>`
+  : `<div class="cab"><h1>O seu <em>pedido.</em></h1></div><p style="font:500 25px/1.4 var(--serif);color:var(--cream);max-width:34em;white-space:pre-line">${esc(v.texto)}</p>${Object.keys(v.respostas).length ? `<ul class="itens">${v.perguntas.filter(q => v.respostas[q.id]).map(q => `<li>${esc(q.texto)} <b style="color:var(--cream)">${esc(v.respostas[q.id])}</b></li>`).join('')}</ul>` : ''}${v.imagens ? `<p style="margin-top:14px;color:var(--dim)">${v.imagens} ${v.imagens > 1 ? 'imagens anexadas' : 'imagem anexada'}.</p>` : ''}`,
+v => {
+  if (v.trab && v.fase === 1) return espera(v.trab, SAIA, '<button class="btn" data-a="pausar">Cancelar o desenho</button>');
+  if (!v.prototipos.length) return `${erroBox(v)}<div class="espera"><h2>Ainda sem protótipo</h2><p>Nada foi construído. Você pode pedir de novo ou trocar o motor.</p><div class="r2"><button class="btn" data-a="motor" data-v="ped">Trocar os motores</button><button class="btn vez" data-a="desenhar">Desenhar de novo</button></div></div>`;
+  const mud = v.tipo === 'mudanca', fs = folhas(v), velhas = v.prototipos.filter(x => !fs.includes(x)), at = v.prototipos.find(x => x.n === S.ver), agora = v.fase === 1 && !v.fim, mostrar = [...new Set([...fs.slice(-4).map(x => x.n), at.n])];
+  return `${agora ? erroBox(v) : ''}<div class="cab"><div class="r2"><div class="seg" role="group" aria-label="Versões">${fs.slice(-4).map(x => `<button data-a="ver" data-v="${x.n}">${ag(x.motor)} v${x.n}</button>`).join('')}${fs.length > 1 && !mud ? '<button data-a="duplo">Lado a lado</button>' : ''}</div>${velhas.length ? `<select id="velhas" aria-label="Versões anteriores" style="width:auto"><option value="">Versões anteriores</option>${velhas.map(x => `<option value="${x.n}" ${S.ver === x.n ? 'selected' : ''}>v${x.n}, ${esc(nm(x.motor))}</option>`).join('')}</select>` : ''}</div><p>${mud ? at.sem_tela ? '' : 'Arraste a linha para comparar com o sistema de hoje.' : 'Clique e use como se já estivesse pronto. Os dados são inventados.'}</p></div>
+  <div id="molds">${mostrar.map(n => { const x = v.prototipos.find(y => y.n === n), t = `${esc(nm(x.motor))}, versão ${n}`; return mud && !x.sem_tela ? `<div data-v2="${n}">${moldAD(n, agora)}${moldP(n, t, { com: agora, ad: 1, est: 'depois' })}</div>` : `<div data-v2="${n}">${moldP(n, t, { com: agora })}</div>`; }).join('')}</div>
+  ${agora ? `<div class="acao"><p id="npins"></p><div><button class="btn" data-a="descartar">Descartar</button><label class="refaz"><select id="refazer" aria-label="Refazer com outro motor">${optMot('', 'Refazer com…')}</select></label><button class="btn" data-a="ajustar">Pedir os ajustes</button><button class="btn vez" data-a="aprovarP">${mud ? 'Aprovar a mudança' : 'Aprovar esta versão'}</button></div></div>` : `<div class="acao"><p>Você aprovou a versão ${v.aprovada}. O sistema é construído para ficar igual a ela.</p></div>`}`;
+},
+v => {
+  if (v.trab && v.fase === 2) return espera(v.trab, SAIA, '<button class="btn" data-a="pausar">Cancelar</button>');
+  if (!v.plano) return `${erroBox(v)}<div class="espera"><h2>O plano ainda não saiu</h2><p>O protótipo continua aprovado.</p><div class="r2"><button class="btn" data-a="motor" data-v="ped">Trocar os motores</button><button class="btn vez" data-a="replano">Fazer o plano</button></div></div>`;
+  const E = v.plano.etapas, pode = v.fase === 2 && !v.fim, g = v.tipo === 'novo' ? GHN : GH, travada = e => v.comecou && e.status !== 'aguardando';
+  return `${pode ? erroBox(v) : ''}<div class="plano"><div><h2 style="margin-bottom:8px">${E.length > 1 ? `${E.length} etapas, e você testa cada uma` : 'Uma etapa só'}</h2><p style="margin-bottom:16px;color:var(--dim)">${esc(v.plano.resumo || '')}</p>${E.map(e => `<div class="et"><b>${e.n}</b><h3>${esc(e.titulo)}</h3>${e.teste ? `<p>Você vai testar: ${esc(e.teste.replace(/[.\s]+$/, ''))}.</p>` : ''}<div class="q" style="grid-column:2">${travada(e) || v.fim ? `<span>Faz ${ag(e.motor.m)}</span><span>Confere ${ag(e.motor_revisao.m)}</span>` : `<label>Faz <select class="${cor(e.motor.m)}" id="et${e.n}c" data-et="${e.n}" data-c="c" aria-label="Quem faz a etapa ${e.n}">${optMot(e.motor.m)}</select></label><label>Confere <select class="${cor(e.motor_revisao.m)}" id="et${e.n}r" data-et="${e.n}" data-c="r" aria-label="Quem confere a etapa ${e.n}">${optMot(e.motor_revisao.m)}</select></label>`}</div>${e.descricao ? `<details id="de${e.n}"><summary>Detalhes</summary><p>${esc(e.descricao)}</p></details>` : ''}</div>`).join('')}
+  ${pode ? `<form class="refz" data-s="replano"><input id="rpl" aria-label="O que mudar no plano" placeholder="Quer mudar algo no plano?"><button class="btn">Refazer o plano</button></form>` : ''}</div>
+  <div class="onde"><h2>Onde eles trabalham</h2>${Object.entries(g).filter(([k]) => v.tipo !== 'novo' || k !== 'principal').map(([k, t]) => `<button data-a="gh" data-v="${k}" aria-pressed="${v.gh === k || (v.tipo === 'novo' && k === 'ramo' && v.gh === 'principal')}" ${v.fim ? 'disabled' : ''}><b>${t[0]}</b><small>${t[1]}</small></button>`).join('')}<p style="margin-top:14px;color:var(--dim)">Os agentes mexem só na pasta do projeto. Quem envia para o GitHub é a NOVA, e colocar no ar é sempre outra decisão, só sua.</p>${pode ? `${v.tipo === 'novo' ? `<label class="cfg" style="margin-top:18px">Nome do sistema<input id="nomeS" maxlength="60" value="${esc(v.plano.nome)}"></label>` : ''}<button class="btn vez" style="width:100%;margin-top:18px" data-a="comecar">Autorizar e começar</button><button class="btn" style="width:100%;margin-top:10px" data-a="descartar">Descartar</button>` : ''}${(v.plano.tecnologias || []).length ? `<details id="tec" style="margin-top:22px"><summary style="cursor:pointer;color:var(--gold);font-weight:600">Do que vai ser feito</summary><ul class="itens">${v.plano.tecnologias.map(t => `<li><b style="color:var(--cream)">${esc(t.nome)}</b> ${esc(t.motivo)}</li>`).join('')}</ul></details>` : ''}${(v.plano.riscos || []).length ? `<details id="ris" style="margin-top:12px"><summary style="cursor:pointer;color:var(--gold);font-weight:600">Cuidados</summary><ul class="itens">${v.plano.riscos.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}</div></div>`;
+},
+v => {
+  const e = v.etapa; if (!e) return '<p>Todas as etapas foram aprovadas.</p>'; const parado = !v.trab;
+  const acoes = e.discordancia ? '<button class="btn" data-a="aprovarT" data-v="1">Aprovar assim mesmo</button>' : e.falta_programa ? '<button class="btn vez" data-a="continuar" data-v="testar">Testar de novo</button>' : e.construida ? '<button class="btn" data-a="continuar" data-v="pular">Ir direto para o meu teste</button><button class="btn vez" data-a="continuar">Tentar de novo</button>' : '<button class="btn vez" data-a="continuar">Continuar</button>';
+  return `<div class="obra"><div><div class="passos" id="passos"></div></div><div>${parado ? `<div class="erro" style="margin-bottom:12px">${v.erro ? esc(v.erro) : 'A etapa está parada. O que já foi feito continua guardado.'}${e.revisao && !e.revisao.aprovado ? `<ul class="itens">${e.revisao.itens.map(i => `<li>${esc(i.texto)}</li>`).join('')}</ul>` : ''}</div><div class="r2">${acoes}<button class="btn" data-a="motor" data-v="ped">Trocar o motor</button></div><form class="refz" data-s="corrigir" style="margin:12px 0 18px"><input id="notaC" aria-label="O que corrigir" placeholder="Ou diga o que eles devem corrigir"><button class="btn">Mandar corrigir</button></form>` : ''}<div id="molds">${v.aprovada ? moldP(v.aprovada, 'É assim que vai ficar (protótipo aprovado)', { est: v.tipo === 'mudanca' ? 'depois' : '' }) : ''}</div><div class="acao"><p>${parado ? '' : 'O sistema de verdade abre para teste quando a etapa ficar pronta. Nada muda sem você aprovar.'}</p><div><button class="btn" data-a="descartar">Descartar</button>${parado ? '' : '<button class="btn" data-a="pausar">Pausar</button>'}</div></div></div></div>`;
+},
+v => v.etapa && v.fase === 4 ? '<div class="testar"><div><div class="mold" id="previa"></div></div><div id="testes"></div></div>' : '<p>Esta etapa já foi testada.</p>',
+v => {
+  const e = S.ent && S.ent.id === v.id ? S.ent : null; if (!e) return espera('Juntando o que mudou', 'Um instante.');
+  const g = (v.tipo === 'novo' ? GHN : GH)[v.gh === 'principal' && v.tipo === 'novo' ? 'ramo' : v.gh], c = e.conferido, env = e.enviado, lin = (ok, t, n) => `<li>${ok ? I.ok : I.nao.replace('<svg', '<svg style="color:var(--gold)"')}${ok ? t : n}</li>`;
+  const rec = e.receita && e.receita.tipo === 'versao' ? 'Sobe uma versão nova, envia ao principal' + (e.receita.workflow ? ' e gera o pacote no GitHub' : '') + '.' : 'Envia ao principal do GitHub' + (e.publica_sozinho ? ', e o seu site ou sistema se atualiza sozinho' : '') + '.';
+  const git = v.gh === 'pc' ? `<p>Permissão atual: <b style="color:var(--cream)">só no meu PC</b>. Nada foi enviado.</p><button class="btn" data-a="gh" data-v="ramo">${v.tipo === 'novo' ? 'Permitir um repositório privado' : 'Permitir num ramo separado'}</button>`
+    : env ? `<p>${env.onde === 'ramo' ? env.aberto ? 'Enviado. O pedido de mudança está aberto para você aceitar.' : 'Enviado num ramo separado. Abra o pedido de mudança no GitHub se quiser aceitar por lá.' : 'Enviado para o GitHub.'}</p>${env.link || e.github.link ? `<button class="btn" data-a="link" data-v="${esc(env.link || e.github.link)}">Ver no GitHub</button>` : ''}`
+    : v.gh === 'principal' && e.publica_sozinho ? '<p>Neste sistema, enviar para o principal já coloca no ar. Por isso, só com a frase abaixo.</p>'
+    : !e.github.ligado && v.tipo !== 'novo' ? '<p>Este projeto não está ligado a um repositório do GitHub.</p>'
+    : `<p>${v.tipo === 'novo' ? 'A NOVA cria um repositório privado com o nome do sistema e envia.' : v.gh === 'ramo' ? `Vai para o ramo <code>${esc(e.ramo)}</code>. O principal não muda.` : `Vai para <code>${esc(e.base)}</code>, o ramo principal.`}</p><button class="btn vez" data-a="enviar">Enviar para o GitHub</button>${S.manual ? `<p style="margin-top:14px">O GitHub CLI não está pronto neste PC. <button class="link" data-a="link" data-v="${esc(S.manual)}">Crie o repositório por aqui</button>, sem README, e cole o endereço:</p><form class="refz" data-s="ligar"><input id="ghurl" placeholder="https://github.com/você/sistema" aria-label="Endereço do repositório"><button class="btn">Ligar e enviar</button></form>` : ''}`;
+  const pubE = e.publicando && e.publicando.status === 'rodando';
+  return `${erroBox(v)}<div class="ent"><div><h2>O que mudou</h2><p style="margin:8px 0 20px;max-width:56ch">${esc(e.resumo || '')}</p>${e.segredos.length ? `<div class="erro"><b>Não dá para enviar assim.</b> Encontrei senha ou chave: ${esc(e.segredos.slice(0, 3).join('; '))}</div>` : ''}${e.riscos.length ? `<h3 style="margin-bottom:4px">Vale olhar</h3><ul class="itens" style="margin-bottom:22px">${e.riscos.map(r => `<li>${esc(r.texto.charAt(0).toUpperCase() + r.texto.slice(1))}</li>`).join('')}</ul>` : ''}<h3 style="margin-bottom:8px">Arquivos <small style="font:500 14px var(--sans,GSMSans);color:var(--dim)">${e.total}</small></h3><div class="hist">${e.arquivos.map((a, i) => `<div class="arq"><button data-a="arq" data-v="${i}" aria-expanded="${S.arq === i}">${esc(a.arquivo)}<span>${a.mais == null ? 'arquivo' : `+${a.mais} −${a.menos}`}</span></button>${S.arq === i ? `<pre class="livre">${linhasDif(a.arquivo)}</pre>` : ''}</div>`).join('') || '<p>Nenhum arquivo mudou.</p>'}</div><h3 style="margin:26px 0 6px">Conferido antes de chegar aqui</h3><ul class="conf">${lin(c.testes, 'Testes automáticos passaram', c.sem_testes ? 'O projeto não tem testes automáticos' : 'Nem todos os testes automáticos passaram')}${lin(c.revisado, 'Outro motor revisou cada etapa', 'A revisão foi pulada em alguma etapa')}${lin(c.testado, 'Você testou tudo o que mudou', 'Você aprovou sem testar tudo')}${lin(!e.segredos.length, 'Nenhuma senha ou chave nos arquivos', 'Há senha ou chave nos arquivos')}</ul></div>
+  <div><div class="caixa" style="margin-bottom:16px"><h2>Abrir o sistema</h2><p>Veja o resultado final rodando neste PC.</p><div class="r2"><button class="btn" data-a="previaE">Abrir</button><button class="link" data-a="pasta">Onde está a pasta</button></div><div id="previaE"></div></div><div class="caixa"><h2>GitHub</h2>${v.fim ? `<p>${env ? 'Enviado.' : 'Nada pendente.'}</p>${e.github.link ? `<button class="btn" data-a="link" data-v="${esc(e.github.link)}">Ver no GitHub</button>` : ''}` : git}</div>
+  <div class="caixa"><h2>Colocar no ar</h2>${v.fim === 'publicado' ? `<p>Publicado${v.versao ? ` na versão ${esc(v.versao)}` : ''}. A versão anterior continua no histórico.</p>` : v.fim ? `<p>${v.fim === 'guardado' ? 'Guardado neste PC, sem publicar.' : v.fim === 'enviado' ? 'Entra no ar quando você aceitar a mudança no GitHub e publicar.' : 'Pedido descartado.'}</p>` : pubE || v.trab === 'Publicando' ? `<p>Publicando agora.</p><div class="feed">${((e.publicando || {}).passos || []).slice(-6).map(p => `<div><span>${esc(p.texto)}</span></div>`).join('')}</div>` : e.github.ligado ? `<p>${esc(rec)} Só acontece se você escrever a frase.</p><form data-s="publicar" class="refz" style="margin:0"><input id="frase" autocomplete="off" aria-label="Escreva pode publicar" placeholder="pode publicar"><button class="btn">Publicar</button></form>` : '<p>Precisa estar no GitHub primeiro.</p>'}</div>${v.fim ? '' : `<p style="margin-top:14px;display:flex;gap:22px;flex-wrap:wrap"><button class="link" data-a="guardar">${env && env.onde === 'ramo' ? 'Terminar e deixar no GitHub' : 'Guardar no PC e terminar'}</button><button class="link" data-a="descartar" style="color:var(--dim)">Descartar</button></p>`}</div></div>`;
+}];
+// a lista de testes fica à parte: o sistema aberto ao lado não pode recarregar a cada "Funcionou"
+function testes(v) {
+  const el = $('#testes'); if (!el || !v.etapa) return; const e = v.etapa;
+  const R = e.roteiro, ok = R.length && R.every(r => r.resultado === 'ok'), pb = R.filter(r => r.resultado === 'problema');
+  pinta(el, `<h2>Teste você</h2><p style="color:var(--dim);margin:5px 0 14px">${v.plano.etapas.length > 1 ? `Etapa ${e.n}: ${esc(e.titulo)}` : 'Use o sistema ao lado e marque.'}</p>${e.testes && e.testes.sem_testes ? '<p class="st" style="color:var(--gold);margin-bottom:10px">Este projeto não tem testes automáticos. O seu teste conta mais.</p>' : ''}${R.map((r, i) => `<div class="chk"><p>${esc(r.funcao)}</p>${r.como ? `<small>${esc(r.como)}</small>` : ''}${r.esperado ? `<small>Deve acontecer: ${esc(r.esperado)}</small>` : ''}<div class="b"><button class="sim" data-a="chk" data-k="${i}" data-v="ok" aria-pressed="${r.resultado === 'ok'}">Funcionou</button><button class="nao" data-a="chk" data-k="${i}" data-v="problema" aria-pressed="${r.resultado === 'problema' || S.prob[i] === true}">Deu problema</button></div>${r.resultado === 'problema' ? `<p class="st">${esc(r.nota)}</p>` : S.prob[i] ? `<form data-s="prob" data-k="${i}"><textarea id="pb${i}" rows="2" required aria-label="O que aconteceu" placeholder="O que aconteceu?"></textarea><button class="btn">Anotar o problema</button></form>` : ''}</div>`).join('')}
+  <div class="acao" style="border-top:1px solid var(--line);padding-top:18px">${pb.length ? `<button class="btn vez" style="flex:1" data-a="corrigirT">Mandar corrigir ${pb.length > 1 ? pb.length + ' problemas' : ''}</button>` : `<button class="btn vez" style="flex:1" data-a="aprovarT" ${ok ? '' : 'disabled'}>${e.n < v.plano.etapas.length ? 'Aprovar a etapa' : 'Aprovar'}</button>`}<button class="btn" data-a="descartar">Descartar</button></div>${ok || pb.length ? '' : '<p style="margin-top:10px"><button class="link" data-a="aprovarT" data-v="1">Aprovar sem testar tudo</button></p>'}`);
+}
+const linhasDif = a => { const d = S.dif[a]; if (!d) return '<span>  carregando…</span>'; if (d.binario) return '<span>  arquivo que não é texto</span>'; return d.linhas.map(l => `<span class="${l[0] === '+' ? 'mais' : l[0] === '-' ? 'menos' : ''}">${esc(l || ' ')}</span>`).join('') + (d.cortado ? '<span>  … continua no arquivo</span>' : ''); };
+
+/* ---------- prévia do sistema de verdade ---------- */
+const alvoPrevia = () => S.tela === 'proj' ? { projeto: S.proj } : { id: S.ped };
+function corpoPrevia(p, h) {   // o conteúdo da moldura conforme o estado
+  if (p.erro) return `<div class="espera"><h3>Não abriu</h3><p>${esc(p.erro)}</p>${p.saida && p.saida.length ? `<div class="saida">${esc(p.saida.join('\n'))}</div>` : ''}<div><button class="btn vez" data-a="abrirP">Tentar de novo</button></div></div>`;
+  if (p.sem) return `<div class="espera"><h3>Ainda não sei abrir este sistema</h3><p>${esc(p.sem)}</p></div>`;
+  if (p.comando) return `<div class="espera"><h3>Posso rodar este comando no seu PC?</h3><p>É ele que abre o sistema. Pergunto só na primeira vez.</p><div class="comando">${esc(p.comando)}</div><div><button class="btn vez" data-a="abrirP" data-v="sim">Pode rodar</button></div></div>`;
+  if (p.abrindo) return `<div class="espera">${I.faz.replace('class="gira"', 'class="gira" style="width:34px;height:34px;color:var(--gold)"')}<h3>Abrindo o sistema</h3><p>${p.seg > 25 ? 'Está demorando mais que o normal. Veja o que ele diz:' : 'Na primeira vez pode demorar um pouco.'}</p>${p.seg > 25 && p.saida && p.saida.length ? `<div class="saida">${esc(p.saida.join('\n'))}</div>` : ''}<div><button class="btn" data-a="fecharP">Parar</button></div></div>`;
+  if (p.pronta && !p.embute) return `<div class="espera"><h3>O sistema está aberto</h3><p>Ele não aceita ser mostrado aqui dentro, então abre no navegador.</p><div><button class="btn vez" data-a="navP">Abrir no navegador</button><button class="btn" data-a="fecharP">Fechar o sistema</button></div></div>`;
+  return h;
+}
+function pintarPrevia() {
+  const p = S.prev, m = $('#previa');
+  if (m) {
+    if (p.pronta && p.embute) { if (m.__url !== p.url) { m.__h = ''; m.__url = p.url; pinta(m, `<header><span aria-hidden="true"></span><button data-a="recarregaP">Recarregar</button><button data-a="cel">Celular</button><button data-a="navP">Navegador</button><button data-a="cheio">Ampliar</button><button data-a="fecharP">Fechar</button></header><div class="vis"><iframe class="usa" id="vivo" title="Sistema rodando" sandbox="allow-scripts allow-forms allow-same-origin allow-modals allow-popups allow-downloads" src="${esc(p.url)}"></iframe></div>`); } }
+    else { m.__url = ''; pinta(m, `<header><span>O sistema de verdade</span></header><div class="vis">${corpoPrevia(p, `<div class="espera"><h3>A versão nova está pronta para testar</h3><p>Ela roda só neste PC, com dados de teste.</p><div><button class="btn vez" data-a="abrirP">Abrir o sistema</button></div></div>`)}</div>`); }
+  }
+  const s = $('#previaE') || $('#previaPj'); if (s) pinta(s, p.pronta || p.abrindo || p.erro || p.sem || p.comando ? corpoPrevia(p.pronta ? { ...p, embute: false } : p, '').replace('Ele não aceita ser mostrado aqui dentro, então abre no navegador.', 'Rodando neste PC.') : '');
+}
+async function abrirPrevia(sim) {
+  const al = alvoPrevia(), r = await api('oficina_previa_abrir', { ...al, confirmado: !!sim, comando: sim ? S.prev.comando : undefined });
+  S.prev = r.precisa_confirmar ? { comando: r.comando } : r.sem_jeito ? { sem: r.aviso } : { abrindo: true, seg: 0 }; pintarPrevia(); if (S.prev.abrindo) seguirPrevia();
+}
+async function seguirPrevia() {
+  clearTimeout(seguirPrevia.t); const al = JSON.stringify(alvoPrevia()); let e; try { e = await api('oficina_previa_estado', JSON.parse(al)); } catch (x) { return; }
+  if (al !== JSON.stringify(alvoPrevia())) return;
+  if (e.pronta) { const antes = S.prev.pronta; S.prev = { pronta: true, embute: e.embute, url: e.url }; if (!antes && (!e.embute || !$('#previa'))) api('oficina_previa_navegador', JSON.parse(al)).catch(() => {}); }
+  else if (e.parou) S.prev = { erro: e.erro || (e.codigo ? 'O programa fechou com erro.' : 'O programa abriu e fechou sozinho. Se ele abriu outra janela, use por lá.'), saida: e.saida };
+  else if (e.aberta) S.prev = { abrindo: true, seg: e.segundos, saida: e.saida }; else S.prev = {};
+  pintarPrevia(); ajustar(); if (S.prev.abrindo) seguirPrevia.t = setTimeout(seguirPrevia, 1500); else if (S.prev.pronta) seguirPrevia.t = setTimeout(seguirPrevia, 12000);
+}
+
+/* ---------- motores ---------- */
+const alvoM = o => o === 'ped' ? V.motores : o === 'padrao' ? D.padrao : S.mot;
+const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const papeis = (m, o) => `<div class="seg" role="group" aria-label="Combinação pronta">${Object.entries(D.presets).map(([k, p]) => `<button type="button" data-a="pre" data-v="${k}" data-o="${o}" aria-pressed="${igual(p.motores, m)}">${p.nome}</button>`).join('')}<button type="button" disabled style="opacity:1" aria-pressed="${!Object.values(D.presets).some(p => igual(p.motores, m))}">Do meu jeito</button></div>${PAPEL.map(([k, n, d]) => `<div class="papel"><div><b>${n}</b><small>${d}</small></div><select class="mx ${m[k] ? cor(m[k].m) : ''}" id="mx-${o}-${k}" data-m="${k}" data-o="${o}" aria-label="${n}">${optMot(m[k] && m[k].m, k === 'd2' ? 'Só uma versão' : '')}</select><select id="me-${o}-${k}" data-me="${k}" data-o="${o}" aria-label="Esforço: ${n}" ${m[k] ? '' : 'disabled'}>${Object.entries(ESF).map(([e, t]) => `<option value="${e}" ${m[k] && m[k].e === e ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`).join('')}<div class="opc" style="margin:14px 0"><label>Usar o mesmo em tudo <select id="mt-${o}" data-tudo="${o}" aria-label="Usar o mesmo motor em tudo">${optMot('', 'Escolher')}</select></label></div>${m.c.m === m.r.m ? `<p class="alerta">${esc(nm(m.c.m))} vai conferir o próprio trabalho. Funciona, mas um motor diferente costuma achar mais erros.</p>` : ''}`;
+const listaMot = () => `<div class="mots">${D.motores.map(x => `<div class="${x.agente === 'codex' ? 'X' : 'C'}"><span class="gasto" role="img" aria-label="Gasto ${x.gasto} de 4">${[1, 2, 3, 4].map(i => `<i class="${i <= x.gasto ? 'on' : ''}"></i>`).join('')}</span><span class="ag">${esc(x.nome)}</span><p>${x.recusado ? `A sua conta não aceitou este. <button class="link" data-a="testarM" data-v="${esc(x.id)}">Testar de novo</button>` : esc(x.sobre)}</p></div>`).join('')}</div><p style="margin-top:14px;color:var(--dim)">As barrinhas comparam quanto cada um gasta do seu limite.</p><form class="addm" data-s="addm"><select id="addA" aria-label="De qual conta"><option value="claude">Claude</option><option value="codex">Codex</option></select><input id="addN" aria-label="Nome do modelo" placeholder="Modelo novo, ex.: claude-opus-5-6"><button class="btn">Testar e adicionar</button></form>`;
+function gaveta() {
+  const o = S.gav; if (!o) { pinta($('#sobre'), S.conf ? modalConf() : ''); return; }
+  const nova = !$('.gaveta'), v = o === 'ped' && V, rol = $('.gaveta>section') ? $('.gaveta>section').scrollTop : 0;
+  pinta($('#sobre'), `<div class="gaveta" data-fora><section role="dialog" aria-modal="true" aria-label="Escolher os motores"><div class="cab"><h1 style="font-size:36px">Quem faz <em>o quê.</em></h1><button class="btn" data-a="fechaMot">Pronto</button></div><p>${v ? v.fase >= 3 && !v.fim ? v.trab || v.fase === 4 ? 'Vale da próxima etapa em diante. A etapa de agora termina com o motor que começou.' : 'Vale a partir desta etapa, quando você mandar continuar.' : 'Vale só para este pedido.' : 'Vale para o pedido que você está escrevendo.'}</p>${papeis(alvoM(o), o)}<h2 style="margin:28px 0 10px">Os motores da sua conta</h2>${listaMot()}</section></div>`);
+  if (!nova) { $('.gaveta').style.animation = 'none'; $('.gaveta>section').style.animation = 'none'; $('.gaveta>section').scrollTop = rol; } else $('.gaveta .btn').focus();
+}
+async function salvarMot(o, m) { if (o === 'mot') S.mot = m; else if (o === 'padrao') { D.padrao = m; S.mot = cp(m); await api('oficina_motores_salvar', { motores: m }); } else { V.motores = m; await api('oficina_motores_salvar', { id: V.id, motores: m }); await atualizar(); } ver(); gaveta(); }
+
+/* ---------- confirmação na própria tela ---------- */
+const modalConf = () => `<div class="modal" data-fora2><section role="alertdialog" aria-modal="true" aria-label="${esc(S.conf.t)}"><h2>${esc(S.conf.t)}</h2>${S.conf.h}<div class="r2"><button class="btn" data-a="confNao">${S.conf.nao || 'Voltar'}</button><button class="btn vez" data-a="confSim">${S.conf.sim}</button></div></section></div>`;
+const confirmar = (t, h, sim, f) => { S.conf = { t, h, sim, f }; S.gav = null; gaveta(); $('.modal .btn').focus(); };
+
+/* ---------- telas ---------- */
+const linhaP = (p, d) => `<button class="linha" data-a="ped" data-v="${p.id}"><span><b>${esc(p.titulo)}</b><small>${esc(p.nome)}</small></span><span class="${d ? 'V' : ''}" style="${d ? 'font-weight:650' : ''}">${esc(p.estado)}</span></button>`;
+const T = {
+  pedido() {
+    const L = abertos(), v = L.filter(p => p.vez), w = L.filter(p => p.trab);
+    return `<div class="livre" style="grid-row:1/-1;padding:0 clamp(16px,3vw,44px) 40px"><div class="pedido"><h1>O que vamos <em>construir?</em></h1><form data-s="novo"><textarea id="txt" aria-label="Seu pedido" placeholder="${S.tipoN === 'novo' ? 'Ex. um sistema para controlar as garantias que eu dou para os clientes' : 'Ex. coloca um botão para imprimir a ordem de serviço'}"></textarea><div id="anx" class="anx" hidden></div><div class="opc"><div class="seg"><button type="button" data-a="tipoN" data-v="novo" aria-pressed="${S.tipoN === 'novo'}">Sistema novo</button><button type="button" data-a="tipoN" data-v="mudanca" aria-pressed="${S.tipoN !== 'novo'}">Mudar um que já tenho</button></div>${S.tipoN === 'novo' ? '' : D.projetos.length ? `<label>em <select id="projN" aria-label="Sistema">${D.projetos.map(p => `<option ${S.projN === p.nome ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></label>` : '<span style="color:var(--dim)">Nenhum sistema na lista. Use “Procurar mais sistemas”.</span>'}<button type="button" class="mbt" data-a="motor" data-v="mot">Motores ${resumoMot(S.mot)}</button></div><div class="acao"><p style="color:var(--dim)">Você vê o protótipo primeiro. Nada é construído antes do seu “aprovar”.</p><div><button type="button" class="btn" data-a="anexar">Anexar imagem</button><button class="btn vez">Começar pelo protótipo</button></div></div></form><input type="file" id="arqs" accept="image/png,image/jpeg,image/webp" multiple hidden>
+    <h2 style="margin:46px 0 12px">Esperando <em>você</em></h2><div class="lista">${v.map(p => linhaP(p, 1)).join('') || '<p>Nada agora.</p>'}</div>${w.length ? `<h2 style="margin:34px 0 12px">Trabalhando agora</h2><div class="lista">${w.map(p => linhaP(p)).join('')}</div>` : ''}</div></div>`;
+  },
+  ped() { return '<div class="topo" id="topo"></div><div class="corpo"><div class="palco" id="palco"></div><section class="conv" id="conv" aria-label="Conversa"><header><h3>Conversa</h3><button class="link falar-m" data-a="conv">Fechar</button></header><div class="msgs" id="msgs"></div><form data-s="msg" id="fmsg"></form></section></div>'; },
+  proj() {
+    const p = S.pj[S.proj]; if (!p) return `<div class="livre" style="grid-row:1/-1;padding:46px">${espera('Abrindo ' + S.proj, 'Lendo o histórico do projeto.')}</div>`;
+    const ps = D.pedidos.filter(x => x.projeto === p.nome && x.fim !== 'descartado'), ab = ps.filter(x => !x.fim), ok = ps.filter(x => x.fim);
+    return `<div class="livre" style="grid-row:1/-1;padding:clamp(22px,4vw,46px) clamp(16px,3.4vw,50px)"><div class="cab"><div><h1>${esc(p.nome)}</h1><p style="margin-top:8px">${I.git.replace('<svg', '<svg style="vertical-align:-4px;margin-right:7px"')}${esc(p.repo || 'só neste PC')}${p.no_pc ? '' : ', ainda não baixado'}</p></div><button class="btn" data-a="abrirP">Abrir como está hoje</button></div><div id="previaPj"></div><form data-s="mudar" style="margin:26px 0 34px"><textarea id="txt2" aria-label="O que mudar" style="font:500 21px/1.35 var(--serif);min-height:86px" placeholder="O que você quer mudar no ${esc(p.nome)}?"></textarea><div class="acao"><p style="color:var(--dim)">Eles leem o projeto, mostram como ficaria e esperam você aprovar.</p><div><button type="button" class="mbt" data-a="motor" data-v="mot">Motores ${resumoMot(S.mot)}</button><button class="btn vez">Pedir a mudança</button></div></div></form>
+    <div class="plano"><div>${ps.length ? `<h2 style="margin-bottom:12px">Pedidos</h2><div class="lista" style="margin-bottom:34px">${ab.map(x => linhaP(x, x.vez)).join('')}${ok.map(x => `<button class="linha" data-a="ped" data-v="${x.id}"><span><b>${esc(x.titulo)}</b><small>${data(x.fim_em)}</small></span><span style="color:var(--ok)">${x.fim === 'publicado' ? 'Publicado' : x.fim === 'enviado' ? 'No GitHub' : 'Guardado'}</span></button>`).join('')}</div>` : ''}<h2 style="margin-bottom:12px">Histórico</h2><div class="lista">${p.historico.map(h => `<div><span><b>${esc(h.texto)}</b><small>${data(h.quando)}</small></span><code style="color:var(--dim);font:500 12.5px var(--mono)">${esc(h.commit)}</code></div>`).join('') || `<p>${p.no_pc ? 'Sem histórico do Git nesta pasta.' : 'Aparece depois que o projeto for baixado, no primeiro pedido.'}</p>`}</div></div><div class="onde"><h2>GitHub</h2>${Object.entries(GH).map(([k, g]) => `<button data-a="ghP" data-v="${k}" aria-pressed="${p.gh === k}" ${p.repo ? '' : 'disabled'}><b>${g[0]}</b><small>${g[1]}</small></button>`).join('')}${p.publica_sozinho ? '<p style="margin-top:14px;color:var(--dim)">Neste sistema, o principal vai direto para o ar. A NOVA sempre pede a frase “pode publicar” antes.</p>' : ''}</div></div></div>`;
+  },
+  regras() {
+    const L = [['Ler o projeto', 'Só a pasta daquele sistema. No desenho e na conferência, sem poder alterar', 'Sempre'], ['Alterar arquivos do projeto', 'Num ramo separado, com ponto de retorno', 'Depois do plano aprovado'], ['Rodar os testes', 'No seu PC', 'Sempre'], ['Abrir o sistema para teste', 'Mostra o comando na primeira vez', 'Pergunta'], ['Enviar para o GitHub', 'Quem envia é a NOVA, conforme a permissão de cada sistema', 'Só se você permitir'], ['Colocar no ar', 'Só com a frase “pode publicar”', 'Só você'], ['Enviar senhas ou chaves', 'A NOVA procura nos arquivos e segura o envio', 'Nunca']];
+    return `<div class="livre" style="grid-row:1/-1;padding:clamp(22px,4vw,46px) clamp(16px,3.4vw,50px)"><h1 style="margin-bottom:26px">O que eles podem <em>fazer.</em></h1><div class="plano meio"><div><table class="perm">${L.map(l => `<tr><td>${l[0]}<br><small style="font-weight:450;color:var(--dim);font-size:13.5px">${l[1]}</small></td><td class="${/você|Pergunta/.test(l[2]) ? 'V' : ''}" ${l[2] === 'Nunca' ? 'style="color:var(--err)"' : ''}>${l[2]}</td></tr>`).join('')}</table><div style="display:grid;gap:16px;margin-top:30px"><h2>Quando avisar e parar</h2><label class="cfg">Avisar quando for a minha vez<select id="cAv">${[['tudo', 'Aqui e no Telegram'], ['robo', 'Só aqui'], ['nada', 'Não avisar']].map(o => `<option value="${o[0]}" ${D.config.avisar === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label><label class="cfg">Quando o limite de uso acabar<select id="cLi">${[['trocar', 'Passar para o motor da outra conta'], ['parar', 'Parar e me avisar']].map(o => `<option value="${o[0]}" ${D.config.limite === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label><p style="color:var(--dim)">Tudo roda nas suas assinaturas do Claude e do ChatGPT. Nenhuma API paga.</p></div></div><div><h2>Motores padrão</h2><p style="color:var(--dim);margin-top:4px">Todo pedido novo começa assim, e você troca em cada um.</p>${papeis(D.padrao, 'padrao')}<h2 style="margin:28px 0 10px">Os motores da sua conta</h2>${listaMot()}</div></div></div>`;
+  },
+};
+const topo = v => `<div class="l"><div><h2>${esc(v.titulo)}</h2><p>${v.tipo === 'novo' ? 'Sistema novo' : esc(v.nome) + ', mudança'}</p></div><div class="r"><button data-a="motor" data-v="ped" aria-label="Trocar os motores" ${v.fim ? 'disabled' : ''}>Motores ${resumoMot(v.motores)}</button><button data-a="verGh">${I.git}${(v.tipo === 'novo' ? GHN : GH)[v.tipo === 'novo' && v.gh === 'principal' ? 'ramo' : v.gh][0]}</button><button class="falar-m" data-a="conv">${I.conv}Conversa</button></div></div>${trilha(v)}`;
+const podeMudar = v => !v.fim && !v.trab && (v.fase === 1 && v.prototipos.length || v.fase === 2 && v.plano || v.fase === 4);
+function conversa(v) {
+  const m = $('#msgs'), fim = m && m.scrollHeight - m.scrollTop - m.clientHeight < 60;
+  if (pinta(m, v.msgs.map(x => x.de === 'voce' ? `<div class="eu">${esc(x.texto)}</div>` : x.de === 'nova' ? `<div class="n">${esc(x.texto)}</div>` : `<div>${ag(x.de)}<p>${esc(x.texto)}</p></div>`).join('') + (v.respondendo ? `<div class="digitando">${I.faz}${esc(v.respondendo)}</div>` : '')) && (fim || !m.__visto)) { m.scrollTop = m.scrollHeight; m.__visto = 1; }
+  const ms = [...new Set([v.motores.c.m, v.motores.r.m, v.motores.d1.m, v.motores.d2 && v.motores.d2.m].filter(Boolean))], mud = podeMudar(v), como = mud ? S.como : 'perguntar';
+  pinta($('#fmsg'), v.fim === 'descartado' ? '<p style="grid-column:1/-1;color:var(--dim)">Este pedido foi descartado.</p>' : `<div class="como">${mud ? `<select id="como" aria-label="O que fazer com a mensagem"><option value="perguntar" ${como === 'perguntar' ? 'selected' : ''}>Só perguntar</option><option value="mudar" ${como === 'mudar' ? 'selected' : ''}>Pedir para mudar</option></select>` : ''}${como === 'perguntar' ? `<select id="para" aria-label="Para quem">${ms.map(x => `<option value="${esc(x)}">para ${esc(nm(x))}</option>`).join('')}</select>` : ''}</div><input id="msg" autocomplete="off" aria-label="Mensagem" placeholder="${como === 'mudar' ? ['', 'O que mudar no protótipo?', 'O que mudar no plano?', '', 'O que corrigir?'][v.fase] : 'Pergunte algo'}"><button aria-label="Enviar">${I.env}</button>`);
+}
+function passos(v) {
+  const el = $('#passos'); if (!el || !v.etapa) return; const e = v.etapa, cl = { nova: '', claude: 'C', codex: 'X' }, f0 = $('#feed'), fim = !f0 || f0.scrollHeight - f0.scrollTop - f0.clientHeight < 40;
+  pinta(el, v.plano.etapas.map(x => { const at = x.n === e.n, ok = x.status === 'aprovada'; return `<div class="p ${!at && !ok ? 'dep' : ''}"><span class="${ok ? '' : cor(x.motor.m)}" ${ok ? 'style="color:var(--ok)"' : ''}>${ok ? I.ok : at && v.trab ? I.faz : I.vaz}</span><div><b>${esc(x.titulo)}</b>${at ? `${v.trab ? '<div class="barra anda"><i></i></div>' : ''}<span class="agora">${esc(v.trab || v.estado)}</span>` : `<small>${ok ? 'Aprovada por você' : 'Na fila'}</small>`}${x.trocou ? `<small>O limite acabou: passou para o ${x.trocou.para === 'codex' ? 'Codex' : 'Claude'}.</small>` : ''}</div></div>`; }).join('') + '<div class="feed" id="feed" tabindex="0" aria-label="O que está acontecendo"></div>');
+  const f = $('#feed'); if (pinta(f, v.feed.map(l => `<div class="${cl[l.de] || ''}"><span>${esc(l.txt)}</span></div>`).join('')) && fim) f.scrollTop = f.scrollHeight;
+}
+
+/* ---------- desenhar a tela ---------- */
+let chave = '';
+function ver() {
+  if (!D) return; rail(); const k = [S.tela, S.tela === 'ped' ? S.ped : S.tela === 'proj' ? S.proj : ''].join('|'), m = $('#main'), nova = k !== chave;
+  if (S.tela === 'ped' && !V) { pinta(m, `<div class="livre" style="grid-row:1/-1">${espera('Abrindo', '')}</div>`); return; }
+  if (nova || S.tela !== 'ped' || !$('#palco')) { m.classList.toggle('entra', nova); pinta(m, T[S.tela]()); }
+  chave = k;
+  if (S.tela === 'ped') {
+    if (S.vendo == null || !podeVer(V, S.vendo)) S.vendo = V.fase;
+    const fs = folhas(V); if (!V.prototipos.some(x => x.n === S.ver)) S.ver = V.aprovada && V.prototipos.some(x => x.n === V.aprovada) ? V.aprovada : fs.length ? fs[0].n : null;
+    if (pinta($('#topo'), topo(V))) { roT.disconnect(); roT.observe($('#trilha')); } fio();
+    const pc = $('#palco'), fk = V.id + S.vendo; if (pc.__f !== fk) { pc.__f = fk; pc.classList.remove('entra'); void pc.offsetWidth; pc.parentNode.classList.add('entra'); pc.scrollTop = 0; } pinta(pc, F[S.vendo](V));
+    conversa(V); passos(V); testes(V); molduras();
+  }
+  pintarPrevia(); ajustar(); anexos();
+}
+// o que muda sem recriar as molduras: aba escolhida, modo, celular, comentários
+function ajustar() {
+  $$('[data-a=cel]').forEach(b => b.setAttribute('aria-pressed', S.cel)); $$('.vis:not(.comp)').forEach(v => v.classList.toggle('cel', S.cel));
+  const c = $('#conv'); if (c) c.classList.toggle('aberta', S.conv);
+  if (S.tela !== 'ped' || S.vendo !== 1 || !$('#molds')) return;
+  const mud = V.tipo === 'mudanca', dup = S.duplo && !mud, ns = dup ? folhas(V).slice(-2).map(x => x.n) : [S.ver];
+  $('#molds').classList.toggle('duplo', dup);
+  $$('[data-v2]').forEach(d => { const on = ns.includes(+d.dataset.v2); d.hidden = !on; $$('.mold', d).forEach(m => { m.hidden = !on || (m.dataset.ad ? !S.comp : mud && !!$('[data-ad]', d) && S.comp); }); });
+  $$('[data-a=ver]').forEach(b => b.setAttribute('aria-pressed', !dup && +b.dataset.v === S.ver)); $$('[data-a=duplo]').forEach(b => b.setAttribute('aria-pressed', dup)); $$('[data-a=comp]').forEach(b => b.setAttribute('aria-pressed', S.comp));
+  $$('[data-a=modo]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.modo && !(mud && S.comp && $('.comp'))));
+  $$('.mold:not([hidden]) .vis[data-n]').forEach(v => { v.classList.toggle('com', S.modo === 'com' && V.fase === 1); capa(v); });
+  const P = pinsDe(S.ver), t = $('#npins'); if (t) t.textContent = P.length ? `${P.length} ${P.length > 1 ? 'comentários marcados' : 'comentário marcado'} na tela.` : mud ? 'Quer diferente? Use “Comentar” ou escreva na conversa.' : 'Use “Comentar” e clique no ponto que quer mudar.';
+  const aj = $('[data-a=ajustar]'); if (aj) aj.disabled = !P.length; const ap = $('[data-a=aprovarP]'); if (ap) ap.disabled = dup;
+  const vv = $('#velhas'); if (vv) vv.value = folhas(V).some(x => x.n === S.ver) ? '' : String(S.ver);
+}
+function anexos() { const a = $('#anx'); if (!a) return; a.hidden = !S.imgs.length; pinta(a, S.imgs.map((d, i) => `<button type="button" data-a="tiraImg" data-v="${i}" aria-label="Tirar a imagem ${i + 1}"><img src="${d}" alt=""><span>Tirar</span></button>`).join('')); }
+async function lerImagens(fs) {
+  for (const f of [...fs].filter(f => /^image\/(png|jpeg|webp)$/.test(f.type)).slice(0, 6 - S.imgs.length)) {
+    const u = URL.createObjectURL(f); try { const im = new Image(); im.src = u; await im.decode(); const k = Math.min(1, 1800 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); S.imgs.push(c.toDataURL('image/jpeg', .88)); } catch (_) { avisar('Não consegui ler uma das imagens.'); } finally { URL.revokeObjectURL(u); }
+  } anexos();
+}
+
+/* ---------- atualizar ---------- */
+let puxando = null, vez = 0;
+function atualizar() {
+  return puxando ||= (async () => {
+    const minha = ++vez;   // uma resposta atrasada não passa por cima de uma mais nova
+    try {
+      const id = S.tela === 'ped' ? S.ped : null, [d, v] = await Promise.all([api('oficina_inicio'), id ? api('oficina_ver', { id }) : null]);
+      if (minha !== vez) return;
+      const antes = D; D = d; S.mot ||= cp(D.padrao); if (!S.projN && D.projetos[0]) S.projN = D.projetos[0].nome;
+      if (id && id === S.ped) { const f = V && V.id === id ? V.fase : null, trab = V && V.trab; V = v; if (f != null && (f !== v.fase || (trab && !v.trab && S.vendo === f))) { S.vendo = v.fase; S.novoC = null; if (v.fase !== 1 || !v.prototipos.some(x => x.n === S.ver)) S.ver = null; else { const u = folhas(v).at(-1), de = u && u.de; if (u && (de || v.prototipos.length > 2)) S.ver = u.n; } S.prob = {}; if (v.fase === 4) S.prev = {}; } }
+      if (antes) for (const p of D.pedidos) { const a = antes.pedidos.find(x => x.id === p.id); if (a && !a.vez && p.vez && !(S.tela === 'ped' && S.ped === p.id)) avisar(`Sua vez em “${p.titulo}”: ${p.estado.toLowerCase()}.`); }
+      if (V && S.tela === 'ped' && V.fase === 5 && V.comecou && (!S.ent || S.ent.id !== V.id || V.trab || S.ent.velho)) { try { const e = await api('oficina_entrega', { id: V.id }); S.ent = { ...e, id: V.id }; } catch (e) { S.ent = S.ent && S.ent.id === V.id ? S.ent : null; falha(e); } }
+      ver();
+    } finally { if (minha === vez) puxando = null; }
+  })();
+}
+(async function laco() { try { if (!document.hidden) await atualizar(); } catch (e) { if (!D) pinta($('#main'), `<div class="livre" style="grid-row:1/-1;padding:46px"><div class="erro">${esc(e.message)}</div></div>`); } setTimeout(laco, D && (abertos().some(p => p.trab) || (V && V.respondendo)) ? 2500 : 8000); })();
+const ir = (tela, o = {}) => { S.novoC = null; S.modo = 'usar'; S.duplo = false; S.conv = false; S.prob = {}; S.prev = {}; S.vendo = null; S.arq = null; S.manual = null; clearTimeout(seguirPrevia.t); if (o.ped !== S.ped) V = null; S.ver = null; S.comp = true; S.resp = {}; S.tela = tela; Object.assign(S, o); ver(); return atualizar().catch(falha); };
+const abrirProj = async n => { ir('proj', { proj: n }); S.pj[n] = await api('oficina_projeto', { nome: n }); ver(); };
+
+/* ---------- ações ---------- */
+const refresca = async () => { puxando = null; await atualizar(); };
+const A = {
+  sair() { try { parent.postMessage('fechar-oficina', location.origin); } catch (_) {} }, novo() { S.mot = cp(D.padrao); ir('pedido').then(() => $('#txt') && $('#txt').focus()); }, ped(v) { ir('ped', { ped: v }); }, proj(v) { return abrirProj(v); }, regras() { ir('regras'); }, antigas() { try { parent.postMessage('oficina-antigas', location.origin); } catch (_) {} },
+  async procurar() { avisar('Procurando no PC e no GitHub…', 20000); const r = await api('oficina_procurar_projetos'); const n = r.projetos.length - D.projetos.length; await refresca(); avisar(n > 0 ? `Achei mais ${n}.` : 'Nenhum sistema novo encontrado.'); },
+  fase(v) { S.vendo = +v; S.modo = 'usar'; S.novoC = null; ver(); }, conv() { S.conv = !S.conv; ajustar(); }, tipoN(v) { S.tipoN = v; ver(); $('#txt').focus(); },
+  anexar() { $('#arqs').click(); }, tiraImg(v) { S.imgs.splice(+v, 1); anexos(); },
+  motor(v) { S.gav = v; gaveta(); }, fechaMot() { const v = S.gav; S.gav = null; gaveta(); const b = $(`[data-a=motor][data-v=${v}]`); if (b) b.focus(); }, pre(v, b) { return salvarMot(b.dataset.o, cp(D.presets[v].motores)); },
+  async testarM(v) { avisar('Fazendo uma pergunta de teste na sua conta…', 60000); await api('oficina_motor_testar', { id: v }); await refresca(); gaveta(); avisar('Funcionou. O motor voltou para a lista.'); },
+  resp(v, b) { const q = b.dataset.q1; if (S.resp[q] === v) delete S.resp[q]; else S.resp[q] = v; ver(); },
+  async desenhar() { await api('oficina_desenhar', { id: V.id, respostas: S.resp }); await refresca(); },
+  ver(v) { S.ver = +v; S.duplo = false; S.novoC = null; ver(); }, duplo() { S.duplo = !S.duplo; S.modo = 'usar'; S.novoC = null; ajustar(); }, modo(v) { S.modo = v; S.novoC = null; S.comp = false; if (v === 'com') S.duplo = false; ajustar(); }, cel() { S.cel = !S.cel; S.comp = false; ajustar(); $$('.vis[data-n]').forEach(v => setTimeout(() => posicionar(v), 80)); }, comp() { S.comp = !S.comp; S.cel = false; S.modo = 'usar'; S.novoC = null; ajustar(); },
+  semC() { const v = visAtiva(), f = v && $('iframe', v); if (f && S.novoC) f.contentWindow.postMessage({ nova: 1, tipo: 'tira', id: S.novoC.id }, '*'); S.novoC = null; ajustar(); },
+  pin(v) { const L = pinsDe(S.ver), p = L.find(x => x.id === v); if (!p) return; confirmar('Comentário', `<p>${p.onde ? `<small style="color:var(--dim)">${esc(p.onde)}</small><br>` : ''}${esc(p.t)}</p>`, 'Tirar o comentário', () => { L.splice(L.indexOf(p), 1); ajustar(); }); },
+  async ajustar() { const L = pinsDe(S.ver); await api('oficina_desenhar', { id: V.id, base: S.ver, comentarios: L.map(p => ({ t: p.t, onde: p.onde })) }); delete S.pins[V.id + '|' + S.ver]; await refresca(); },
+  async aprovarP() { if (pinsDe(S.ver).length) return confirmar('Aprovar sem os ajustes?', `<p>Você marcou ${pinsDe(S.ver).length} comentário(s) que ainda não foram pedidos.</p>`, 'Aprovar assim', aprovar); return aprovar(); },
+  async replano() { await api('oficina_plano_refazer', { id: V.id }); await refresca(); },
+  async gh(v) { await api('oficina_gh', { id: V.id, nivel: v }); await refresca(); }, async ghP(v) { await api('oficina_gh', { projeto: S.proj, nivel: v }); S.pj[S.proj].gh = v; await refresca(); }, verGh() { if (V.projeto && V.projeto.nome && D.projetos.some(p => p.nome === V.projeto.nome)) return abrirProj(V.projeto.nome); if (V.fase >= 2) { S.vendo = 2; ver(); } else avisar('Você escolhe isso junto com o plano.'); },
+  comecar() { return comecar(false); }, async pausar() { await api('oficina_pausar', { id: V.id }); avisar('Parando. O que já foi feito fica guardado.'); await refresca(); },
+  async continuar(v) { await api('oficina_continuar', { id: V.id, so_testar: v === 'testar', pular_revisao: v === 'pular' }); await refresca(); },
+  async chk(v, b) { const i = +b.dataset.k, r = V.etapa.roteiro[i]; if (v === 'problema' && r.resultado !== 'problema') { S.prob[i] = !S.prob[i]; ver(); const t = $('#pb' + i); if (t) t.focus(); return; } delete S.prob[i]; await api('oficina_testar', { id: V.id, i, resultado: r.resultado === v ? null : v }); await refresca(); },
+  async corrigirT() { await api('oficina_corrigir', { id: V.id }); await refresca(); },
+  aprovarT(v) { const f = async () => { await api('oficina_aprovar_etapa', { id: V.id, mesmo_assim: !!v }); S.ent = null; await refresca(); }; return v ? confirmar('Aprovar mesmo assim?', '<p>Fica anotado que esta etapa foi aprovada sem conferir tudo.</p>', 'Aprovar', f) : f(); },
+  arq(v) { S.arq = S.arq === +v ? null : +v; ver(); const a = S.arq != null && S.ent.arquivos[S.arq].arquivo; if (a && !S.dif[a]) return api('oficina_arquivo', { id: V.id, arquivo: a }).then(r => { S.dif[a] = r; ver(); }); },
+  async enviar() { avisar('Enviando para o GitHub…', 60000); const r = await api('oficina_enviar', { id: V.id }); S.manual = r.manual ? r.link : null; S.ent.velho = 1; $('#aviso').innerHTML = ''; await refresca(); if (r.enviado) avisar('Enviado.'); },
+  link(v) { if (/^https:\/\/github\.com\//.test(v)) open(v, '_blank', 'noopener'); }, pasta() { avisar(S.ent.pasta, 9000); },
+  guardar() { if (S.ent && S.ent.enviado && S.ent.enviado.onde === 'ramo') return confirmar('Terminar este pedido?', '<p>A mudança fica no GitHub, num ramo separado, até você aceitar por lá. O projeto no PC volta para a versão principal.</p>', 'Terminar', async () => { await api('oficina_guardar', { id: V.id }); S.ent = null; await refresca(); }); confirmar('Guardar no PC e terminar?', `<p>${V.tipo === 'novo' ? 'O sistema fica pronto na pasta do projeto.' : 'A mudança entra na versão principal do projeto, só neste PC.'} Nada é enviado nem publicado.</p>`, 'Guardar', async () => { await api('oficina_guardar', { id: V.id }); S.ent = null; await refresca(); avisar('Guardado neste PC.'); }); },
+  descartar() { confirmar('Descartar este pedido?', `<p>${V.comecou ? V.tipo === 'novo' ? 'A pasta do projeto continua no PC. O pedido sai da lista.' : 'O projeto volta para a versão principal. O que foi feito fica guardado num ramo, nada é apagado.' : 'Nada foi construído ainda. O pedido sai da lista.'}</p>`, 'Descartar', async () => { await api('oficina_descartar', { id: V.id, confirmado: true }); await ir('pedido'); avisar('Pedido descartado.'); }); },
+  abrirP(v) { return abrirPrevia(v === 'sim'); }, previaE() { return abrirPrevia(); }, async fecharP() { await api('oficina_previa_fechar', alvoPrevia()); S.prev = {}; pintarPrevia(); }, async navP() { await api('oficina_previa_navegador', alvoPrevia()); }, recarregaP() { const f = $('#vivo'); if (f) f.src = f.src; },
+  cheio(v, b) { const m = b.closest('.mold'), on = !m.classList.contains('cheio-on'); $$('.cheio-on').forEach(x => x.classList.remove('cheio-on')); m.classList.toggle('cheio-on', on); $$('[data-a=cheio]').forEach(x => { x.textContent = x.closest('.cheio-on') ? 'Voltar' : 'Ampliar'; }); $$('.vis[data-n]').forEach(x => setTimeout(() => posicionar(x), 80)); },
+  confNao() { S.conf = null; gaveta(); }, async confSim() { const f = S.conf.f; S.conf = null; gaveta(); await f(); },
+};
+const aprovar = async () => { await api('oficina_aprovar_prototipo', { id: V.id, n: S.ver }); await refresca(); };
+async function comecar(salvar) {
+  const n = $('#nomeS'), r = await api('oficina_comecar', { id: V.id, nome: n ? n.value.trim() : undefined, salvar_soltos: salvar });
+  if (r.precisa_salvar) return confirmar('Há alterações soltas no projeto', `<p>${r.total} ${r.total > 1 ? 'arquivos mudaram' : 'arquivo mudou'} e ainda não ${r.total > 1 ? 'foram salvos' : 'foi salvo'} no histórico. Salvo ${r.total > 1 ? 'esses arquivos' : 'esse arquivo'} antes, para não misturar com este pedido?</p><div class="saida">${esc(r.arquivos.join('\n'))}</div>`, 'Salvar e começar', () => comecar(true));
+  await refresca();
+}
+async function criar(texto, tipo, projeto) {
+  const r = await api('oficina_criar', { texto, tipo, projeto, motores: S.mot, imagens: S.imgs.map(d => ({ dados: d })) }); S.imgs = []; limparCampo('txt'); limparCampo('txt2'); await ir('ped', { ped: r.id });
+}
+const E = {
+  novo() { const t = $('#txt').value.trim(); if (!t) { $('#txt').focus(); return avisar('Escreva o que você quer. Pode ser do seu jeito.'); } if (S.tipoN !== 'novo' && !$('#projN')) return avisar('Escolha em qual sistema é a mudança.'); return criar(t, S.tipoN, S.tipoN === 'novo' ? undefined : $('#projN').value); },
+  mudar() { const t = $('#txt2').value.trim(); if (!t) return $('#txt2').focus(); return criar(t, 'mudanca', S.proj); },
+  coment() { const t = $('#ctx').value.trim(), c = S.novoC; if (!t || !c) return A.semC(); pinsDe(c.n).push({ id: c.id, t, onde: c.onde || '' }); S.novoC = null; ajustar(); },
+  async prob(f) { const i = +f.dataset.k, t = $('textarea', f).value.trim(); if (!t) return; delete S.prob[i]; await api('oficina_testar', { id: V.id, i, resultado: 'problema', nota: t }); await refresca(); },
+  async corrigir() { const t = $('#notaC').value.trim(); if (!t) return $('#notaC').focus(); limparCampo('notaC'); await api('oficina_corrigir', { id: V.id, nota: t }); await refresca(); },
+  async replano() { const t = $('#rpl').value.trim(); if (!t) return $('#rpl').focus(); limparCampo('rpl'); await api('oficina_plano_refazer', { id: V.id, pedido: t }); await refresca(); },
+  async msg() { const t = $('#msg').value.trim(); if (!t) return; const mud = podeMudar(V) && S.como === 'mudar', para = $('#para') && $('#para').value; limparCampo('msg');
+    if (!mud) await api('oficina_msg', { id: V.id, texto: t, para }); else if (V.fase === 1) await api('oficina_desenhar', { id: V.id, base: S.ver, texto: t, comentarios: pinsDe(S.ver).map(p => ({ t: p.t, onde: p.onde })) }).then(() => { delete S.pins[V.id + '|' + S.ver]; }); else if (V.fase === 2) await api('oficina_plano_refazer', { id: V.id, pedido: t }); else await api('oficina_corrigir', { id: V.id, nota: t });
+    S.como = 'perguntar'; await refresca(); const x = $('#msg'); if (x) x.focus(); },
+  async publicar() { const f = $('#frase').value.trim(); if (!f) return $('#frase').focus(); await api('oficina_publicar', { id: V.id, frase: f }); limparCampo('frase'); S.ent.velho = 1; await refresca(); },
+  async ligar() { const u = $('#ghurl').value.trim(); if (!u) return $('#ghurl').focus(); await api('oficina_github_ligar', { id: V.id, url: u }); S.manual = null; S.ent.velho = 1; await refresca(); },
+  async addm() { const m = $('#addN').value.trim(); if (!m) return $('#addN').focus(); avisar('Fazendo uma pergunta de teste na sua conta…', 60000); const r = await api('oficina_motor_testar', { agente: $('#addA').value, modelo: m }); limparCampo('addN'); await refresca(); gaveta(); avisar(`${r.motor.nome} entrou na lista.`); },
+};
+document.addEventListener('click', e => {
+  if (e.target.dataset && e.target.dataset.fora != null) return A.fechaMot(); if (e.target.dataset && e.target.dataset.fora2 != null) return A.confNao();
+  const cap = e.target.closest('.com .capa'); if (cap && e.target === cap) { const vis = cap.closest('.vis'), f = $('iframe', vis), r = f.getBoundingClientRect(), v = vis.getBoundingClientRect(), id = 'c' + (++S.npin); if (S.novoC) A.semC(); S.novoC = { id, n: +vis.dataset.n, x: e.clientX - v.left, y: e.clientY - v.top, onde: '' }; f.contentWindow.postMessage({ nova: 1, tipo: 'ponto', id, x: e.clientX - r.left - f.clientLeft, y: e.clientY - r.top - f.clientTop }, '*'); capa(vis); const t = $('#ctx'); if (t) t.focus(); return; }
+  const b = e.target.closest('button[data-a]'); if (!b || b.disabled) return; const { a, v } = b.dataset; if (!A[a]) return; const r = () => A[a](v, b);
+  if (/^(sair|antigas|novo|ped|regras|fase|conv|tipoN|anexar|tiraImg|motor|fechaMot|resp|ver|duplo|modo|cel|comp|semC|pin|link|pasta|cheio|confNao|recarregaP|guardar|descartar)$/.test(a)) { try { const x = r(); if (x && x.catch) x.catch(falha); } catch (x) { falha(x); } } else fazer(async () => r(), b, /^(enviar|testarM|procurar|abrirP|previaE|confSim)$/.test(a));
+});
+document.addEventListener('submit', e => { e.preventDefault(); const f = e.target, h = E[f.dataset.s]; if (h) fazer(async () => h(f), f.dataset.s === 'coment' ? null : $('button:not([type=button])', f), /^(addm|publicar|ligar)$/.test(f.dataset.s)); });
+document.addEventListener('change', e => {
+  const t = e.target, d = t.dataset;
+  if (d.m || d.me || d.tudo) { const o = d.o || d.tudo, m = cp(alvoM(o)); if (d.m) m[d.m] = t.value ? { m: t.value, e: (m[d.m] || m.d1).e } : null; if (d.me) m[d.me].e = t.value; if (d.tudo) { if (!t.value) return; for (const k of ['d1', 'c', 'r']) m[k].m = t.value; m.d2 = null; } salvarMot(o, m).then(() => { const x = document.getElementById(t.id); if (x) x.focus(); }).catch(falha); return; }
+  if (d.et) return fazer(async () => { await api('oficina_motores_salvar', { id: V.id, etapa: +d.et, papel: d.c, motor: { m: t.value } }); await refresca(); });
+  if (t.id === 'refazer' && t.value) { const m = t.value; t.value = ''; return fazer(async () => { await api('oficina_desenhar', { id: V.id, base: S.ver, motor: { m, e: V.motores.d1.e } }); await refresca(); }); }
+  if (t.id === 'velhas') { S.ver = +t.value || folhas(V)[0].n; S.duplo = false; return ver(); }
+  if (t.id === 'como') { S.como = t.value; conversa(V); $('#msg').focus(); }
+  if (t.id === 'projN') S.projN = t.value;
+  if (t.id === 'cAv' || t.id === 'cLi') return fazer(async () => { D.config = await api('oficina_config', t.id === 'cAv' ? { avisar: t.value } : { limite: t.value }); avisar('Guardado.'); });
+  if (t.id === 'arqs') lerImagens(t.files).then(() => { t.value = ''; });
+});
+document.addEventListener('input', e => { if (e.target.id === 'adx') { S.ad = +e.target.value; e.target.closest('.vis').style.setProperty('--x', S.ad + '%'); } });
+document.addEventListener('paste', e => { if (S.tela === 'pedido' && e.clipboardData && e.clipboardData.files.length) { e.preventDefault(); lerImagens(e.clipboardData.files); } });
+document.addEventListener('dragover', e => { if (S.tela === 'pedido') e.preventDefault(); }); document.addEventListener('drop', e => { if (S.tela === 'pedido' && e.dataTransfer.files.length) { e.preventDefault(); lerImagens(e.dataTransfer.files); } });
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && ['txt', 'txt2', 'ctx'].includes(e.target.id)) { e.preventDefault(); e.target.closest('form').requestSubmit(); return; }
+  if (e.key !== 'Escape') return; if (S.conf) A.confNao(); else if (S.gav) A.fechaMot(); else if ($('.cheio-on')) A.cheio(0, $('.cheio-on header button')); else if (S.novoC) A.semC(); else if (S.conv) A.conv(); else A.sair();
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizar().catch(() => {}); });
+// a NOVA pode mandar abrir direto num pedido novo já escrito ("quero um sistema de…")
+addEventListener('message', e => { if (e.origin !== location.origin || !e.data || e.data.oficina !== 1) return; const f = () => D ? (S.tipoN = e.data.tipo === 'mudanca' ? 'mudanca' : 'novo', ir('pedido').then(() => { const t = $('#txt'); if (t) { if (e.data.texto) t.value = String(e.data.texto).slice(0, 4000); t.focus(); } })) : setTimeout(f, 200); f(); });
+window.__oficina = { S, A, get V() { return V; }, get D() { return D; }, atualizar: refresca };
+})();

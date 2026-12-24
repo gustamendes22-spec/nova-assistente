@@ -88,7 +88,7 @@
       if (/\b(minhas listas|quais listas|mostra a lista|ver a lista)\b/.test(t)) { names.add('lista_listar'); names.add('lista_ver'); names.add('abrir_minhas_listas'); }
     }   // listas feitas navegando
     if (/\bcodex\b/.test(t)) for (const n of ['codex_status', 'codex_analisar', 'codex_auditoria_status', 'codex_cancelar']) names.add(n);   // Codex
-    if (/\b(modo trabalho|vamos trabalhar|vamo trabalhar|bora trabalhar)\b/.test(t)) names.add('modo_trabalho');
+    if (/\b(modo trabalho|vamos trabalhar|vamo trabalhar|bora trabalhar|(criar|fazer|desenvolver) (um |o )?(novo )?sistema|sistema novo|mudar (algo )?(o|no) (meu )?(site|sistema|erp))\b/.test(t)) names.add('modo_trabalho');
     if (/\b(viag(em|ens|ar)|roteiro de viagem|checklist de viagem|mala)\b/.test(t)) for (const n of ['viagem_criar', 'viagem_ver', 'viagem_roteiro_adicionar', 'viagem_checklist', 'viagem_orcamento', 'viagem_gasto_registrar']) names.add(n);   // Viagens
     if (window.__agenteAtivo && (window.__agenteAtivo.ferramentas || []).length) for (const f of window.__agenteAtivo.ferramentas) names.add(f);   // especialista: as ferramentas dele sempre vão   // estudo é estudo_criar, não o plano genérico
     return TOOL_DECLS.filter(d => names.has(d.name)).map(d => ({ type: 'function', function: {

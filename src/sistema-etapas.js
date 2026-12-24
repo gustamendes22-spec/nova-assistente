@@ -21,7 +21,7 @@ const rodando = new Map();   // id do sistema → { n, cancelar }
 const nomeAgente = a => a === 'codex' ? 'Codex' : 'Claude Code';
 const pad = n => String(n).padStart(2, '0');
 const slug = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'etapa';
-const ramoDe = (e) => `etapa-${pad(e.n)}-${slug(e.titulo)}`;
+const ramoDe = (e) => e.ramo || `etapa-${pad(e.n)}-${slug(e.titulo)}`;
 
 /* ---------- executores (trocáveis nos testes) ---------- */
 let exec = {
@@ -47,14 +47,20 @@ let exec = {
     try { const r = await devM().TOOLS.projeto_testar({ pasta }); return { ok: !!r.ok, resumo: r.resumo, saida: String((r.saida || '') + '\n' + (r.erros || '')).slice(-6000) }; }
     catch (e) { return { ok: false, semTestes: /Não identifiquei como rodar/i.test(e.message), resumo: e.message, saida: '' }; }
   },
-  async cancelar(agente) {
-    try { if (agente === 'codex') await require('./codex').TOOLS.codex_cancelar({}); else await require('./claude').TOOLS.claude_cancelar({}); } catch (_) {}
+  // cancela a tarefa DESTE projeto (outro agente pode estar trabalhando em outra pasta)
+  async cancelar(agente, pasta) {
+    try {
+      const M = require(agente === 'codex' ? './codex' : './claude'), j = pasta && M._t.jobs.find(x => x.status === 'rodando' && !x.soLeitura && String(x.pasta).toLowerCase() === String(pasta).toLowerCase());
+      if (pasta && !j) return;
+      if (agente === 'codex') await M.TOOLS.codex_cancelar(j ? { id: j.id } : {}); else await M.TOOLS.claude_cancelar(j ? { id: j.id } : {});
+    } catch (_) {}
   },
   avisar(texto, { celular } = {}) {
     try { tools.pushEvent('sistema', texto, {}); } catch (_) {}
     if (celular && tools.getConfig().sistemaAvisarCelular) { try { require('./celular-push').avisar('📅 ' + texto).catch(() => {}); } catch (_) {} }
   },
 };
+const aoPararLista = [];   // quem quer saber quando uma etapa para (a Oficina avisa no Telegram)
 function rodandoDe(pasta) { for (const v of rodando.values()) if (v.pasta === pasta) return v; return null; }
 
 /* ---------- Git (só local) ---------- */
@@ -84,8 +90,23 @@ const CONTRATO = n => `Ao terminar: (1) rode os testes automáticos e deixe-os p
   `(3) escreva o roteiro de teste manual em .nova/roteiros/etapa-${pad(n)}.json, no formato [{"funcao":"…","como":"passo a passo na tela","esperado":"o que deve acontecer"}], uma entrada por função que esta etapa entregou; ` +
   `(4) mantenha .nova/previa.json com {"comando":"como abrir o sistema para testar","url":"http://localhost:… (se for web)","zerar":"comando que recria os dados de teste (opcional)"}. ` +
   `Dados de teste sempre inventados. Não publique nada (sem push, sem deploy). No final, uma linha "RESUMO:" com o que foi feito.`;
+/* Mudança num sistema que já existe (Oficina, src/oficina.js): não há PLANO.md nem caderno; o pedido, o plano e o visual
+   aprovado vão no texto, e os arquivos de trabalho da NOVA ficam em .nova (fora do Git). */
+const arqRoteiro = (s, e) => s.mudanca ? `.nova/roteiros/${String(s.id).replace(/[^\w-]/g, '')}-${pad(e.n)}.json` : `.nova/roteiros/etapa-${pad(e.n)}.json`;
+function contextoMudanca(s, e) {
+  const m = s.mudanca, L = s.plano.etapas;
+  return `Este sistema JÁ EXISTE e está em uso. Leia antes as instruções do projeto (CLAUDE.md, AGENTS.md, README) e o código que vai mudar, e siga o jeito dele.
+O QUE O USUÁRIO PEDIU: ${m.pedido}
+${s.plano.resumo ? 'O QUE FOI COMBINADO: ' + s.plano.resumo + '\n' : ''}${L.length > 1 ? `ETAPAS: ${L.map(x => `${x.n}) ${x.titulo}`).join('; ')}.\n` : ''}${m.prototipo ? `VISUAL APROVADO: abra ${m.prototipo}. Nele, data-novo marca o que entra e data-antigo o que sai; o resto é a tela de hoje. O resultado precisa ficar igual.\n` : ''}ETAPA ${e.n} de ${L.length}: "${e.titulo}". ${e.descricao || ''}
+${e.pronto_quando ? 'Pronto quando: ' + e.pronto_quando : ''}`;
+}
+const CONTRATO_MUDANCA = (s, e) => `Mude só o necessário para esta etapa; não reescreva o que funciona, não troque bibliotecas e não apague dados. Ao terminar: (1) crie ou ajuste os testes da parte nova, no padrão do projeto, e rode TODOS os testes; ` +
+  `(2) escreva o roteiro de teste manual em ${arqRoteiro(s, e)}, no formato [{"funcao":"…","como":"passo a passo na tela","esperado":"o que deve acontecer"}]: a parte nova e, por último, uma entrada conferindo que o que já existia perto dela continua funcionando; ` +
+  `(3) se .nova/previa.json não existir, crie com {"comando":"como abrir o sistema para testar neste PC","url":"http://localhost:…"}. A pasta .nova é da NOVA e fica fora do Git: não a coloque em commit. ` +
+  `Dados de teste sempre inventados. Não publique nada (sem push, sem deploy). No final, uma linha "RESUMO:" dizendo em português simples o que mudou.`;
 function tarefaConstruir(s, e) {
   const total = s.plano.etapas.length;
+  if (s.mudanca) return `${contextoMudanca(s, e)}\nVocê está no ramo ${ramoDe(e)}; trabalhe só nele. ${CONTRATO_MUDANCA(s, e)}`;
   if (e.tipo === 'lancamento') {
     const funcs = funcoesAprovadas(s);
     return `Siga o PLANO.md, o PROJETO.md e as regras (CLAUDE.md/AGENTS.md). Esta é a etapa ${e.n} de ${total}: "${e.titulo}". NÃO mexa no código do sistema.
@@ -101,12 +122,12 @@ Você está no ramo ${ramoDe(e)}; trabalhe só nele. ${CONTRATO(e.n)}`;
 function tarefaCorrigir(s, e, motivo) {
   return `Correção da etapa ${e.n} ("${e.titulo}") deste projeto, no ramo ${ramoDe(e)}. Corrija SÓ o que está abaixo, sem reescrever o que funciona:
 ${String(motivo).slice(0, 20000)}
-Depois rode os testes e atualize o roteiro em .nova/roteiros/etapa-${pad(e.n)}.json se alguma função mudou. Uma linha "RESUMO:" no final.`;
+Depois rode os testes e atualize o roteiro em ${arqRoteiro(s, e)} se alguma função mudou. Uma linha "RESUMO:" no final.`;
 }
 function pedidoRevisao(s, e, extra = '') {
   return `Você é o REVISOR da etapa ${e.n} ("${e.titulo}", tipo ${e.tipo}) deste projeto, construída por outro agente (${nomeAgente(e.constroi)}). Não altere nada.
-Leia o PLANO.md, o PROJETO.md e as mudanças da etapa: rode git diff ${(s.obra && s.obra.principal) || 'main'}...HEAD e git log ${(s.obra && s.obra.principal) || 'main'}..HEAD.
-Confira: a etapa cumpre o que foi pedido${e.pronto_quando ? ' ("' + e.pronto_quando + '")' : ''}; segurança (permissões, separação dos dados por empresa se houver, entradas do usuário, segredos no código); testes cobrindo o que foi feito; o roteiro .nova/roteiros/etapa-${pad(e.n)}.json existe e bate com o que foi feito.
+${s.mudanca ? contextoMudanca(s, e) + '\nLeia as mudanças da etapa' : 'Leia o PLANO.md, o PROJETO.md e as mudanças da etapa'}: rode git diff ${(s.obra && s.obra.principal) || 'main'}...HEAD e git log ${(s.obra && s.obra.principal) || 'main'}..HEAD.
+Confira: a etapa cumpre o que foi pedido${e.pronto_quando ? ' ("' + e.pronto_quando + '")' : ''}; segurança (permissões, separação dos dados por empresa se houver, entradas do usuário, segredos no código); testes cobrindo o que foi feito; o roteiro ${arqRoteiro(s, e)} existe e bate com o que foi feito${s.mudanca ? '; nada do que já funcionava foi quebrado e não há mudança fora do pedido' : ''}.
 ${e.tipo === 'lancamento' ? 'No lançamento: confira que os textos e o roteiro de demonstração só mostram funções aprovadas, sem depoimentos, avaliações ou números inventados.\n' : ''}${extra}
 Responda EXATAMENTE neste formato:
 === REVISÃO ===
@@ -128,7 +149,7 @@ function funcoesAprovadas(s) {
 }
 function lerJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } }
 function roteiroDe(s, e) {
-  const j = lerJson(path.join(s.pasta, '.nova', 'roteiros', `etapa-${pad(e.n)}.json`));
+  const j = lerJson(path.join(s.pasta, arqRoteiro(s, e)));
   const lista = (Array.isArray(j) ? j : []).filter(x => x && x.funcao).slice(0, 40).map(x => ({ funcao: String(x.funcao).slice(0, 160), como: String(x.como || '').slice(0, 800), esperado: String(x.esperado || '').slice(0, 400), resultado: null, nota: '' }));
   return lista.length ? lista : [{ funcao: e.titulo, como: 'Abra o sistema e confira o que esta etapa entregou.', esperado: e.pronto_quando || 'Funciona como o plano descreve.', resultado: null, nota: '' }];
 }
@@ -226,12 +247,13 @@ async function conduzir(id, n, { corrigir, soTestar } = {}) {
     const roteiro = novo.map(r => { const a = antigo.find(x => x.funcao === r.funcao); return a && a.resultado === 'ok' && corrigir && !(corrigir.includes(r.funcao)) ? { ...r, resultado: 'ok' } : r; });
     const previa = lerJson(path.join(s.pasta, '.nova', 'previa.json'));
     parar('teste_manual', { roteiro, previa: previa && previa.comando ? { comando: String(previa.comando).slice(0, 300), url: String(previa.url || '').slice(0, 200), zerar: String(previa.zerar || '').slice(0, 300) } : null, motivo: null, discordancia: false },
-      tools.getConfig().sistemaSeguirSozinho ? null : `A etapa ${n} do ${s.nome} está pronta para você testar (${roteiro.filter(r => r.resultado !== 'ok').length} função(ões) no roteiro).`);
+      tools.getConfig().sistemaSeguirSozinho && !s.oficina ? null : `A etapa ${n} do ${s.nome} está pronta para você testar (${roteiro.filter(r => r.resultado !== 'ok').length} função(ões) no roteiro).`);
   } catch (err) {
     parar('travada', { motivo: 'Erro na NOVA: ' + err.message }, null);
-  } finally { rodando.delete(id); }
+  } finally { rodando.delete(id); for (const f of aoPararLista) try { f(id, n, (carregar(id).s.obra.etapas[n] || {}).status); } catch (_) {} }
   // "Seguir sozinho": testes automáticos e revisão passaram → aprova sem o seu teste e começa a próxima etapa
-  try { if (tools.getConfig().sistemaSeguirSozinho && (carregar(id).s.obra.etapas[n] || {}).status === 'teste_manual') await seguirSozinho(id, n); } catch (_) {}
+  // (nunca nos pedidos do modo trabalho novo: ali cada etapa espera o seu teste)
+  try { if (tools.getConfig().sistemaSeguirSozinho && !carregar(id).s.oficina && (carregar(id).s.obra.etapas[n] || {}).status === 'teste_manual') await seguirSozinho(id, n); } catch (_) {}
 }
 const FINAIS = ['auditoria', 'entrega', 'lancamento'];
 async function seguirSozinho(id, n) {
@@ -319,7 +341,8 @@ async function sistema_etapa_aprovar({ id, n, mesmo_assim = false } = {}) {
   try {
     const f = path.join(dir, 'PROJETO.md');
     const linha = `\n> Etapa ${n} aprovada pelo usuário em ${new Date().toLocaleString('pt-BR')}${falta.length ? ` (aprovada com ${falta.length} item(ns) do roteiro sem confirmar)` : ''}. Construída pelo ${nomeAgente((x.trocou && x.trocou.para) || e.constroi)}, ${x.revisao_pulada ? 'última revisão pulada pelo usuário' : 'revisada pelo ' + nomeAgente(x.revisao && x.revisao.por || e.revisa)}.\n`;
-    fs.appendFileSync(f, linha); await commitar(dir, `Caderno: etapa ${n} aprovada`);
+    if (!s.mudanca || fs.existsSync(f)) fs.appendFileSync(f, linha);   // projeto que já existia: não ganha um caderno novo
+    await commitar(dir, `Caderno: etapa ${n} aprovada`);
   } catch (_) {}
   const c = await g(dir, ['checkout', principal]);
   if (c.code !== 0) throw new Error('Não consegui voltar ao ramo principal: ' + (c.err || c.out || '').slice(0, 200));
@@ -350,7 +373,7 @@ async function sistema_etapa_cancelar({ id } = {}) {
   const ctrl = rodando.get(id); if (!ctrl) throw new Error('Nenhuma etapa deste sistema em andamento.');
   ctrl.cancelado = true;
   const { s } = carregar(id); const e = s.plano.etapas[ctrl.n - 1];
-  await exec.cancelar(e.constroi); await exec.cancelar(e.revisa);
+  for (const a of new Set([e.constroi, e.revisa])) await exec.cancelar(a, s.pasta);
   return { cancelando: ctrl.n };
 }
 // depois de reiniciar a NOVA, o que estava rodando fica "interrompida" (dá para retomar)
@@ -446,4 +469,4 @@ async function sistema_config({ avisar_celular, trocar_por_limite, modelos, segu
 }
 
 const TOOLS = { sistema_pasta_abrir, sistema_etapa_pular_revisao, sistema_etapa_iniciar, sistema_roteiro_marcar, sistema_etapa_corrigir, sistema_etapa_aprovar, sistema_etapa_cancelar, sistema_painel, sistema_previa_abrir, sistema_previa_parar, sistema_dados_zerar, sistema_config };
-module.exports = { TOOLS, aoIniciar, _t: { descobrirPrevia, faltaPrograma, setExec: o => { exec = { ...exec, ...o }; }, lerRevisao, tarefaConstruir, pedidoRevisao, ramoDe, rodando, esperar: id => new Promise(ok => { const t = setInterval(() => { if (!rodando.has(id)) { clearInterval(t); ok(); } }, 20); }) } };
+module.exports = { TOOLS, aoIniciar, estaRodando: id => rodando.has(id), aoParar: f => aoPararLista.push(f), commitar, _t: { descobrirPrevia, faltaPrograma, setExec: o => { exec = { ...exec, ...o }; }, lerRevisao, arqRoteiro, tarefaConstruir, pedidoRevisao, ramoDe, rodando, esperar: id => new Promise(ok => { const t = setInterval(() => { if (!rodando.has(id)) { clearInterval(t); ok(); } }, 20); }) } };

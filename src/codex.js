@@ -267,13 +267,13 @@ async function execCodex(o) {
   }
   return { ...r, modelo_usado: pedido || 'padrão da conta' };
 }
-async function execCodex1({ dir, sandbox, modelo, esforco, prompt, tipo, titulo, minutos = 60, busca, imagens, somentePesquisa, esquemaSaida, signal, sessao }) {
+async function execCodex1({ dir, sandbox, modelo, esforco, prompt, tipo, titulo, minutos = 60, busca, imagens, somentePesquisa, esquemaSaida, signal, sessao, maxTexto = 80000 }) {
   const st = sessao || await codex_status();
   signal?.throwIfAborted();
   if (!st.instalado) throw new Error(NAO_INSTALADO);
   if (st.login === 'api' || st.login === 'nenhum') throw new Error(st.aviso);
   const saida = path.join(os.tmpdir(), `nova-codex-${crypto.randomBytes(4).toString('hex')}.md`);
-  const job = { id: tipo[0].toUpperCase() + Date.now().toString(36), tipo, projeto: path.basename(dir), pasta: dir, status: 'rodando', inicio: new Date().toISOString(), agora: 'começando', modelo: nomeModelo(modelo) || undefined };
+  const job = { id: tipo[0].toUpperCase() + Date.now().toString(36), tipo, projeto: path.basename(dir), pasta: dir, status: 'rodando', inicio: new Date().toISOString(), agora: 'começando', modelo: nomeModelo(modelo) || undefined, soLeitura: sandbox === 'read-only' && ['prototipo', 'planejar', 'chat'].includes(tipo) };
   jobs.unshift(job); if (jobs.length > 10) jobs.pop();
   let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'codex:' + job.id, titulo: titulo || ('Codex: ' + tipo), origem: 'trabalho', provedor: 'codex', modelo: job.modelo || 'padrão do Codex', projeto: job.projeto, pasta: dir, etapa: tipo, controles: [], ref: { tipo: 'codex', id: job.id } }); } catch (_) {}
   return new Promise(resolve => {
@@ -290,7 +290,7 @@ async function execCodex1({ dir, sandbox, modelo, esforco, prompt, tipo, titulo,
       job.status = job.cancelado ? 'cancelado' : ok ? 'concluido' : 'erro';
       job.erro = ok ? undefined : job.cancelado ? 'Cancelado.' : job.timeout ? `Tempo esgotado após ${minutos * 60} s.` : amigavel(erro || 'O Codex terminou sem resposta.');
       try { A && A.concluir('codex:' + job.id, { ok, cancelado: !!job.cancelado, erro: job.erro }); } catch (_) {}
-      resolve({ ok, texto: String(txt || '').slice(0, 80000), erro: job.erro, job: job.id, limite: /limite de uso/i.test(job.erro || '') });
+      resolve({ ok, texto: String(txt || '').slice(0, maxTexto), erro: job.erro, job: job.id, limite: /limite de uso/i.test(job.erro || '') });
     };
     filho.on('error', e => { clearTimeout(limite); acabar('', e.message); });
     filho.on('close', code => { clearTimeout(limite); let txt = ''; try { txt = fs.readFileSync(saida, 'utf8'); fs.unlinkSync(saida); } catch (_) {} acabar(txt, code ? (err.trim().split('\n').slice(-3).join(' ') || `código ${code}`) : null); });
@@ -362,7 +362,7 @@ async function codex_pesquisa_config({ motor, modelo, limpar_recusados } = {}) {
 async function codex_construir({ pasta, tarefa, modelo, esforco, ramo } = {}) {
   const dir = tools.checkAllowed(pasta);
   if (ramo) { const g = await require('./dev').git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']); if (g.code !== 0 || g.out.trim() !== ramo) throw new Error(`Por segurança, o Codex só constrói no ramo da etapa (${ramo}); o projeto está em "${(g.out || '').trim() || '?'}".`); }
-  if (jobs.some(j => j.status === 'rodando' && j.pasta === dir)) throw new Error('O Codex já está trabalhando nesse projeto.');
+  if (jobs.some(j => j.status === 'rodando' && !j.soLeitura && j.pasta === dir)) throw new Error('O Codex já está trabalhando nesse projeto.');
   return execCodex({ dir, sandbox: 'workspace-write', modelo, esforco, prompt: String(tarefa || ''), tipo: 'construir', titulo: 'Codex construindo: ' + path.basename(dir), minutos: 90 });
 }
 async function codex_revisar({ pasta, pedido, modelo, esforco } = {}) {
