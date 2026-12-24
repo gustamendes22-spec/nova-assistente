@@ -26,8 +26,8 @@ const ramoDe = (e) => e.ramo || `etapa-${pad(e.n)}-${slug(e.titulo)}`;
 /* ---------- executores (trocáveis nos testes) ---------- */
 let exec = {
   // devolve { ok, texto, erro, limite }
-  async construir(agente, { pasta, tarefa, modelo, esforco, ramo }) {
-    if (agente === 'codex') return require('./codex').codex_construir({ pasta, tarefa, modelo, esforco, ramo });
+  async construir(agente, { pasta, tarefa, modelo, esforco, ramo, imagens }) {
+    if (agente === 'codex') return require('./codex').codex_construir({ pasta, tarefa, modelo, esforco, ramo, imagens });
     const C = require('./claude');
     const r = await C.TOOLS.claude_programar({ pasta, tarefa, modelo, esforco, origem: 'sistema' });
     for (;;) {   // o Claude Code roda em segundo plano: espera terminar
@@ -156,15 +156,18 @@ function roteiroDe(s, e) {
 
 /* ---------- conduzir uma etapa (em segundo plano) ---------- */
 async function construirComTroca(id, e, s, tarefa, rotulo) {
+  // anexos do pedido (Oficina): o que são vai no texto; as imagens também vão direto para o Codex
+  if (s.anexos) tarefa += '\n\n' + s.anexos.texto;
+  const imagens = s.anexos ? (s.anexos.imagens || []).map(n => path.join(s.pasta, n)).filter(f => fs.existsSync(f)) : undefined;
   let agente = e.constroi, modelo = e.modelo;
-  let r = await exec.construir(agente, { pasta: s.pasta, tarefa, modelo, esforco: e.esforco, ramo: ramoDe(e) });
+  let r = await exec.construir(agente, { pasta: s.pasta, tarefa, modelo, esforco: e.esforco, ramo: ramoDe(e), imagens });
   if (!r.ok && r.limite && tools.getConfig().sistemaTrocarPorLimite !== false) {
     const novo = agente === 'claude' ? 'codex' : 'claude';
     log(id, e.n, `${nomeAgente(agente)} bateu no limite de uso. A ${rotulo} passou para o ${nomeAgente(novo)}.`);
     exec.avisar(`${nomeAgente(agente)} bateu no limite; continuei a etapa ${e.n} com o ${nomeAgente(novo)}.`);
     agente = novo; modelo = SN().modelos()[novo].forte;
     salvarEtapa(id, e.n, x => { x.trocou = { de: e.constroi, para: novo }; });
-    r = await exec.construir(agente, { pasta: s.pasta, tarefa, modelo, esforco: e.esforco, ramo: ramoDe(e) });
+    r = await exec.construir(agente, { pasta: s.pasta, tarefa, modelo, esforco: e.esforco, ramo: ramoDe(e), imagens });
   }
   return { ...r, agente };
 }

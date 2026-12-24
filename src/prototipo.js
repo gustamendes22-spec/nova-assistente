@@ -6,7 +6,7 @@
    - Versões guardadas em <userData>/pessoal/prototipos/<chave>/vN.html; nada é apagado ao refazer.
    - Aprovado num sistema: vai para <projeto>/prototipo/index.html e as regras do projeto (CLAUDE.md/AGENTS.md) mandam seguir o visual.
    Chaves: "sis:<id do sistema>" (tela dos Sistemas), "chat:<id da conversa>" (chat dos agentes) ou "ofi:<id do pedido>" (Oficina).
-   Na Oficina: até dois motores escolhidos pelo usuário, imagens anexadas e, para mudar um sistema pronto, o projeto em só leitura. */
+   Na Oficina: até dois motores escolhidos pelo usuário, os anexos dele e, para mudar um sistema pronto, o projeto em só leitura. */
 const fs = require('fs');
 const path = require('path');
 const B = require('./pessoal-base');
@@ -87,12 +87,12 @@ function paraTela(html, estado) {
 const GERANDO = new Map();   // chave -> { lados: { claude|codex: { status, erro, inicio, cancelar } } }
 // os executores ficam em src/agente-texto.js (sem ferramentas: o agente só devolve o HTML)
 const AT = require('./agente-texto');
-const rodarClaude = (prompt, { modelo, esforco, titulo, pasta, imagens }, reg) => AT.rodarClaudeTexto(dep.claude(), prompt,
-  { modelo, esforco, titulo: 'Protótipo: ' + titulo, tipo: 'prototipo', minutos: 25, sistema: 'Você responde pela NOVA. Devolva só o HTML pedido.', pasta, imagens }, reg);
+const rodarClaude = (prompt, { modelo, esforco, titulo, pasta, leitura }, reg) => AT.rodarClaudeTexto(dep.claude(), prompt,
+  { modelo, esforco, titulo: 'Protótipo: ' + titulo, tipo: 'prototipo', minutos: 25, sistema: 'Você responde pela NOVA. Devolva só o HTML pedido.', pasta, leitura }, reg);
 const rodarCodex = (prompt, { modelo, esforco, titulo, pasta, imagens }, reg) => AT.rodarCodexTexto(dep.codex(), prompt,
   { modelo, esforco, titulo: 'Protótipo: ' + titulo, tipo: 'prototipo', minutos: 25, pasta, imagens }, reg);
 
-async function prototipo_gerar({ chave, sistema_id, descricao, titulo, agente = 'claude', modelo_claude, modelo_codex, esforco, base, pedido, motores, imagens, mudanca } = {}) {
+async function prototipo_gerar({ chave, sistema_id, descricao, titulo, agente = 'claude', modelo_claude, modelo_codex, esforco, base, pedido, motores, imagens, leitura, mudanca } = {}) {
   chave = chaveOk(chave);
   // motores (Oficina): [{ agente, modelo, esforco }], até dois; sem eles, vale o jeito de sempre
   const quem = Array.isArray(motores) && motores.length ? motores.slice(0, 2).map(m => ({ agente: m.agente === 'codex' ? 'codex' : 'claude', modelo: m.modelo, esforco: m.esforco || esforco }))
@@ -107,7 +107,7 @@ async function prototipo_gerar({ chave, sistema_id, descricao, titulo, agente = 
   let anterior = null;
   if (base) { const v = it.versoes.find(x => x.n === +base); if (!v) throw new Error('Essa versão não existe.'); anterior = { n: v.n, html: fs.readFileSync(arqVersao(chave, v.n), 'utf8') }; }
   const prompt = montarPrompt({ descricao: desc.texto, pedido, anterior, mudanca: !!mudanca });
-  const extra = chave.startsWith('ofi:') ? { pasta: mudanca && mudanca.pasta ? require('./tools').checkAllowed(mudanca.pasta) : undefined, imagens: (imagens || []).slice(0, 6) } : {};
+  const extra = chave.startsWith('ofi:') ? { pasta: mudanca && mudanca.pasta ? require('./tools').checkAllowed(mudanca.pasta) : undefined, imagens: (imagens || []).slice(0, 8), leitura } : {};
   const estado = { lados: {} }; GERANDO.set(chave, estado);
   const A = dep.atividade();
   for (const [i, lado] of lados.entries()) {

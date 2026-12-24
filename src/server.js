@@ -90,6 +90,13 @@ function startServer({ port, onLog = () => {}, version = '' }) {
         res.end(err ? '' : data);
       });
     }
+    // leitor de PDF já instalado (unpdf): a tela do modo trabalho desenha as páginas de um PDF anexado
+    if (req.method === 'GET' && /^\/oficina-pdf\/pdfjs[\w-]*\.mjs$/.test(url.pathname)) {
+      return fs.readFile(path.join(__dirname, '../node_modules/unpdf/dist', path.basename(url.pathname)), (err, data) => {
+        res.writeHead(err ? 404 : 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' });
+        res.end(err ? '' : data);
+      });
+    }
     // Biblioteca já instalada. Carregada apenas no worker ao importar o Excel.
     if (req.method === "GET" && url.pathname === "/gsm-excel.js") {
       return fs.readFile(path.join(__dirname, "../node_modules/exceljs/dist/exceljs.min.js"), (err, data) => {

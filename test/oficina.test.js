@@ -29,21 +29,25 @@ test('sistema novo: perguntas → protótipo de dois motores → ajuste → plan
     async testar() { return { ok: true, resumo: 'Testes passaram (3)', saida: '' }; }, async revisar() { return { ok: true, texto: '=== REVISÃO ===\nCONCLUSÃO: APROVADO\n=== FIM ===' }; }, avisar() {}, async cancelar() {} });
   await assert.rejects(T.oficina_criar({ texto: '  ' }), /Escreva o que você quer/);
   await assert.rejects(T.oficina_criar({ texto: 'x', motores: { d1: { m: 'nao-existe' } } }), /não está na lista/);
-  await assert.rejects(T.oficina_criar({ texto: 'x', motores: M(), imagens: [{ dados: 'data:image/svg+xml;base64,AAAA' }] }), /PNG, JPG ou WebP/);
   const png = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 1, 2]).toString('base64');
-  const { id } = await T.oficina_criar({ texto: 'quero um sistema para as garantias que eu dou. Simples.', motores: M('luna'), imagens: [{ dados: png }] });
+  const { id } = await T.oficina_criar({ texto: 'quero um sistema para as garantias que eu dou. Simples.', motores: M('luna') });
+  await assert.rejects(T.oficina_anexar({ id, nome: 'virus.exe', base64: 'AAAA' }), /Não aceito \.exe/); await assert.rejects(T.oficina_anexar({ id, nome: 'falsa.png', base64: 'AAAAAAAAAAAAAAAAAAAA' }), /defeito/);
+  await T.oficina_anexar({ id, nome: 'tela que gostei.png', base64: png }); await T.oficina_anexar({ id, nome: 'logo.png', base64: png, uso: 'usar' });
   let v = await T.oficina_ver({ id });
-  assert.deepEqual([v.fase, v.vez, v.estado, v.titulo, v.imagens], [0, true, 'Responder as perguntas', 'Quero um sistema para as garantias que eu dou', 1]);
+  assert.deepEqual([v.fase, v.vez, v.estado, v.titulo, v.anexos.map(a => [a.nome, a.uso])], [0, true, 'Responder as perguntas', 'Quero um sistema para as garantias que eu dou', [['tela-que-gostei.png', 'visual'], ['logo.png', 'usar']]]);
+  assert.equal(v.msgs.filter(m => /^Anexei/.test(m.texto)).length, 1, 'anexos seguidos viram um recado só');
+  respostaHtml = () => pagina('tela').replace('<h1>', '<img src="anexo:logo.png"><img src="anexo:../../segredo.png"><h1>');
   await T.oficina_desenhar({ id, respostas: { quem: 'Só eu', onde: 'invasor', senha: 'Não' } }); await OF._t.esperar(id);
   assert.equal(pedidosAgente.length, 2);
-  assert.deepEqual(pedidosAgente.map(o => [o.modelo, o.esforco, o.sandbox, o.imagens.length]), [['gpt-6.2-sol', 'high', 'read-only', 1], ['gpt-6-luna', 'medium', 'read-only', 1]]);
+  assert.deepEqual(pedidosAgente.map(o => [o.modelo, o.esforco, o.sandbox, o.imagens.length]), [['gpt-6.2-sol', 'high', 'read-only', 2], ['gpt-6-luna', 'medium', 'read-only', 2]]);
+  assert.match(pedidosAgente[0].prompt, /ele quer PARECIDO com isto:\n- tela-que-gostei\.png[\s\S]*Não copie logotipo[\s\S]*PARA USAR NO SISTEMA[\s\S]*anexo:logo\.png/); assert.match(pedidosAgente[0].imagens[0], /tela-que-gostei\.png$/, 'o modelo de visual vai primeiro');
   assert.match(pedidosAgente[0].prompt, /Quem vai usar\? Só eu/); assert.ok(!/invasor/.test(pedidosAgente[0].prompt));
   v = await T.oficina_ver({ id });
   assert.deepEqual([v.fase, v.vez, v.prototipos.map(x => x.motor).sort()], [1, true, ['luna', 'sol']]);
   assert.match(telegram.at(-1), /veja o protótipo/i);
   // comentário marcado na tela: quem fez a versão é quem ajusta, com o lugar exato
   const vl = v.prototipos.find(x => x.motor === 'luna');
-  assert.match((await T.oficina_prototipo({ id, n: vl.n })).html, /elementFromPoint/);
+  { const h = (await T.oficina_prototipo({ id, n: vl.n })).html; assert.match(h, /elementFromPoint/); assert.match(h, /src="data:image\/png;base64,iVBO/, 'a logo anexada aparece no protótipo'); assert.ok(!/anexo:/.test(h)); }
   await assert.rejects(T.oficina_desenhar({ id, base: vl.n }), /Marque na tela/);
   await T.oficina_desenhar({ id, base: vl.n, comentarios: [{ t: 'maior', onde: 'botão “Salvar”' }] }); await OF._t.esperar(id);
   assert.equal(pedidosAgente.at(-1).modelo, 'gpt-6-luna'); assert.match(pedidosAgente.at(-1).prompt, /\[botão “Salvar”\] maior/);
@@ -63,7 +67,11 @@ test('sistema novo: perguntas → protótipo de dois motores → ajuste → plan
   const pasta = path.join(TMP, 'garantias-gsm'); fs.mkdirSync(pasta); g(pasta, 'init', '-q', '-b', 'main'); fs.writeFileSync(path.join(pasta, 'README.md'), 'x'); g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'i');
   SN._t.setDev(() => ({ projeto_criar: async () => ({ criado: true, nome: 'Garantias GSM', pasta }), git_commit_local: async () => { g(pasta, 'add', '-A'); g(pasta, 'commit', '-qm', 'plano'); } }));
   await T.oficina_comecar({ id }); await SE._t.esperar((await SN.ler()).sistemas[0].id);
-  assert.ok(fs.existsSync(path.join(pasta, 'prototipo', 'index.html')), 'o protótipo aprovado vai junto do projeto');
+  assert.match(fs.readFileSync(path.join(pasta, 'prototipo', 'index.html'), 'utf8'), /src="\.\.\/\.nova\/anexos\/logo\.png"/, 'o protótipo aprovado vai junto do projeto e acha a logo');
+  assert.ok(fs.existsSync(path.join(pasta, '.nova', 'anexos', 'logo.png'))); assert.equal(g(pasta, 'ls-files', '.nova/anexos'), '', 'anexo não entra no Git'); assert.match(feitas[0].tarefa, /pasta: \.nova\/anexos[\s\S]*Copie para a pasta certa do sistema/); assert.equal(feitas[0].imagens.length, 2);
+  // print do erro durante o teste: chega à correção
+  await T.oficina_anexar({ id, nome: 'erro.png', base64: png, uso: 'info' }); assert.ok(fs.existsSync(path.join(pasta, '.nova', 'anexos', 'erro.png'))); assert.match(SN.ler().sistemas.find(s => s.oficina === id).anexos.texto, /SÓ INFORMAÇÃO:\n- erro\.png/);
+  await T.oficina_anexo_mudar({ id, nome: 'erro.png', tirar: true }); assert.ok(!/erro\.png/.test(SN.ler().sistemas.find(s => s.oficina === id).anexos.texto));
   assert.deepEqual([feitas[0].ag, feitas[0].modelo, feitas[0].esforco], ['codex', 'gpt-6.2-sol', 'xhigh']);
   v = await T.oficina_ver({ id }); assert.deepEqual([v.fase, v.vez, v.estado, v.etapa.roteiro.length], [4, true, 'Testar a etapa 1 de 2', 1]);
   assert.match(telegram.at(-1), /teste a etapa 1/);
@@ -178,10 +186,26 @@ test('Claude no desenho: só leitura na pasta do projeto, sem segredos, e a past
   const C = { findClaude: async () => 'claude', SEM_SUBAGENTES: 'Task,Agent', modelo: m => m, ESFORCOS: ['xhigh'], jobs: [], andamento() {}, kill() {}, erroAmigavel: x => x,
     spawnClaude: (exe, args, op) => { usado = { args, cwd: op.cwd }; const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.stdin = Object.assign(new EventEmitter(), { end: t => { usado.prompt = t; setImmediate(() => { c.stdout.emit('data', JSON.stringify({ type: 'result', result: 'ok' }) + '\n'); c.emit('close', 0); }); } }); return c; } };
   const AT = require('../src/agente-texto'), val = k => usado.args[usado.args.indexOf(k) + 1];
-  await AT.rodarClaudeTexto(C, 'oi', { modelo: 'opus', esforco: 'xhigh', pasta, imagens: [path.join(TMP, 'img', 'a.png')] });
-  assert.equal(usado.cwd, pasta); assert.equal(val('--tools'), 'Read,Grep,Glob'); assert.equal(val('--permission-mode'), 'dontAsk'); assert.match(val('--disallowedTools'), /Read\(\*\*\/\.env\)/); assert.equal(val('--add-dir'), path.join(TMP, 'img')); assert.match(usado.prompt, /a\.png/); assert.equal(val('--effort'), 'xhigh');
+  await AT.rodarClaudeTexto(C, 'oi', { modelo: 'opus', esforco: 'xhigh', pasta, leitura: path.join(TMP, 'img') });
+  assert.equal(usado.cwd, pasta); assert.equal(val('--tools'), 'Read,Grep,Glob'); assert.equal(val('--permission-mode'), 'dontAsk'); assert.match(val('--disallowedTools'), /Read\(\*\*\/\.env\)/); assert.equal(val('--add-dir'), path.join(TMP, 'img')); assert.equal(val('--effort'), 'xhigh');
   assert.ok(fs.existsSync(path.join(pasta, 'a.txt')));
   await AT.rodarClaudeTexto(C, 'oi', {}); assert.equal(val('--tools'), ''); assert.ok(!fs.existsSync(usado.cwd), 'a pasta temporária some');
+});
+
+test('anexos: modelo em .zip aberto com segurança, documento vira texto, páginas do PDF viram imagem, e a mudança espera os arquivos', async () => {
+  const Z = new (require('jszip'))(); Z.file('modelo/index.html', '<h1>Modelo</h1>'); Z.file('modelo/estilo.css', 'body{}'); Z.file('modelo/.env', 'S=1'); Z.file('modelo/instala.bat', 'x'); Z.file('modelo/node_modules/a.js', 'x'); Z.file('modelo/programa.exe', 'x'); Z.file('../fora.txt', 'x'); Z.file('modelo/a.png', Buffer.from('x'));
+  const zip = await Z.generateAsync({ type: 'base64' }), jpg = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 1, 2]).toString('base64');
+  OF._t.setDep({ extrair: async f => /\.pdf$/.test(f) ? 'texto do pdf' : '' }); respostaHtml = () => pagina('Loja'); const antes = pedidosAgente.length;
+  const { id } = await T.oficina_criar({ texto: 'deixa parecido', tipo: 'mudanca', projeto: 'Loja', motores: M(), esperar: true });
+  const r = await T.oficina_anexar({ id, nome: 'Modelo bonito.zip', base64: zip }); assert.deepEqual([r.anexo.nome, r.anexo.pasta, r.anexo.arquivos, r.anexo.uso], ['Modelo-bonito', true, 4, 'visual']); assert.match(r.aviso, /ficaram de fora/);
+  const dir = path.join(TMP, 'pessoal', 'oficina-anexos', id); assert.ok(fs.existsSync(path.join(dir, 'Modelo-bonito', 'modelo', 'index.html'))); for (const x of ['.env', 'instala.bat', 'programa.exe']) assert.ok(!fs.existsSync(path.join(dir, 'Modelo-bonito', 'modelo', x)), x); assert.ok(!fs.existsSync(path.join(dir, 'fora.txt')), 'nada sai da pasta do modelo');
+  await T.oficina_anexar({ id, nome: 'layout.pdf', base64: Buffer.from('%PDF').toString('base64'), paginas: [jpg, jpg, 'data:text/html;base64,AAAA'] }); await T.oficina_anexar({ id, nome: 'layout.pdf', base64: Buffer.from('%PDF').toString('base64') });
+  assert.equal(pedidosAgente.length, antes, 'nada começa antes dos arquivos chegarem');
+  await assert.rejects(T.oficina_anexar({ id, nome: 'vazio.zip', base64: await new (require('jszip'))().generateAsync({ type: 'base64' }) }), /nada aproveitável/);
+  await T.oficina_desenhar({ id }); await OF._t.esperar(id); const o = pedidosAgente.at(-1);
+  assert.equal(o.dir, path.join(TMP, 'loja'), 'a mudança leu o projeto'); assert.match(o.prompt, /Modelo-bonito\/ \(pasta com 4 arquivos/); assert.match(o.prompt, /layout\.pdf \(o texto está em layout\.pdf\.txt\) \(as páginas como imagem: layout\.pdf\.pagina-1\.jpg a layout\.pdf\.pagina-2\.jpg\)/); assert.match(o.prompt, /layout-2\.pdf/);
+  assert.deepEqual(o.imagens.map(f => path.basename(f)), ['layout.pdf.pagina-1.jpg', 'layout.pdf.pagina-2.jpg']);
+  await T.oficina_anexo_mudar({ id, nome: 'layout-2.pdf', uso: 'info' }); await assert.rejects(T.oficina_anexo_mudar({ id, nome: 'layout.pdf', uso: 'x' }), /inválido/); await assert.rejects(T.oficina_anexo_mudar({ id, nome: '../x', tirar: true }), /não está/); await T.oficina_descartar({ id, confirmado: true });
 });
 
 test('prévia: página solta servida só neste PC, sem arquivos ocultos; comando só roda depois de confirmado', async () => {

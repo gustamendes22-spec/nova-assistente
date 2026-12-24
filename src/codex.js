@@ -359,11 +359,11 @@ async function codex_pesquisa_config({ motor, modelo, limpar_recusados } = {}) {
   return { motor: c.pesquisaMotor === 'nova' ? 'nova' : 'codex', modelo: c.pesquisaCodexModelo || PESQUISA_PADRAO, modelos_recusados: modelosRecusados() };
 }
 // construir: escreve SÓ dentro da pasta do projeto (workspace-write) e só se o projeto estiver no ramo da etapa
-async function codex_construir({ pasta, tarefa, modelo, esforco, ramo } = {}) {
+async function codex_construir({ pasta, tarefa, modelo, esforco, ramo, imagens } = {}) {
   const dir = tools.checkAllowed(pasta);
   if (ramo) { const g = await require('./dev').git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']); if (g.code !== 0 || g.out.trim() !== ramo) throw new Error(`Por segurança, o Codex só constrói no ramo da etapa (${ramo}); o projeto está em "${(g.out || '').trim() || '?'}".`); }
   if (jobs.some(j => j.status === 'rodando' && !j.soLeitura && j.pasta === dir)) throw new Error('O Codex já está trabalhando nesse projeto.');
-  return execCodex({ dir, sandbox: 'workspace-write', modelo, esforco, prompt: String(tarefa || ''), tipo: 'construir', titulo: 'Codex construindo: ' + path.basename(dir), minutos: 90 });
+  return execCodex({ dir, sandbox: 'workspace-write', modelo, esforco, prompt: String(tarefa || ''), tipo: 'construir', titulo: 'Codex construindo: ' + path.basename(dir), minutos: 90, ...(imagens && imagens.length ? { imagens } : {}) });
 }
 async function codex_revisar({ pasta, pedido, modelo, esforco } = {}) {
   const dir = tools.checkAllowed(pasta);

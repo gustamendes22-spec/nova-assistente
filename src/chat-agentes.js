@@ -331,5 +331,6 @@ async function chat_cancelar({ id, agente } = {}) {
 module.exports = {
   TOOLS: { chat_print_tela, chat_sessoes, chat_criar, chat_abrir, chat_renomear, chat_fixar, chat_apagar, chat_restaurar, chat_lixeira, chat_lados, chat_configurar, chat_anexar, chat_enviar, chat_estado, chat_cancelar },
   pastaAnexos, ler, achar,
+  anexos: { EXT_ANEXO, EXT_DOC, IMAGEM, MAX_ANEXO, nomeSeguro, extrairDocumento },   // as mesmas regras de anexo valem na Oficina
   _t: { listaAnexos, extrairDocumento, dentroDaNova, setRaizNova: d => { RAIZ_NOVA = path.resolve(d); }, setDep: o => { dep = { ...dep, ...o }; }, rodando, nomeAuto, historicoTexto, INSTRUCAO, esperar: async (id, agente) => { while (rodando.has(`${id}:${agente}`)) await new Promise(r => setTimeout(r, 20)); } },
 };
