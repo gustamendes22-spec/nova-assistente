@@ -24,6 +24,7 @@ let win = null, ultimo = { url: '', titulo: '' };
 const vivo = { passos: [], seq: 0, tarefa: '', pausado: false, controle: false, alvo: null, trabalho: null };
 let sinal, avisarRobo = () => {};
 const dono = () => vivo.trabalho && !vivo.trabalho.fim && vivo.trabalho.pesquisa;
+const lendoFontes = () => !!(dono() && vivo.trabalho.tipo === 'pesquisa');   // pesquisa do robô em vários sites: sem janelas novas nem downloads
 function conferirPesquisa(id) {
   if ((id || dono()) && id !== dono()) throw new Error('O navegador está reservado para outra pesquisa.');
   sinal?.throwIfAborted();
@@ -79,6 +80,7 @@ function sessao() {
     ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));   // câmera, microfone, localização, notificações: não
     ses.on('will-download', async (e, item) => {
       // download só com o "sim" do usuário (janela do Windows); vai para Downloads sem sobrescrever
+      if (lendoFontes()) { passo('O site tentou baixar um arquivo: recusei'); return item.cancel(); }   // pesquisa do robô: ninguém pediu esse arquivo
       const nome = item.getFilename(), tam = item.getTotalBytes();
       const r = dialog.showMessageBoxSync(win && !win.isDestroyed() ? win : null, { type: 'question', buttons: ['Baixar', 'Cancelar'], defaultId: 1, cancelId: 1, title: 'NOVA · download',
         message: `Baixar "${nome}"${tam ? ` (${(tam / 1048576).toFixed(1)} MB)` : ''}?`, detail: `De: ${hostDe(item.getURL())}\nVai para a sua pasta Downloads.` });
@@ -93,8 +95,8 @@ function sessao() {
 function janela() {
   if (win && !win.isDestroyed()) return win;
   const { BrowserWindow, shell } = E(); sessao();
-  win = new BrowserWindow({ width: 1180, height: 820, title: 'NOVA · Navegador', autoHideMenuBar: true, webPreferences: { partition: PART, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
-  win.webContents.setWindowOpenHandler(({ url }) => { if (!bloqueado(url)) win.loadURL(url).catch(() => {}); return { action: 'deny' }; });   // "nova aba" abre aqui mesmo
+  win = new BrowserWindow({ width: 1180, height: 820, title: 'NOVA · Navegador', autoHideMenuBar: true, webPreferences: { partition: PART, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, ...(lendoFontes() ? { disableDialogs: true } : {}) } });   // lendo fontes, um alert() da página travaria tudo
+  win.webContents.setWindowOpenHandler(({ url }) => { if (!lendoFontes() && !bloqueado(url)) win.loadURL(url).catch(() => {}); return { action: 'deny' }; });   // "nova aba" abre aqui mesmo
   win.webContents.on('will-navigate', (e, url) => { if (bloqueado(url)) e.preventDefault(); });
   win.webContents.on('page-title-updated', (_e, t) => { try { win.setTitle('NOVA · Navegador — ' + t); } catch (_) {} });
   win.on('closed', () => { win = null; });
@@ -462,6 +464,13 @@ async function infoDe(n) {
 // uma abertura de cada vez: duas ao mesmo tempo se cancelam (ERR_ABORTED -3)
 let filaAbrir = Promise.resolve();
 const abortado = e => e && (e.code === 'ERR_ABORTED' || e.errno === -3 || /ERR_ABORTED|\(-3\)/.test(e.message || ''));
+// na primeira página de uma pesquisa, o navegador ocupa a esquerda e o robô acompanha à direita
+function mostrarAoLado(w, pesquisa) {
+  if (w.__pesquisa === pesquisa) return;
+  if (w.isMaximized?.()) w.unmaximize();
+  if (tools.getConfig().entalhe !== false) w.setBounds(dividirTela(E().screen.getPrimaryDisplay().workArea).pagina);
+  w.__pesquisa = pesquisa; w.show(); w.focus();
+}
 function navegador_abrir(a) { const p = filaAbrir.then(() => abrirUm(a)); filaAbrir = p.catch(() => {}); return p; }
 async function abrirUm({ url, pesquisa } = {}) {
   conferirPesquisa(pesquisa);
@@ -471,11 +480,7 @@ async function abrirUm({ url, pesquisa } = {}) {
   await liberado(); passo('Abrindo ' + (hostDe(u) || u)); vivo.alvo = null;
   const w = janela();
   conferirPesquisa(pesquisa);
-  if (pesquisa && w.__pesquisa !== pesquisa) {
-    if (w.isMaximized?.()) w.unmaximize();
-    if (tools.getConfig().entalhe !== false) w.setBounds(dividirTela(E().screen.getPrimaryDisplay().workArea).pagina);
-    w.__pesquisa = pesquisa; w.show(); w.focus();
-  } else if (!pesquisa) { w.show(); w.focus(); }
+  if (pesquisa) mostrarAoLado(w, pesquisa); else { w.show(); w.focus(); }
   if (pesquisa) {
     await carregarRapido(w.webContents, u, 12000, sinal);
     await aguardarPesquisa(pesquisa);
@@ -590,7 +595,7 @@ async function navegador_ao_vivo({ desde = 0, imagem = true, largura = 960, pain
   const aberto = !!(win && !win.isDestroyed());
   const r = { aberto, url: aberto ? win.webContents.getURL() : ultimo.url, titulo: aberto ? win.webContents.getTitle() : ultimo.titulo, carregando: aberto && win.webContents.isLoading(),
     tarefa: vivo.tarefa, trabalho: vivo.trabalho, pausado: vivo.pausado, controle: vivo.controle, alvo: vivo.alvo, passos: painel ? vivo.passos.slice(-1) : vivo.passos.filter(p => p.n > (+desde || 0)), seq: vivo.seq };
-  if (vivo.trabalho?.pesquisa && (!vivo.trabalho.fim || Date.now() - vivo.trabalho.fim < 30000)) r.pesquisa = require('./pesquisador').andamento(vivo.trabalho.pesquisa);
+  if (vivo.trabalho?.pesquisa && (!vivo.trabalho.fim || Date.now() - vivo.trabalho.fim < 30000)) r.pesquisa = lendoFontes() || vivo.trabalho.tipo === 'pesquisa' ? require('./robo-pesquisa').andamento(vivo.trabalho.pesquisa) : require('./pesquisador').andamento(vivo.trabalho.pesquisa);
   if (aberto && imagem) {
     try { let im = await win.webContents.capturePage(); const s = im.getSize(); if (s.width > largura) im = im.resize({ width: Math.max(320, Math.min(1600, +largura || 960)) }); if (!im.isEmpty()) r.imagem = 'data:image/jpeg;base64,' + im.toJPEG(72).toString('base64'); } catch (_) {}
   }
@@ -624,14 +629,14 @@ function abrirFolha(id, rapido, parcial) {
   folha.loadURL(url);
   return true;
 }
-async function navegador_trabalho({ estado = '', titulo = '', lista = '', ok = false, motivo = '', folha: comFolha = true, rapido = false, pesquisa, parcial } = {}, signal) {
+async function navegador_trabalho({ estado = '', tipo = 'lista', titulo = '', lista = '', ok = false, motivo = '', folha: comFolha = true, rapido = false, pesquisa, parcial } = {}, signal) {
   if (dono() && (pesquisa !== dono() || estado === 'inicio')) throw new Error('Outra pesquisa está usando o navegador.');
   if (estado === 'inicio') {
     if (pesquisa && vivo.trabalho && !vivo.trabalho.fim) throw new Error('Já existe uma navegação em andamento.');
     velSetinha = rapido ? 2.5 : 1;
     sinal = signal;
     sinal?.addEventListener('abort', estadoLeitura, { once: true });
-    vivo.trabalho = { tipo: 'lista', pesquisa, rapido, titulo: String(titulo || vivo.tarefa).slice(0, 200), inicio: Date.now(), fim: null };
+    vivo.trabalho = { tipo: tipo === 'pesquisa' ? 'pesquisa' : 'lista', pesquisa, rapido, titulo: String(titulo || vivo.tarefa).slice(0, 200), inicio: Date.now(), fim: null };
     avisarRobo();
     return { ok: true };
   }
@@ -680,6 +685,11 @@ async function baixados_vigiar({ minutos = 20, tipo = 'imagem' } = {}) {
 const TOOLS = { navegador_coletar_varios, lista_adicionar_da_pagina, navegador_trabalho, navegador_extrair_itens, navegador_ao_vivo, navegador_pausar, navegador_controle, navegador_tarefa, navegador_abrir, navegador_ler, navegador_procurar, navegador_clicar, navegador_digitar, navegador_escolher, navegador_rolar, navegador_voltar, navegador_fechar, baixados_vigiar };
 // A janela reservada só aceita movimentos do próprio pesquisador até o término.
 const pesquisa = { navegador_abrir, navegador_extrair_itens, navegador_coletar_varios, navegador_trabalho, navegador_tarefa, aguardarPesquisa };
+// peças para ler fontes à vista (src/navegador-fontes.js); só funcionam para o dono da pesquisa em andamento
+let parado = 0;   // quanto tempo ele deixou pausado ou no controle (não conta no limite da pesquisa)
+const interno = { carregarRapido, estabilizar, aguardarPesquisa: async id => { const t = Date.now(); await aguardarPesquisa(id); parado += Date.now() - t; }, bloqueado, CURSOR, sinal: () => sinal, comSetinha: () => tools.getConfig().navegadorCursor !== false, cpos: p => p ? (cpos = p) : cpos,
+  preparar: id => { conferirPesquisa(id); const w = janela(); mostrarAoLado(w, id); return w; }, pagina: (url, titulo) => { vivo.pagina = url; ultimo = { url, titulo }; } };
+Object.assign(pesquisa, { parado: () => parado, ocupado: () => !!(vivo.trabalho && !vivo.trabalho.fim), aberto: () => !!(win && !win.isDestroyed()), fechar: () => navegador_fechar(), bloqueado, buscar: o => require('./navegador-fontes').buscar(interno, o), ler: o => require('./navegador-fontes').ler(interno, o), voltar: o => require('./navegador-fontes').voltar(interno, o) });
 for (const nome of ['navegador_abrir','navegador_extrair_itens','navegador_coletar_varios','navegador_trabalho','navegador_clicar','navegador_digitar','navegador_escolher','navegador_procurar','navegador_rolar','navegador_voltar','navegador_fechar']) {
   const fn = TOOLS[nome];
   TOOLS[nome] = async a => { conferirPesquisa(); return fn(a); };

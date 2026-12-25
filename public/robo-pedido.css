@@ -13,7 +13,7 @@ body.pedido #pedView { display:flex; flex-direction:column; width:100%; min-heig
 #pedView header #pdFechar { font-size:18px; line-height:1; padding:3px 9px; background:none; border:0; }
 #pedView [hidden] { display:none!important; }
 #pdLer.lendo { background:var(--c); color:var(--bg); font-weight:600; }
-#pdCorpo { flex:1; min-height:0; overflow:auto; padding:2px 22px 14px; scrollbar-width:thin; user-select:text; }
+#pdCorpo { flex:1; min-height:0; overflow:auto; padding:2px 22px 14px; scrollbar-width:thin; scrollbar-color:color-mix(in srgb, currentColor 30%, transparent) transparent; user-select:text; }
 #pdTitulo { margin:4px 0 10px; font-size:18px; line-height:1.3; font-weight:600; letter-spacing:-.015em; overflow-wrap:anywhere; }
 body.cartao #pdTitulo { font-size:25px; line-height:1.2; margin:6px 0 12px; }
 #pdPassos { list-style:none; margin:0; padding:0; font-size:14px; }
@@ -49,3 +49,14 @@ body.ouvindo #pdTexto::placeholder { color:var(--c); opacity:.9; }
 #pdQual option { background:var(--bg); }
 #pedView :focus-visible { outline:2px solid var(--c); }
 @media (prefers-reduced-motion:reduce) { #pedView, #pdPassos i, #pdCartao .espera span { animation:none!important; } }
+/* pesquisa em várias fontes */
+#pdCartao .pontos, #pdCartao .fontes { margin:0; padding:0; list-style:none; }
+#pdCartao .pontos li, #pdCartao .fontes li { display:block; } #pdCartao .pontos li { font-size:15px; padding:9px 0; border-top:1px solid var(--line); max-width:72ch; } #pdCartao .pontos li:first-child { border:0; padding-top:4px; }
+#pdCartao small { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; margin-top:3px; font-size:12px; color:var(--suave); }
+#pdCartao small i { font-style:normal; } #pdCartao small i.forte { color:var(--c); font-weight:600; }
+#pdCartao .fonte { font:inherit; padding:0; border:0; background:none; color:inherit; text-align:left; cursor:pointer; text-decoration:underline; text-decoration-color:var(--line); text-underline-offset:3px; overflow-wrap:anywhere; }
+#pdCartao .fonte:hover { color:var(--c); text-decoration-color:currentColor; }
+#pdCartao .discorda { padding:11px 14px; margin:6px 0 4px; border-radius:12px; background:color-mix(in srgb, var(--sem-aviso,#ffb43c) 11%, transparent); max-width:72ch; }
+#pdCartao .discorda b { font-weight:600; } #pdCartao .discorda > div { margin-top:7px; }
+#pdCartao .fontes li { padding:5px 0; font-size:14px; } #pdCartao .fontes small { margin-top:1px; }
+#pdCartao .puladas { margin-top:14px; font-size:12px; line-height:1.5; color:var(--suave); }

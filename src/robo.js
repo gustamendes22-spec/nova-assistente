@@ -202,7 +202,8 @@ const FERRAMENTAS = [
   D('desfazer_ultima', 'Desfaz a última ação que dá para voltar atrás (lembrete, tarefa, anotação, lançamento, arquivo movido…). Diga o que foi desfeito.'),
   D('melhorias_ver', 'Mostra o relatório de melhorias de hoje (sugestões de correções e automações que você mesma fez).'),
   D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir.'),
-  D('pesquisar_visivel', 'Abre uma busca simples no navegador visível da NOVA. Para reunir opções, preços ou montar um PC, use fazer_lista.', { termos: S('termos da busca') }, ['termos']),
+  D('pesquisar_fundo', 'USE quando ele pede para PESQUISAR ou descobrir algo que pede ler sites ("pesquisa se vale a pena X", "pesquisa sobre Y", "qual o melhor Z, pesquisa aí"). Abre vários sites à vista, cruza o que eles dizem e entrega um resumo com as fontes, lido em voz alta. Para um fato rápido (cotação, horário, placar) use buscar_na_web.', { assunto: S('o que ele quer saber, com os detalhes que ele disse') }, ['assunto']),
+  D('pesquisar_visivel', 'Só ABRE uma busca simples no navegador visível da NOVA, sem ler nada ("pesquisa X no Google"). Para reunir opções, preços ou montar um PC, use fazer_lista.', { termos: S('termos da busca') }, ['termos']),
   D('controle_lista', 'Controla a pesquisa atual quando o usuário pede. Para saber quantos itens já foram salvos use status.', { acao: { type:'STRING', enum:['pausar','continuar','assumir','cancelar','status'] } }, ['acao']),
   D('fazer_passos', 'USE quando ele pede VÁRIAS coisas seguidas ("entra no YouTube, coloca Racionais e depois abre meu site"), tocar algo no YouTube, ou abrir o site dele. Passe o pedido inteiro, uma vez só.', { pedido: S('o pedido inteiro, na ordem em que ele falou') }, ['pedido']),
   D('explicar', 'USE quando ele pede uma explicação ou a diferença entre coisas ("qual a diferença entre SSD e NVMe", "como funciona X"). Abre um texto na tela que é lido em voz alta.', { pergunta: S('a pergunta inteira') }, ['pergunta']),
@@ -223,6 +224,15 @@ function pedidoDeLista(texto) {
 }
 async function controleLista(acao) {
   const P = require('./pesquisador').TOOLS, N = require('./navegador').TOOLS;
+  const RP = require('./robo-pesquisa');
+  if (RP.ativa()) {   // a pesquisa em várias fontes usa os mesmos comandos da lista
+    const id = RP.idAtual(), j = RP.andamento(id);
+    if (acao === 'status') return { resposta: `${j.etapa}. Já li ${j.total} de ${j.meta} fontes.` };
+    if (acao === 'cancelar') { await require('./robo-tarefas').TOOLS.pedido_cancelar(); return { resposta: 'Parei a pesquisa.' }; }
+    if (acao === 'assumir') { await N.navegador_controle({ ativo: true, id }); return { resposta: 'O navegador está com você.' }; }
+    if (acao === 'continuar') await N.navegador_controle({ ativo: false, id });
+    await N.navegador_pausar({ pausado: acao === 'pausar', id }); return { resposta: acao === 'pausar' ? 'Pesquisa pausada.' : 'Pesquisa retomada.' };
+  }
   const { atual: j, rodando } = await P.pesquisa_lista_status();
   if (!rodando) return { erro: 'Não há pesquisa em andamento.' };
   const id = j.id;
@@ -250,6 +260,7 @@ async function comandoDireto(texto) {
     if (!r.erro || / (lista|pesquisa|navegacao)$/.test(t)) return { resposta: r.resposta || r.erro };
   }
   const busca = t.match(/^(?:pesquise|pesquisa|procure|procura|busca|busque)(?: no google| na internet| na web)?(?: por)? (.+)$/i);
+  if (busca && /\b(?:cotacao|dolar|euro|bitcoin|previsao do tempo|temperatura|vai chover|que horas|placar)\b/.test(nrmL(t)) && !/\bno google\b/.test(nrmL(t))) return null;   // fato rápido: responde com as ferramentas, em vez de só abrir a busca
   if (busca && !/\b(meus?|minhas?|arquivos?|pastas?|notas?|tarefas?|email|gmail|whatsapp|spotify|agenda|contatos?|documentos?|senhas?|tokens?)\b/i.test(nrmL(t))) {
     const r = await robo_executar({ nome: 'pesquisar_visivel', args: { termos: busca[1] } });
     return { resposta: r.resposta || r.erro };
@@ -263,6 +274,7 @@ async function comandoDireto(texto) {
 }
 async function mandarLista(pedido) {
   try { if (require('./security').isLocked()) return { erro: 'A NOVA está bloqueada no computador.' }; } catch (_) {}
+  if (require('./robo-pesquisa').ativa()) return { erro: 'Estou no meio de uma pesquisa. Assim que ela terminar eu monto a lista.' };
   // o pesquisador do servidor monta sozinho (sem acordar a NOVA completa); o jeito antigo só se ele estiver desligado
   if (tools.getConfig().listaMotor !== 'antigo') {
     try { const r = await require('./pesquisador').TOOLS.pesquisa_lista({ pedido: String(pedido).slice(0, 600) }); if (r && r.ocupado) return { erro: r.aviso + ' Acompanhe aqui no robô.' }; }
@@ -275,7 +287,7 @@ const PERMITIDAS = new Set(FERRAMENTAS.map(f => f.name));
    • só ler/consultar: livre;  • mexer na tela/tarefas no PC: não pelo robô (ninguém está no PC para confirmar);
    • o resto (lembretes, música, programas, anotações, zona azul…): pede o PIN do Telegram, se ele definiu um. */
 const SO_LEITURA_REMOTO = new Set(['listar_lembretes', 'zona_azul_status', 'musica_atual', 'listar_notas', 'listar_tarefas', 'status_pc', 'noticias', 'cotacao', 'buscar_na_web', 'memoria_buscar', 'tarefa_status', 'objetivos_listar', 'melhorias_ver']);
-const TELA_REMOTO = /^(controle_lista$|fazer_passos$|explicar$|pesquisar_visivel$|tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
+const TELA_REMOTO = /^(controle_lista$|fazer_passos$|explicar$|pesquisar_visivel$|pesquisar_fundo$|tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
 let remoto = false, pinPendente = null;
 const ROTULO = { fazer_lista: 'montar uma lista', criar_lembrete: 'criar um lembrete', cancelar_lembrete: 'cancelar um lembrete', zona_azul_estacionei: 'ligar a vigia da zona azul', zona_azul_sai: 'desligar a vigia da zona azul', zona_azul_tiquete: 'marcar o tíquete da zona azul', controlar_midia: 'controlar a música', robo_volume: 'mexer no volume', spotify_tocar: 'tocar no Spotify', abrir_programa: 'abrir um programa no PC', abrir_site: 'abrir um site no PC', robo_atalho_abrir: 'abrir um atalho no PC', anotar: 'fazer uma anotação', criar_tarefa: 'criar uma tarefa', memoria_salvar: 'salvar na memória', robo_agua: 'marcar água', claude_janela: 'abrir o Claude no PC', gpt_janela: 'abrir o ChatGPT no PC', objetivo_marco: 'marcar um objetivo', foco_iniciar: 'ligar o modo foco', foco_parar: 'desligar o modo foco', desfazer_ultima: 'desfazer a última ação', abrir_nova: 'abrir a NOVA completa', tarefa_pausar: 'pausar a tarefa', tarefa_cancelar: 'cancelar a tarefa' };
 async function robo_executar({ nome, args, fala } = {}) {   // fala: veio do ao vivo (para não repetir o que já foi feito no meio da frase)
@@ -290,7 +302,7 @@ async function robo_executar({ nome, args, fala } = {}) {   // fala: veio do ao 
     }
   }
   try {
-    if (['controle_lista', 'pesquisar_visivel', 'abrir_programa'].includes(nome) && require('./security').isLocked()) return { erro: 'A NOVA está bloqueada.' };
+    if (['controle_lista', 'pesquisar_visivel', 'pesquisar_fundo', 'abrir_programa'].includes(nome) && require('./security').isLocked()) return { erro: 'A NOVA está bloqueada.' };
     if (nome === 'controle_lista') return await controleLista(args?.acao);
     if (nome === 'pesquisar_visivel') return await buscaVisivel(args?.termos);
     if (nome === 'fazer_lista') return mandarLista((args && args.pedido) || '');
@@ -311,7 +323,7 @@ async function robo_contexto({ live } = {}) {
     `Para mexer em programas: tela_ler e depois tela_clicar_item/tela_digitar_item pelo número (1 passo de cada vez, relendo a tela). Tarefas longas de várias etapas: tarefa_autonoma. Ações que não se desfazem pedem confirmação dele no robô automaticamente. ` +
     `Vários pedidos numa frase, tocar no YouTube ou abrir o site dele: fazer_passos uma vez com a frase inteira. Explicações e diferenças: explicar. ` +
     `Use as ferramentas para agir (lembretes/timers/alarmes, zona azul, música, volume e microfone, programas, sites, atalhos, notas, tarefas, notícias, pesquisa, memória). Só diga que fez depois que a ferramenta confirmar. ` +
-    `Para montar PC, comparar preços, encontrar várias opções ou criar listas chame fazer_lista uma vez com o pedido inteiro. Pesquisa simples visível usa pesquisar_visivel. Pausar, continuar, assumir, cancelar ou consultar a pesquisa usa controle_lista. Abrir aplicativos usa abrir_programa. Coisas que o robô não faz (arquivos, e-mail, WhatsApp, programação): diga que isso é com a NOVA completa e ofereça abrir (abrir_nova). Nunca invente números, horários ou notícias.` };
+    `Para montar PC, comparar preços, encontrar várias opções ou criar listas chame fazer_lista uma vez com o pedido inteiro. Pesquisar um assunto, com resumo de várias fontes: pesquisar_fundo. Só abrir a busca: pesquisar_visivel. Pausar, continuar, assumir, cancelar ou consultar a pesquisa usa controle_lista. Abrir aplicativos usa abrir_programa. Coisas que o robô não faz (arquivos, e-mail, WhatsApp, programação): diga que isso é com a NOVA completa e ofereça abrir (abrir_nova). Nunca invente números, horários ou notícias.` };
 }
 const oai = x => { if (Array.isArray(x)) return x.map(oai); if (!x || typeof x !== 'object') return x; const o = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'type' && typeof v === 'string' ? v.toLowerCase() : oai(v); return o; };
 const GROQ = require('./groq-modelos').LISTA;
@@ -374,7 +386,7 @@ const histRobo = [];   // conversa recente do robô (só na memória enquanto o 
 // um passo que só a IA do robô resolve (lembrete, nota, zona azul…): ela age com as ferramentas de sempre, menos as que reabririam o pedido
 async function perguntarIA(texto) {
   const sys = (await robo_contexto({})).texto + ' Este é UM passo de um pedido maior: faça só ele e responda em uma frase curta.';
-  let erro = ''; for (const f of [viaGroq, viaGemini]) { try { return await f(sys, [], texto, ['fazer_passos', 'explicar', 'fazer_lista']); } catch (e) { erro = e.message; } }
+  let erro = ''; for (const f of [viaGroq, viaGemini]) { try { return await f(sys, [], texto, ['fazer_passos', 'explicar', 'fazer_lista', 'pesquisar_fundo']); } catch (e) { erro = e.message; } }
   throw new Error(/429/.test(erro) ? 'As IAs grátis chegaram no limite agora' : /sem chave/.test(erro) ? 'Falta a chave da IA no cofre' : 'A IA não respondeu');
 }
 async function robo_perguntar({ texto, origem = 'robo' } = {}) {

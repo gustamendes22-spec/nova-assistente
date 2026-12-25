@@ -4,11 +4,13 @@
   let atual, oculto, rosto, timer, fimTimer, pendente = false, refazer = false, ultimaLista = '';
   const chave = tb => tb?.pesquisa || tb?.inicio;
   const bloqueada = () => S.bloqueada || window.ROBO?.bloqueada;
-  function sair() {
+  const fontes = j => j?.tipo === 'pesquisa';   // pesquisa em várias fontes (src/robo-pesquisa.js); o resto é lista
+  function sair(semTam) {
     clearTimeout(fimTimer);
     if (!navModo) return;
     navModo = false;
-    document.body.classList.remove('nav', 'navFim');
+    document.body.classList.remove('nav', 'navFim', 'navFontes');
+    if (semTam === true) return;
     if (navegador && !oculto) recolher(true); else tam('small');
   }
   async function entrar(tb) {
@@ -26,7 +28,21 @@
     rosto.set('pensando');
     txt('nvTarefa', tb.titulo || 'Montando a lista');
   }
+  // os sites, na ordem em que ela abriu: lendo, lido ou por que pulou
+  function sites(j) {
+    const l = j.partes || [];
+    txt('nvLista', 'Fontes lidas'); txt('nvConta', j.total + ' / ' + j.meta); $('nvBarra').max = j.meta; $('nvBarra').value = j.total;
+    const hash = JSON.stringify(l); if (hash === ultimaLista) return; ultimaLista = hash;
+    const box = $('nvLinhas'); let n = 0;
+    box.replaceChildren(...l.map(f => {
+      const li = document.createElement('li'), s = document.createElement('span'), d = document.createElement('div'), b = document.createElement('b'), p = document.createElement('small'), lida = f.estado === 'lida';
+      li.className = f.pulada ? 'pulada' : lida ? 'lida' : 'lendo'; s.textContent = f.pulada ? '–' : lida ? String(++n).padStart(2, '0') : '…';
+      b.textContent = f.nome; p.textContent = lida ? f.titulo : f.pulada ? f.estado.replace(/^pulei: /, 'Pulei: ') : 'Abrindo e lendo'; d.title = f.nome + ' · ' + p.textContent; d.append(b, p); li.append(s, d); return li;
+    }));
+    box.scrollTop = box.scrollHeight;
+  }
   function linhas(j) {
+    if (fontes(j)) return sites(j);
     const salvos = j.amostra || [], partes = j.partes || [];
     const mostrarPartes = partes.length > 1 && (!salvos.length || j.montagens && !j.fim);
     const linhas = mostrarPartes ? partes.map(p => [p.nome, p.estado]) : salvos.map(p => [p.nome, p.detalhe]);
@@ -54,7 +70,8 @@
     const segundos = Math.max(0, Math.floor(((tb.fim || Date.now()) - tb.inicio) / 1000));
     txt('nvTempo', [Math.floor(segundos / 60), segundos % 60].map(t => String(t).padStart(2,'0')).join(':'));
     const modelo = j.modelo || (j.motor === 'luna' ? 'gpt-6-luna' : j.motor ? 'Gemini' : 'Live');
-    txt('nvModelo', ({ 'gpt-6-luna':'Codex · Luna', 'gpt-6.1-terra':'Codex · Terra', 'código':'Montagem de PC' })[modelo] || modelo);
+    document.body.classList.toggle('navFontes', fontes(j));
+    txt('nvModelo', fontes(j) ? (/Luna|Terra/.test(j.modelo) ? 'Codex · ' + j.modelo : j.modelo || 'Pesquisa') : ({ 'gpt-6-luna':'Codex · Luna', 'gpt-6.1-terra':'Codex · Terra', 'código':'Montagem de PC' })[modelo] || modelo);
     txt('nvTarefa', j.nome || tb.titulo); $('nvTarefa').title = tb.titulo;
     txt('nvRitmo', tb.rapido ? 'Rápido' : 'Acompanhar');
     txt('nvEstado', j.cancelada ? 'Cancelando' : r.controle ? 'Você está no controle' : parada ? 'Pausada' : 'Pesquisando');
@@ -73,9 +90,9 @@
     txt('nvVoz', RoboLive.on ? (RoboLive.estado === 'espera' ? 'Ouvir' : 'Desligar') : 'Falar');
     if (RoboLive.on && RoboLive.legenda && !$('nvResposta').dataset.texto) txt('nvResposta', RoboLive.legenda);
     if (!tb.fim) return;
-    const estado = j.cancelada ? 'Cancelada' : tb.parcial ? 'Resultado parcial' : tb.ok ? 'Lista pronta' : 'Pesquisa interrompida';
+    const estado = j.cancelada ? 'Cancelada' : tb.parcial ? 'Resultado parcial' : tb.ok ? (fontes(j) ? 'Pesquisa pronta' : 'Lista pronta') : 'Pesquisa interrompida';
     txt('nvEstado', estado);
-    const msg = tb.motivo || (tb.ok ? (j.total ? j.total + ' itens em Minhas listas.' : 'Salva em Minhas listas.') : 'Nenhum item confirmado.');
+    const msg = tb.motivo || (fontes(j) ? 'Abrindo o resumo…' : tb.ok ? (j.total ? j.total + ' itens em Minhas listas.' : 'Salva em Minhas listas.') : 'Nenhum item confirmado.');
     txt('nvPassos', msg);
     if (document.body.classList.contains('navFim')) return;
     document.body.classList.add('navFim'); rosto.set(tb.ok ? 'conseguiu' : 'repouso');
@@ -97,7 +114,9 @@
       if (bloqueada() || document.body.classList.contains('pergunta')) { sair(); return; }
       if (ativo && (!navModo || nova) && oculto !== chave(tb)) await entrar(tb);
       if (!tb || nova && !ativo) { sair(); return; }
-      if (navModo) desenhar(r, tb);
+      const pronta = tb.fim && tb.ok && fontes(r.pesquisa) && r.pesquisa.cartao;
+      if (pronta && (navModo || oculto)) { oculto = null; $('pill').title = ''; sair(true); window.__pedRobo?.ver(pronta, true); }   // o cartão com o resumo entra no lugar do painel
+      else if (navModo) desenhar(r, tb);
       else if (tb.fim && oculto) { window.__roboResposta = tb.motivo || 'Lista salva em Minhas listas.'; oculto = null; $('pill').title = ''; }
     } catch (e) { if (navModo) txt('nvPassos', 'Reconectando à NOVA…'); }
     finally {
@@ -109,7 +128,7 @@
   async function controlar(acao) {
     const id = atual?.pesquisa?.id;
     try {
-      if (acao === 'cancelar') { if (id) await sys('pesquisa_lista_cancelar', { id }); }
+      if (acao === 'cancelar') { if (fontes(atual.pesquisa)) await sys('pedido_cancelar'); else if (id) await sys('pesquisa_lista_cancelar', { id }); }
       else if (acao === 'assumir') await sys('navegador_controle', { ativo:true, id });
       else {
         const voltar = atual.controle || atual.pausado;

@@ -4617,7 +4617,7 @@ test('robô, pedidos grandes: separa a frase em passos sem IA, junta o que é um
     assert.equal(T.entender('faz uma lista de oficinas e monta uma tabela').partes, 1);
     for (const t of ['qual a diferença de preço do dólar hoje', 'o que é isso na minha tela', 'o que aconteceu depois da guerra']) assert.ok(!T.ehExplicacao(t), t);
     // continuam no caminho de sempre: um pedido só que o robô já fazia
-    T.zerar(); for (const t of ['abre a calculadora', 'pesquisa carros e motos', 'toca Racionais', 'liste 5 oficinas em São Roque', 'cancela a pesquisa']) assert.equal(require('../src/robo-tarefas').tentar(t), null, t);
+    T.zerar(); for (const t of ['abre a calculadora', 'pesquisa carros e motos no google', 'pesquisa o preço do dólar', 'toca Racionais', 'liste 5 oficinas em São Roque', 'cancela a pesquisa']) assert.equal(require('../src/robo-tarefas').tentar(t), null, t);
   } finally { tools.getConfig().robo = antes; }
 });
 

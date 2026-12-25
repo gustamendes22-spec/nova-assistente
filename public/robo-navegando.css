@@ -66,3 +66,6 @@ body.nav #navView { display:flex; flex-direction:column; width:100%; height:100%
 #nvTexto { flex:1; width:0; font:inherit; font-size:13px; color:inherit; background:transparent; border:0; padding:7px 2px; }
 #nvResposta:not(:empty) { margin-top:8px; }
 @media (max-height:540px) { #navView header { padding:6px 0 } #navView .nvStatus { margin-top:9px } #nvTarefa {font-size:16px} }
+/* pesquisa em várias fontes: cada site que ela abriu */
+body.navFontes #nvLinhas .pulada b { color:var(--suave); text-decoration:line-through; text-decoration-color:var(--suave); }
+body.navFontes #nvLinhas .lendo b { color:var(--c); }
