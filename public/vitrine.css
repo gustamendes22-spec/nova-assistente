@@ -12,6 +12,7 @@ main{display:grid;grid-template-columns:clamp(335px,29%,445px) minmax(0,1fr);max
 nav{border-bottom:1px solid var(--line);margin-bottom:20px;gap:20px}nav button{background:transparent;border:0;border-radius:0;padding:8px 1px 14px;color:var(--dim)}
 nav [aria-pressed=true]{color:var(--gold);box-shadow:0 2px var(--gold)}
 fieldset,label{display:grid;gap:8px;min-width:0;font-weight:550;font-size:13px}fieldset{border:0;padding:0;margin:0;gap:15px}
+::placeholder{color:#a0a0a0;opacity:1}
 input,select,textarea{width:100%;font-weight:400;min-width:0;line-height:1.45;font-size:14px}textarea{resize:vertical}
 #drop{cursor:pointer;padding:24px 10px;text-align:center;color:var(--gold);border:1px dashed #8c8c8c;background:#101010;border-radius:11px;font-size:15px}
 small,#msg,#review,#cut p{font-size:12px;line-height:1.55;color:var(--dim);font-weight:400}#msg,#review{color:var(--gold)}#msg:empty,#review:empty,#photos:empty{display:none}

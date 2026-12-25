@@ -296,7 +296,7 @@
   $('hReport').onclick = async () => { $('hReport').disabled = true; try { const r = await LOCAL_TOOLS.gerar_relatorio(); addMsg('📄 Relatório salvo: ' + r.salvo + '\nMande esse arquivo para o suporte (sem senhas nem chaves).', 'sys'); _sys('mostrar_no_explorador', { caminho: r.salvo }).catch(() => {}); } catch (e) { addMsg('⚠ ' + e.message, 'sys'); } $('hReport').disabled = false; };
   async function runHealth() {
     const L = $('hList'); L.innerHTML = 'Verificando…';
-    const rows = [], add = (ok, t, d) => rows.push(`<div>${ok === true ? '✅' : ok === false ? '❌' : '⚠️'} <b>${t}</b>${d ? ' — <span style="color:var(--muted)">' + escapeHtml(d) + '</span>' : ''}</div>`);
+    const rows = [], add = (ok, t, d) => rows.push(`<div>${ok === true ? '✅' : ok === false ? '❌' : '⚠'} <b>${t}</b>${d ? ' — <span style="color:var(--muted)">' + escapeHtml(d) + '</span>' : ''}</div>`);
     let mic = 'prompt'; try { mic = (await navigator.permissions.query({ name: 'microphone' })).state; } catch (_) {}
     add(mic === 'granted' ? true : mic === 'denied' ? false : null, 'Microfone', mic === 'granted' ? 'liberado' : mic === 'denied' ? 'bloqueado — clique no cadeado da barra e permita' : 'ainda não liberado');
     add(typeof continuous !== 'undefined' && continuous ? true : null, 'Sempre ouvindo “' + cfg.name + '”', typeof continuous !== 'undefined' && continuous ? 'ligado' : 'desligado');

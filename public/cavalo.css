@@ -23,6 +23,16 @@ html.cavalo :is(button.primary):hover{background:#000;color:#fff}
 html.cavalo button.on{background:#fff;color:#000;border-color:#fff}
 html.cavalo input[type=checkbox],html.cavalo input[type=radio],html.cavalo input[type=range]{accent-color:#fff}
 html.cavalo select option{background:#000;color:#fff}
+/* letra apagada: nada de informação abaixo do cinza que se lê (contraste 4,5 no preto) */
+html.cavalo ::placeholder{color:#a0a0a0;opacity:1}
+html.cavalo .ctl-no.off .ctl-orbe{opacity:.85}
+html.cavalo :is([style*="opacity:.45"],[style*="opacity:.5"],[style*="opacity:.55"]){opacity:.72!important}
+html.cavalo .abas span.on{color:#fff}html.cavalo :is(.abas span:not(.on),#melhorias .it.recusado){opacity:.82}
+html.cavalo :is(#zMais,.zn span[style*=opacity],#zonaSt .zn small){opacity:.85!important}
+/* robô do topo: preto liso, sem o clarão de canto do painel compacto */
+html.cavalo #pill{--fundo:#000;--suave:#a6a6a6}
+html.cavalo body.big.compacto #pill{background:#000!important}
+html.cavalo #pdPassos .falhou i{color:#000}
 html.cavalo canvas:not(#nuvem):not(#orb):not(#camCanvas):not([data-cor-real]){filter:grayscale(1)}
 
 /* ============ TELA INICIAL ============ */
@@ -50,7 +60,7 @@ html.cavalo #cavAgora{display:block;margin-top:9px;color:#fff;font-size:13.5px}#
 
 html.cavalo .topright .cavTema{display:inline-block;margin-top:8px;padding:4px 0;min-height:0;border:0;background:none!important;color:#fff;font:15.5px/1.3 var(--cav-txt);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}html.cavalo .topright .cavTema:hover{text-decoration-thickness:2px;color:#fff}.cavTema{display:none}
 /* versão branca */
-html.cavalo.claro{--nucleo-corpo:#fff;filter:invert(1) hue-rotate(180deg);background:#000}
+html.cavalo.claro{--cav-verm:255,130,130;--cav-erro:#ff8282;--sem-erro:#ff8282;--sem-perigo:#ff8282;--nucleo-corpo:#fff;filter:invert(1) hue-rotate(180deg);background:#000}
 html.cavalo.claro :is(img:not(.cavMarca img):not(.cavAbre img),video,#camCanvas,[data-cor-real]),html.cavalo.claro-dentro :is(img,video){filter:invert(1) hue-rotate(180deg)}
 /* janela modal fica fora do filtro da página: inverte por conta própria (menos a Vitrine e o modo trabalho, que têm as cores deles) */
 html.cavalo.claro dialog[open]:not(:has(>iframe)){filter:invert(1) hue-rotate(180deg)}

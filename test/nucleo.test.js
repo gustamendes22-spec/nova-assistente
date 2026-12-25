@@ -2733,7 +2733,7 @@ test('desenhos do núcleo: Nuvem, Véu e Eclipse; troca pela frase, pelo seletor
 test('interface do cavalo: cores viram preto e branco, o vermelho de erro fica, e nada de posição muda', () => {
   const vm = require('node:vm'), nada = () => {}, H = { classList: { add: nada, toggle: nada, contains: () => false } };
   const w = { addEventListener: nada }; w.parent = w;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'cavalo-cores.js'), 'utf8'), { window: w, document: { documentElement: H, styleSheets: [] }, localStorage: { getItem: k => (k === 'nova.tema' ? 'ouro' : null), setItem: nada }, location: { pathname: '/' }, addEventListener: nada, MutationObserver: class { observe() {} }, console });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'cavalo-cores.js'), 'utf8'), { window: w, document: { documentElement: H, styleSheets: [] }, localStorage: { getItem: k => ({ 'nova.tema': 'ouro', 'nova.temaVisto': '1' })[k] ?? null, setItem: nada }, location: { pathname: '/' }, addEventListener: nada, MutationObserver: class { observe() {} }, console });
   const C = w.NovaCavalo; assert.equal(C.ligado, false, 'com o tema antigo, não mexe em nada');
   const cinza = s => [...s.matchAll(/rgba?\((\d+),(\d+),(\d+)/g)].every(([, r, g, b]) => r === g && g === b);
   for (const c of ['#38d6ff', 'rgb(77, 255, 176)', 'rgba(16,78,210,.5)', 'hsl(200 80% 50%)', '#ffb547', '#0b1018']) assert.ok(cinza(C.cores(c)), c + ' → ' + C.cores(c));
@@ -2745,6 +2745,26 @@ test('interface do cavalo: cores viram preto e branco, o vermelho de erro fica, 
   assert.match(C.limpa('border-radius: 50%'), /50%/, 'bolinha continua redonda'); assert.match(C.limpa('box-shadow: 0 0 0 1px rgba(56,214,255,.5), 0 0 40px rgba(56,214,255,.5)'), /^box-shadow:0 0 0 1px rgba\([^)]*\)$/, 'fica só o contorno');
   assert.match(C.limpa('background: url("data:image/svg+xml;utf8,<svg fill=\'#123456\'/>") center'), /#123456/, 'imagem embutida não quebra a leitura');
   assert.equal(C.frase('◈ CENTRAL DE CONTROLE'), 'Central de Controle'); assert.equal(C.frase('NOVA INVESTIGAÇÃO'), 'Nova investigação'); assert.equal(C.frase('N.O.V.A'), 'NOVA'); assert.equal(C.frase('Notebook Dell'), 'Notebook Dell');
+});
+
+test('interface do cavalo: nenhuma letra some no preto, e o robô é o cavalo mesmo com o tema antigo guardado', () => {
+  const vm = require('node:vm'), nada = () => {}, ler = n => fs.readFileSync(path.join(__dirname, '..', 'public', n), 'utf8');
+  const abre = guardado => { const G = { ...guardado }, H = { classList: { add: nada, toggle: nada, contains: () => false } }, w = { addEventListener: nada }; w.parent = w; const eventos = [];
+    vm.runInNewContext(ler('cavalo-cores.js'), { window: w, document: { documentElement: H, styleSheets: [], body: null, querySelector: () => 1, head: { append: nada }, getElementById: () => 1 }, localStorage: { getItem: k => G[k] ?? null, setItem: (k, v) => { G[k] = v; } }, location: { reload: nada }, MutationObserver: function () { this.observe = nada; }, addEventListener: nada, dispatchEvent: e => eventos.push(e.type), Event: function (t) { this.type = t; } });
+    return { C: w.NovaCavalo, G, eventos }; };
+  // o robô (janela do Electron) guardava "ouro" da versão anterior: abre já no cavalo, uma vez só; quem escolher o ouro depois fica com ele
+  const x = abre({ 'nova.tema': 'ouro' }); assert.equal(x.C.ligado, true); assert.equal(x.G['nova.tema'], 'cavalo'); assert.deepEqual(x.eventos, ['nova-cavalo']);
+  assert.equal(abre({ 'nova.tema': 'ouro', 'nova.temaVisto': '1' }).C.ligado, false); assert.equal(abre({ 'nova.tema': 'azul' }).C.ligado, false);
+  const C = x.C;
+  // fundo feito de mistura de cores: 10% de branco no preto não é fundo branco (a letra tinha virado preta no painel compacto)
+  const fundoMisto = 'width: 648px; background: radial-gradient(ellipse at 5% 0%, color-mix(in srgb, var(--c) 10%, transparent), transparent 60%), var(--fundo)';
+  assert.ok(!/color:#000/.test(C.limpa(fundoMisto)), C.limpa(fundoMisto));
+  assert.ok(!/color:#000/.test(C.limpa('background: color-mix(in srgb, #ffffff 10%, transparent)'))); assert.ok(!/color:#000/.test(C.limpa('background: var(--qualquer)')), 'cor que só existe na página: não arrisca');
+  assert.match(C.limpa('background: color-mix(in srgb, #ffffff 90%, #000000)'), /color:#000/, 'fundo claro de verdade continua com letra preta');
+  // no robô o cavalo troca de lugar com o rostinho se o tema chegar depois, e o clima não força emoji colorido
+  const robo = ler('cavalo-robo.js'); assert.match(robo, /addEventListener\('nova-cavalo'/); assert.match(robo, /cavalo-cheio\.svg/);
+  for (const f of ['notch.html', 'hud-popups.html', 'nova-hud.js']) assert.ok(!ler(f).includes('\uFE0F'), f + ': emoji forçado a sair colorido');
+  assert.match(ler('cavalo.css'), /::placeholder\{color:#a0a0a0/);
 });
 
 test('interface do cavalo: ligada no cérebro, no robô e nos avisos, com volta para o tema antigo', () => {

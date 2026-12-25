@@ -451,7 +451,7 @@ $('novaTarefa').addEventListener('keydown', e => {
 });
 
 /* ---- clima com previsão por hora ---- */
-const WMO = { 0: '☀️', 1: '🌤', 2: '⛅', 3: '☁️', 45: '🌫', 48: '🌫', 51: '🌦', 53: '🌦', 55: '🌧', 61: '🌦', 63: '🌧', 65: '🌧', 80: '🌦', 81: '🌧', 82: '⛈', 95: '⛈', 96: '⛈', 99: '⛈', 71: '🌨', 73: '🌨', 75: '❄️' };
+const WMO = { 0: '☀', 1: '🌤', 2: '⛅', 3: '☁', 45: '🌫', 48: '🌫', 51: '🌦', 53: '🌦', 55: '🌧', 61: '🌦', 63: '🌧', 65: '🌧', 80: '🌦', 81: '🌧', 82: '⛈', 95: '⛈', 96: '⛈', 99: '⛈', 71: '🌨', 73: '🌨', 75: '❄' };
 let wx = { t: 0, city: '' };
 // clima: direto no open-meteo; se ele falhar (às vezes fica sobrecarregado), pelo programa da NOVA (que tem um serviço reserva)
 async function climaJson(url) {

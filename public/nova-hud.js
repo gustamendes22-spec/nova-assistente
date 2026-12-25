@@ -9,12 +9,12 @@
   // ferramentas internas que não viram popup
   const SKIP = /^(ui_|entalhe_|hud_|atividade_agora$|sugestao_vista$|rotina_por_frase$|pesquisas_status$|telegram_status$|memoria_buscar$|memoria_listar$|buscar_imagens$|imagens_navegar$|fechar_relatorio$|holograma_controle$|modo_trabalho$|rascunho_atualizar$|rascunho_ver$|ler_emails$|ler_email$|ver_whatsapp$|sair_modo_trabalho$|status_pc$|spotify_tocando$|claude_status$|saude$|rotinas_analisar$$|planejar_tarefa$|etapa_concluida$)/;
   const ICON = { abrir_programa: '🚀', abrir_site: '🌐', abrir: '📂', mostrar_no_explorador: '📂', listar_pasta: '📂', buscar_arquivos: '🔎', criar_pasta: '📁',
-    mover: '➜', mover_varios: '🗂️', copiar: '⧉', renomear: '✏️', enviar_para_lixeira: '🗑️', ler_arquivo_texto: '📄', escrever_arquivo_texto: '💾', criar_pdf: '📑',
-    instalar_programa: '⬇️', desinstalar_programa: '🧹', procurar_programa_instalavel: '🔎', criar_lembrete: '⏰', criar_timer: '⏱️', obter_clima: '🌦️',
-    spotify_tocar: '🎵', spotify_controle: '🎛️', spotify_abrir: '🎵', controlar_midia: '🎛️', ver_tela: '👁️', clicar_na_tela: '🖱️', claude_programar: '🧑‍💻',
-    memoria_salvar: '🧠', memoria_apagar: '🧠', pesquisar_web: '🛰️', pesquisa_em_segundo_plano: '🛰️', mostrar_imagens: '🖼️', analisar_repositorio: '🧬', holograma: '🛸', modo_trabalho: '🛠', rascunho_atualizar: '📝', enviar_para_claude: '🤖', aprovar_trabalho_claude: '✓', desfazer_trabalho_claude: '↶', organizar_pasta: '🗂', organizar_pasta_confirmar: '🗂', desfazer_organizacao: '↶', trabalhar_no_projeto: '🛠', cadastrar_repositorio: '🛠', ler_emails: '✉', ler_email: '✉', ver_whatsapp: '💬', abrir_modelo_3d: '🧊', foto_em_3d: '🧊', criar_imagem: '🎨', noticias: '📰', cotacao: '💹',
-    rotina_criar: '⚙️', rotina_executar: '⚙️', telegram_enviar: '📱', telegram_enviar_arquivo: '📱', gerar_relatorio: '🩺', info_sistema: '💻', espaco_em_disco: '💽',
-    modo_foco: '🎯', projeto_analisar: '🧬', codigo_buscar: '🔍', codigo_ler: '📜', codigo_editar: '🛠️', codigo_criar_arquivo: '📄', git_status: '🌿', git_log: '🌿', git_diff: '🧾', git_ponto_recuperacao: '🛟', git_area_isolada: '🧪', git_clonar: '⬇️', claude_perguntar: '✳️', claude_continuar_sessao: '🧑‍💻', git_publicar: '🚀', projeto_testar: '🧪', terminal_executar: '⌨️', dev_agentes: '🤖', memoria_editar: '🧠', memoria_exportar: '🧠', despertar: '🌅', gerar_senha: '🔐', sortear: '🎲', desligar_pc: '⏻', fechar_programa: '✖️' };
+    mover: '➜', mover_varios: '🗂', copiar: '⧉', renomear: '✏', enviar_para_lixeira: '🗑', ler_arquivo_texto: '📄', escrever_arquivo_texto: '💾', criar_pdf: '📑',
+    instalar_programa: '⬇', desinstalar_programa: '🧹', procurar_programa_instalavel: '🔎', criar_lembrete: '⏰', criar_timer: '⏱', obter_clima: '🌦',
+    spotify_tocar: '🎵', spotify_controle: '🎛', spotify_abrir: '🎵', controlar_midia: '🎛', ver_tela: '👁', clicar_na_tela: '🖱', claude_programar: '🧑‍💻',
+    memoria_salvar: '🧠', memoria_apagar: '🧠', pesquisar_web: '🛰', pesquisa_em_segundo_plano: '🛰', mostrar_imagens: '🖼', analisar_repositorio: '🧬', holograma: '🛸', modo_trabalho: '🛠', rascunho_atualizar: '📝', enviar_para_claude: '🤖', aprovar_trabalho_claude: '✓', desfazer_trabalho_claude: '↶', organizar_pasta: '🗂', organizar_pasta_confirmar: '🗂', desfazer_organizacao: '↶', trabalhar_no_projeto: '🛠', cadastrar_repositorio: '🛠', ler_emails: '✉', ler_email: '✉', ver_whatsapp: '💬', abrir_modelo_3d: '🧊', foto_em_3d: '🧊', criar_imagem: '🎨', noticias: '📰', cotacao: '💹',
+    rotina_criar: '⚙', rotina_executar: '⚙', telegram_enviar: '📱', telegram_enviar_arquivo: '📱', gerar_relatorio: '🩺', info_sistema: '💻', espaco_em_disco: '💽',
+    modo_foco: '🎯', projeto_analisar: '🧬', codigo_buscar: '🔍', codigo_ler: '📜', codigo_editar: '🛠', codigo_criar_arquivo: '📄', git_status: '🌿', git_log: '🌿', git_diff: '🧾', git_ponto_recuperacao: '🛟', git_area_isolada: '🧪', git_clonar: '⬇', claude_perguntar: '✳', claude_continuar_sessao: '🧑‍💻', git_publicar: '🚀', projeto_testar: '🧪', terminal_executar: '⌨', dev_agentes: '🤖', memoria_editar: '🧠', memoria_exportar: '🧠', despertar: '🌅', gerar_senha: '🔐', sortear: '🎲', desligar_pc: '⏻', fechar_programa: '✖' };
   const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
   const cut = (s, n = 90) => { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
   function titulo(name) {
@@ -110,7 +110,7 @@
   TOOL_DECLS.push({ name: 'baixar_imagens', description: 'Baixa imagens da internet sobre um assunto e salva numa pasta do computador (padrão: Área de Trabalho\\Imagens - <assunto>). Use quando o usuário pedir para baixar/salvar/guardar imagens ou fotos.', parameters: { type: 'OBJECT', properties: { consulta: { type: 'STRING', description: 'O que buscar, curto' }, quantidade: { type: 'NUMBER', description: 'Quantas (padrão 6, máx. 15)' }, pasta: { type: 'STRING', description: 'Pasta de destino, se o usuário disser' } }, required: ['consulta'] } });
   ACTION_LABEL.baixar_imagens = 'Baixando imagens';
   CONFIRM.baixar_imagens = a => [`Baixar ${a.quantidade || 6} imagens de “${a.consulta}” para ${a.pasta || 'a Área de Trabalho (pasta “Imagens - ' + a.consulta + '”)'}?`, `Posso baixar ${a.quantidade || 6} imagens de ${a.consulta}?`];
-  ICON.baixar_imagens = '⬇️';
+  ICON.baixar_imagens = '⬇';
   // salvar imagens específicas do último painel ("salva a 2 e a 3")
   // navegar/fechar as imagens mostradas ("próxima", "volta", "mostra a 3", "fecha as imagens")
   LOCAL_TOOLS.imagens_navegar = async a => {
@@ -145,14 +145,14 @@
   async function comPopup(name, args, fn) {
     if (!on() || SKIP.test(name)) return fn();
     const id = 'a' + (++seq) + Date.now().toString(36);
-    push({ id, tipo: 'acao', icone: ICON[name] || '⚙️', titulo: titulo(name), detalhe: cut(detalhe(name, args)), estado: 'rodando' });
+    push({ id, tipo: 'acao', icone: ICON[name] || '⚙', titulo: titulo(name), detalhe: cut(detalhe(name, args)), estado: 'rodando' });
     try {
       const r = await fn();
       const cancel = r && r.cancelado;
-      push({ id, tipo: 'acao', icone: ICON[name] || '⚙️', titulo: titulo(name), detalhe: cut(cancel ? 'Cancelado' : (resumo(name, args, r) || detalhe(name, args))), estado: cancel ? 'erro' : 'ok' });
+      push({ id, tipo: 'acao', icone: ICON[name] || '⚙', titulo: titulo(name), detalhe: cut(cancel ? 'Cancelado' : (resumo(name, args, r) || detalhe(name, args))), estado: cancel ? 'erro' : 'ok' });
       return r;
     } catch (e) {
-      push({ id, tipo: 'acao', icone: ICON[name] || '⚙️', titulo: titulo(name), detalhe: cut(e.message, 120), estado: 'erro' });
+      push({ id, tipo: 'acao', icone: ICON[name] || '⚙', titulo: titulo(name), detalhe: cut(e.message, 120), estado: 'erro' });
       throw e;
     }
   }

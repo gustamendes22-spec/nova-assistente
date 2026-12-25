@@ -34,17 +34,27 @@
   function decl(css) { const out = []; let n = 0, q = '', ini = 0; for (let i = 0; i <= css.length; i++) { const c = css[i]; if (q) { if (c === q) q = ''; continue; } if (c === '"' || c === "'") q = c; else if (c === '(') n++; else if (c === ')') n--; else if (i === css.length || c === ';' && !n) { const d = css.slice(ini, i), k = d.indexOf(':'); if (k > 0) out.push([d.slice(0, k).trim(), d.slice(k + 1).trim()]); ini = i + 1; } } return out; }
   // variáveis que as regras usam (--c56-214-255, --id-destaque, --c…): para saber se um fundo é claro ou escuro
   const V = { '--id-gradiente': '#fff', '--id-principal': '#fff', '--id-destaque': '#fff', '--id-progresso': '#fff', '--id-brilho': '#fff', '--cyan': '#fff', '--cyan2': '#fff', '--violet': '#fff', '--hud': '#fff', '--ok': '#fff', '--warn': '#fff', '--text': '#fff', '--sem-sucesso': '#fff', '--sem-aviso': '#d6d6d6', '--sem-info': '#fff', '--bg': '#000', '--panel': '#000', '--glass': '#000', '--id-secundaria': '#a0a0a0', '--muted': '#a0a0a0' };
-  const abre = (v, n = 0) => n > 4 || !/var\(/.test(v) ? v : abre(v.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (m, k, f) => V[k] ?? f ?? 'transparent'), n + 1);
-  // [tom, opacidade] de cada cor de um valor
-  const tons = v => { const L = []; cores(abre(v).replace(/\bwhite\b/g, '#fff').replace(/\bblack\b/g, '#000')).replace(/rgba?\((\d+),(\d+),(\d+)(?:,([\d.]+)(%?))?\)/g, (m, r, g, b, a, pc) => { L.push([(+r + +g + +b) / 3, a === undefined ? 1 : pc ? a / 100 : +a]); }); return L; };
+  const abre = (v, n = 0) => n > 4 || !/var\(/.test(v) ? v : abre(v.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (m, k, f) => V[k] ?? f ?? 'INCERTA'), n + 1);
   // separa por vírgula, sem quebrar dentro de parênteses
   const partes = v => { const out = []; let n = 0, a = ''; for (const c of v) { if (c === '(') n++; else if (c === ')') n--; if (c === ',' && !n) { out.push(a.trim()); a = ''; } else a += c; } out.push(a.trim()); return out; };
+  // color-mix(in srgb, A 10%, transparent): a mistura vira uma cor só (10% de branco não é branco)
+  const umaCor = s => { s = s.trim(); if (/^transparent$/i.test(s)) return [0, 0, 0, 0]; if (/^white$/i.test(s)) s = '#fff'; if (/^black$/i.test(s)) s = '#000'; const m = cores(s).match(/^rgba?\((\d+),(\d+),(\d+)(?:,([\d.]+)(%?))?\)$/); return m ? [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : m[5] ? m[4] / 100 : +m[4]] : null; };
+  function mistura(v) {
+    for (let i = 0; i < 6 && /color-mix\(/.test(v); i++) v = v.replace(/color-mix\(\s*in [\w-]+\s*,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g, (m, dentro) => {
+      if (/color-mix/.test(dentro)) return m;
+      const [a, b] = partes(dentro).map(x => { const p = x.match(/\s([\d.]+)%\s*$/); return { c: umaCor(p ? x.slice(0, p.index) : x), p: p ? p[1] / 100 : null }; }); if (!a || !b || !a.c || !b.c) return 'INCERTA';
+      const pa = a.p ?? (b.p === null ? .5 : 1 - b.p), pb = b.p ?? 1 - pa, al = a.c[3] * pa + b.c[3] * pb;
+      return al ? `rgba(${[0, 1, 2].map(k => Math.round((a.c[k] * a.c[3] * pa + b.c[k] * b.c[3] * pb) / al)).join(',')},${al.toFixed(3)})` : 'rgba(0,0,0,0)'; });
+    return v;
+  }
+  // [tom, opacidade] de cada cor de um valor
+  const tons = v => { const L = [], r = mistura(abre(v)); L.incerta = /INCERTA|currentcolor|color-mix/i.test(r); cores(r.replace(/\bwhite\b/g, '#fff').replace(/\bblack\b/g, '#000')).replace(/rgba?\((\d+),(\d+),(\d+)(?:,([\d.]+)(%?))?\)/g, (m, r, g, b, a, pc) => { L.push([(+r + +g + +b) / 3, a === undefined ? 1 : pc ? a / 100 : +a]); }); return L; };
   const LINHA = 'rgba(255,255,255,.19)';
   function limpa(css) {
     const L = decl(css); if (!L.length) return css;
     const px = L.map(([p, v]) => p === 'font-size' ? parseFloat(v) : p === 'font' ? parseFloat((v.match(/([\d.]+)px/) || [])[1]) : 0).find(x => x) || 0, grande = px >= 15 || L.some(([p, v]) => p === 'font-size' && /clamp|vw|vh/.test(v));
-    const vidro = L.some(([p, v]) => /backdrop-filter$/.test(p) && /blur/.test(v)), eFundo = p => p === 'background' || p === 'background-color' || p === 'background-image', fundo = L.filter(([p]) => eFundo(p)).map(([, v]) => tons(v)).flat();
-    const claro = fundo.length && fundo.every(([c, a]) => c >= 150 && a >= .6);   // fundo que ficou branco: a letra em cima vira preta
+    const vidro = L.some(([p, v]) => /backdrop-filter$/.test(p) && /blur/.test(v)), eFundo = p => p === 'background' || p === 'background-color' || p === 'background-image', Ts = L.filter(([p]) => eFundo(p)).map(([, v]) => tons(v)), fundo = Ts.flat();
+    const claro = fundo.length && !Ts.some(k => k.incerta) && fundo.every(([c, a]) => c >= 150 && a >= .6);   // fundo que ficou branco: a letra em cima vira preta
     let temCor = false;
     const S = L.map(([p, v]) => {
       const imp = /!important$/i.test(v) ? ' !important' : ''; let x = imp ? v.replace(/\s*!important$/i, '') : v;
@@ -59,7 +69,8 @@
       else if (p === 'font') { const m = x.match(/^(.*?)([\d.]+)px(\/[\d.a-z%]+)?\s+(.+)$/); if (m) { const f = familia(m[4], grande); x = `${m[1]}${maior(+m[2])}px${m[3] || ''} ${f || m[4]}`; } }
       else if (p === 'filter' || p === '-webkit-filter') x = /drop-shadow/.test(x) ? x.replace(/drop-shadow\((?:[^()]|\([^()]*\))*\)/g, '').trim() || 'none' : x;
       else if (eFundo(p) && !/url\(/.test(x)) { const T = tons(x);
-        if (T.length && T.every(([c]) => c <= 64) && (vidro || T.some(([, a]) => a >= .5))) x = vidro || /gradient\(/.test(x) || T.every(([, a]) => a >= .85) ? '#000' : `rgba(0,0,0,${Math.max(.88, ...T.map(k => k[1]))})`;   // painel escuro: preto liso
+        if (T.incerta) x = cores(x);   // usa uma cor que só existe na página: não arrisca
+        else if (T.length && T.every(([c]) => c <= 64) && (vidro || T.some(([, a]) => a >= .5))) x = vidro || /gradient\(/.test(x) || T.every(([, a]) => a >= .85) ? '#000' : `rgba(0,0,0,${Math.max(.88, ...T.map(k => k[1]))})`;   // painel escuro: preto liso
         else if (/gradient\(/.test(x) && T.length && T.every(([c, a]) => a <= .4 || c <= 64)) x = vidro ? '#000' : 'none';   // brilho decorativo
         else x = vidro && T.length && T.every(([, a]) => a < .6) ? '#000' : cores(x); }
       else if (/^(border|outline)/.test(p)) x = cores(x).replace(/rgba?\((\d+),(\d+),(\d+)(?:,([\d.]+))?\)/g, (m, r, g, b, a) => +r <= 60 && r === g && (a === undefined || +a >= .4) ? LINHA : m);
@@ -70,9 +81,16 @@
     if (claro && !temCor) S.push('color:#000');
     return S.join(';');
   }
+  // o vermelho sai como variável: na versão branca ele escurece, senão some no papel
+  const verm = s => s.replace(/rgba?\(255,82,82(?:,([^)]+))?\)/g, (m, a) => `rgba(var(--cav-verm,255,82,82),${a || 1})`);
+  // letra em cinza médio, sem fundo próprio: sobe para o cinza que se lê
+  const letra = s => /background/.test(s) ? s : s.replace(/(^|;)(\s*color:\s*)rgb\((\d+),(\d+),(\d+)\)/g, (m, i, c, r, g, b) => r === g && g === b && +r >= 40 && +r < 160 ? `${i}${c}rgb(160,160,160)` : m);
+  // letra clareada por transparência (opacity de .3 a .6) some no preto, ainda mais em cima do cinza: sobe para o que se lê
+  const ENFEITE = /canvas|::|orb|#fx|water|jvCorner|jvHandle|\.rb2|spotlit/;
+  function apagada(r) { const s = r.selectorText; if (!s || !r.style || ENFEITE.test(s)) return; const o = parseFloat(r.style.opacity); if (o >= .3 && o < .62) r.style.setProperty('opacity', /disabled/.test(s) ? '.55' : '.66', r.style.getPropertyPriority('opacity')); }
   function regra(r) {
     if (r.type === 5) return;   // @font-face
-    if (r.style && r.style.length !== undefined && r.selectorText !== undefined || r.type === 8) { const de = r.style.cssText, para = limpa(de); if (para !== de) r.style.cssText = para; }
+    if (r.style && r.style.length !== undefined && r.selectorText !== undefined || r.type === 8) { const de = r.style.cssText, para = verm(limpa(de)); if (para !== de) r.style.cssText = para; apagada(r); }
     if (r.cssRules) for (const f of r.cssRules) regra(f);
   }
   // "◈ CENTRAL DE CONTROLE" → "Central de Controle" (só nos títulos e rótulos da própria NOVA, nunca no que é seu)
@@ -94,7 +112,7 @@
   const PINTADO = '[style*="#"],[style*="rgb"],[style*="hsl"],[fill^="#"],[stroke^="#"],[stop-color^="#"]';
   function elemento(e) {
     if (e.closest('[data-cor-real]')) return;
-    const st = e.getAttribute('style'); if (st && TEM_COR.test(st)) { const n = cores(st); if (n !== st) e.setAttribute('style', n); }
+    const st = e.getAttribute('style'); if (st && TEM_COR.test(st)) { const n = verm(letra(cores(st))); if (n !== st) e.setAttribute('style', n); }
     for (const a of ['fill', 'stroke', 'stop-color']) { const v = e.getAttribute(a); if (v && v[0] === '#') e.setAttribute(a, cores(v)); }
   }
   // as cores do tema são variáveis ("--c56-214-255: r,g,b"): a versão preta delas passa pela mesma curva
@@ -115,8 +133,11 @@
       if (n.tagName === 'STYLE') { folha(n.sheet); continue; } if (n.tagName === 'LINK') { n.addEventListener('load', () => { pinta(); folha(n.sheet); }, { once: true }); continue; }
       if (n.matches(PINTADO)) elemento(n); if (n.matches(ROTULO)) rotulos(n); if (n.firstElementChild) { n.querySelectorAll(ROTULO).forEach(rotulos); n.querySelectorAll(PINTADO).forEach(elemento); n.querySelectorAll('style').forEach(s => folha(s.sheet)); } } }).observe(H, { childList: true, subtree: true });
     addEventListener('DOMContentLoaded', () => { tudo(); todos(); }); addEventListener('load', tudo);
+    dispatchEvent(new Event('nova-cavalo'));
   }
-  const tema = () => { try { return localStorage.getItem('nova.tema') || 'cavalo'; } catch (_) { return 'cavalo'; } };
+  // o robô e os avisos guardam o tema em outro lugar (janela do Electron): na primeira vez, o "ouro" guardado é o da versão
+  // anterior, então já abrem no cavalo em vez de esperar a NOVA completa avisar
+  const tema = () => { try { const t = localStorage.getItem('nova.tema'); if (!localStorage.getItem('nova.temaVisto')) { localStorage.setItem('nova.temaVisto', '1'); if (t === 'ouro') { localStorage.setItem('nova.tema', 'cavalo'); return 'cavalo'; } } return t || 'cavalo'; } catch (_) { return 'cavalo'; } };
   /* aplicar(t): usado quando o tema muda (ou chega do cérebro para o robô e os avisos). Sair do cavalo recarrega a página,
      porque as regras já foram trocadas. */
   function aplicar(t) {

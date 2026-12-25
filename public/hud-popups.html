@@ -437,7 +437,7 @@ function renderAcao(it) {
   const estado = it.estado || 'rodando';
   el.classList.remove('ok', 'erro', 'rodando'); el.classList.add(estado);
   const lbl = estado === 'ok' ? 'NOVA · CONCLUÍDO' : estado === 'erro' ? 'NOVA · FALHOU' : 'NOVA · EXECUTANDO';
-  el.innerHTML = `${corners}<div class="acao"><div class="ring">${esc(it.icone || '⚙️')}</div>
+  el.innerHTML = `${corners}<div class="acao"><div class="ring">${esc(it.icone || '⚙')}</div>
     <div class="txt"><div class="lbl">${lbl}</div><div class="tit">${esc(it.titulo || '')}</div>${it.detalhe ? `<div class="det">${esc(it.detalhe)}</div>` : ''}</div></div><div class="bar"><i></i></div>`;
   schedule(it.id, estado === 'rodando' ? 60000 : (estado === 'erro' ? 9000 : 5000));
 }

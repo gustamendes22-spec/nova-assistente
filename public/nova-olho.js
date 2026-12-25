@@ -284,7 +284,7 @@
   async function transito(rodovia, mostrar = true) {
     const r = await sys('transito_rodovias', { rodovia: rodovia || '' });
     if (r.sem_chave) { abrir(); return r; }
-    if (mostrar && r.rodovias && r.rodovias.length) push({ tipo: 'lista', id: 'transito', icone: '🛣️', rotulo: '◈ TRÂNSITO · ARTESP', titulo: rodovia ? 'Rodovia ' + rodovia : 'Suas rodovias', sub: 'ocorrências ativas' + (r.lido_em ? ' · ' + new Date(r.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''),
+    if (mostrar && r.rodovias && r.rodovias.length) push({ tipo: 'lista', id: 'transito', icone: '🛣', rotulo: '◈ TRÂNSITO · ARTESP', titulo: rodovia ? 'Rodovia ' + rodovia : 'Suas rodovias', sub: 'ocorrências ativas' + (r.lido_em ? ' · ' + new Date(r.lido_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''),
       itens: r.rodovias.flatMap(rd => rd.ocorrencias.length ? rd.ocorrencias.map(o => ({ n: '⚠', titulo: rd.nome, sub: o.texto })) : [{ n: '✓', titulo: rd.nome, sub: 'nenhuma ocorrência ativa' }]),
       rodape: 'Fonte: ARTESP — Centro de Controle Multimodal', botoes: [{ rotulo: '👁 Olho de Deus', cmd: 'olho_abrir' }, { rotulo: 'Tráfego no site', cmd: 'olho_artesp' }], duracao: 3 * 60000 });
     return r;

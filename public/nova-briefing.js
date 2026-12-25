@@ -122,7 +122,7 @@
   const BLOCOS = [
     // clima e "seu dia" ficam nos cantos (clima com a varredura, seu dia com a fila de carregamento); as notícias não têm canto:
     // aparecem uma por vez no painel grande do centro
-    { id: 'bClima', canto: 'tl', centro: true, modo: 'scan', icone: '🌦️', titulo: 'CLIMA', fn: blocoClima },
+    { id: 'bClima', canto: 'tl', centro: true, modo: 'scan', icone: '🌦', titulo: 'CLIMA', fn: blocoClima },
     { id: 'bCidade', icone: '📍', titulo: 'NOVIDADES DA CIDADE', fn: blocoCidade },
     { id: 'bMundo', icone: '🌎', titulo: 'MUNDO', fn: blocoMundo },
     { id: 'bDia', canto: 'br', modo: 'sync', icone: '📅', titulo: 'SEU DIA', fn: blocoDia },
