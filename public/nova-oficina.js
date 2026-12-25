@@ -6,7 +6,7 @@
   const D = document; let dlg = null, frame = null, pronta = null, saindo = false;
   function montar() {
     dlg = D.createElement('dialog'); dlg.id = 'oficina'; dlg.setAttribute('aria-label', 'Modo trabalho');
-    dlg.style.cssText = 'padding:0;border:0;background:#100f0e;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0';
+    dlg.style.cssText = 'padding:0;border:0;background:#000;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0';
     frame = D.createElement('iframe'); frame.title = 'Modo trabalho'; frame.style.cssText = 'display:block;width:100%;height:100%;border:0';
     pronta = new Promise(ok => frame.addEventListener('load', ok, { once: true })); frame.src = 'oficina.html';
     dlg.append(frame); D.body.append(dlg);
