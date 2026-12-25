@@ -3,7 +3,7 @@
   window.abrirVitrineGsm = () => {
     if (!dialog) {
       dialog = document.createElement('dialog');
-      dialog.style.cssText = 'padding:0;border:0;background:#100f0e;width:100vw;height:100vh;max-width:none;max-height:none;margin:0';
+      dialog.style.cssText = 'padding:0;border:0;background:#000;width:100vw;height:100vh;max-width:none;max-height:none;margin:0';
       const frame = document.createElement('iframe');
       frame.title = 'Vitrine GSM';
       frame.style.cssText = 'display:block;width:100%;height:100%;border:0';

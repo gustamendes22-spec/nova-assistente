@@ -344,10 +344,10 @@ function draw(){
   const x=cut.getContext('2d'),w=cut.width,h=cut.height;
   x.drawImage(photos[current].image,0,0,w,h);
   const xy=([a,b])=>[a*w/1000,b*h/1000];
-  x.lineWidth=2;x.strokeStyle='#ffbf41';x.beginPath();
+  x.lineWidth=2;x.strokeStyle='#fff';x.beginPath();
   points.forEach(p=>x.lineTo(...xy(p)));if(points.length>=3)x.closePath();x.stroke();
   if(points.length>2){x.rect(0,0,w,h);x.fillStyle='#0008';x.fill('evenodd')}
-  for(const p of points){x.beginPath();x.arc(...xy(p),5,0,2*Math.PI);x.fillStyle='#ffdc8d';x.fill();x.strokeStyle='#382403';x.stroke()}
+  for(const p of points){x.beginPath();x.arc(...xy(p),5,0,2*Math.PI);x.fillStyle='#fff';x.fill();x.strokeStyle='#000';x.stroke()}
 }
 function point(e){
   const r=cut.getBoundingClientRect(),norm=t=>Math.round(Math.min(1,Math.max(0,t))*1000);
