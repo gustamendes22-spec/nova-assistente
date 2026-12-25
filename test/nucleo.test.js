@@ -2749,7 +2749,7 @@ test('interface do cavalo: cores viram preto e branco, o vermelho de erro fica, 
 
 test('interface do cavalo: ligada no cérebro, no robô e nos avisos, com volta para o tema antigo', () => {
   const ler = n => fs.readFileSync(path.join(__dirname, '..', 'public', n), 'utf8');
-  for (const f of ['index.html', 'notch.html', 'hud-popups.html', 'aviso.html']) { const h = ler(f); assert.ok(h.includes('<link rel="stylesheet" href="cavalo.css">') && h.includes('<script src="cavalo-cores.js"></script>'), f); assert.ok(h.indexOf('cavalo-cores.js') < h.indexOf('<style>\n') || f !== 'index.html', 'antes das regras, para não piscar'); }
+  for (const f of ['index.html', 'notch.html', 'hud-popups.html', 'aviso.html']) { const h = ler(f); assert.ok(h.includes('<link rel="stylesheet" href="cavalo.css">') && h.includes('<script src="cavalo-cores.js"></script>'), f); assert.ok(h.indexOf('cavalo-cores.js') < h.search(/<style>\s/), f + ': antes das regras, para não piscar'); }
   const kobi = ler('nova-kobi.js'), cav = ler('nova-cavalo.js'), html = ler('index.html'), css = ler('cavalo.css');
   for (const v of ['cavalo', 'ouro', 'azul']) assert.match(kobi, new RegExp(`<option value="${v}">`));
   assert.match(kobi, /if \(!cfg\.temaCavalo\)/, 'passa para o tema novo uma vez só');
