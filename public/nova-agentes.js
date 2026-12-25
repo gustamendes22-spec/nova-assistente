@@ -63,7 +63,7 @@ const NIVROT = { rapida: 'rápida (uma busca)', profunda: '🔎 profunda (invest
   .esc-barra{width:120px;height:4px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden} .esc-barra i{display:block;height:100%;background:var(--id-progresso,var(--id-destaque));transition:width .6s}
   .esc-faixa{position:absolute;left:12px;right:12px;bottom:10px;font-size:12px;padding:7px 12px;border-radius:10px;border:1px solid var(--id-destaque);background:rgba(0,0,0,.55);display:none}
   .esc-faixa.on{display:block} .esc-faixa i{font-style:normal;color:var(--id-destaque)}
-  .esc-vazio{position:absolute;inset:0;display:grid;place-items:center;text-align:center;font-size:13px;opacity:.7;padding:30px;line-height:1.6}
+  .esc-vazio{position:absolute;inset:calc(50% + 62px) 0 auto;text-align:center;font-size:13px;opacity:.7;padding:0 30px;line-height:1.6}
   .esc-lado{display:flex;flex-direction:column;min-height:0;overflow:hidden}
   .esc-tit{font-size:10px;letter-spacing:.2em;opacity:.6;padding:10px 12px 4px;text-transform:uppercase}
   .esc-lista{overflow:auto;padding:6px 8px 10px;display:grid;gap:7px;align-content:start;flex:1}
