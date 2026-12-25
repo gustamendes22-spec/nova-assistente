@@ -8,6 +8,8 @@ const cfg = () => tools.getConfig();
 const save = () => tools.saveConfig();
 const T = () => (cfg().telegram ||= {});
 let running = false, offset = 0, botName = '', lastError = '', hooks = {};
+let perguntaEm = 0, pinEm = 0;   // a última vez que a NOVA perguntou algo por aqui (para um "sim" ir para a pergunta certa)
+const midia = require('./telegram-midia');   // áudio, foto e PDF
 const interceptores = [];   // respostas que um módulo espera (ex.: o captcha da zona azul) antes de virar pedido para a NOVA
 function interceptar(f) { interceptores.push(f); }
 async function sendPhoto(png, legenda) { if (!T().chatId || !png) return; const fd = new FormData(); fd.append('chat_id', String(T().chatId)); if (legenda) fd.append('caption', String(legenda).slice(0, 1000)); fd.append('photo', new Blob([png], { type: 'image/png' }), 'captcha.png'); await api('sendPhoto', fd, 60000).catch(e => { lastError = e.message; }); }
@@ -35,9 +37,32 @@ async function send(text, chatId = T().chatId) {
   // avisos que viram ligação (🚨 ⏱ 📅) também vão direto para o app do celular pelo Firebase, quando configurado
   if (text && chatId === T().chatId) try { require('./celular-push').seForChamada(text); } catch (_) {}
   if (!text || !chatId) return;
+  if (/\bPIN\b/.test(text) && !/PIN certo/.test(text)) pinEm = perguntaEm = Date.now(); else if (/^❓/m.test(text)) perguntaEm = Date.now();
   for (let i = 0; i < text.length; i += 3900) await api('sendMessage', { chat_id: chatId, text: text.slice(i, i + 3900) }).catch(e => { lastError = e.message; });
 }
+// arquivo que ele mandou no chat (o endereço tem o token do bot: nunca vai para mensagem de erro nem para o registro)
+async function baixar(fileId, limite) {
+  const f = await api('getFile', { file_id: fileId }); if (!f || !f.file_path) throw new Error('o Telegram não entregou o arquivo.'); if ((f.file_size || 0) > limite) throw new Error('o arquivo é grande demais.');
+  let r; try { r = await fetch(`https://api.telegram.org/file/bot${T().token}/${f.file_path}`, { signal: AbortSignal.timeout(90000) }); } catch (_) { throw new Error('a conexão caiu ao baixar o arquivo.'); }
+  if (!r.ok) throw new Error('o Telegram respondeu ' + r.status + ' ao baixar o arquivo.');
+  const b = Buffer.from(await r.arrayBuffer()); if (b.length > limite) throw new Error('o arquivo é grande demais.'); return b;
+}
+const contexto = () => ({ api, send, baixar, pedido, chatId: T().chatId, esperaPin: () => Date.now() - pinEm < 3 * 60e3, outraPergunta: t => perguntaEm > t });
+const bloqueada = () => { try { return require('./security').isLocked(); } catch (_) { return false; } };
+const BLOQ = '🔒 A NOVA está bloqueada no computador. Desbloqueie lá (rosto ou senha) para usar pelo Telegram.';
+async function pedido(text, m) {   // texto escrito ou falado: segue o mesmo caminho
+  if (/^\d{4,8}$/.test(text)) pinEm = 0;
+  for (const f of interceptores) { let r = null; try { r = await f(text); } catch (e) { r = '⚠ ' + e.message; } if (r) return send(r); }
+  if (await midia.responder(text, m, contexto()).catch(e => send('⚠ ' + e.message).then(() => true))) return;
+  await api('sendChatAction', { chat_id: T().chatId, action: 'typing' }).catch(() => {});
+  await tools.TOOLS.ui_comando({ cmd: 'remoto', dados: { texto: text.slice(0, 2000), origem: 'telegram' } });
+}
 async function handle(u) {
+  if (u.callback_query) {   // botão embaixo de uma mensagem dela
+    const q = u.callback_query; if (!T().chatId || !q.message || !q.message.chat || q.message.chat.id !== T().chatId) return;
+    if (bloqueada()) { await api('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {}); return send(BLOQ); }
+    return midia.botao(q, contexto()).catch(e => send('⚠ ' + e.message));
+  }
   const m = u.message || u.edited_message; if (!m || !m.chat) return;
   const t = T(), text = String(m.text || m.caption || '').trim();
   if (!t.chatId) {
@@ -49,19 +74,19 @@ async function handle(u) {
     return;
   }
   if (m.chat.id !== t.chatId) { await api('sendMessage', { chat_id: m.chat.id, text: 'Este bot é particular.' }).catch(() => {}); return; }
-  if (/^\/start|^\/ajuda|^\/help/i.test(text)) return send('Sou a NOVA. Me mande pedidos em texto, como faria por voz. /status mostra se o PC está ligado.');
+  if (/^\/start|^\/ajuda|^\/help/i.test(text)) return send('Sou a NOVA. Mande pedidos por texto ou por áudio, como faria por voz. Foto de cupom vira gasto, conta vira lembrete, lista escrita vira lista de compras. Com a legenda "guarda", a foto ou o PDF vai para os seus Papéis. /status mostra se o PC está ligado.');
   if (/^\/status/i.test(text)) { const ui = await tools.TOOLS.ui_estado().catch(() => ({})); return send(`PC ligado ✅ · NOVA ${ui.cerebro_ativo ? 'ativa' : 'dormindo (vou acordar no próximo pedido)'}${ui.bloqueada ? ' · 🔒 bloqueada' : ''}`); }
-  if (!text) return send('Por enquanto eu só entendo mensagens de texto.');
-  try { if (require('./security').isLocked()) return send('🔒 A NOVA está bloqueada no computador. Desbloqueie lá (rosto ou senha) para usar pelo Telegram.'); } catch (_) {}
-  for (const f of interceptores) { let r = null; try { r = await f(text); } catch (e) { r = '⚠ ' + e.message; } if (r) return send(r); }
-  await api('sendChatAction', { chat_id: t.chatId, action: 'typing' }).catch(() => {});
-  await tools.TOOLS.ui_comando({ cmd: 'remoto', dados: { texto: text.slice(0, 2000), origem: 'telegram' } });
+  const comMidia = midia.tem(m);
+  if (!text && !comMidia) return send('Por aqui eu entendo texto, áudio, foto e PDF.');
+  if (bloqueada()) return send(BLOQ);
+  if (comMidia) { if (!u.edited_message) midia.tratar(m, contexto()); return; }   // corrigir a legenda não refaz o pedido
+  return pedido(text, m);
 }
 async function loop() {
   if (running) return; running = true;
   while (running && T().token) {
     try {
-      const ups = await api('getUpdates', { offset, timeout: 45, allowed_updates: ['message', 'edited_message'] }, 60000);
+      const ups = await api('getUpdates', { offset, timeout: 45, allowed_updates: ['message', 'edited_message', 'callback_query'] }, 60000);
       for (const u of ups) { offset = u.update_id + 1; try { await handle(u); } catch (e) { lastError = e.message; } }
       lastError = '';
     } catch (e) { lastError = e.message; if (/Unauthorized|Not Found/i.test(e.message)) { running = false; break; } await new Promise(r => setTimeout(r, 8000)); }

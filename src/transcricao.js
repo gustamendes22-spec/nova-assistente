@@ -28,7 +28,8 @@ let whisper = async (buf, nome, mime) => {
     const ra = r.headers.get('retry-after');
     throw new Error(`Groq HTTP ${r.status}: ${String((j.error && j.error.message) || '').replace(/gsk_\w+/g, 'gsk_…').slice(0, 240)}${ra && /^\d+(\.\d+)?$/.test(ra) ? ` [retry-after=${ra}s]` : ''}`);
   }
-  return { texto: String(j.text || '').trim(), seg: +j.duration || 0 };
+  const partes = Array.isArray(j.segments) ? j.segments : [];
+  return { texto: String(j.text || '').trim(), seg: +j.duration || 0, silencio: partes.length > 0 && partes.every(s => +s.no_speech_prob > .75) };
 };
 
 async function audio_transcrever({ b64, nome = 'audio.webm', mime = '', sessao, parte = 1, total = 1 } = {}) {
@@ -108,4 +109,4 @@ async function audio_criar_itens({ tarefas = [], lembretes = [] } = {}) {
 }
 async function audio_status() { return { sessoes: [...sessoes.entries()].map(([id, s]) => ({ sessao: id, nome: s.nome, partes: s.partes.length, total: s.total })) }; }
 
-module.exports = { TOOLS: { audio_transcrever, audio_resumir, audio_criar_itens, audio_status }, _t: { setWhisper: f => { whisper = f; }, sessoes } };
+module.exports = { TOOLS: { audio_transcrever, audio_resumir, audio_criar_itens, audio_status }, transcrever: (buf, nome, mime) => whisper(buf, nome, mime), _t: { whisperReal: whisper, setWhisper: f => { whisper = f; }, sessoes } };

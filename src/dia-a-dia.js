@@ -87,24 +87,30 @@ function destinoLivre(pasta, nome) {
   while (fs.existsSync(p)) p = path.join(pasta, `${base} (${n++})${ext}`);
   return p;
 }
-async function papeis_guardar({ caminho, tipo = 'Outros', titulo, vencimento, lembrar_dias_antes = 7, ano } = {}) {
+async function papeis_guardar({ caminho, ...op } = {}) {
   const origem = tools.resolvePath(caminho); tools.checkAllowed(origem);
   const st = fs.statSync(origem); if (!st.isFile()) throw new Error('Só guardo arquivos, não pastas.');
+  const r = await arquivar(path.basename(origem), dest => fs.copyFileSync(origem, dest, fs.constants.COPYFILE_EXCL), op);   // nunca sobrescreve; o original continua onde estava
+  return { guardado: r.guardado, original_mantido: origem, lembrete_em: r.lembrete_em };
+}
+// o que chega sem arquivo no PC (foto pelo Telegram): mesmo cofre, mesmas regras
+const guardarConteudo = (buf, { nome, ...op }) => arquivar(nome, dest => fs.writeFileSync(dest, buf, { flag: 'wx' }), op);
+async function arquivar(nome, poe, { tipo = 'Outros', titulo, vencimento, lembrar_dias_antes = 7, ano } = {}) {
   if (vencimento && !/^\d{4}-\d{2}-\d{2}$/.test(vencimento)) throw new Error('Vencimento no formato AAAA-MM-DD.');
   const a = String(ano || (vencimento ? vencimento.slice(0, 4) : dia().slice(0, 4))).replace(/\D/g, '').slice(0, 4) || dia().slice(0, 4);
   const pasta = path.join(raizPapeis(), a, limpaNome(tipo));
   tools.checkAllowed(pasta);
   fs.mkdirSync(pasta, { recursive: true });
-  const dest = destinoLivre(pasta, limpaNome(path.basename(origem)));
-  fs.copyFileSync(origem, dest, fs.constants.COPYFILE_EXCL);   // nunca sobrescreve; o original continua onde estava
-  const p = { id: novoId(), titulo: String(titulo || path.basename(origem, path.extname(origem))).slice(0, 120), tipo: limpaNome(tipo), ano: a, arquivo: dest, vencimento: vencimento || '', criado: new Date().toISOString() };
+  const dest = destinoLivre(pasta, limpaNome(nome));
+  poe(dest);
+  const p = { id: novoId(), titulo: String(titulo || path.basename(nome, path.extname(nome))).slice(0, 120), tipo: limpaNome(tipo), ano: a, arquivo: dest, vencimento: vencimento || '', criado: new Date().toISOString() };
   P().push(p); save();
   let lembrete = null;
   if (vencimento && tools.TOOLS.criar_lembrete) {
     const quando = soma(doDia(vencimento), -Math.max(0, +lembrar_dias_antes || 0)); quando.setHours(9, 0, 0, 0);
     if (quando > new Date()) { try { await tools.TOOLS.criar_lembrete({ texto: `Vence em ${Math.max(0, +lembrar_dias_antes || 0)} dia(s): ${p.titulo}`, data_hora: `${dia(quando)}T09:00:00` }); lembrete = dia(quando); } catch (_) {} }
   }
-  return { guardado: { id: p.id, titulo: p.titulo, tipo: p.tipo, ano: p.ano, arquivo: dest, vencimento: p.vencimento }, original_mantido: origem, lembrete_em: lembrete };
+  return { guardado: { id: p.id, titulo: p.titulo, tipo: p.tipo, ano: p.ano, arquivo: dest, vencimento: p.vencimento }, lembrete_em: lembrete };
 }
 async function papeis_buscar({ texto = '', tipo, ano } = {}) {
   const q = norm(texto).split(' ').filter(Boolean);
@@ -212,4 +218,4 @@ async function nova_hoje({ dia: d, limite = 400 } = {}) {
 }
 
 const TOOLS = { revisao_semanal, rotina_modo_criar, papeis_guardar, papeis_buscar, papeis_vencimentos, assinaturas_detectar, assinatura_confirmar, assinatura_remover, assinaturas_ver, modo_pressa, nova_hoje };
-module.exports = { TOOLS, setRaizPapeis, _t: { limitesSemana, candidatas, proximaData, proximasCobrancas, chaveDesc } };
+module.exports = { TOOLS, setRaizPapeis, guardarConteudo, _t: { limitesSemana, candidatas, proximaData, proximasCobrancas, chaveDesc } };

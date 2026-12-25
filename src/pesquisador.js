@@ -20,7 +20,7 @@ function chaveGemini() { try { return require('./cofre').chave('gemini') || ''; 
 async function geminiJSON(prompt, schema, { sistema = '', imagem = null, tempo = 45000, pensar = 'low', lento = null, signal } = {}) {
   const k = chaveGemini(); if (!k) { const e = new Error('sem chave do Gemini'); e.semChave = true; throw e; }
   const modelos = [...(Array.isArray(cfg().pesquisadorModelos) && cfg().pesquisadorModelos.length ? cfg().pesquisadorModelos : ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest'])];   // cópia: a lista pode ganhar uma repetição sem "pensar"
-  const parts = [{ text: prompt }]; if (imagem) parts.push({ inlineData: { mimeType: 'image/jpeg', data: String(imagem).replace(/^data:[^,]+,/, '') } });
+  const parts = [{ text: prompt }]; if (imagem) parts.push({ inlineData: { mimeType: (String(imagem).slice(0, 60).match(/^data:([\w.+-]+\/[\w.+-]+)[;,]/) || [])[1] || 'image/jpeg', data: String(imagem).replace(/^data:[^,]+,/, '') } });
   let ultimo = null;
   // o grátis aceita poucos pedidos por minuto: no limite, espera e tenta de novo (até 2 vezes) antes de desistir
   for (let tentativa = 0; tentativa < 3; tentativa++) {
@@ -643,7 +643,7 @@ async function pesquisa_lista_config({ motor, luna_por_dia, modo } = {}) {
 
 module.exports = {
   TOOLS: { pesquisa_lista, pesquisa_lista_status, pesquisa_lista_cancelar, pesquisa_lista_config },
-  pedidoDeMontagem, fontes,
+  pedidoDeMontagem, fontes, geminiJSON,
   andamento: id => job?.id === id ? publico(job) : null,
   _t: { planoMaps, pedidoDeMontagem, planoDeMontagem, montarPeloCodigo, comLimite, geminiJSON, opcoesPeloCodigo, preco, problemasDaMontagem, soqueteCPU, soquetePlaca, exemploDe, setDep: o => { dep = { ...dep, ...o }; }, arrumarPlano, fontes, jsonDe, esquemaItens, lerComIA, aguardar: async (ms = 60000) => { const t0 = Date.now(); while (ativo() && Date.now() - t0 < ms) await espera(20); return publico(job); }, zerar: () => { job = null; historico.length = 0; } },
 };
