@@ -181,7 +181,7 @@ function avisoBounds(h) {
 function avisoCriar() {
   if (avisoWin && !avisoWin.isDestroyed()) return avisoWin;
   avisoPronto = false;
-  avisoWin = new BrowserWindow({ ...avisoBounds(200), frame: false, transparent: false, backgroundColor: '#070d1a', resizable: false, movable: true, minimizable: false, maximizable: false,
+  avisoWin = new BrowserWindow({ ...avisoBounds(200), frame: false, transparent: false, backgroundColor: '#000000', resizable: false, movable: true, minimizable: false, maximizable: false,
     fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, show: false, focusable: true, icon: ICON, webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   avisoWin.setAlwaysOnTop(true, 'screen-saver');
   avisoWin.setVisibleOnAllWorkspaces(true);

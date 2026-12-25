@@ -8,6 +8,7 @@
   if (!I || typeof processInput !== 'function' || typeof LOCAL_TOOLS === 'undefined') return;
   const H = (window.__novaCmdHandlers ||= {});
   const fala = t => { try { (window.announce || reply)(t); } catch (_) {} };
+  const alto = s => window.NovaCavalo && NovaCavalo.ligado ? s : s.toUpperCase();   // na interface do cavalo, sem palavra toda em maiúscula
   const N = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
   const html = document.documentElement;
   let modo = 'central', trocaT = null;
@@ -56,10 +57,10 @@
   const brand = document.getElementById('brandName');
   if (brand && brand.parentNode) brand.parentNode.insertBefore(chip, brand.nextSibling); else document.body.append(chip);
   const seletor = document.createElement('div'); seletor.id = 'modoSel'; document.body.append(seletor);
-  function pintarChip() { const m = I.MODOS[modo]; chip.innerHTML = `<span class="pt"></span><i>${m.icone}</i><b>${m.nome.toUpperCase()}</b>`; chip.setAttribute('aria-label', 'Modo atual: ' + m.nome); }
+  function pintarChip() { const m = I.MODOS[modo]; chip.innerHTML = `<span class="pt"></span><i>${m.icone}</i><b>${alto(m.nome)}</b>`; chip.setAttribute('aria-label', 'Modo atual: ' + m.nome); }
   function montarSeletor() {
     const lembrar = typeof cfg === 'undefined' || cfg.lembrarModo !== false;
-    seletor.innerHTML = `<div class="caixa"><h3>◈ MODOS DA NOVA</h3><div class="grade">${I.disponiveis().map(m => `<button class="modoCard${m.id === modo ? ' ativo' : ''}" data-m="${m.id}" style="--m:${m.cor}"><span class="ic">${m.icone}</span><b>${m.nome.toUpperCase()}</b><small>${m.descricao}</small></button>`).join('')}</div>
+    seletor.innerHTML = `<div class="caixa"><h3>${window.NovaCavalo && NovaCavalo.ligado ? 'Modos da NOVA' : '◈ MODOS DA NOVA'}</h3><div class="grade">${I.disponiveis().map(m => `<button class="modoCard${m.id === modo ? ' ativo' : ''}" data-m="${m.id}" style="--m:${m.cor}"><span class="ic">${m.icone}</span><b>${alto(m.nome)}</b><small>${m.descricao}</small></button>`).join('')}</div>
       ${window.novaNucleo ? `<div class="rod nuc" role="group" aria-label="Desenho do núcleo"><b>Núcleo</b>${window.novaNucleo.lista().map(n => `<button data-nuc="${n.id}" title="${n.diz}" aria-pressed="${n.id === window.novaNucleo.atual}">${n.nome}</button>`).join('')}</div>` : ''}
       <div class="rod"><button id="novaFluxos">Atalhos e GSM · Alt+J</button><label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="modoLembrar" ${lembrar ? 'checked' : ''}> Abrir a NOVA no último modo usado</label><span>Esc fecha · diga “entrar no modo …”</span></div></div>`;
     seletor.querySelectorAll('.modoCard').forEach(b => b.onclick = () => { fecharSeletor(); entrar(b.dataset.m).catch(e => fala(e.message)); });

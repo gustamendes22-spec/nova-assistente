@@ -13,11 +13,12 @@
 (function () {
   const CAT = window.NOVA_NUCLEOS || { DESENHOS: [{ id: 'nuvem', nome: 'Nuvem' }], achar: () => null, pedido: () => null };
   const guardado = () => { try { return localStorage.getItem('nova.nucleoDesenho'); } catch (_) { return null; } };
-  let des = CAT.DESENHOS.find(d => d.id === guardado()) || CAT.DESENHOS[0], trocarAgora = null;
+  let des = CAT.DESENHOS.find(d => d.id === guardado()) || CAT.DESENHOS[0], trocarAgora = null, renascer = () => {};
   /* trocar o desenho: na hora quando é esta poeira que está na tela; se estiver no clássico, volta para ela recarregando */
   window.novaNucleo = {
     lista: () => CAT.DESENHOS.map(d => ({ id: d.id, nome: d.nome, diz: d.diz })),
     get atual() { return window.__nucleoNuvem ? des.id : 'classico'; },
+    nascer() { if (trocarAgora) renascer(); },   // os pontos se juntam de novo (abertura do cavalo)
     trocar(alvo) {
       const L = CAT.DESENHOS, novo = alvo === 'proximo' ? L[window.__nucleoNuvem ? (L.indexOf(des) + 1) % L.length : 0] : CAT.achar(alvo);
       if (!novo) throw new Error('Não conheço esse desenho. Tenho: ' + L.map(d => d.nome).join(', ') + '.');
@@ -128,7 +129,8 @@
     // Estado exclusivo deste canvas, também recriado ao restaurar o contexto.
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(P);
     gl.enableVertexAttribArray(la); gl.vertexAttribPointer(la, 4, gl.FLOAT, false, 0, 0);
-    gl.uniform3f(U('c1'), .44, .57, .78); gl.uniform3f(U('c2'), .9, .95, 1);
+    if (window.__novaCavalo) { gl.uniform3f(U('c1'), .56, .56, .56); gl.uniform3f(U('c2'), .95, .95, .95); }   // interface preto e branco: poeira só branca
+    else { gl.uniform3f(U('c1'), .44, .57, .78); gl.uniform3f(U('c2'), .9, .95, 1); }
   }
   try { preparar(); } catch (e) {
     if (des === CAT.DESENHOS[0]) { console.warn('núcleo nuvem:', e.message); return desistir(); }
@@ -136,9 +138,10 @@
     try { preparar(); } catch (_) { return desistir(); }
   }
   // o corpo preto do Eclipse é um círculo atrás dos pontos (o fundo da tela não é preto puro)
-  const corpo = () => { cv.style.background = des.corpo ? `radial-gradient(circle closest-side,#000 ${(des.corpo / 1.9 * .64 * 200 - .6).toFixed(2)}%,transparent ${(des.corpo / 1.9 * .64 * 200).toFixed(2)}%)` : ''; };
+  const corpo = () => { cv.style.background = des.corpo ? `radial-gradient(circle closest-side,var(--nucleo-corpo,#000) ${(des.corpo / 1.9 * .64 * 200 - .6).toFixed(2)}%,transparent ${(des.corpo / 1.9 * .64 * 200).toFixed(2)}%)` : ''; };
   corpo();
   let nasce = 1, forcar = 0;
+  renascer = () => { cv.style.background = ''; nasce = 0; forcar = performance.now() + 2600; retomar(); };
   trocarAgora = novo => { const antes = des, P0 = P, b0 = buf; des = novo;
     try { preparar(); } catch (e) { console.warn('núcleo ' + novo.id + ':', e.message); des = antes; preparar(); corpo(); throw new Error('Esta placa de vídeo não aceitou o desenho ' + novo.nome + '.'); }
     gl.deleteProgram(P0); gl.deleteBuffer(b0); cv.style.background = ''; nasce = 0; forcar = performance.now() + 2600; retomar(); };
@@ -167,6 +170,7 @@
   // Confere 2x por segundo: o elemento no centro do núcleo pertence a algo que cobre o núcleo inteiro?
   let tapado = false, tapadoT = 0;
   function cobre(agora) {
+    if (agora < forcar) return (tapado = false);   // acabou de trocar ou de nascer: desenha
     if (agora - tapadoT < 500) return tapado; tapadoT = agora;
     const r = cv.getBoundingClientRect(); if (!r.width) return (tapado = false);
     let el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -225,7 +229,7 @@
     const s = W / rect.width; gl.uniform2f(U('mouse'), mouse.x * s, mouse.y * s); gl.uniform1f(U('mouseOn'), mouse.on ? 1 : 0); gl.uniform1f(U('luz'), luz * (des.luz || 1));
     // branco-azulado (como fumaça fria); o destaque é verde-água na Central e vira a cor do modo nos outros; pensando, fica mais ciano
     const acModo = hsl(hue, .85, .64), acCentral = st === 'thinking' ? [.4, .92, 1] : [.62, .9, 1], ac = acCentral.map((v, i) => v * cent + acModo[i] * (1 - cent));
-    gl.uniform3fv(U('c3'), window.novaCorPorEstado && coresEstado[st] || ac);
+    gl.uniform3fv(U('c3'), window.__novaCavalo ? [1, 1, 1] : window.novaCorPorEstado && coresEstado[st] || ac);
     gl.drawArrays(gl.POINTS, 0, des.glsl ? des.n : NV);
   }
   addEventListener('nova-visivel', retomar);

@@ -79,10 +79,16 @@
     const h = new Date().getHours(), s = h < 5 || h >= 18 ? 'Boa noite' : h < 12 ? 'Bom dia' : 'Boa tarde', n = cfg.user || cfg.userName || '';
     return s + (n ? ', ' + n : '') + '.';
   }
+  // com o tema do cavalo, a abertura é a dele (nova-cavalo.js), a não ser que se escolha "A nova" em Configurar
+  const doCavalo = () => cfg.abertura !== 'nova' && window.NovaCavalo && NovaCavalo.ligado && window.novaCavaloTela && novaCavaloTela.montado ? novaCavaloTela.abertura : null;
   // abertura cinematográfica; devolve false se não der para tocar (aí entra o terminal)
   async function cinema(my, versao) {
     try {
-      const foi = await window.novaCine.tocar(el, { versao, som: cfg.bootSom !== false, nomeIA: cfg.name || 'Nova', saudacao: saudacao() });
+      // a tela do cavalo é montada por um arquivo que carrega depois deste: espera, com a tela preta, no máximo 4 s
+      const quer = () => window.NovaCavalo && NovaCavalo.ligado && cfg.abertura !== 'nova';
+      if (quer()) { for (const t0 = performance.now(); (document.readyState !== 'complete' || !window.novaCavaloTela) && performance.now() - t0 < 4000 && my === runId;) await new Promise(r => setTimeout(r, 40)); if (my !== runId || state !== 'running') return true; }
+      const cav = doCavalo();
+      const foi = await (cav || window.novaCine).tocar(el, { versao, som: cfg.bootSom !== false, nomeIA: cfg.name || 'Nova', saudacao: saudacao() });
       if (my === runId) { state = 'off'; clearInterval(armTimer); libera(); el.style.display = 'none'; el.innerHTML = ''; }
       return foi || true;
     } catch (e) { console.warn('abertura:', e.message); return false; }
@@ -198,6 +204,7 @@
     if (state === 'await') { goFull(true); state = 'off'; finish(runId); return; }
     if (state === 'armed') { play(true); return; }
     if (state === 'running') { if (ev.type === 'keydown' && !/^(Escape|Enter| )$/.test(ev.key)) return;
+      const cav = doCavalo(); if (cav && cav.tocando()) { if (cfg.bootTelaCheia && !DESK) goFull(true); cav.pular(); return; }
       if (window.novaCine && window.novaCine.tocando()) { if (cfg.bootTelaCheia && !DESK) goFull(true); window.novaCine.pular(); return; } skipFast = true; }
   }
   window.addEventListener('keydown', onInput, true);
@@ -258,13 +265,15 @@
   box.innerHTML = `
     <label>Tela de inicialização (ao abrir a janela)</label>
     <select id="cfgBoot"><option value="sempre">Sempre que abrir (completa na 1ª vez do dia, depois a curta)</option><option value="dia">Só na primeira vez do dia</option><option value="off">Desligada</option></select>
+    <label>Cena da abertura</label>
+    <select id="cfgCena"><option value="cavalo">O cavalo, desenhado pela luz</option><option value="nova">A nova, com a explosão da estrela</option></select>
     <div class="check"><input type="checkbox" id="cfgBootFull"><span>Abrir sempre em tela cheia</span></div>
     <div class="check"><input type="checkbox" id="cfgBootSom"><span>Sons da inicialização</span></div>
     <div class="row" style="margin-top:6px"><button type="button" id="cfgBootTest">▶ Ver a abertura</button><button type="button" id="cfgBootCurta">▶ Ver a versão curta</button></div>`;
   const anchor = $('claudeBox') || $('cfgMusicApp');
   if (anchor) anchor.parentNode.insertBefore(box, anchor);
-  $('btnSettings').addEventListener('click', () => { $('cfgBoot').value = cfg.boot || 'sempre'; $('cfgBootFull').checked = !!cfg.bootTelaCheia; $('cfgBootSom').checked = cfg.bootSom !== false; });
+  $('btnSettings').addEventListener('click', () => { $('cfgBoot').value = cfg.boot || 'sempre'; $('cfgCena').value = cfg.abertura === 'nova' ? 'nova' : 'cavalo'; $('cfgBootFull').checked = !!cfg.bootTelaCheia; $('cfgBootSom').checked = cfg.bootSom !== false; });
   $('cfgBootTest').onclick = () => { $('settings').classList.remove('open'); window.novaBoot(); };
   $('cfgBootCurta').onclick = () => { $('settings').classList.remove('open'); window.novaBoot('curta'); };
-  $('cfgSave').addEventListener('click', () => { cfg.boot = $('cfgBoot').value; cfg.bootTelaCheia = $('cfgBootFull').checked; cfg.bootSom = $('cfgBootSom').checked; saveCfg(); syncPref(); if (cfg.bootTelaCheia) ensureFull(); });
+  $('cfgSave').addEventListener('click', () => { cfg.boot = $('cfgBoot').value; cfg.abertura = $('cfgCena').value; cfg.bootTelaCheia = $('cfgBootFull').checked; cfg.bootSom = $('cfgBootSom').checked; saveCfg(); syncPref(); if (cfg.bootTelaCheia) ensureFull(); });
 })();

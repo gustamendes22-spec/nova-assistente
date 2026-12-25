@@ -16,11 +16,14 @@ const hoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d
 const modoRobo = () => cfg().modoRobo !== false;   // padrão: robô sozinho; a NOVA completa só abre quando ele pedir
 
 /* ---------- espelho do que a NOVA completa publica (para o robô continuar sabendo nome, cidade, cor, água) ---------- */
+// até a NOVA completa abrir uma vez nesta versão, o robô já usa a interface nova (o "ouro" guardado é da versão anterior)
+const temaDe = r => r.tema === 'ouro' && !r.temaVisto ? 'cavalo' : r.tema || 'cavalo';
 function espelhar(est) {
   if (!est || typeof est !== 'object') return;
   const r = R(); let mudou = false;
   for (const [k, v] of [['nome', est.nome], ['usuario', est.usuario], ['vozLive', est.vozLive], ['liveAtencao', est.liveAtencao], ['cidade', est.cidade], ['cor', est.cor], ['tema', est.tema], ['aguaMeta', est.aguaMeta]]) {
     if (v != null && v !== '' && r[k] !== v) { r[k] = v; mudou = true; }
+    if (k === 'tema' && v && !r.temaVisto) { r.temaVisto = 1; mudou = true; }
   }
   if (typeof est.agua === 'number') { const a = aguaHoje(); if (est.agua > a.n) { r.agua = { d: hoje(), n: est.agua }; mudou = true; } }
   if (mudou) save();
@@ -36,13 +39,13 @@ async function robo_estado() {
   const r = R(), a = aguaHoje();
   // bloqueada: o robô só sabe o mínimo para mostrar o desbloqueio (nada de lembretes, notas, placa, atalhos)
   let travada = false; try { travada = require('./security').isLocked(); } catch (_) {}
-  if (travada) return { modoRobo: modoRobo(), bloqueada: true, nome: r.nome || 'Nova', cor: r.cor || '', tema: r.tema || 'ouro', cidade: r.cidade || cidadePadrao(), agua: 0, aguaMeta: r.aguaMeta || 8, lembretes: [], atalhos: [], bloco: '', zona: null, placa: '' };
+  if (travada) return { modoRobo: modoRobo(), bloqueada: true, nome: r.nome || 'Nova', cor: r.cor || '', tema: temaDe(r), cidade: r.cidade || cidadePadrao(), agua: 0, aguaMeta: r.aguaMeta || 8, lembretes: [], atalhos: [], bloco: '', zona: null, placa: '' };
   let zona = null; try { zona = require('./zonaazul').resumo(); } catch (_) {}
   const agora = Date.now();
   const lembretes = (cfg().lembretes || []).filter(l => l.at - agora < 24 * 3600e3).sort((x, y) => x.at - y.at).slice(0, 5)
     .map(l => ({ id: l.id, texto: l.texto, at: l.at, repetir: l.repetir || null }));
   return {
-    modoRobo: modoRobo(), nome: r.nome || 'Nova', usuario: r.usuario || '', cidade: r.cidade || cidadePadrao(), cor: r.cor || '', tema: r.tema || 'ouro',
+    modoRobo: modoRobo(), nome: r.nome || 'Nova', usuario: r.usuario || '', cidade: r.cidade || cidadePadrao(), cor: r.cor || '', tema: temaDe(r),
     agua: a.n, aguaMeta: r.aguaMeta || 8, lembretes, atalhos: r.atalhos, bloco: r.bloco,
     zona, placa: (cfg().zonaAzul || {}).placa || '', zonaCarros: (() => { try { return require('./zonaazul').carrosTela(); } catch (_) { return []; } })(),
     alarme: ultimoAlarme && agora - ultimoAlarme.quando < 90000 ? ultimoAlarme : null,

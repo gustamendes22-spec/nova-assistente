@@ -6,7 +6,9 @@
 <link rel="stylesheet" href="tema.css">
 <link rel="stylesheet" href="tema-modos.css">
 <script>try{var m=localStorage.getItem("nova.modo");if(m&&/^[a-z]+$/.test(m))document.documentElement.classList.add("modo-"+m)}catch(_){}</script>
-<script>try{if((localStorage.getItem("nova.tema")||"ouro")==="ouro")document.documentElement.classList.add("ouro")}catch(_){document.documentElement.classList.add("ouro")}</script>
+<link rel="stylesheet" href="cavalo.css">
+<script>window.__cavaloMinimo=11</script>
+<script src="cavalo-cores.js"></script>
 <style>
   :root { --c:rgb(var(--c56-214-255)); --bg:rgb(var(--c5-8-12)); --line:rgba(var(--c56-214-255),.22); --muted:#8aa3b5; }
   html,body { margin:0; height:100%; background:transparent; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; color:rgb(var(--c232-246-255)); user-select:none; }
@@ -231,6 +233,7 @@
   </section>
 </div>
 <script src="mascot.js"></script>
+<script src="cavalo-robo.js"></script>
 <script src="nova-escuta.js"></script>
 <script src="robo-live.js"></script>
 <script>
@@ -343,7 +346,7 @@ async function pollState() {
   try { S = await sys('ui_estado'); } catch (_) { S = { cerebro_ativo: false }; }
   const RB = window.ROBO, LV = window.RoboLive || {};
   if (!S.cerebro_ativo && RB) { S.nome = RB.nome; S.cidade = RB.cidade; S.cor = RB.cor; S.tema = RB.tema; S.agua = RB.agua; S.aguaMeta = RB.aguaMeta; }
-  if (S.tema) { document.documentElement.classList.toggle('ouro', S.tema === 'ouro'); try { if (localStorage.getItem('nova.tema') !== S.tema) localStorage.setItem('nova.tema', S.tema); } catch (_) {} }
+  if (S.tema) { try { if (localStorage.getItem('nova.tema') !== S.tema) localStorage.setItem('nova.tema', S.tema); } catch (_) {} NovaCavalo.aplicar(S.tema); }
   if (S.modo) __aplicaModo(S.modo);
   const on = S.cerebro_ativo, robo = !on && (!RB || RB.modoRobo !== false);
   if (LV.on && (on || S.bloqueada || RB?.bloqueada)) LV.parar?.();
@@ -351,8 +354,8 @@ async function pollState() {
   const ex = on ? (S.expr || 'repouso') : LV.on ? (exLive || 'repouso') : RB && RB.alarme ? 'surpreso' : robo ? (window.__roboPensando ? 'pensando' : 'repouso') : (Date.now() - waking < 30000 ? 'pensando' : 'dormindo');
   const nv = on ? (S.nivel || 0) : (LV.on ? (LV.nivel || 0) : 0);
   mini.set(ex); face.set(ex); mini.level(nv); face.level(nv);
-  { const tema = S.tema || (() => { try { return localStorage.getItem('nova.tema') || 'ouro'; } catch (_) { return 'ouro'; } })();
-    const cor = S.cor && !(tema === 'ouro' && /^#38d6ff$/i.test(S.cor)) ? S.cor : (tema === 'ouro' ? '#ffb43c' : S.cor);   // no tema dourado o robozinho acompanha
+  { const tema = S.tema || (() => { try { return localStorage.getItem('nova.tema') || 'cavalo'; } catch (_) { return 'cavalo'; } })();
+    const cor = tema === 'cavalo' ? '#ffffff' : S.cor && !(tema === 'ouro' && /^#38d6ff$/i.test(S.cor)) ? S.cor : (tema === 'ouro' ? '#ffb43c' : S.cor);   // no tema dourado o robozinho acompanha
     if (cor) { mini.cor(cor); face.cor(cor); document.documentElement.style.setProperty('--c', cor); } }
   const nome = (S.nome || 'Nova').toUpperCase();
   txt('pillName', nome); txt('nm', nome.split('').join('.'));

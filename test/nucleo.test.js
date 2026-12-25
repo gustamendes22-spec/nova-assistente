@@ -2730,6 +2730,57 @@ test('desenhos do núcleo: Nuvem, Véu e Eclipse; troca pela frase, pelo seletor
   for (const s of ['  vec3 q=a.xyz;q+=', '  vec2 s2=proj(q,esc,k1);', 'float bC=(.42+(q.z+1.)*.3)*(1.-po*.5)*viva*(1.-b.w);', 'float tc=po>.5?.8:(.85+(q.z+1.)*.3+step(.93,r)*.5);', 'vec3 base=r<.64?mix(c1,c2,r/.64):(r<.9?c2:c3);']) assert.ok(cine.split(s).length >= 3, 'trecho do shader e da troca: ' + s);
 });
 
+test('interface do cavalo: cores viram preto e branco, o vermelho de erro fica, e nada de posição muda', () => {
+  const vm = require('node:vm'), nada = () => {}, H = { classList: { add: nada, toggle: nada, contains: () => false } };
+  const w = { addEventListener: nada }; w.parent = w;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'cavalo-cores.js'), 'utf8'), { window: w, document: { documentElement: H, styleSheets: [] }, localStorage: { getItem: k => (k === 'nova.tema' ? 'ouro' : null), setItem: nada }, location: { pathname: '/' }, addEventListener: nada, MutationObserver: class { observe() {} }, console });
+  const C = w.NovaCavalo; assert.equal(C.ligado, false, 'com o tema antigo, não mexe em nada');
+  const cinza = s => [...s.matchAll(/rgba?\((\d+),(\d+),(\d+)/g)].every(([, r, g, b]) => r === g && g === b);
+  for (const c of ['#38d6ff', 'rgb(77, 255, 176)', 'rgba(16,78,210,.5)', 'hsl(200 80% 50%)', '#ffb547', '#0b1018']) assert.ok(cinza(C.cores(c)), c + ' → ' + C.cores(c));
+  assert.equal(C.cores('#ff4d6d'), 'rgb(255,82,82)', 'erro continua vermelho'); assert.equal(C.cores('url(#a1b2c3)'), 'url(#a1b2c3)', 'endereço não é cor');
+  // painel escuro vira preto liso; botão claro ganha letra preta; brilho some; canto fica reto; o resto passa igual
+  const p = C.limpa('position: absolute; left: 12px; width: 340px; display: grid; background: linear-gradient(180deg, #0b1524, #070d1a); border-radius: 14px; box-shadow: 0 0 26px rgba(56,214,255,.3); text-shadow: 0 0 4px red; letter-spacing: 0.2em; text-transform: uppercase; font-size: 10px');
+  for (const s of ['position:absolute', 'left:12px', 'width:340px', 'display:grid', 'background:#000', 'border-radius:0', 'box-shadow:none', 'text-shadow:none', 'letter-spacing:normal', 'text-transform:none', 'font-size:12px']) assert.ok(p.includes(s), s + ' em ' + p);
+  assert.match(C.limpa('background: linear-gradient(135deg, #7df0ff, #ffffff); color: #ffffff'), /color:#000/, 'letra branca em botão que ficou branco viraria invisível');
+  assert.match(C.limpa('border-radius: 50%'), /50%/, 'bolinha continua redonda'); assert.match(C.limpa('box-shadow: 0 0 0 1px rgba(56,214,255,.5), 0 0 40px rgba(56,214,255,.5)'), /^box-shadow:0 0 0 1px rgba\([^)]*\)$/, 'fica só o contorno');
+  assert.match(C.limpa('background: url("data:image/svg+xml;utf8,<svg fill=\'#123456\'/>") center'), /#123456/, 'imagem embutida não quebra a leitura');
+  assert.equal(C.frase('◈ CENTRAL DE CONTROLE'), 'Central de Controle'); assert.equal(C.frase('NOVA INVESTIGAÇÃO'), 'Nova investigação'); assert.equal(C.frase('N.O.V.A'), 'NOVA'); assert.equal(C.frase('Notebook Dell'), 'Notebook Dell');
+});
+
+test('interface do cavalo: ligada no cérebro, no robô e nos avisos, com volta para o tema antigo', () => {
+  const ler = n => fs.readFileSync(path.join(__dirname, '..', 'public', n), 'utf8');
+  for (const f of ['index.html', 'notch.html', 'hud-popups.html', 'aviso.html']) { const h = ler(f); assert.ok(h.includes('<link rel="stylesheet" href="cavalo.css">') && h.includes('<script src="cavalo-cores.js"></script>'), f); assert.ok(h.indexOf('cavalo-cores.js') < h.indexOf('<style>\n') || f !== 'index.html', 'antes das regras, para não piscar'); }
+  const kobi = ler('nova-kobi.js'), cav = ler('nova-cavalo.js'), html = ler('index.html'), css = ler('cavalo.css');
+  for (const v of ['cavalo', 'ouro', 'azul']) assert.match(kobi, new RegExp(`<option value="${v}">`));
+  assert.match(kobi, /if \(!cfg\.temaCavalo\)/, 'passa para o tema novo uma vez só');
+  assert.match(ler('notch.html'), /cavalo-robo\.js/); assert.match(ler('nova-boot.js'), /cfg\.abertura !== 'nova'/);
+  // cada botão que o menu aperta existe em algum lugar
+  const tudo = html + fs.readdirSync(path.join(__dirname, '..', 'public')).filter(f => /^nova-.*\.js$/.test(f) && f !== 'nova-cavalo.js').map(ler).join('\n');
+  for (const [, id] of cav.matchAll(/clica\('(\w+)'\)/g)) assert.ok(tudo.includes(`id="${id}"`) || tudo.includes(`.id = '${id}'`), 'botão ' + id);
+  for (const [, n] of cav.matchAll(/tool\('(\w+)'/g)) assert.ok(tudo.includes(n), 'ferramenta ' + n);
+  assert.ok(!/garantias/i.test(cav), 'o Gustavo já tem um sistema de garantias: fica fora do menu');
+  for (const f of ['fontes/archivo.woff2', 'fontes/arreio.woff2', 'fontes/archivo-OFL.txt', 'cavalo-luz.svg', 'cavalo-luz-grande.svg', 'cavalo-luz-pequeno.svg', 'cavalo-cheio.svg']) assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', f)), f);
+  assert.ok(!/https?:\/\//.test(css.replace(/http:\/\/www\.w3\.org/g, '')), 'letras e marca vêm daqui, sem rede');
+});
+
+test('o que espera por você: junta os módulos, o mais urgente primeiro, e um com erro não derruba os outros', async () => {
+  const E = require('../src/esperando'); const ok = v => async () => v;
+  E._t.setDep({
+    agenda: () => ({ agenda_resumo_hoje: ok({ prazos: [{ titulo: 'Pagar fornecedor', situacao: 'hoje', prazo: '25/12/2026' }, { titulo: 'Entregar o Dell', situacao: 'atrasado', prazo: '23/12/2026' }], compromissos: [{ titulo: 'Dentista', hora: '15:00', local: 'Centro' }] }) }),
+    com: () => ({ comunicacoes_listar: ok({ acoes_pendentes: 1, itens: [{ de: 'Marina Alves <marina@x.com>', assunto: 'Notebook', prioridade: 'urgente' }, { de: 'Loja X', assunto: 'Oferta', prioridade: 'normal' }] }) }),
+    precos: () => ({ precos_listar: ok({ produtos: [{ nome: 'SSD 480', ativo: true, preco_desejado: 210, preco_atual: 201, disponivel: true }, { nome: 'RTX', ativo: true, preco_desejado: 3000, preco_atual: 3399 }, { nome: 'Sem consulta', ativo: true, preco_desejado: 50, preco_atual: null }] }) }),
+    oficina: () => { throw new Error('quebrado'); }, autonomia: () => ({ resumoTarefa: () => ({ status: 'aguardando', pergunta: 'Qual pasta?', objetivo: 'Organizar' }) }),
+  });
+  const r = await E.TOOLS.esperando_voce();
+  assert.equal(r.itens[0].titulo, 'Entregar o Dell'); assert.match(r.itens[0].detalhe, /atrasado/);
+  const T = r.itens.map(i => i.titulo);
+  for (const t of ['Pagar fornecedor', 'Responder Marina Alves', 'Uma ação pronta para você aprovar', 'SSD 480 por R$ 201', 'Qual pasta?', 'Dentista']) assert.ok(T.includes(t), t + ' em ' + T.join(' | '));
+  assert.equal(r.total, 7); assert.ok(!T.some(t => /RTX|Loja X|Sem consulta/.test(t))); assert.ok(r.itens.every(i => !('peso' in i)));
+  E._t.setDep({ agenda: () => ({ agenda_resumo_hoje: ok({ prazos: [], compromissos: [] }) }), com: () => ({ comunicacoes_listar: ok({ acoes_pendentes: 0, itens: [] }) }), precos: () => ({ precos_listar: ok({ produtos: [] }) }), oficina: () => ({ esperando: () => [] }), autonomia: () => ({ resumoTarefa: () => null }) });
+  assert.deepEqual(await E.TOOLS.esperando_voce(), { total: 0, itens: [] });
+  assert.equal(typeof require('../src/oficina').esperando, 'function');
+});
+
 /* ======================= dia a dia (revisão semanal, rotinas de modo, papéis, assinaturas, pressa, nova_hoje) ======================= */
 test('revisão semanal: junta gastos, hábitos, tarefas e foco da semana (seg–dom) e sugere uma meta', async () => {
   const vida = require('../src/vida'); vida.setBase(path.join(TMP, 'vida-rev'));

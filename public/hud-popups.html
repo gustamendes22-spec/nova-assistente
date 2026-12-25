@@ -6,7 +6,9 @@
 <link rel="stylesheet" href="tema.css">
 <link rel="stylesheet" href="tema-modos.css">
 <script>try{var m=localStorage.getItem("nova.modo");if(m&&/^[a-z]+$/.test(m))document.documentElement.classList.add("modo-"+m)}catch(_){}</script>
-<script>try{if((localStorage.getItem("nova.tema")||"ouro")==="ouro")document.documentElement.classList.add("ouro")}catch(_){document.documentElement.classList.add("ouro")}</script>
+<link rel="stylesheet" href="cavalo.css">
+<script>window.__cavaloMinimo=11</script>
+<script src="cavalo-cores.js"></script>
 <style>
   :root { --c:rgb(var(--c56-214-255)); --c2:rgb(var(--c123-108-255)); --ok:#3dffa8; --bad:#ff5470; --bg:rgba(var(--c16-78-210),.26); }
   html,body { margin:0; height:100%; background:transparent; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; color:rgb(var(--c232-246-255)); user-select:none; }
@@ -957,10 +959,11 @@ function handle(it) {
   return renderAcao(it);
 }
 function __aplicaModo(m){ if(!m||!/^[a-z]+$/.test(m))return; const h=document.documentElement; if(h.classList.contains('modo-'+m))return; for(const c of [...h.classList]) if(c.indexOf('modo-')===0) h.classList.remove(c); h.classList.add('modo-'+m); try{localStorage.setItem('nova.modo',m)}catch(_){} }
+let __tema = (() => { try { return localStorage.getItem('nova.tema') || 'cavalo'; } catch (_) { return 'cavalo'; } })();
 async function poll() {
   const inicio = performance.now();
   let r = null; try { r = await call('ui_hud', { aguardar: true, destino: DENTRO ? 'nova' : 'tela' }); } catch (_) {}
-  { const tm = r && ((r.result && r.result.tema) || r.tema); if (tm && (tm === 'ouro') !== document.documentElement.classList.contains('ouro')) { document.documentElement.classList.toggle('ouro', tm === 'ouro'); try { localStorage.setItem('nova.tema', tm); } catch (_) {} } }
+  { const tm = r && ((r.result && r.result.tema) || r.tema); if (tm && tm !== __tema) { __tema = tm; try { localStorage.setItem('nova.tema', tm); } catch (_) {} NovaCavalo.aplicar(tm); } }
   { const md = r && ((r.result && r.result.modo) || r.modo); if (md) __aplicaModo(md); }
   for (const it of (r && (r.result && r.result.itens || r.itens)) || []) { try { handle(it); } catch (e) { console.warn('hud:', it && it.tipo, e && e.message); } }
   setTimeout(poll, (r?.result?.itens || r?.itens)?.length ? 0 : Math.max(0, 350 - (performance.now() - inicio)));

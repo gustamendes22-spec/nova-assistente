@@ -7,7 +7,9 @@
   const DEF = { ouvirSempre: true, liveChamado: true, liveSilencio: 25, popups: true, imagensPesquisa: true, personalidade: 'padrao', soExecutar: false, despertar: true, despertarMusica: 'curtidas', despertarPlaylist: '', aguaLembrete: true, aguaMeta: 8, visual: 'orbe', corRobo: '#38d6ff' };
   for (const k in DEF) if (cfg[k] === undefined) cfg[k] = DEF[k];
   // tema: preto (padrão; a classe se chama 'ouro') ou azul; vale para esta janela, os painéis flutuantes e a barrinha do topo
-  window.novaAplicarTema = () => { const t = cfg.tema || 'ouro'; document.documentElement.classList.toggle('ouro', t === 'ouro'); document.documentElement.classList.toggle('leve', cfg.desempenho === 'leve'); try { localStorage.setItem('nova.tema', t); } catch (_) {} };
+  // "cavalo" (preto e branco, com o cavalo) é o padrão desde a 3.23: quem já usava passa para ele uma vez, e pode voltar em Configurar
+  if (!cfg.temaCavalo) { cfg.temaCavalo = 1; cfg.tema = 'cavalo'; saveCfg(); }
+  window.novaAplicarTema = () => { const t = cfg.tema || 'cavalo'; if (window.NovaCavalo) { NovaCavalo.aplicar(t); dispatchEvent(new Event('nova-tema')); } else document.documentElement.classList.toggle('ouro', t !== 'azul'); document.documentElement.classList.toggle('leve', cfg.desempenho === 'leve'); try { localStorage.setItem('nova.tema', t); } catch (_) {} };
   window.novaAplicarTema();
   const store = { get: k => { try { return JSON.parse(localStorage.getItem('nova.' + k)); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem('nova.' + k, JSON.stringify(v)); } catch (_) {} } };
   const todayStr = () => new Date().toLocaleDateString('sv');
@@ -453,7 +455,7 @@
       legenda: ($('caption') && !$('caption').classList.contains('fade') ? $('caption').textContent : '').slice(-160),
       ouvido: heardEl ? heardEl.textContent.slice(-140) : '',
       timers: timers.filter(t => t.el.isConnected).map(t => ({ rotulo: t.label, fim: t.end })),
-      privacidade: window.novaPresenca?.privada === true, tema: cfg.tema || 'ouro', modo: window.__novaModo || 'central', bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, visivel: window.__novaVisivel !== false && !document.hidden, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, usuario: cfg.user, vozLive: cfg.liveVoice, liveAtencao: window.NovaEscuta.modo(cfg.liveAtencao), cor: cfg.corRobo, personalidade: cfg.personalidade,
+      privacidade: window.novaPresenca?.privada === true, tema: cfg.tema || 'cavalo', modo: window.__novaModo || 'central', bloqueada: !!window.NovaLocked, micErro, fundo: FUNDO, visivel: window.__novaVisivel !== false && !document.hidden, pesquisas: JOBS.filter(j => !j.fim).map(j => j.titulo), agua: agua().n, aguaMeta: cfg.aguaMeta, cidade: cfg.city, nome: cfg.name, usuario: cfg.user, vozLive: cfg.liveVoice, liveAtencao: window.NovaEscuta.modo(cfg.liveAtencao), cor: cfg.corRobo, personalidade: cfg.personalidade,
     };
     const j = JSON.stringify(est);
     if (j === lastPub && Date.now() - lastPubT < 2500) return;
@@ -514,7 +516,7 @@
     <label>Palavras que chamam o resumo do dia (separe por vírgula; vazio = desligado)</label>
     <input id="cfgResumoPalavras" type="text" maxlength="200" placeholder="bom dia, boa tarde, boa noite">
     <label>Tema</label>
-    <select id="cfgTema"><option value="ouro">Preto</option><option value="azul">Azul</option></select>
+    <select id="cfgTema"><option value="cavalo">Preto e branco, com o cavalo</option><option value="ouro">Preto (o de antes)</option><option value="azul">Azul</option></select>
     <label>Desempenho da animação</label>
     <select id="cfgDesempenho"><option value="auto">Automático (economiza quando parada ou na bateria)</option><option value="leve">Leve (notebook mais fresco)</option><option value="maximo">Máximo (sempre fluido)</option></select>
     <label>Desenho do núcleo</label>
@@ -538,7 +540,7 @@
   // o clássico (gl/2d) ou um dos desenhos de poeira (Nuvem, Véu, Eclipse), que trocam na hora
   const desenhoAtual = () => { const m = localStorage.getItem('nova.motorOrb') || 'nuvem'; return m === 'nuvem' ? localStorage.getItem('nova.nucleoDesenho') || 'nuvem' : m; };
   function fill() {
-    $('cfgPers').value = cfg.personalidade; $('cfgOuvirSempre').checked = cfg.ouvirSempre !== false; $('cfgLiveChamado').checked = cfg.liveChamado !== false; $('cfgLiveFiltro').value = window.novaFiltroNivel ? window.novaFiltroNivel() : 'normal'; $('cfgPopups').checked = cfg.popups !== false; $('cfgImgPesq').checked = cfg.imagensPesquisa !== false; $('cfgLimpa').checked = cfg.telaLimpa !== false; $('cfgTema').value = cfg.tema || 'ouro'; $('cfgDesempenho').value = cfg.desempenho || 'auto'; try { $('cfgMotorOrb').value = desenhoAtual(); } catch (_) {} $('cfgAbertura').checked = cfg.aberturaAuto === true; $('cfgResumoPalavras').value = cfg.resumoPalavras == null ? (window.NovaGatilhos ? NovaGatilhos.PADRAO.join(', ') : 'bom dia, boa tarde, boa noite') : cfg.resumoPalavras; $('cfgSoExec').checked = !!cfg.soExecutar; $('cfgVisual').value = cfg.visual; $('cfgCorRobo').value = cfg.corRobo;
+    $('cfgPers').value = cfg.personalidade; $('cfgOuvirSempre').checked = cfg.ouvirSempre !== false; $('cfgLiveChamado').checked = cfg.liveChamado !== false; $('cfgLiveFiltro').value = window.novaFiltroNivel ? window.novaFiltroNivel() : 'normal'; $('cfgPopups').checked = cfg.popups !== false; $('cfgImgPesq').checked = cfg.imagensPesquisa !== false; $('cfgLimpa').checked = cfg.telaLimpa !== false; $('cfgTema').value = cfg.tema || 'cavalo'; $('cfgDesempenho').value = cfg.desempenho || 'auto'; try { $('cfgMotorOrb').value = desenhoAtual(); } catch (_) {} $('cfgAbertura').checked = cfg.aberturaAuto === true; $('cfgResumoPalavras').value = cfg.resumoPalavras == null ? (window.NovaGatilhos ? NovaGatilhos.PADRAO.join(', ') : 'bom dia, boa tarde, boa noite') : cfg.resumoPalavras; $('cfgSoExec').checked = !!cfg.soExecutar; $('cfgVisual').value = cfg.visual; $('cfgCorRobo').value = cfg.corRobo;
     if ($('cfgEntalhe')) $('cfgEntalhe').checked = cfg.entalhe !== false;
     $('cfgDespertar').checked = cfg.despertar !== false; $('cfgDespMusica').value = cfg.despertarMusica; $('cfgDespPlaylist').value = cfg.despertarPlaylist || '';
     $('cfgDespPlaylist').style.display = cfg.despertarMusica === 'playlist' ? '' : 'none';

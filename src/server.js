@@ -15,6 +15,7 @@ Object.assign(tools.TOOLS, iaUso.TOOLS, require('./transcricao').TOOLS, require(
 tools.TOOLS.missao_aviso = () => require('./celular-push').avisar('A NOVA concluiu uma missão. Veja os detalhes no PC.');
 tools.TOOLS.vitrine_gsm_gerar = require('./vitrine-gsm').gerar;
 Object.assign(tools.TOOLS, require('./vitrine-postar').TOOLS);
+Object.assign(tools.TOOLS, require('./esperando').TOOLS);
 tools.TOOLS.gsm_consultar = require('./gsm-direto').gsm_consultar;
 Object.assign(tools.TOOLS, require('./modelagem3d').TOOLS, require('./cotacao-itens').TOOLS);
 const atividadeIA = require('./ai-activity');

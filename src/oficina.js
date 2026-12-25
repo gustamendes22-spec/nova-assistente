@@ -711,6 +711,8 @@ async function conferirPublicacao() {
     else if (e.status === 'nada') mudar(p.id, x => { x.publicando = null; x.erro = 'A NOVA foi fechada durante a publicação. Confira no GitHub antes de tentar de novo.'; });
   }
 }
+// para a tela inicial: os pedidos parados em você (só o arquivo daqui; sem Git nem rede)
+function esperando() { const ss = SN().ler().sistemas; return ler().pedidos.filter(p => !p.fim).map(p => ({ id: p.id, titulo: p.titulo, ...situacao(p, ss.find(s => s.id === p.sistema_id)) })).filter(p => p.vez); }
 async function oficina_inicio() {
   await conferirPublicacao(); const d = ler(), ss = SN().ler().sistemas;
   return { pedidos: d.pedidos.map(p => ({ id: p.id, titulo: p.titulo, nome: nomeDe(p), tipo: p.tipo, projeto: p.projeto ? p.projeto.nome : null, fim: p.fim || null, fim_em: p.fim_em || null, versao: p.versao || null, criado: p.criado, ...situacao(p, ss.find(s => s.id === p.sistema_id)) })),
@@ -743,4 +745,4 @@ const oficina_procurar_projetos = async () => { await D().TOOLS.projeto_descobri
 
 const TOOLS = { oficina_anexo_ver, oficina_anexar, oficina_anexo_mudar, oficina_inicio, oficina_ver, oficina_criar, oficina_desenhar, oficina_prototipo, oficina_aprovar_prototipo, oficina_plano_refazer, oficina_motores_salvar, oficina_motor_testar, oficina_gh, oficina_config, oficina_comecar, oficina_continuar, oficina_pausar,
   oficina_testar, oficina_corrigir, oficina_aprovar_etapa, oficina_previa_abrir, oficina_previa_estado, oficina_previa_fechar, oficina_previa_navegador, oficina_entrega, oficina_arquivo, oficina_enviar, oficina_github_ligar, oficina_publicar, oficina_guardar, oficina_descartar, oficina_msg, oficina_projeto, oficina_procurar_projetos };
-module.exports = { TOOLS, parar: Previa.fecharTudo, _t: { setDep: o => { dep = { ...dep, ...o }; }, textoAnexos, embutir, abrirZip, publicaSozinho, tituloDe, comPonte, promptPlano, motores, limparMotores, situacao, TRAB, ouvirDeNovo: () => { ouvindo = false; }, esperar: async id => { for (;;) { if (!TRAB.has(id) && !TRAB.has('msg:' + id) && !achar(ler(), id).desenhando) return; await new Promise(r => setTimeout(r, 15)); } } } };
+module.exports = { TOOLS, esperando, parar: Previa.fecharTudo, _t: { setDep: o => { dep = { ...dep, ...o }; }, textoAnexos, embutir, abrirZip, publicaSozinho, tituloDe, comPonte, promptPlano, motores, limparMotores, situacao, TRAB, ouvirDeNovo: () => { ouvindo = false; }, esperar: async id => { for (;;) { if (!TRAB.has(id) && !TRAB.has('msg:' + id) && !achar(ler(), id).desenhando) return; await new Promise(r => setTimeout(r, 15)); } } } };
