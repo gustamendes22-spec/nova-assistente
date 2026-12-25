@@ -1,7 +1,8 @@
 /* NOVA — ABERTURA CINEMATOGRÁFICA "a nova" (v3.15): um plano só, sem cortes.
    Poeira em espiral cai numa estrela → colapso e silêncio → explosão → os destroços escrevem o nome → as letras viram o
    núcleo de verdade → a interface real entra em volta. Os pontos do final são os mesmos do nova-nucleo.js
-   (window.__nucleoDados) e usam o relógio dele, por isso a cena emenda no núcleo sem corte.
+   (window.__nucleoDados) e usam o relógio dele, por isso a cena emenda no núcleo sem corte. Com outro desenho escolhido
+   (Véu, Eclipse), a cena é a mesma e só o fim muda: os pontos param na fórmula dele (window.__nucleoDesenho).
    Duas versões: 'completa' (primeira vez do dia) e 'curta' (as outras). Quem decide quando tocar é o nova-boot.js;
    se a placa de vídeo não aguentar WebGL, ele usa a sequência antiga (terminal + nova-entrada.js).
    Tudo é desenhado e sintetizado aqui: sem imagens, sem áudio em arquivo, sem rede. */
@@ -102,6 +103,19 @@ void main(){vec2 px=v*res,p=(px-ctr)/res.y;
   c=1.-exp(-max(c,0.)*1.25);c=pow(c,vec3(1.04));
   gl_FragColor=vec4(c,mix(1.,max(c.r,max(c.g,c.b)),veu));}`];
 
+// fim em outro desenho: a fórmula dele no lugar das contas da Nuvem ("a" lá é o sorteio, aqui é o atributo sz)
+const fonteFim=(src,d)=>{
+  const ini=src.indexOf('  vec3 q=a.xyz;q+='),fim=src.indexOf('  vec2 s2=proj(q,esc,k1);');
+  return src.slice(0,ini).replace('void main(){',`attribute vec4 sz;uniform float f;const float voz=0.,pulso=0.,ouv=0.,pen=0.,fal=0.,tra=0.;
+${window.NOVA_NUCLEOS.BASE}${d.glsl.replace(/\ba\.(?=[xyzw])/g,'sz.')}
+void main(){`)+`  float rn=fract(sz.w);lum=1.;gr=1.;vec3 q=forma(rn)*(1.+amp*.03*sin(length(a.xyz)*12.-t*8.));
+  q=vec3(q.x*rot.x-q.z*rot.y,q.y,q.x*rot.y+q.z*rot.x);q=vec3(q.x,q.y*rot.z-q.z*rot.w,q.y*rot.w+q.z*rot.z);
+`+src.slice(fim)
+    .replace('float bC=(.42+(q.z+1.)*.3)*(1.-po*.5)*viva*(1.-b.w);',`float bC=(.42+(q.z+1.)*.3)*(.45+1.1*pow(fract(rn*7.3),2.))*lum*(1.-b.w)*${(d.luz||1).toFixed(3)};`)
+    .replace('vec3 base=r<.64?mix(c1,c2,r/.64):(r<.9?c2:c3);','vec3 base=r<.64?mix(c1,c2,r/.64):(r<.9?c2:c3);base=mix(base,rn<.64?mix(c1,c2,rn/.64):(rn<.9?c2:c3),fi);')
+    .replace('float tc=po>.5?.8:(.85+(q.z+1.)*.3+step(.93,r)*.5);','float tc=gr*(.85+(q.z+1.)*.3+step(.93,rn)*.5);');
+};
+
 const NN=34000, EXTRA=30000, N=NN+EXTRA;
 const O_CENTRO=(530-730)/1460;   // centro do O, onde a estrela fica
 
@@ -115,6 +129,7 @@ if(!gl)throw Error('sem WebGL');
 let perdido=false;cv.addEventListener('webglcontextlost',e=>{e.preventDefault();perdido=true});
 
 /* partículas: destino final = núcleo real; se o desenho do núcleo for o clássico, uma esfera */
+const outro=window.__nucleoDesenho&&window.__nucleoDesenho()||null, NF=outro?Math.min(N,outro.n):NN;   // NF = quantos pontos ficam no núcleo
 const A=new Float32Array(N*4),B=new Float32Array(N*4),C=new Float32Array(N*4),r=Math.random;
 {
   const real=window.__nucleoDados;
@@ -134,15 +149,15 @@ const A=new Float32Array(N*4),B=new Float32Array(N*4),C=new Float32Array(N*4),r=
     while(tam>40&&x.measureText(nomeIA).width>1380){tam-=6;x.font=fonte()}x.fillText(nomeIA,730,155)}
   const px=x.getImageData(0,0,1460,300).data,ok=[];for(let i=0;i<px.length/4;i++)if(px[i*4+3]>128)ok.push(i);
   for(let i=0;i<N;i++){const o=i*4,k=ok[Math.floor(r()*ok.length)];
-    B[o]=(k%1460+r()-730)/1460;B[o+1]=(150-Math.floor(k/1460)-r())/1460;B[o+2]=r();B[o+3]=i<NN?0:1;
+    B[o]=(k%1460+r()-730)/1460;B[o+1]=(150-Math.floor(k/1460)-r())/1460;B[o+2]=r();B[o+3]=i<NF?0:1;
     const raio=.16+2.7*Math.pow(r(),.75);C[o]=raio;C[o+1]=r()*6.2832+Math.log(raio)*2.6+(i%3)*2.0944*(r()<.75?1:r()*3);C[o+2]=(r()+r()-1)*.12;C[o+3]=.75+r()*.5}
 }
 
 function prog(vs,fs){const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,'precision highp float;'+fs]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);
   if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
   gl.linkProgram(p);const c={};return{p,u:n=>n in c?c[n]:c[n]=gl.getUniformLocation(p,n),a:n=>gl.getAttribLocation(p,n)}}
-const [P,COPIA,BORRA,NUVEM,FINAL]=[[fonteP[0].replaceAll('@OX@',O_X.toFixed(4)),fonteP[1]],fonteCOPIA,fonteBORRA,fonteNUVEM,fonteFINAL].map(f=>prog(f[0],f[1]));
-const bufs=[A,B,C].map(d=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);return b});
+const [P,COPIA,BORRA,NUVEM,FINAL]=[[(outro?fonteFim(fonteP[0],outro):fonteP[0]).replaceAll('@OX@',O_X.toFixed(4)),fonteP[1]],fonteCOPIA,fonteBORRA,fonteNUVEM,fonteFINAL].map(f=>prog(f[0],f[1]));
+const bufs=[A,B,C,...(outro?[window.NOVA_NUCLEOS.sorteio(N)]:[])].map(d=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);return b});
 const quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 const alvo=(w,h)=>{const x=gl.createTexture(),f=gl.createFramebuffer();gl.bindTexture(gl.TEXTURE_2D,x);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
   for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
@@ -156,7 +171,7 @@ const usa=(g,d,tex={},un={})=>{gl.useProgram(g.p);gl.bindFramebuffer(gl.FRAMEBUF
   for(const k in tex){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,tex[k].x);gl.uniform1i(g.u(k),i++)}
   for(const k in un){const v=un[k];Array.isArray(v)?gl['uniform'+v.length+'f'](g.u(k),...v):gl.uniform1f(g.u(k),v)}};
 const atr=(g,n,b,t)=>{const l=g.a(n);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,t,gl.FLOAT,false,0,0)};
-const cheio=g=>{for(let i=0;i<4;i++)gl.disableVertexAttribArray(i);atr(g,'p',quad,2);gl.drawArrays(gl.TRIANGLES,0,3)};
+const cheio=g=>{for(let i=0;i<(outro?5:4);i++)gl.disableVertexAttribArray(i);atr(g,'p',quad,2);gl.drawArrays(gl.TRIANGLES,0,3)};
 
 
 /* onde está o núcleo de verdade */
@@ -191,10 +206,11 @@ function desenha(T,dt){
   usa(COPIA,T_.a,{s:T_.b},{g:Math.pow(Math.max(.0001,ras),dt*60),m:.006});cheio(COPIA);
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
   // mesma rotação do núcleo real (o relógio dele fica parado enquanto a abertura cobre a tela)
-  const tc=relogioNucleo(T,dt),bal=.2+.05*.06,gi=bal*Math.sin(tc*.07)+.06*Math.sin(tc*.031+1.3),inc=.3+Math.sin(tc*.05)*.05;
-  usa(P,T_.a,{},{res:[w,h],ctr:[cx,cy],wo:[cx,cy],rot:[Math.cos(gi),Math.sin(gi),Math.cos(inc),Math.sin(inc)],t,tc,fase,gat,col,ex,S,idade:id,W,F,esc,ws,amp,quente,
+  const tc=relogioNucleo(T,dt),bal=.2+.05*.06;let gi=bal*Math.sin(tc*.07)+.06*Math.sin(tc*.031+1.3),inc=.3+Math.sin(tc*.05)*.05;
+  if(outro)[gi,inc]=outro.rot(tc);
+  usa(P,T_.a,{},{res:[w,h],ctr:[cx,cy],wo:[cx,cy],rot:[Math.cos(gi),Math.sin(gi),Math.cos(inc),Math.sin(inc)],t,tc,f:tc+(window.__nucleoFluxo?window.__nucleoFluxo()-window.__nucleoTempo():0),fase,gat,col,ex,S,idade:id,W,F,esc,ws,amp,quente,
     tam:1.75*s*(1+(lim(Al/900,.8,1.25)-1)*(1-Fs)),varre:-.75+1.6*suave(faixa(T,R.p1-.1,R.p1+1.05))});
-  if(!silencio){atr(P,'a',bufs[0],4);atr(P,'b',bufs[1],4);atr(P,'c',bufs[2],4);gl.drawArrays(gl.POINTS,0,Fs>=1?NN:N)}
+  if(!silencio){atr(P,'a',bufs[0],4);atr(P,'b',bufs[1],4);atr(P,'c',bufs[2],4);if(outro)atr(P,'sz',bufs[3],4);gl.drawArrays(gl.POINTS,0,Fs>=1?NF:N)}
   gl.disable(gl.BLEND);
   // 2. brilho (dois tamanhos de desfoque) e nebulosa em baixa resolução
   usa(COPIA,T_.m1,{s:T_.a},{g:1,m:0});cheio(COPIA);

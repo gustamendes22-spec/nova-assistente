@@ -2709,6 +2709,27 @@ test('núcleo nuvem de pontos: carregado no cérebro, é o padrão e o clássico
   new Function(js);   // sintaxe
 });
 
+test('desenhos do núcleo: Nuvem, Véu e Eclipse; troca pela frase, pelo seletor e em Configurar', () => {
+  const ler = n => fs.readFileSync(path.join(__dirname, '..', 'public', n), 'utf8');
+  const N = require('../public/nova-nucleo-desenhos.js');
+  assert.deepEqual(N.DESENHOS.map(d => d.id), ['nuvem', 'veu', 'eclipse']);
+  assert.ok(!N.DESENHOS[0].glsl, 'a Nuvem continua sendo a do nova-nucleo.js');
+  for (const d of N.DESENHOS.slice(1)) { assert.match(d.glsl, /vec3 forma\(float r\)/); assert.equal(d.rot(3).length, 2); assert.ok(d.n > 0 && d.n <= 64000, 'cabe no sorteio da abertura'); }
+  // frases
+  for (const [f, id] of [['troca o núcleo para o véu', 'veu'], ['Nova, troca o núcleo para eclipse.', 'eclipse'], ['núcleo eclipse', 'eclipse'], ['coloca o eclipse no núcleo', 'eclipse'], ['volta o núcleo para a nuvem', 'nuvem'], ['próximo núcleo', 'proximo'], ['troca o núcleo', 'proximo']]) assert.equal(N.pedido(f), id, f);
+  for (const f of ['o que é o núcleo da terra?', 'salva na nuvem', 'me fala do eclipse', 'muda o núcleo do reator', 'quantos núcleos tem o processador', 'véu de noiva', '']) assert.equal(N.pedido(f), null, f);
+  // o mesmo sorteio sempre (a abertura termina nos mesmos pontos), entre 0 e 1
+  const a = N.sorteio(500), b = N.sorteio(64000); assert.deepEqual([...a], [...b.slice(0, 2000)]); assert.ok(a.every(x => x > 0 && x < 1));
+  // ligado nos três lugares, e antes de quem usa
+  const html = ler('index.html'), kobi = ler('nova-kobi.js'), modos = ler('nova-modos.js'), nucleo = ler('nova-nucleo.js'), cine = ler('nova-cine.js');
+  assert.ok(html.indexOf('<script src="nova-nucleo-desenhos.js') > 0 && html.indexOf('<script src="nova-nucleo-desenhos.js') < html.indexOf('<script src="nova-modos.js') && html.indexOf('<script src="nova-nucleo-desenhos.js') < html.indexOf('<script src="nova-nucleo.js'));
+  for (const d of N.DESENHOS) assert.match(kobi, new RegExp(`<option value="${d.id}">`));
+  assert.match(modos, /data-nuc=/); assert.match(modos, /NOVA_NUCLEOS\.pedido\(t\)/); assert.match(modos, /name: 'trocar_nucleo'/);
+  assert.match(nucleo, /des = CAT\.DESENHOS\[0\];   \/\/ a placa não aceitou/, 'desenho recusado pela placa cai na Nuvem');
+  // a abertura troca só o fim, e os trechos que ela substitui ainda existem
+  for (const s of ['  vec3 q=a.xyz;q+=', '  vec2 s2=proj(q,esc,k1);', 'float bC=(.42+(q.z+1.)*.3)*(1.-po*.5)*viva*(1.-b.w);', 'float tc=po>.5?.8:(.85+(q.z+1.)*.3+step(.93,r)*.5);', 'vec3 base=r<.64?mix(c1,c2,r/.64):(r<.9?c2:c3);']) assert.ok(cine.split(s).length >= 3, 'trecho do shader e da troca: ' + s);
+});
+
 /* ======================= dia a dia (revisão semanal, rotinas de modo, papéis, assinaturas, pressa, nova_hoje) ======================= */
 test('revisão semanal: junta gastos, hábitos, tarefas e foco da semana (seg–dom) e sugere uma meta', async () => {
   const vida = require('../src/vida'); vida.setBase(path.join(TMP, 'vida-rev'));
