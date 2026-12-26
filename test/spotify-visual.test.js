@@ -7,8 +7,9 @@ const {matchRow}=require('../src/spotify-visual');
 const code=i=>String(i).padStart(22,'0');
 const tracks=['Linha violeta','Luz amarela'].map((name,i)=>({id:code(i+1),name,artists:[{name:'Grupo Teste'}],album:{name:'Cores',release_date:'2003'}}));
 const entry=(nome,tipo='Button',x=10,y=20,valor='')=>({nome,tipo,valor,ret:{x,y,w:80,h:20}});
-const field=val=>entry('Buscar músicas e episódios','Edit',10,100,val);
-const row=t=>[entry(t.name,'Hyperlink',50,185),entry(t.artists[0].name,'Hyperlink',50,204),entry('Adicionar','Button',470,195)];
+const field=val=>entry('Buscar músicas ou episódios','Edit',10,100,val);
+// como o Spotify de verdade informa ao Windows: o título só aparece no botão de tocar
+const row=t=>[entry('Tocar '+t.name+' de '+t.artists[0].name,'Button',20,195),entry(t.artists[0].name,'Hyperlink',50,204),entry(t.album.name,'Hyperlink',250,195),entry('Adicionar à playlist','Button',470,195)];
 async function until(predicate){
   for(let i=0;i<100;i++){if(predicate())return;await wait(10)}
   throw Error('Estado esperado não chegou');
@@ -22,17 +23,30 @@ test('Spotify Visual · intenção de acompanhar não contamina o gênero',()=>{
   assert.equal(parse('Crie uma playlist de jazz sem versões ao vivo').mode,'live');
 });
 test('Spotify Visual · só aceita o botão da música certa',()=>{
-  const song={name:tracks[0].name,artist:'Grupo Teste',id:code(1),album:'Cores'};
-  const items=row(tracks[0]);
-  assert.equal(matchRow(items,song,field('')),items[2]);
-  assert.equal(matchRow(items,{...song,artist:'Outro grupo'},field('')),null);
-  assert.equal(matchRow(items,{...song,name:'Outra música'},field('')),null);
+  const song={name:tracks[0].name,artist:'Grupo Teste',id:code(1),album:'Cores'},acha=(l,s=song)=>matchRow(l,s,field('')),items=row(tracks[0]),mais=y=>items.map(e=>({...e,ret:{...e.ret,y:e.ret.y+y}}));
+  assert.equal(acha(items),items[3]);
+  assert.equal(acha(items,{...song,artist:'Outro grupo'}),null);assert.equal(acha(items,{...song,name:'Outra música'}),null);
   // a mesma música em dois discos: fica com o disco pedido
-  const outra=row(tracks[0]).map(e=>({...e,ret:{...e.ret,y:e.ret.y+60}}));
-  assert.equal(matchRow([...items,...outra,entry('Cores','Hyperlink',250,255)],song,field('')),outra[2]);
-  // o botão pode vir com o nome da música, e o link com o código dela decide sozinho
-  assert.ok(matchRow([items[0],items[1],entry('Adicionar Linha violeta','Button',470,195)],song,field('')));
-  assert.ok(matchRow([entry('Nome diferente','Hyperlink',50,185,'https://open.spotify.com/track/'+code(1)),items[2]],song,field('')));
+  const outra=mais(60);items[2]={...items[2],nome:'Coletânea'};assert.equal(acha([...items,...outra]),outra[3]);
+  // o álbum com o nome da música não engana, nem a versão ao vivo; outra remasterização da mesma gravação serve
+  const l=nome=>[entry('Tocar '+nome+' de Grupo Teste','Button',20,195),entry('Grupo Teste','Hyperlink',50,204),entry('Linha violeta','Hyperlink',250,195),entry('Adicionar à playlist','Button',470,195)];
+  assert.equal(acha(l('Outra faixa')),null);assert.equal(acha(l('Linha violeta (Ao Vivo)')),null);assert.ok(acha(l('Linha violeta - 2013 Remaster')));assert.ok(acha(l('Linha violeta - Remastered 2011')));
+  assert.ok(acha([entry('Tocar Filha de Rei de Grupo Teste, Outro','Button',20,195),entry('Adicionar à playlist','Button',470,195)],{...song,name:'Filha de Rei'}));
+  // telas que informam o título como texto ou pelo link continuam valendo
+  assert.ok(acha([entry('Linha violeta','Text',50,185),entry('Grupo Teste','Hyperlink',50,204),entry('Adicionar','Button',470,195)]));
+  assert.ok(acha([entry('Nome diferente','Hyperlink',50,185,'https://open.spotify.com/track/'+code(1)),entry('Adicionar','Button',470,195)]));
+});
+test('Spotify Visual · tela real do Spotify para Windows: a linha é reconhecida pelo botão de tocar',()=>{
+  const e=(tipo,nome,x,y,w,h)=>({tipo,nome,valor:'',ret:{x,y,w,h}});
+  const tela=[e('ComboBox','O que você quer ouvir?',698,10,594,60),e('Button','Adicionar a Músicas curtidas',225,945,21,40),e('Button','Tocar Rock internacional',130,90,60,60),
+    e('Button','Tocar Bohemian Rhapsody de Queen',151,76,51,51),e('Hyperlink','Queen',241,103,55,25),e('Hyperlink','A Night At The Opera',822,89,168,25),e('Button','Adicionar à playlist',1203,81,121,41),
+    e('Button',"Tocar Don't Stop Believin' de Journey",151,146,51,51),e('Hyperlink','Journey',216,173,66,25),e('Hyperlink','The Essential Journey',822,159,173,25),e('Button','Adicionar à playlist',1203,151,121,41),
+    e('Button',"Tocar Don't Stop Me Now de Queen",151,216,51,51),e('Hyperlink','Queen',241,243,55,25),e('Hyperlink','Greatest Hits',822,229,106,25),e('Button','Adicionar à playlist',1203,221,121,41),
+    e('Button',"See more from Don't Stop Me Now",1294,502,31,37),e('Button','Ver todas as músicas',1294,784,31,37)];
+  const acha=(name,artist,album='')=>matchRow(tela,{name,artist,album,id:code(9)},{ret:{x:0,y:-1000,w:0,h:0}});
+  assert.equal(acha("Don't Stop Me Now",'Queen','Jazz').ret.y,221);assert.equal(acha("Don't Stop Me Now - Remastered 2011",'Queen').ret.y,221);
+  assert.equal(acha('Bohemian Rhapsody','Queen').ret.y,81);assert.equal(acha("Don't Stop Believin'",'Journey').ret.y,151);
+  assert.equal(acha('Zombie','The Cranberries'),null);assert.equal(acha("Don't Stop Me Now",'Journey'),null);
 });
 // Spotify de mentira: a playlist já existe (criada pela conexão); a busca fica embaixo, fora da tela, e aparece com a rodinha
 function fixture({interrupt='',lost=false,mutate=false,semBusca=false,rolagem=0,comecaEm=0,relink=false}={}){
@@ -56,14 +70,14 @@ function fixture({interrupt='',lost=false,mutate=false,semBusca=false,rolagem=0,
     hover:async()=>{log.push('meio da página');return mouse={x:450,y:400}},
     move:async(h,e)=>{
       log.push('move '+e.nome);mouse={x:e.ret.x,y:e.ret.y};
-      if(interrupt==='song'&&e.nome==='Adicionar'){interrupt='';o.pause()}
+      if(interrupt==='song'&&e.nome==='Adicionar à playlist'){interrupt='';o.pause()}
       return mouse;
     },
     click:async(h,e)=>{
       assert.equal(log.at(-1),'move '+e.nome);
       if(recusas-->0){log.push('recusou');throw Error('O alvo do clique mudou.|Button Outro')}
       log.push('click '+e.nome);
-      if(e.nome==='Adicionar'&&!lost){const t=mutate?tracks[1]:tracks.find(t=>query.startsWith(t.name));saved.push(relink?{...t,id:code(90+saved.length)}:t);query=''}
+      if(e.nome==='Adicionar à playlist'&&!lost){const t=mutate?tracks[1]:tracks.find(t=>query.startsWith(t.name));saved.push(relink?{...t,id:code(90+saved.length)}:t);query=''}
     },
     type:async(h,e,at,value)=>{assert.equal(e.tipo,'Edit');assert.match(e.nome,/Buscar músicas/);log.push('type '+value);query=value}
   };
@@ -93,7 +107,7 @@ test('Spotify Visual · nasce privada e cada música é pesquisada e adicionada 
   await start();await fim(o);
   assert.deepEqual(posts.map(p=>p[0]),['/me/playlists']);   // nenhuma música pela conexão
   assert.deepEqual(log.filter(s=>s.startsWith('type ')),['type Linha violeta Grupo Teste','type Luz amarela Grupo Teste']);
-  assert.equal(log.filter(s=>s==='click Adicionar').length,2);assert.deepEqual(saved,tracks);
+  assert.equal(log.filter(s=>s==='click Adicionar à playlist').length,2);assert.deepEqual(saved,tracks);
   assert.equal(o.status().done,2);assert.equal(o.status().notice,undefined);
   assert.ok(!log.some(s=>/O que você quer ouvir/.test(s)),'não confunde com a busca geral do Spotify');
 });
@@ -114,7 +128,7 @@ test('Spotify Visual · rola a página até a busca, sem clicar no título',asyn
 test('Spotify Visual · versão da mesma música com outro código vale; outra música para tudo',async()=>{
   const a=fixture({relink:true});await a.start();await fim(a.o);assert.equal(a.saved.length,2);
   const b=fixture({mutate:true});await b.start();await until(()=>b.o.status().state==='erro');
-  assert.equal(b.log.filter(s=>s==='click Adicionar').length,1);assert.equal(b.o.status().done,0);assert.ok(b.o.status().url);
+  assert.equal(b.log.filter(s=>s==='click Adicionar à playlist').length,1);assert.equal(b.o.status().done,0);assert.ok(b.o.status().url);
 });
 test('Spotify Visual · sem a busca na tela ou sem retorno do clique, confere e termina pela conexão sem duplicar',async()=>{
   const a=fixture({semBusca:true});await a.start();await fim(a.o);

@@ -1,4 +1,5 @@
-// O modo com o mouse de verdade: Windows, mouse e teclado reais, numa janela que imita a playlist do Spotify.
+// O modo com o mouse de verdade: Windows, mouse e teclado reais, numa janela que imita a playlist do Spotify
+// (montada a partir do que o Spotify de verdade informou ao Windows no PC do Gustavo).
 // Só roda no Windows (é o que o gerador do instalador usa). Se não der para controlar a área de trabalho, avisa e não vale como teste.
 const test=require('node:test');
 const assert=require('node:assert/strict');
@@ -6,7 +7,7 @@ const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {spawn}=require('node:child_process');
 const {setTimeout:wait}=require('node:timers/promises');
 let electron='';try{electron=require('electron')}catch{}
-const DISCO=['Bohemian Rhapsody','Smells Like Teen Spirit','Back In Black','Hotel California','Zombie'].map((name,k)=>({id:String(k+1).padStart(22,'0'),name,artist:'Banda '+k,album:'Disco '+k}));
+const DISCO=['Bohemian Rhapsody','Smells Like Teen Spirit','Back In Black','Hotel California - 2013 Remaster','Zombie','Creep',"Don't Stop Me Now"].map((name,k)=>({id:String(k+1).padStart(22,'0'),name,artist:'Banda '+k,album:'Disco '+k}));
 test('Spotify · mouse e teclado reais pesquisam e adicionam cada música numa janela do Windows',{skip:process.platform!=='win32'||typeof electron!=='string'||!fs.existsSync(electron),timeout:240000},async t=>{
   const {assemble}=require('../src/spotify-visual'),visao=require('../src/visao');
   const salvas=[],passos=[];

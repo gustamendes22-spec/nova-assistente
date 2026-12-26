@@ -1,5 +1,6 @@
 <!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Spotify Premium</title>
-<!-- Imitação simples da tela de playlist do Spotify, só para os testes do mouse: a busca fica abaixo das músicas e as sugestões têm botões "Adicionar" que não são da música pedida. -->
+<!-- Imitação da tela de playlist do Spotify, só para os testes do mouse, feita a partir do que o Spotify de verdade informa ao Windows: o título da música NÃO aparece
+     como texto (só no botão "Tocar X de Y"), a busca fica abaixo das músicas, e artistas, álbuns e recomendações vêm depois dos resultados. -->
 <style>*{box-sizing:border-box}body{margin:0;background:#111;color:#eee;font:14px system-ui;height:100vh;display:grid;grid-template:56px 1fr 60px/72px 1fr}
 header,footer{grid-column:1/3;display:flex;gap:12px;align-items:center;padding:0 14px}main{overflow-y:auto;padding:20px}nav{padding:10px}button,input{font:inherit}
 .topo{height:300px;display:flex;align-items:end}h1{font-size:64px;margin:0}.linha{display:grid;grid-template-columns:44px 1.4fr 1fr 110px;gap:12px;height:56px;align-items:center}.linha a{color:inherit;text-decoration:none;display:block;line-height:19px}
@@ -7,14 +8,18 @@ header,footer{grid-column:1/3;display:flex;gap:12px;align-items:center;padding:0
 <header><button>Voltar</button><button>Início</button><input role="combobox" aria-label="O que você quer ouvir?" placeholder="O que você quer ouvir?"><button>Navegar</button></header>
 <nav><button>Abrir Sua Biblioteca</button></nav>
 <main><div class="topo"><h1 id="nome"></h1></div><div id="faixas"></div>
-<section><h2>Vamos encontrar algo para a sua playlist</h2><div class="caixa"><svg width="20" height="20"><circle cx="9" cy="9" r="7" stroke="#aaa" fill="none"/></svg><input id="q" type="text" placeholder="Buscar músicas e episódios"></div><div id="achadas"></div></section>
+<section><h2>Vamos encontrar algo para a sua playlist</h2><div class="caixa"><svg width="20" height="20"><circle cx="9" cy="9" r="7" stroke="#aaa" fill="none"/></svg><input id="q" type="text" placeholder="Buscar músicas ou episódios"></div><div id="achadas"></div></section>
 <section><h2>Recomendadas</h2><div id="sugestoes"></div></section><div class="fim"></div></main>
 <footer><button>Tocar</button><button>Próxima</button></footer>
 <script>
 const P=new URLSearchParams(location.search),porta=P.get('porta'),DISCO=JSON.parse(P.get('disco'));let salvas=0;document.getElementById('nome').textContent=P.get('nome');
-const linha=(t,add)=>{const d=document.createElement('div');d.className='linha';const c=document.createElement('span');c.textContent='♪';const i=document.createElement('div');for(const x of [t.name,t.artist]){const a=document.createElement('a');a.href='#';a.textContent=x;i.append(a)}const al=document.createElement('a');al.href='#';al.textContent=t.album;d.append(c,i,al);
-  if(add){const b=document.createElement('button');b.textContent='Adicionar';b.onclick=()=>{b.disabled=true;new Image().src='http://127.0.0.1:'+porta+'/add?id='+t.id;setTimeout(()=>{d.remove();faixas.append(linha(t));salvas++},250)};d.append(b)}else{const b=document.createElement('button');b.textContent='Mais opções para '+t.name;d.append(b)}return d};
+const el=(tag,texto,pai,rotulo)=>{const e=document.createElement(tag);e.textContent=texto;if(rotulo)e.setAttribute('aria-label',rotulo);if(tag==='a')e.href='#';pai.append(e);return e};
+const linha=(t,add)=>{const d=document.createElement('div');d.className='linha';el('button','▶',d,'Tocar '+t.name+' de '+t.artist);const i=el('div','',d);el('div',t.name,i).setAttribute('aria-hidden','true');el('a',t.artist,i);el('a',t.album,d);
+  if(add){const b=el('button','Adicionar',d,'Adicionar à playlist');b.onclick=()=>{b.disabled=true;new Image().src='http://127.0.0.1:'+porta+'/add?id='+t.id;setTimeout(()=>{d.remove();faixas.append(linha(t));salvas++},250)}}else el('button','…',d,'Mais opções para '+t.name);return d};
 for(let k=0;k<+(P.get('ja')||0);k++)faixas.append(linha({name:'Antiga '+k,artist:'Outro',album:'X'}));
 for(let k=0;k<8;k++)sugestoes.append(linha({name:'Sugestão '+k,artist:'Alguém',album:'Y',id:'errada'+k},true));
-let espera;q.oninput=()=>{clearTimeout(espera);espera=setTimeout(()=>{achadas.replaceChildren();const v=q.value.toLowerCase();for(const t of DISCO)if(v&&v.includes(t.name.toLowerCase()))achadas.append(linha({...t,name:t.name+' (Ao Vivo)',id:'vivo'},true),linha(t,true))},380)};
+let espera;q.oninput=()=>{clearTimeout(espera);espera=setTimeout(()=>{achadas.replaceChildren();const v=q.value.toLowerCase();for(const t of DISCO)if(v&&v.includes(t.name.toLowerCase())){
+  // antes da certa vêm outras parecidas, como no Spotify; uma tem o ÁLBUM com o nome da música pedida
+  achadas.append(linha({...t,name:t.name+' (Ao Vivo)',id:'vivo'},true),linha({name:'Outra Faixa',artist:t.artist,album:t.name,id:'album'},true),linha({...t,artist:'Banda Cover',id:'cover'},true),linha(t,true));
+  for(const x of [t.artist,t.album,'Parecidos'])el('button','›',achadas,'See more from '+x).style.cssText='display:block;margin:12px 0 12px auto;height:44px';el('button','Ver todas as músicas',achadas)}},380)};
 </script></html>

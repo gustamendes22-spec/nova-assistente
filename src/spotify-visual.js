@@ -10,34 +10,52 @@ const cx=e=>e.ret.x+e.ret.w/2,cy=e=>e.ret.y+e.ret.h/2;
 const one=a=>a.length===1?a[0]:null;
 const named=(items,re,filter=button)=>one(items.filter(e=>filter(e)&&re.test(clean(e.nome))));
 const localSearch=/^(?:busc|pesquis|procur|encontr|search|find).*\b(?:musicas?|faixas?|episodios?|songs?|tracks?|episodes?)\b/;
+// "Hotel California - 2013 Remaster" e "Hotel California" são a mesma gravação para ele; "Ao Vivo" e "Acústico" não são.
+const raiz=s=>clean(String(s||'').replace(/\s*[-–(\[]\s*(?:\d{4}\s*)?(?:remaster\w*|remix(?:ed)? \d{4}|mono|stereo|single version|album version|radio edit|deluxe|feat\.?|part\.?|with )[^)\]]*[)\]]?.*$/i,''));
+// O Spotify não informa o título como texto: ele só vem no botão da linha, "Tocar <música> de <artista>".
+// 2 = título igual, 1 = mesma gravação com outro rótulo, 0 = não é. O título pode ter " de " no meio: testa todas as divisões.
+function botaoTocar(nome,track){
+  const m=String(nome||'').match(/^\s*(?:tocar|reproduzir|ouvir|pausar|play|pause)\s+(.+)$/i);if(!m)return 0;
+  const artist=track.artist.split(', ')[0];let nota=0;
+  for(const s of m[1].matchAll(/\s(?:de|by)\s/gi)){
+    const titulo=m[1].slice(0,s.index),de=m[1].slice(s.index+s[0].length);
+    if(!includes(de,artist))continue;
+    if(same(titulo,track.name))return 2;
+    if(raiz(titulo)&&raiz(titulo)===raiz(track.name))nota=1;
+  }
+  return nota;
+}
 function matchRow(items,track,field){
   if(!field)return null;
   const actions=items.filter(e=>button(e)&&cy(e)>cy(field)&&
     (/^(?:adicionar|add)(?: (?:a|na|to|esta|this|the|playlist)\b.*)?$/.test(clean(e.nome))||/^(?:adicionar|add) /.test(clean(e.nome))&&includes(e.nome,track.name))&&
     !/curtid|liked|biblioteca|library|fila|queue/.test(clean(e.nome)));
-  const matches=actions.filter(add=>{
+  const artist=track.artist.split(', ')[0];
+  const nota=add=>{
     const row=items.filter(e=>e!==add&&cx(e)<cx(add)&&cy(e)>cy(field)&&Math.abs(cy(e)-cy(add))<=22);
-    const links=row.filter(e=>/\/track\/|spotify:track:/.test(e.valor||''));
-    if(links.some(e=>e.valor.includes(track.id)))return true;
-    const artist=track.artist.split(', ')[0];
-    return row.some(e=>same(e.nome,track.name))&&row.some(e=>same(e.nome,artist)||
-      String(e.nome).split(/,\s*/).some(part=>same(part,artist)));
-  });
-  // a mesma música em discos diferentes: de preferência o disco pedido, senão a primeira que o Spotify mostra
-  return matches.find(a=>items.some(e=>Math.abs(cy(e)-cy(a))<21&&same(e.nome,track.album)))||matches[0]||null;
+    if(row.some(e=>/\/track\/|spotify:track:/.test(e.valor||'')&&e.valor.includes(track.id)))return 4;
+    // a linha diz qual é a música: vale só o que ela diz (o álbum pode ter o nome de outra faixa)
+    const tocar=row.filter(e=>/^(?:tocar|reproduzir|ouvir|pausar|play|pause) .+ (?:de|by) /.test(clean(e.nome)));
+    let n=tocar.length?Math.max(...tocar.map(e=>botaoTocar(e.nome,track))):
+      row.some(e=>same(e.nome,track.name))&&row.some(e=>same(e.nome,artist)||String(e.nome).split(/,\s*/).some(part=>same(part,artist)))?2:0;
+    if(n&&row.some(e=>same(e.nome,track.album)))n+=.5;   // a mesma música em discos diferentes: de preferência o disco pedido
+    return n;
+  };
+  return actions.map(e=>({e,n:nota(e)})).filter(x=>x.n).sort((a,b)=>b.n-a.n)[0]?.e||null;
 }
 function heading(items,name){
   return items.filter(e=>['Button','Text','Header'].includes(e.tipo)&&
     (same(e.nome,name)||e.nome===name)).sort((a,b)=>b.ret.h-a.ret.h||b.ret.x-a.ret.x)[0];
 }
 const pauseError=message=>Object.assign(Error(message),{pause:true});
+const todas=items=>named(items,/^(?:ver todas as musicas|mostrar todas as musicas|see all songs|show all songs)$/);
 const reveal=items=>named(items,/^(?:encontrar mais|buscar mais|find more|adicionar musicas|add songs|adicionar a esta playlist|add to this playlist)$/);
 const field=items=>named(items,localSearch,edit)||items.filter(e=>edit(e)&&localSearch.test(clean(e.nome))).sort((a,b)=>cy(b)-cy(a))[0];
 async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused:pausar,revision,falhou=()=>{}}){
   const rastro=[];   // o que aconteceu, para o registro de uma falha
   const anota=s=>{rastro.push(String(s).slice(0,160));if(rastro.length>40)rastro.shift()};
   const paused=m=>{anota('pausa: '+m);return pausar(String(m).split('|')[0])};
-  let hwnd,mouse,epoch=revision(),reopen=false,semTela=0,i0=0,noMeio=false;
+  let hwnd,mouse,epoch=revision(),reopen=false,semTela=0,i0=0,noMeio=false,passou=false;
   const url='https://open.spotify.com/playlist/'+id,base='/playlists/'+id;
   const check=async()=>{
     await ready();
@@ -114,7 +132,7 @@ async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused:pau
     return {...r,list:r.items.map(x=>x?.item||x?.track||{})};
   };
   // A versão que entrou pode ter outro código (o Spotify troca por região): vale o mesmo título e artista.
-  const igual=(t,s)=>t.id===s.id||t.linked_from?.id===s.id||same(t.name,s.name)&&(t.artists||[]).some(a=>same(a.name,s.artist.split(', ')[0]));
+  const igual=(t,s)=>t.id===s.id||t.linked_from?.id===s.id||raiz(t.name)===raiz(s.name)&&(t.artists||[]).some(a=>same(a.name,s.artist.split(', ')[0]));
   // true = a música i entrou; false = ainda não. Qualquer outra diferença para tudo.
   async function entrou(i,tries){
     const offset=Math.floor(i/50)*50;
@@ -144,6 +162,7 @@ async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused:pau
   const retrato=items=>items.map(e=>e.nome+e.ret.y).join('|');
   // Deixa a busca na parte de cima da página: os resultados aparecem logo abaixo dela, e na beirada o clique pega na barra do player.
   async function centrar(r){
+    passou=false;
     for(let k=0;k<8&&r!==REFAZER&&r&&ui.wheel;k++){
       const ys=ultimaTela.flatMap(e=>[e.ret.y,e.ret.y+e.ret.h]),topo=Math.min(...ys),alt=Math.max(...ys)-topo,onde=(cy(r)-topo)/alt;
       const lado=onde>.56?-1:onde<.17?1:0;if(!lado)break;
@@ -159,7 +178,7 @@ async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused:pau
     r=await locate(reveal,{tries:1});if(r===REFAZER)return r;
     if(r){r=await locate(field,{action:'read',tries:6});if(r)return centrar(r)}
     if(!ui.wheel)return false;
-    for(const lado of [-1,1]){
+    for(const lado of passou?[1,-1]:[-1,1]){   // se rolou para ver os resultados, a busca ficou para cima
       let antes=retrato(ultimaTela);
       for(let k=0;k<60;k++){
         if(await rolar(lado*240)===REFAZER)return REFAZER;
@@ -182,10 +201,20 @@ async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused:pau
       report('adding',i,'Localizando “'+song.name+'” de '+song.artist);
       r=await locate(items=>{const c=field(items);return c&&same(c.valor,texto)?matchRow(items,song,c):null},{tries:7});
       if(r)return r;
-      if(ui.wheel){   // o resultado pode estar logo abaixo do que aparece
-        if(await rolar(-360)===REFAZER)return REFAZER;
-        r=await locate(items=>matchRow(items,song,field(items)||{ret:{x:0,y:-1e5,w:0,h:0}}),{tries:4});
-        if(r)return r;
+      if(ui.wheel){   // o resultado pode estar logo abaixo do que aparece, ou atrás de "Ver todas as músicas"
+        const linha=items=>{
+          // a faixa com o nome da playlist fica presa no alto e cobre as linhas que passam por baixo dela
+          const faixa=items.find(e=>button(e)&&/^(?:tocar|pausar|play|pause) /.test(clean(e.nome))&&same(String(e.nome).replace(/^\s*\S+\s+/,''),name));
+          const livre=faixa?items.filter(e=>cy(e)>faixa.ret.y+faixa.ret.h):items;
+          return matchRow(livre,song,field(items)||{ret:{x:0,y:-1e5,w:0,h:0}});
+        };
+        passou=true;
+        for(let k=0;k<3;k++){
+          if(await rolar(-240)===REFAZER)return REFAZER;
+          r=await locate(linha,{tries:2});if(r)return r;
+        }
+        r=await locate(todas,{tries:1});if(r===REFAZER)return r;
+        if(r){r=await locate(linha,{tries:6});if(r)return r}
       }
     }
     return 'o botão Adicionar ao lado de “'+song.name+'”';
