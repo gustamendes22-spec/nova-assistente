@@ -87,6 +87,7 @@
 
   /* ---------------- documentos ---------------- */
   LOCAL_TOOLS.ler_documento = async a => {
+    if (window.novaDeixaLerImagem && !await window.novaDeixaLerImagem(a)) return { recusado: true, instrucao: 'Ele NÃO deixou mandar o documento para o Gemini. Não tente de novo.' };
     const r = await sysCall('ler_documento', a);
     // o chat principal (Groq) tem limite pequeno por minuto; no ao vivo cabe bem mais
     const lim = window.Live && Live.on ? 40000 : 12000;
@@ -96,7 +97,7 @@
     return r;
   };
   TOOL_DECLS.push({ name: 'ler_documento', description: 'Lê PDF, Word (.docx) e planilhas (.xlsx, .csv) do PC para resumir, explicar, achar informações ou fazer contas ("resume esse PDF", "o que diz o contrato sobre multa", "soma a coluna de vendas"). Planilhas vêm com soma/média/mín./máx. de cada coluna numérica — use esses números. Se não souber o caminho, procure antes com buscar_arquivos.',
-    parameters: { type: 'OBJECT', properties: { caminho: { type: 'STRING' }, pagina_inicio: { type: 'NUMBER', description: 'PDF: primeira página a ler' }, pagina_fim: { type: 'NUMBER' }, planilha: { type: 'STRING', description: 'Nome da aba' }, max_linhas: { type: 'NUMBER', description: 'Planilha: linhas mostradas (padrão 200)' } }, required: ['caminho'] } });
+    parameters: { type: 'OBJECT', properties: { caminho: { type: 'STRING' }, pagina_inicio: { type: 'NUMBER', description: 'PDF: primeira página a ler' }, pagina_fim: { type: 'NUMBER' }, planilha: { type: 'STRING', description: 'Nome da aba' }, max_linhas: { type: 'NUMBER', description: 'Planilha: linhas mostradas (padrão 200)' }, ler_imagem: { type: 'BOOLEAN', description: 'PDF escaneado: true só depois de ele deixar mandar as páginas para o Gemini' } }, required: ['caminho'] } });
   ACTION_LABEL.ler_documento = 'Lendo o documento';
 
   /* ---------------- escrever no programa aberto ---------------- */

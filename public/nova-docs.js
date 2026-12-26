@@ -9,7 +9,7 @@
   TOOL_DECLS.push(
     { name: 'desfazer_ultima', description: 'Desfaz a última ação que a NOVA fez (lembrete, tarefa, nota, arquivo movido/renomeado, lançamento, hábito, água, aula…). Só nas últimas 24 h.', parameters: O({ id: S('id de uma ação específica de desfazer_listar (opcional)') }) },
     { name: 'desfazer_listar', description: 'Lista as últimas ações que dá para desfazer.', parameters: O() },
-    { name: 'documento_carregar', description: 'Carrega um documento (PDF, Word, planilha, texto) pelo caminho para resumir ou tirar dúvidas. (Arrastar o arquivo para a janela também carrega.)', parameters: O({ caminho: S('caminho do arquivo') }, ['caminho']) },
+    { name: 'documento_carregar', description: 'Carrega um documento (PDF, Word, planilha, texto) pelo caminho para resumir ou tirar dúvidas. (Arrastar o arquivo para a janela também carrega.)', parameters: O({ caminho: S('caminho do arquivo'), ler_imagem: { type: 'BOOLEAN', description: 'true só depois de ele deixar mandar as páginas escaneadas para o Gemini ler' } }, ['caminho']) },
     { name: 'documento_resumir', description: 'Resume o documento carregado (com as páginas).', parameters: O({ foco: S('assunto para focar (opcional)'), tamanho: { type: 'STRING', enum: ['curto', 'medio', 'longo'] } }) },
     { name: 'documento_perguntar', description: 'Responde uma pergunta usando SÓ o documento carregado, citando a página.', parameters: O({ pergunta: S('a pergunta') }, ['pergunta']) },
     { name: 'documento_para_estudo', description: 'Transforma o documento carregado num plano de estudo (módulos, aulas baseadas no documento, provas e cronograma). Pergunte antes o prazo e quanto tempo por semana.', parameters: O({ tema: S('nome do estudo (opcional)'), objetivo: S('para quê'), nivel_atual: S('o que já sabe'), horas_semana: N('horas por semana'), prazo_semanas: N('prazo em semanas') }) },
@@ -46,6 +46,13 @@
     return _pi.call(this, raw, ...rest);
   };
 
+  /* ---------- PDF escaneado: as páginas só saem do PC com o sim dele (quem pergunta é o código, não a IA) ---------- */
+  const PERGUNTA = (nome, n) => [`“${nome}” ${n ? `tem ${n} ${n === 1 ? 'página escaneada' : 'páginas escaneadas'}` : 'é escaneado'}. Para ler, eu mando ${n === 1 ? 'essa página' : 'essas páginas'} para o Gemini, do Google, na cota grátis (lá o Google pode usar o conteúdo para melhorar os produtos dele). Se for algo que não pode sair do computador, diga não.`, 'Esse documento é escaneado. Posso mandar para o Gemini ler?'];
+  // (a IA pode pedir ler_imagem, mas quem deixa é ele, aqui ou pelo Telegram)
+  window.novaDeixaLerImagem = async a => !(a && a.ler_imagem) || askConfirm(...PERGUNTA(String(a.caminho || 'o documento').split(/[\\/]/).pop()));
+  const NAO = { recusado: true, instrucao: 'Ele NÃO deixou mandar o documento para o Gemini. Não tente de novo.' }, _dc = LOCAL_TOOLS.documento_carregar;
+  LOCAL_TOOLS.documento_carregar = async a => (await window.novaDeixaLerImagem(a)) ? (_dc ? _dc(a) : sysCall('documento_carregar', a || {})) : NAO;
+
   /* ---------- arrastar um documento para a janela ---------- */
   const OK = /\.(pdf|docx|xlsx|xlsm|csv|txt|md|markdown|json|html?|rtf|srt|log)$/i;
   let capa = null;
@@ -72,9 +79,15 @@
     diz(`📄 Lendo "${f.name}"…`);
     try {
       const b64 = await new Promise((ok, er) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => er(r.error); r.readAsDataURL(f); });
-      const r = await sysCall('documento_carregar', { nome: f.name, b64 }); const x = (r && r.result) || r || {};
+      const pede = async a => { const r = await sysCall('documento_carregar', { nome: f.name, b64, ...a }); return (r && r.result) || r || {}; };
+      let x = await pede();
+      const faltam = x.paginas_escaneadas || 0;
+      if (faltam) {
+        if (await askConfirm(...PERGUNTA(f.name, faltam))) { diz(`📄 O Gemini está lendo ${faltam === 1 ? 'a página escaneada' : `as ${faltam} páginas escaneadas`}…`); x = await pede({ ler_imagem: true }); }
+        else if (x.escaneado) return diz(`📄 Certo, "${f.name}" não saiu do computador, e por isso não consigo ler.`);
+      }
       if (x.error || x.erro) return diz('⚠ ' + (x.error || x.erro));
-      diz(`📄 "${f.name}" carregado${x.paginas ? ` (${x.paginas} páginas)` : ''}. Peça "resume", pergunte algo sobre ele ou diga "quero estudar esse documento".`);
+      diz(`📄 "${f.name}" carregado${x.paginas ? ` (${x.paginas} páginas)` : ''}. Peça "resume", pergunte algo sobre ele ou diga "quero estudar esse documento".${x.aviso ? ' ' + x.aviso : ''}`);
     } catch (err) { diz('⚠ Não consegui ler o documento: ' + (err.message || err)); }
   });
 })();

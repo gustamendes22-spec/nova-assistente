@@ -75,7 +75,7 @@ async function perguntarIA(prompt, assunto) {
 
 /* ---------- ferramentas ---------- */
 const EXT_OK = /\.(pdf|docx|xlsx|xlsm|csv|txt|md|markdown|json|html?|rtf|srt|log)$/i;
-async function documento_carregar({ caminho, nome, b64 } = {}) {
+async function documento_carregar({ caminho, nome, b64, ler_imagem = false } = {}) {
   let arq, temp = null;
   if (b64) {
     nome = path.basename(String(nome || 'documento.pdf')); if (!EXT_OK.test(nome)) throw new Error('Leio PDF, Word (.docx), planilhas (.xlsx, .csv) e texto (.txt, .md).');
@@ -89,12 +89,15 @@ async function documento_carregar({ caminho, nome, b64 } = {}) {
     if (fs.statSync(arq).size > 80 * 1024 * 1024) throw new Error('O arquivo é grande demais (mais de 80 MB).');
   }
   try {
-    const r = await docs.extrair(arq);
-    const texto = String(r.texto || '');
-    if (texto.replace(/--- página \d+ ---/g, '').trim().length < 30) throw new Error(r.aviso || 'Não achei texto nesse documento (parece imagem escaneada). Abra na tela e peça para eu ler a tela.');
+    // PDF escaneado: as páginas só saem do PC (para o Gemini ler) quando ele deixa
+    const r = await docs.extrair(arq, ler_imagem === true ? { imagem: { ao: t => mostrar({ ocupado: t }) } } : {}).catch(e => { if (ler_imagem === true) mostrar({ erro: e.message }); throw e; });
+    const texto = String(r.texto || ''), so = texto.replace(/--- página \d+ ---/g, '').trim();
+    if (r.escaneado && so.length < 30) return { escaneado: true, nome, paginas: r.paginas, paginas_escaneadas: r.paginas_escaneadas.length,
+      instrucao: 'NÃO foi carregado: este PDF é escaneado. Pergunte se pode mandar as páginas para o Gemini (Google, cota grátis) ler. Só com o sim dele, chame de novo com ler_imagem: true.' };
+    if (so.length < 30) throw new Error(r.aviso || 'Não achei texto nesse documento (parece imagem escaneada). Abra na tela e peça para eu ler a tela.');
     atual = { nome, tipo: r.tipo, paginas: r.paginas || null, texto, cortado: !!r.cortado, carregado: new Date().toISOString(), caminho: temp ? null : arq };
     mostrar();
-    return { carregado: nome, tipo: r.tipo, paginas: r.paginas || undefined, caracteres: texto.length, cortado: r.cortado || undefined, inicio: texto.slice(0, 1500), aviso_seguranca: AVISO,
+    return { carregado: nome, tipo: r.tipo, paginas: r.paginas || undefined, caracteres: texto.length, cortado: r.cortado || undefined, aviso: r.aviso, paginas_escaneadas: r.escaneado ? r.paginas_escaneadas.length : undefined, inicio: texto.slice(0, 1500), aviso_seguranca: AVISO,
       instrucao: `O documento "${nome}" está carregado e o painel aberto. Diga em 1 frase do que parece ser e ofereça: resumir, tirar dúvidas ou transformar em plano de estudo.` };
   } finally { if (temp) { try { fs.unlinkSync(temp); } catch (_) {} } }   // a cópia temporária do arquivo arrastado sai na hora
 }
