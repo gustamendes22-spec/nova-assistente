@@ -5198,6 +5198,14 @@ test('listas: criar navegando, juntar repetidos, atualizar com preço que baixou
   await L.TOOLS.lista_restaurar({ lista: c.id }); assert.equal((await L.TOOLS.lista_listar()).listas.length, 1);
 });
 
+test('exportar lista: a pasta padrão é a Documentos de verdade, e nenhum módulo pede uma pasta conhecida que não existe', () => {
+  const T = require('../src/tools'), pastas = T.knownFolders();
+  assert.equal(require('../src/listas')._t.pastaDocs(), pastas.documentos);
+  assert.ok(path.isAbsolute(pastas.documentos));
+  for (const f of fs.readdirSync(path.join(__dirname, '..', 'src')).filter(f => f.endsWith('.js')))
+    for (const [, nome] of fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').matchAll(/knownFolders\(\)\.(\w+)/g)) assert.ok(nome in pastas, f + ' pede a pasta "' + nome + '"');
+});
+
 test('navegador ao vivo: pausar e assumir o controle seguram as ações da IA até devolver', async () => {
   const N = require('../src/navegador'), v = N._t.vivo;
   v.pausado = true; let liberou = false;

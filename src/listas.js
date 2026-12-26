@@ -10,11 +10,12 @@ const path = require('path');
 const crypto = require('crypto');
 const B = require('./pessoal-base');
 
+function pastaDocs() { try { const d = require('./tools').knownFolders().documentos; if (d) return d; } catch (_) {} return path.join(require('os').homedir(), 'Documents'); }
 let dep = {
   telegram: t => require('./telegram').TOOLS.telegram_enviar({ texto: t }),
   habilidades: () => require('./habilidades').TOOLS,
   especialistas: () => require('./especialistas').TOOLS,
-  pastaDocs: () => { try { return require('./tools').knownFolders().documents; } catch (_) { return require('os').homedir(); } },
+  pastaDocs,
 };
 const ARQ = 'listas';
 // A reserva vive só enquanto a pesquisa estiver rodando. Uma queda não bloqueia a lista no próximo início.
@@ -246,5 +247,5 @@ async function lista_restaurar({ lista } = {}) {
 
 module.exports = {
   TOOLS: { lista_criar, lista_adicionar, lista_atualizar_iniciar, lista_concluir, lista_ver, lista_listar, lista_exportar, lista_configurar, lista_apagar, lista_restaurar },
-  _t: { setDep: o => { dep = { ...dep, ...o }; }, numero, itemDaPagina, lojaDoLink },
+  _t: { setDep: o => { dep = { ...dep, ...o }; }, numero, itemDaPagina, lojaDoLink, pastaDocs },
 };
