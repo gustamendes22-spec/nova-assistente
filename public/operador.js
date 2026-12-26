@@ -102,7 +102,7 @@ function showUnderstood(j,fixable){
   if(!fixable)return;
   const form=el('form','',box,'fix'),label=el('label',j.state==='duvida'?'Sua resposta':'Não era isso? Diga o que mudar',form),line=el('div','',form,'actions');
   const field=el('input','',line);field.type='text';field.id='fix';field.maxLength=600;label.htmlFor='fix';
-  field.placeholder=j.state==='duvida'?'':j.kind==='agenda'?'Ex.: deixa a sexta livre':'Ex.: só bandas dos anos 90';
+  field.placeholder=j.state==='duvida'?'':j.kind==='agenda'?'Ex.: deixa a sexta livre':'Ex.: quero 20 músicas, ou só bandas dos anos 90';
   const ok=el('button',j.state==='duvida'?'Responder':'Corrigir',line,j.state==='duvida'?'primary':'');ok.type='submit';
   form.onsubmit=async e=>{e.preventDefault();$('error').textContent='';try{await send('fix',{id:j.id,text:field.value});await refresh()}catch(x){$('error').textContent=x.message}};
   if(j.state==='duvida')field.focus();

@@ -256,6 +256,17 @@ test('Operador · playlist completa começa sozinha com o mouse, e qualquer toqu
   assert.ok(o.pause(),'Ctrl+Alt+P também segura a contagem');assert.ok(!o.status().auto);
   await o.handle('cancel',{id:s.id});await espera(5);assert.equal(o.status().state,'cancelada');
 });
+test('Operador · corrigir só a quantidade mantém o que ela entendeu e traz o número pedido',async()=>{
+  const feitas=[],letra=n=>String.fromCharCode(97+n).repeat(3);
+  const o=create({locked:()=>false,ui:{},config:()=>({}),think:async x=>{feitas.push(x.titulo);throw Error('não era para precisar')},spotify:{session:()=>1,TOOLS:{spotify_status:()=>({pode_criar:true})},
+    api:async(m,url)=>{const q=new URL(url,'https://x.y').searchParams,i=+q.get('offset')||0;if(q.get('type')==='artist')return {artists:{items:[{id:'art1',name:'Grupo Exemplo'}]}};
+      return {tracks:{next:i<20,items:Array.from({length:10},(_,k)=>({...track(i+k+1,'Faixa '+letra(i+k)),artists:[{id:'art1',name:'Grupo Exemplo'}]}))}}}}});
+  await o.request({pedido:'Monta uma playlist do Grupo Exemplo com 8 músicas'});await until(()=>o.status().state==='revisar');assert.equal(o.status().songs.length,8);
+  const corrige=async(text,n)=>{await o.handle('fix',{id:o.status().id,text});await until(()=>o.status().state==='revisar');const s=o.status();assert.equal(s.songs.length,n,text);assert.equal(s.total,n);assert.equal(s.entendi,'Músicas de Grupo Exemplo.')};
+  await corrige('só veio 8, eu quero 20 músicas',20);await corrige('coloca mais 5',25);await corrige('só 10',10);assert.deepEqual(feitas,[]);
+  await assert.rejects(o.handle('fix',{id:o.status().id,text:'quero 300 músicas'}),/até 100/);
+  await o.handle('cancel',{id:o.status().id});
+});
 test('Operador · organiza a agenda só depois do clique e desfaz o que marcou',async()=>{
   const usadas=[];
   const o=create({locked:()=>false,agenda:{organizar:async()=>({nome:'Agenda',blocos:[{id:'b1',titulo:'A'},{id:'b2',titulo:'B'}],entendi:'2 itens',aviso:''}),gravar:require('../src/agenda-organizar').gravar},

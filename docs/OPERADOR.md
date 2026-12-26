@@ -34,9 +34,10 @@ Ela faz uma coisa depois da outra. O próximo pedido começa 4 segundos depois q
 A NOVA entende artista (mesmo com o nome falado errado), estilo, show, turnê, álbum, filme e momento, e mostra o que entendeu antes de montar.
 
 - **Nacional e internacional**: o país de cada artista é conferido no MusicBrainz, um cadastro público de música (grátis, recebe só o nome do artista).
-- **Show e turnê**: ela procura na internet quem toca e o repertório. Só vale o que está escrito na página. Se a turnê ainda não estreou, usa os sucessos dos artistas e avisa.
+- **Show e turnê**: ela procura na internet quem toca e o repertório. Só vale o que está escrito na página. Se a turnê ainda não estreou, ou se só acha algumas músicas citadas em notícias, completa com os sucessos dos artistas e avisa.
 - **Estilo e momento**: a IA sugere e cada música é procurada no Spotify. Título e artista têm de bater. O que ficou de fora aparece numa lista.
 - **Na dúvida ela pergunta.** Se entendeu errado, escreva em "Não era isso?" e ela refaz.
+- **Quantidade**: pediu 20, são 20. Dá para mudar no mesmo campo: "quero 20 músicas", "faltaram 12", "coloca mais 5".
 
 Com a seleção completa, a montagem começa sozinha em 14 segundos. Qualquer clique, tecla ou rolagem na janela do Operador segura a contagem (Ctrl + Alt + P também), e aí você pode desmarcar músicas e mudar o nome.
 

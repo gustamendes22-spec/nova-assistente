@@ -68,3 +68,35 @@ test('Playlist · na dúvida pergunta em vez de montar errado, e a correção va
   assert.deepEqual(c.de,['Queen']);
   const nada=await pede('playlist para treinar',{ia:()=>null});assert.ok(nada.duvida);
 });
+
+// 26/12/2026: ele pediu 20 e vieram 8, mesmo corrigindo. As notícias citam uns 8 sucessos das duplas e isso virou "o repertório inteiro".
+const D2={'Chitãozinho & Xororó':18,'Jorge & Mateus':18,'Dupla Curta':3},F2=Object.entries(D2).flatMap(([a,n])=>Array.from({length:n},(_,i)=>({id:id(a+i),name:'Canção '+a.split(' ')[0]+' '+'abcdefghijklmnopqrstuvwxyz'[i].repeat(3),artists:[{id:id(a),name:a}],album:{name:'Disco',release_date:'1990-01-01'}})));
+const api2=async(m,url)=>{const q=new URL(url,'https://x.y').searchParams,s=q.get('q')||'',o=+q.get('offset')||0;if(q.get('type')==='artist')return {artists:{items:Object.keys(D2).filter(a=>parecido(a,s)>.3).map(a=>({id:id(a),name:a}))}};
+  const ar=s.match(/^artist:"(.+)"$/)?.[1],l=ar?F2.filter(t=>t.artists[0].name===ar):F2.filter(t=>nrm(s).includes(nrm(t.name)));return {tracks:{items:l.slice(o,o+10),next:l.length>o+10}}};
+const cita=n=>F2.filter((_,i)=>i%5===0||i%5===2).filter(t=>t.artists[0].name!=='Dupla Curta').slice(0,n).map(t=>[t.name,t.artists[0].name]);
+async function show(frase,{musicas=cita(8),aconteceu=true,completo,artistas=['Chitãozinho & Xororó','Jorge & Mateus'],quantas}={}){
+  const plan=P.parse(frase,{solto:true});if(quantas){plan.count=quantas;plan.pediu=true}let prompt='';
+  const pg={titulo:'Turnê Entretempos em Curitiba',url:'https://jornal.exemplo/b',trecho:'Turnê Entretempos: '+artistas.join(' e ')+'.',texto:'Entretempos. '+F2.map(t=>t.name).join(', ')};
+  const r=await E.montar(plan,frase,{api:api2,check:()=>{},origem:async()=>'BR',web:async()=>({resultados:[pg]}),think:async o=>{prompt=o.prompt;const v=/entender o pedido/.test(o.titulo)?{tipo:'obra',obra:'entre tempos',que:'show'}:{achou:true,nome:'Turnê Entretempos',artistas,aconteceu,completo,musicas};return {dados:o.valida(v)}}});
+  return {...r,prompt};
+}
+test('Playlist · pediu 20, são 20: sucessos citados numa notícia não são o repertório inteiro',async()=>{
+  for(const f of ['monta uma playlist para a turne do show entre tempos, quero 20 musicas','monta uma playlist do show entre tempos com 20 músicas','monta uma playlist do show entre tempos, observação: 20 músicas','monta uma playlist do show entre tempos']){
+    const r=await show(f);assert.equal(r.songs.length,20,f);assert.equal(r.total,20);assert.equal(new Set(r.songs.map(s=>s.id)).size,20);assert.deepEqual(r.songs.slice(0,8).map(s=>s.name),cita(8).map(m=>m[0]),'as citadas vêm primeiro');
+    assert.match(r.aviso,/completei com sucessos de Chitãozinho & Xororó e Jorge & Mateus/);assert.match(r.prompt,/^Hoje é \d+ de [a-zç]+ de \d{4}\. Se as datas dos shows são depois de hoje/);
+  }
+  // o setlist publicado inteiro continua mandando quando ele não disse quantas; dizendo, completa
+  const st=await show('playlist do show entre tempos',{completo:true,musicas:cita(10)});assert.equal(st.songs.length,10);assert.match(st.aviso,/10 de 10/);
+  const mais=await show('playlist do show entre tempos com 20 músicas',{completo:true,musicas:cita(10)});assert.equal(mais.songs.length,20);assert.match(mais.aviso,/Repertório publicado.*Completei com sucessos/);
+  const menos=await show('playlist do show entre tempos com 5 músicas',{completo:true,musicas:cita(10)});assert.equal(menos.songs.length,5);assert.match(menos.aviso,/5 de 5/);
+  // um dos artistas tem poucas músicas: os outros completam; se não houver mesmo, ela diz quantas achou
+  assert.equal((await show('playlist do show entre tempos com 20 músicas',{musicas:[],artistas:['Dupla Curta','Jorge & Mateus']})).songs.length,20);
+  const falta=await show('playlist do show entre tempos com 30 músicas',{musicas:[],artistas:['Dupla Curta','Jorge & Mateus']});assert.equal(falta.songs.length,21);assert.match(falta.aviso,/Só achei 21 músicas/);
+});
+test('Playlist · a observação entende quantas músicas ele quer, sem confundir com ano nem com nome de banda',()=>{
+  for(const [f,achadas,n,so] of [['quero 20 músicas',8,20,true],['eu pedi 20',8,20,true],['só veio 8 músicas, eu pedi 20',8,20,true],['20',8,20,true],['são vinte músicas',8,20,true],['faltaram 12',8,20,true],['coloca mais 10',8,18,true],['mais ou menos 20',8,20,true],['8 em vez de 20',8,20,true],['só 10 músicas',20,10,true],
+    ['completa',8,0,true],['faltou música',8,0,true],['veio só 8',8,0,true],['quero 15 músicas só do Jorge e Mateus',8,15,false],['coloca 5 do Queen e 5 do Nirvana',20,10,false],
+    ['só bandas dos anos 90',20,0,false],['só músicas de 2010',20,0,false],['é do CPM 22',20,0,false],['quero Maroon 5',20,0,false],['tira as ao vivo',20,0,false],['mais animadas',20,0,false]]){
+    const q=E.quantas(f,achadas);assert.deepEqual([q.n,q.so],[n,so],f);}
+  assert.ok(E.quantas('quero 300 músicas',8).demais);
+});

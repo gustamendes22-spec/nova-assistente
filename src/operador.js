@@ -97,6 +97,8 @@ function create(d,show=()=>{}){
   }
   async function prepareMusic(j){
     const plan=playlist.parse(j.text,{solto:true});
+    if(j.quantas&&!plan.list.length){plan.count=j.quantas;plan.pediu=true}   // o número que ele escreveu na correção vale mais
+    j.pedidas=plan.count;j.comLista=!!plan.list.length;
     const auth=await d.spotify.TOOLS.spotify_status();
     await check(j);
     if(!auth.pode_criar){
@@ -338,7 +340,11 @@ function create(d,show=()=>{}){
       const text=String(arg.text||'').trim().slice(0,600);
       if(!text)throw Error('Escreva o que está errado ou o que você quer.');
       hold(j);
-      Object.assign(j,{correcao:[j.correcao,text].filter(Boolean).join('. '),songs:undefined,missing:undefined,blocos:undefined,entendi:'',aviso:'',done:0,total:0,msg:'Entendendo a correção'});
+      // "eu pedi 20", "faltaram 12": muda a quantidade e mantém o que ela já tinha entendido
+      const q=j.kind==='spotify'&&!j.comLista?require('./playlist-entender').quantas(text,j.songs?.length||0):{};
+      if(q.demais)throw Error('Use até 100 músicas por playlist.');
+      if(q.n||q.so)j.quantas=q.n||j.pedidas;
+      Object.assign(j,{correcao:q.so?j.correcao:[j.correcao,text].filter(Boolean).join('. '),songs:undefined,missing:undefined,blocos:undefined,entendi:'',aviso:'',done:0,total:0,msg:'Entendendo a correção'});
       return run(j,()=>j.kind==='agenda'?prepareAgenda(j):prepareMusic(j));
     }
     if(action==='save' && j.state==='revisar' && j.kind==='agenda'){
