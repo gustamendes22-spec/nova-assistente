@@ -30,6 +30,7 @@ function registrar(nome, args, ok, erro, ctx) {
   if (!nome || QUIET.test(nome)) return;
   if (nome === 'operador_iniciar') { args={};ctx=null; }
   if (nome === "vitrine_gsm_gerar") args = { modelo: args?.modelo, quantidade: args?.fotos?.length };
+  if (nome === 'comunicacoes_salvar_analise') args = { analisadas: args?.analises?.length, falharam: args?.falhou?.length, motivo: args?.motivo };   // o resumo das mensagens não vai para o registro
   if (nome === 'mensagens_decidir') args = { como: args?.como, caixa: args?.caixa, mensagens: args?.ids?.length };   // o texto da resposta não vai para o registro
   if (nome === 'oficina_criar') args = { tipo: args?.tipo, projeto: args?.projeto, texto: args?.texto };
   if (nome === 'oficina_anexar') args = { id: args?.id, nome: args?.nome, uso: args?.uso };

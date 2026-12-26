@@ -158,14 +158,14 @@
   // menor tempo até algum modelo do Groq liberar (para quando todos estão no limite)
   const proximoLivre = () => { const ts = Object.values(st.modelOff).filter(t => t > Date.now()); return ts.length ? Math.min(...ts) - Date.now() : 0; };
 
-  async function groqGenerate(sys, contents, withTools, tries = 0, esperas = 0) {
+  async function groqGenerate(sys, contents, withTools, tries = 0, esperas = 0, max = 0) {   // max: tamanho da resposta das tarefas internas que devolvem listas
     if (tries === 0) { st.grande = false; st.jsonRuim = 0; }
     let model = await pickModel();
     if (!model && !cfg.groqModelo) {
       // todos no limite: se libera em poucos minutos, espera e tenta de novo sozinha (no máximo 3 esperas seguidas)
       const falta = proximoLivre();
       if (falta > 0 && falta <= ESPERA_MAX && esperas < 3 && st.limiteCurto && (!cfg.key || Date.now() < st.geminiOffUntil)) {   // com o Gemini disponível, tenta ele antes de esperar
-        await aguardarGroq(falta); return groqGenerate(sys, contents, withTools, 0, esperas + 1); }
+        await aguardarGroq(falta); return groqGenerate(sys, contents, withTools, 0, esperas + 1, max); }
       const min = Math.ceil(falta / 60e3), quando = falta > 0 ? ` (libera em ~${min >= 60 ? Math.floor(min / 60) + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : '') : min + ' min'})` : '';
       const e = new Error('Groq HTTP 429: todos os modelos do Groq atingiram o limite grátis por agora' + quando + '.'); e.esperaMs = falta; throw e;
     }
@@ -173,10 +173,11 @@
     compacto = tries > 0 && st.grande;
     const tools = withTools && typeof TOOL_DECLS !== 'undefined' ? pickTools(contents) : null;
     const nomes = new Set((tools || []).map(t => t.function.name));
-    const corpo = { model, messages: toMessages(sysCompacto(sys, nomes, compacto ? 3500 : 6000), contents, compacto ? 6 : 14), temperature: withTools ? (st.jsonRuim ? 0 : 0.4) : 0.8, max_tokens: compacto ? 700 : 1024 };
+    const corpo = { model, messages: toMessages(!withTools && String(sys).length <= 9000 ? String(sys) : sysCompacto(sys, nomes, compacto ? 3500 : 6000), contents, compacto ? 6 : 14), temperature: withTools ? (st.jsonRuim ? 0 : 0.4) : 0.8, max_tokens: max ? (compacto ? Math.min(max, 1300) : max) : compacto ? 700 : 1024 };
     if (tools) { corpo.tools = tools; corpo.tool_choice = 'auto'; }
     // fato que muda com o tempo (jogo, notícia, evento, "quem ganhou"): pesquisa ANTES de responder, em vez de chutar de memória
     if (tools && nomes.has('pesquisar_web') && precisaPesquisar(contents)) corpo.tool_choice = { type: 'function', function: { name: 'pesquisar_web' } };
+    // sysCompacto só vale para a conversa com ferramentas: nas tarefas internas ele cortava as frases longas, que são justamente o formato da resposta
     window.novaDiagIA && window.novaDiagIA('groq', model, JSON.stringify(corpo).length);
     if (/gpt-oss/.test(model)) corpo.reasoning_effort = 'low';
     let j;
@@ -185,22 +186,22 @@
       // o limite do Groq é por modelo: se um estourou, tenta o próximo
       window.novaDiagIA && window.novaDiagIA('groq-erro', model, e.message);
       // pedido grande demais para o limite por minuto: tenta de novo mais enxuto (mesmo modelo), depois troca de modelo
-      if (/HTTP 413|too large|tokens per minute|TPM/i.test(e.message) && !/per day|TPD/i.test(e.message) && !st.grande && tries < 3) { st.grande = true; return groqGenerate(sys, contents, withTools, tries + 1); }
+      if (/HTTP 413|too large|tokens per minute|TPM/i.test(e.message) && !/per day|TPD/i.test(e.message) && !st.grande && tries < 3) { st.grande = true; return groqGenerate(sys, contents, withTools, tries + 1, esperas, max); }
       // o modelo escreveu a chamada de ferramenta com JSON quebrado: tenta de novo com temperatura 0; se repetir, usa outro modelo
       if (/HTTP 400/.test(e.message) && /parse tool call|tool_use_failed|failed_generation|tool call validation/i.test(e.message) && st.jsonRuim < 2) {
         st.jsonRuim++;
         if (st.jsonRuim === 2 && !cfg.groqModelo) st.modelOff[model] = Date.now() + 60e3;
-        return groqGenerate(sys, contents, withTools, tries + 1);
+        return groqGenerate(sys, contents, withTools, tries + 1, esperas, max);
       }
       const espera = esperaGroq(e.message);
       if (/HTTP 429|HTTP 413|rate limit|too large/i.test(e.message) && !cfg.groqModelo && tries < 6) {
         // fica fora só o tempo que o Groq pediu (antes: 1 min fixo, ou 1 h no limite do dia)
         st.modelOff[model] = Date.now() + (espera != null ? espera + 500 : (/per day|TPD|RPD|daily/i.test(e.message) ? 3600e3 : 60e3));
         st.limiteCurto = espera != null ? espera <= ESPERA_MAX : !/per day|TPD|RPD|daily/i.test(e.message);
-        return groqGenerate(sys, contents, withTools, tries + 1, esperas);
+        return groqGenerate(sys, contents, withTools, tries + 1, esperas, max);
       }
       // modelo escolhido à mão em Configurar: espera ele mesmo (se for coisa de segundos/minutos)
-      if (/HTTP 429|rate limit/i.test(e.message) && cfg.groqModelo && espera != null && espera <= ESPERA_MAX && esperas < 3) { await aguardarGroq(espera); return groqGenerate(sys, contents, withTools, 0, esperas + 1); }
+      if (/HTTP 429|rate limit/i.test(e.message) && cfg.groqModelo && espera != null && espera <= ESPERA_MAX && esperas < 3) { await aguardarGroq(espera); return groqGenerate(sys, contents, withTools, 0, esperas + 1, max); }
       if (espera != null) e.esperaMs = espera;
       throw e;
     }
@@ -223,8 +224,8 @@
   }
   // tarefas internas (memória automática, organizar pesquisas): usam o Groq primeiro para poupar a cota do Gemini
   window.novaPreferGroq = () => has() && cfg.internoGroq !== false && Date.now() > st.offUntil;
-  window.novaInternal = async (sys, contents) => {
-    if (window.novaPreferGroq() && !hasImage(contents)) { try { return await groqGenerate(sys, contents, false, 0, 3); } catch (e) { noteErr(e); } }   // tarefas de fundo não ficam esperando
+  window.novaInternal = async (sys, contents, op) => {
+    if (window.novaPreferGroq() && !hasImage(contents)) { try { return await groqGenerate(sys, contents, false, 0, 3, (op && +op.max) || 0); } catch (e) { noteErr(e); } }   // tarefas de fundo não ficam esperando
     return geminiWithFallback(sys, contents, false);
   };
   // a última mensagem é a pergunta do usuário (ainda sem resultado de ferramenta nesta rodada) e é sobre algo atual

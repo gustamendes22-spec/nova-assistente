@@ -185,7 +185,9 @@ function avisar(itens) {
 /* ======================= ANÁLISE (feita na tela, sem ferramentas) ======================= */
 async function comunicacoes_pendentes_ia({ limite = 6 } = {}) {
   const d = ler();
-  const l = d.itens.filter(i => i.precisa_ia && !i.analise && (i.tentativas_ia || 0) < 3).sort((a, b) => ({ urgente: 0, importante: 1, normal: 2 }[a.prioridade] - { urgente: 0, importante: 1, normal: 2 }[b.prioridade])).slice(0, Math.max(1, Math.min(10, +limite || 6)));
+  // até a 3.28.0 a instrução chegava cortada à IA e toda análise falhava: as mensagens da última semana ganham as tentativas de volta, uma vez só
+  if (d.ia !== 2) { d.ia = 2; for (const i of d.itens) if (!i.analise && i.tentativas_ia && Date.now() - (Date.parse(i.data) || 0) < 7 * 864e5) i.tentativas_ia = 0; gravar(d); }
+  const l = d.itens.filter(i => i.precisa_ia && !i.analise && (i.tentativas_ia || 0) < 3).sort((a, b) => ({ urgente: 0, importante: 1, normal: 2 }[a.prioridade] - { urgente: 0, importante: 1, normal: 2 }[b.prioridade]) || String(b.data).localeCompare(String(a.data))).slice(0, Math.max(1, Math.min(10, +limite || 6)));
   return { itens: l.map(i => ({ id: i.id, canal: i.canal, de: i.de, assunto: i.assunto, data: i.data, texto: String(i.texto || '').slice(0, 1800), anexos: (i.anexos || []).map(a => a.nome), prazo_pelo_texto: i.prazo, intencoes_pelo_texto: i.intencoes, antes: i.canal === 'whatsapp' ? d.itens.filter(x => x !== i && x.canal === 'whatsapp' && x.de === i.de && Date.parse(x.data) <= Date.parse(i.data) && Date.parse(i.data) - Date.parse(x.data) < 12 * 36e5).slice(-4).map(x => String(x.texto || '').slice(0, 300)) : [] })) };
 }
 const CATS = ['pessoal', 'trabalho', 'cliente', 'comercial', 'financeiro', 'cobranca', 'orcamento', 'pedido', 'agendamento', 'reuniao', 'suporte', 'informativo', 'spam', 'suspeito', 'outros'];

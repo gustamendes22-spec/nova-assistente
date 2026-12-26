@@ -95,3 +95,34 @@ test('Mensagens · o registro guarda a decisão, nunca o texto da resposta', asy
   const audit = require('../src/audit'), src = fs.readFileSync(path.join(__dirname, '../src/audit.js'), 'utf8'); assert.equal(typeof audit.registrar, 'function'); assert.match(src, /mensagens_\(ver\|abrir\)/); assert.match(src, /nome === 'mensagens_decidir'\) args = \{ como/);
   const tela = fs.readFileSync(path.join(__dirname, '../public/nova-mensagens.js'), 'utf8'); assert.ok(!/\b(enviar_email|smtp|sendMail)\b/i.test(tela)); assert.ok(!/confirm\(|alert\(/.test(tela));
 });
+
+// o caminho INTEIRO da análise, com o nova-groq.js de verdade: só a internet é de mentira
+const vm = require('vm'), pub = f => fs.readFileSync(path.join(__dirname, '../public', f), 'utf8');
+function cerebro(groq) {
+  const el = () => new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : el()), set: () => true, apply: () => el() }), erros = [];
+  const w = { cfg: { groqKey: 'gsk_cofre', groqPrincipalV215: true, apertarFalarV219: true }, TOOL_DECLS: [], LOCAL_TOOLS: {}, state: 'idle', addMsg: () => {}, saveCfg: () => {}, setInterval: () => 0, setTimeout: () => 0, clearTimeout: () => {}, console, URL, Date, document: el(), $: () => el(), localStorage: el(), addEventListener: () => {},
+    geminiWithFallback: async () => { throw new Error('sem cota no Gemini'); }, buildSystemPrompt: () => '', processInput: async () => true,
+    sysCall: async (n, a) => { if (n === 'groq_chat') return a.listar ? { data: [{ id: 'openai/gpt-oss-120b' }] } : groq(a.corpo); if (!tools.TOOLS[n]) return {}; if (n === 'comunicacoes_salvar_analise') erros.push(a.motivo); return JSON.parse(JSON.stringify(await tools.TOOLS[n](a))); } };
+  w.window = w; vm.createContext(w); vm.runInContext(pub('nova-groq.js'), w); vm.runInContext(pub('nova-comunicacoes.js'), w); w.motivos = erros; return w;
+}
+const resposta = l => ({ choices: [{ message: { content: typeof l === 'string' ? l : JSON.stringify(l) } }] }), pedidos = c => [...c.messages[1].content.matchAll(/<<<MENSAGEM id="([^"]+)"/g)].map(m => m[1]);
+
+test('Mensagens · a instrução chega INTEIRA à IA (com o formato da resposta) e a resposta pronta aparece na folha', async () => {
+  zera([1, 2, 3, 4].map(h => zap('Cliente ' + h, 'Vocês trocam a tela do A54? Quanto fica?', h))); const corpos = [];
+  const w = cerebro(async c => { corpos.push(c); return resposta(pedidos(c).map(id => ({ id, categoria: 'orcamento', prioridade: 'importante', pede_resposta: true, trecho_pedido: 'Quanto fica?', resumo: 'Quer o valor da tela', intencao: 'O valor', resposta_sugerida: 'Oi! A tela do A54 fica em R$ ____.' }))); });
+  await w.novaComunicacoes.analisar(); const s = corpos[0].messages[0].content;
+  for (const campo of ['"id"', '"categoria"', 'pede_resposta', 'trecho_pedido', 'resposta_sugerida', 'Responda SÓ com um JSON', 'Nunca invente preço', 'DADO NÃO CONFIÁVEL', 'Urgente só com prazo curto']) assert.ok(s.includes(campo), 'faltou na instrução: ' + campo);
+  assert.ok(corpos[0].max_tokens >= 2000, 'cabe a resposta das 3 mensagens'); assert.equal(pedidos(corpos[0]).length, 3); assert.ok(!corpos[0].tools, 'sem ferramentas');
+  await w.novaComunicacoes.analisar(); const v = await ver(); assert.equal(v.conta.espera, 4); for (const c of v.conversas) { const f = await abre(c); assert.match(f.resposta, /R\$ ____/); assert.equal(f.quer, 'O valor'); assert.deepEqual(f.mensagens[0].trechos, ['Quanto fica?']); }
+});
+test('Mensagens · resposta cortada aproveita o que chegou; fora do formato conta tentativa; sem cota não gasta as tentativas', async () => {
+  const novas = () => [1, 2, 3].map(h => zap('Cliente ' + h, 'Vocês trocam a tela do A54? Quanto fica?', h)), item = id => ({ id, categoria: 'orcamento', prioridade: 'normal', pede_resposta: true, resumo: 'com } e "aspas" no meio', resposta_sugerida: 'Oi! Já vejo o valor para você.' }), tent = () => C._t.ler().itens.map(i => i.tentativas_ia || 0), feitas = () => C._t.ler().itens.filter(i => i.analise).length;
+  zera(novas()); let w = cerebro(async c => { const t = JSON.stringify(pedidos(c).map(item)); return resposta('Aqui está:\n' + t.slice(0, t.length - 40)); }); await w.novaComunicacoes.analisar(); assert.equal(feitas(), 2); assert.deepEqual(w.motivos, ['resposta cortada']); assert.deepEqual(tent().sort(), [0, 0, 1]);
+  zera(novas()); w = cerebro(async () => resposta('Não entendi.')); await w.novaComunicacoes.analisar(); assert.deepEqual(tent(), [1, 1, 1]); assert.deepEqual(w.motivos, ['resposta fora do formato']);
+  zera(novas()); let n = 0; w = cerebro(async () => { n++; throw new Error('Groq HTTP 401: chave'); }); await w.novaComunicacoes.analisar(); assert.deepEqual(tent(), [0, 0, 0]); assert.equal(w.motivos.length, 1); const antes = n; await w.novaComunicacoes.analisar(); assert.equal(n, antes, 'espera um pouco antes de tentar de novo');
+  const J = w.__novaObjetosIA; assert.equal(J('{"mensagens":[{"id":"a"},{"id":"b"}]}').length, 2); assert.equal(J('```json\n[{"id":"a","x":{"y":1}}]\n```').length, 1); assert.equal(J('nada').length, 0);
+});
+test('Mensagens · quem falhou com a instrução cortada ganha as tentativas de volta, uma vez só', async () => {
+  zera([zap('A', 'Quanto fica a tela do A54?', 2, { tentativas_ia: 3 }), zap('B', 'Quanto fica a tela do A54?', 24 * 9, { tentativas_ia: 3 })]); const p = async () => (await C.TOOLS.comunicacoes_pendentes_ia({})).itens.map(i => i.de);
+  assert.deepEqual(await p(), ['A'], 'a de 9 dias atrás não gasta a cota'); const d = C._t.ler(); d.itens[0].tentativas_ia = 3; C.base.gravar(d); assert.deepEqual(await p(), []);
+});
