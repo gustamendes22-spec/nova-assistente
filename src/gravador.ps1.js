@@ -144,6 +144,34 @@ function Foco {
     $script:campo = @{ id = $id; el = $f; tipo = $t; info = $i; janela = $j; moldura = (Moldura $j.hwnd); senha = $i.senha; ini = [string]$v; ult = [string]$v; avisou = $false; fechado = $false }
   } catch {}
 }
+# lista do que dá para clicar na janela da frente, sempre de ANTES do clique: o botão que some ao ser clicado ainda está nela
+$cs = [System.Windows.Automation.Condition[]]@(@('Button', 'SplitButton', 'Edit', 'ComboBox', 'CheckBox', 'RadioButton', 'MenuItem', 'TabItem', 'ListItem', 'Hyperlink', 'TreeItem', 'DataItem') | ForEach-Object { New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::$_) })
+$ou = New-Object System.Windows.Automation.OrCondition -ArgumentList (,$cs)
+$condLista = New-Object System.Windows.Automation.AndCondition($ou, (New-Object System.Windows.Automation.PropertyCondition($A::IsOffscreenProperty, $false)))
+$guarda = New-Object System.Windows.Automation.CacheRequest
+foreach ($pp in @($A::NameProperty, $A::AutomationIdProperty, $A::ControlTypeProperty, $A::BoundingRectangleProperty, $A::IsPasswordProperty)) { $guarda.Add($pp) }
+$guarda.AutomationElementMode = [System.Windows.Automation.AutomationElementMode]::None
+$lista = $null; $listaAntes = $null
+function Listar($h) {
+  $t0 = [Grav]::Agora(); $l = $null
+  try { $raiz = $A::FromHandle([IntPtr]$h); $uso = $guarda.Activate(); try { $l = $raiz.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condLista) } finally { $uso.Dispose() } } catch {}
+  $t1 = [Grav]::Agora(); $script:listaAntes = $script:lista; $script:lista = @{ h = [int64]$h; fim = $t1; ms = ($t1 - $t0); l = $l }
+}
+function DaLista($e) {
+  foreach ($g in @($script:lista, $script:listaAntes)) {
+    if (-not $g -or -not $g.l -or $g.h -ne $e.h -or $g.fim -gt $e.t -or ($e.t - $g.fim) -gt 3000) { continue }
+    $m = $null; $area = [double]::MaxValue
+    foreach ($x in $g.l) {
+      $c = $x.Cached; $b = $c.BoundingRectangle
+      if ($b.IsEmpty -or -not $b.Contains([double]$e.x, [double]$e.y) -or -not ($c.Name -or $c.AutomationId)) { continue }
+      $a2 = $b.Width * $b.Height; if ($a2 -lt $area) { $area = $a2; $m = $c }
+    }
+    if ($m) { $b = $m.BoundingRectangle; return @{ tipo = ($m.ControlType.ProgrammaticName -replace '^ControlType\.', ''); nome = ([string]$m.Name -replace '\s+', ' ').Trim(); aid = [string]$m.AutomationId; senha = [bool]$m.IsPassword; ret = @{ x = [int]$b.X; y = [int]$b.Y; w = [int]$b.Width; h = [int]$b.Height } } }
+    return $null
+  }
+  return $null
+}
+$ultClique = [int64]0
 $passou = New-Object System.Collections.ArrayList
 $pt = New-Object Grav+PT; $px = -9999; $py = -9999; $vezes = 0; $tHover = 0; $tFoco = 0; $frente = [int64]0; $candidata = [int64]0; $tCand = 0
 [Grav]::Iniciar()
@@ -161,7 +189,7 @@ while ($true) {
   # o que está embaixo do mouse, antes do clique (depois o menu já fechou). Pergunta mais de uma vez: o Chromium erra na primeira.
   [void][Grav]::GetCursorPos([ref]$pt)
   if ($pt.X -ne $px -or $pt.Y -ne $py) { $px = $pt.X; $py = $pt.Y; $vezes = 0 }
-  if (($vezes -lt 4 -and ($n - $tHover) -gt 70) -or ($n - $tHover) -gt 450) {   # parado também: a tela pode mudar embaixo do mouse
+  if (($vezes -lt 4 -and ($n - $tHover) -gt 45) -or ($n - $tHover) -gt 450) {   # parado também: a tela pode mudar embaixo do mouse
     $i = Elem $px $py; $vezes++; $tHover = [Grav]::Agora()
     if ($i) { [void]$passou.Add(@{ t = $tHover; i = $i }); while ($passou.Count -gt 14) { $passou.RemoveAt(0) } }
   }
@@ -177,12 +205,20 @@ while ($true) {
     Texto
     $achado = $null
     for ($k = $passou.Count - 1; $k -ge 0 -and -not $achado; $k--) { $q = $passou[$k]; $r = $q.i.ret; if ($q.t -le ($e.t + 30) -and $e.x -ge $r.x -and $e.x -le ($r.x + $r.w) -and $e.y -ge $r.y -and $e.y -le ($r.y + $r.h)) { $achado = $q.i } }
+    $ultClique = $e.t
+    if (-not $achado) { try { $achado = DaLista $e } catch {} }
     for ($k = 0; $k -lt 3 -and -not $achado; $k++) { if ($k) { Start-Sleep -Milliseconds 45 }; $achado = Elem $e.x $e.y }
     # ainda não respondeu o que está ali: o clique acabou de dar o foco a alguém; se o ponto está dentro dele, é ele
     if (-not $achado) { try { $f = $A::FocusedElement; $i = Info $f 0; $r = $i.ret; if ($i.tipo -match $ACAO -and $e.x -ge $r.x -and $e.x -le ($r.x + $r.w) -and $e.y -ge $r.y -and $e.y -le ($r.y + $r.h)) { $achado = $i } } catch {} }
     Sai @{ ev = 'clique'; botao = $(if ($e.tipo -eq 'direito') { 'direito' } else { 'esquerdo' }); x = $e.x; y = $e.y; t = $e.t; janela = $j; moldura = (Moldura $e.h); alvo = $achado }
+    $lista = $null; $listaAntes = $null   # a tela pode ter mudado: a próxima lista é nova
   } catch {} }   # uma janela que fechou no meio não derruba a gravação
   if (($n - $tFoco) -gt $(if ($script:campo) { 60 } else { 130 })) { Foco; $tFoco = [Grav]::Agora() }   # depois da fila: o texto antes do Enter já foi lido
+  if ([Grav]::Fila.IsEmpty -and ($n - $ultClique) -gt 200) {
+    $h = [Grav]::GetForegroundWindow().ToInt64()
+    # janela pesada (lista demorada): refaz menos vezes
+    if ($h -ne 0 -and (-not $lista -or $lista.h -ne $h -or ([Grav]::Agora() - $lista.fim) -gt [Math]::Max(800, $lista.ms * 6))) { try { if (-not (Janela $h).fora) { Listar $h } } catch {} }
+  }
   if ($fim) { Foco; Texto; Sai @{ ev = 'fim' }; break }
   Start-Sleep -Milliseconds 12
 }
