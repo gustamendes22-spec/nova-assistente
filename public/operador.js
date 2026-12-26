@@ -48,10 +48,22 @@ function showSongs(j,review){
   if(review){
     const name=el('label','Nome da playlist privada',box);
     const field=el('input','',name);field.type='text';field.value=j.name;field.maxLength=100;field.id='title';
-    const live=el('label','',box,'watch');
-    const toggle=el('input','',live);toggle.type='checkbox';toggle.id='live';toggle.checked=true;
-    const label=el('span','Acompanhar ao vivo',live);
-    el('small','Abre o Spotify e adiciona uma faixa por vez. Desmarque para salvar tudo de uma vez.',label);
+    const modes=el('fieldset','',box,'modes');
+    el('legend','Como montar',modes);
+    const choices=el('div','',modes);
+    const hint=el('p','',modes);
+    for(const [value,title,desc] of [
+      ['visual','Visual','A NOVA usa o mouse e digita no Spotify para Windows. A lista vazia pode começar pública. A NOVA confirma que ela está privada antes de dar nome e incluir músicas.'],
+      ['live','Ao vivo','Abre o Spotify e adiciona uma música por vez pela API. Você acompanha pelo painel, com o mouse livre.'],
+      ['fast','Rápido','Salva todas as faixas de uma vez, sem abrir o aplicativo.']
+    ]){
+      const label=el('label','',choices);
+      const radio=el('input','',label);radio.name='mode';radio.type='radio';radio.value=value;
+      radio.checked=value===(j.mode||'live');
+      el('span',title,label);
+      radio.onchange=()=>{hint.textContent=desc};
+      if(radio.checked)radio.onchange();
+    }
   }
   if(j.missing?.length){
     const det=el('details','',box);
@@ -123,10 +135,10 @@ function draw(j){
   $('name').textContent=j.name||({pc:'Controle do computador',spotify:'Montar playlist',planilha:'Montar planilha'})[j.kind];
   $('state').textContent=({autorizar:'Revisão',conectar:'Conectar sua conta',erro:'Interrompida',fim:'Concluída',cancelada:'Cancelada',revisar:'Revisar seleção'})[j.state]||(j.paused?'Pausada':'Em andamento');
   if(j.kind==='spotify' && j.state==='rodando' && !j.paused){
-    $('state').textContent=j.saving?(j.stage==='verifying'?'Conferindo':j.live?'Montando ao vivo':'Salvando'):'Procurando faixas';
+    $('state').textContent=j.saving?(j.stage==='verifying'?'Conferindo':j.mode==='visual'?'Controlando o Spotify':j.live?'Montando ao vivo':'Salvando'):'Procurando faixas';
   }
   $('amount').textContent=j.total?j.done+' / '+j.total:'';
-  $('msg').textContent=j.live&&j.paused&&j.state==='rodando'?'Montagem pausada. Continue quando quiser.':j.msg;
+  $('msg').textContent=j.live&&j.paused&&j.state==='rodando'&&j.mode!=='visual'?'Montagem pausada. Continue quando quiser.':j.msg;
   $('meter').classList.toggle('stream',j.live&&j.state==='rodando');
   const meter=document.querySelector('progress');
   meter.max=Math.max(1,j.total||0);
@@ -146,7 +158,7 @@ function draw(j){
     if(j.notice)el('p',j.notice,box);
     showSongs(j,j.state==='revisar');
     if(j.state==='revisar'){
-      button('Criar playlist privada',()=>act('save',{live:$('live').checked,name:$('title').value,selected:Array.from(document.querySelectorAll('.song :checked'),n=>n.value)}),true);
+      button('Criar playlist privada',()=>act('save',{mode:document.querySelector('[name=mode]:checked').value,name:$('title').value,selected:Array.from(document.querySelectorAll('.song :checked'),n=>n.value)}),true);
     }
   }
   if(j.table)showTable(j);
@@ -172,9 +184,10 @@ function draw(j){
     $('hint').textContent='Ctrl + Alt + P pausa a tarefa. Fechar a janela também pausa.';
   }
   if(j.live){
-    if(j.url)button('Ver no Spotify',()=>act('open'));
+    if(j.url&&j.mode!=='visual')button('Ver no Spotify',()=>act('open'));
     $('hint').textContent='Ctrl + Alt + P para pausar. Parar mantém a playlist e as faixas já enviadas.';
   }
+  if(j.mode==='visual'&&j.saving)$('hint').textContent='Mova o mouse ou use Ctrl + Alt + P para pausar. Parar mantém a lista e as músicas já adicionadas.';
   button(j.live?'Parar':'Cancelar',()=>act('cancel'));
 }
 async function refresh(){

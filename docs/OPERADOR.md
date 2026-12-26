@@ -8,9 +8,13 @@ Abra **Menu → Trabalho → Operador** no aplicativo para Windows. Também dá 
 
 Para pedir faixas específicas, escreva **Playlist:** e cole um título por linha. Acrescente o artista com um travessão ou cole o link de uma faixa do Spotify. A NOVA busca no catálogo e exibe as correspondências na ordem do pedido. Confira as versões e os artistas, veja as faixas ausentes, desmarque as que quiser e edite o nome. O botão **Criar playlist privada** autoriza a criação de uma nova lista de até 100 faixas.
 
-Deixe **Acompanhar ao vivo** marcado na revisão. Ao clicar em **Criar playlist privada**, a NOVA abre a nova lista no Spotify e mantém o painel visível. O contador recomeça do zero e avança a cada faixa aceita. No final, a NOVA confere a ordem e a quantidade. O Spotify pode demorar para atualizar a tela. O painel acompanha as respostas da API e o botão **Ver no Spotify** reabre a lista.
+Na revisão, escolha **Visual**, **Ao vivo** ou **Rápido** antes de autorizar.
 
-Use **Pausar** ou **Ctrl + Alt + P** para interromper antes da próxima faixa e **Continuar** para retomar. **Parar** preserva a playlist e as faixas enviadas, inclusive uma que já esteja em trânsito. Para salvar em lote sem abrir o aplicativo, desmarque **Acompanhar ao vivo** antes de criar.
+- **Visual** usa o mouse e o teclado do Windows. Diga “NOVA, crie uma playlist de rock com 5 músicas e quero acompanhar” para pré-selecionar esse modo. Deixe o Spotify instalado, maximizado e conectado à mesma conta da NOVA. A lista vazia pode começar pública conforme as configurações do Spotify. A NOVA verifica se está privada antes de digitar o nome e pesquisar as músicas na própria playlist. A API consulta o catálogo e confere as inclusões. Nenhuma música é tocada pela automação.
+- **Ao vivo** mantém o mouse livre, abre o Spotify e envia uma música por vez pela API. O painel fica visível e o contador recomeça do zero após a aprovação.
+- **Rápido** salva a seleção em lote pela API sem precisar abrir o aplicativo.
+
+Durante a montagem visual, mova o mouse ou pressione **Ctrl + Alt + P** para pausar. Se os controles não estiverem visíveis, a NOVA pode pedir ajuda. Deixe a playlist correta aberta e clique em **Continuar**. A interface pode variar conforme a versão do Spotify. Se a API não confirmar o resultado, confira a playlist antes de repetir. **Parar** preserva a lista e as faixas já enviadas.
 
 Em **Configurar → Spotify**, conecte a conta novamente para liberar a permissão de criar playlists privadas. A API requer um aplicativo Spotify autorizado para sua conta. Se perder a conexão durante a gravação, confira o Spotify antes de repetir. A lista pode já existir, inclusive vazia.
 

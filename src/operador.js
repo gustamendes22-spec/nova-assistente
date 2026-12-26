@@ -10,7 +10,7 @@ const auto=()=>require('./autonomia');
 const locked=()=>require('./security').isLocked();
 function deps(){
   return {
-    spotify:require('./spotify'), auto:auto(), research:require('./pesquisador').TOOLS,
+    ui:require('./visao').spotifyUI,spotify:require('./spotify'), auto:auto(), research:require('./pesquisador').TOOLS,
     lists:require('./listas').TOOLS, navigate:require('./navegador').TOOLS,
     think:require('./robo-tarefas').pensar, locked, sheet,
     dir:()=>tools.checkAllowed(path.join(tools.knownFolders().documentos,'NOVA Planilhas')),
@@ -25,7 +25,7 @@ function create(d,show=()=>{}){
     if(!job)return {state:'inicio'};
     const {state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine}=job;
     return {state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine,
-      saving:!!job.saving,live:!!job.live,stage:job.stage,notice:job.notice, task:kind==='pc' && job.taskId===d.auto.resumoTarefa()?.id && job.taskId ? d.auto.resumoTarefa():null};
+      mode:job.mode,saving:!!job.saving,live:!!job.live,stage:job.stage,notice:job.notice, task:kind==='pc' && job.taskId===d.auto.resumoTarefa()?.id && job.taskId ? d.auto.resumoTarefa():null};
   }
   function guard(j){
     if(j!==job||j.abort.signal.aborted)throw Error('Tarefa cancelada.');
@@ -51,7 +51,7 @@ function create(d,show=()=>{}){
       j.state='conectar';j.msg=auth.client_id?'Reconecte o Spotify para permitir criar playlists privadas.':'Informe seu Client ID em Configurar → Spotify na NOVA.';return;
     }
     const session=d.spotify.session();
-    j.name=plan.name;j.total=plan.count;j.engine='Spotify';j.msg='Buscando faixas no catálogo';
+    j.mode=plan.mode;j.name=plan.name;j.total=plan.count;j.engine='Spotify';j.msg='Buscando faixas no catálogo';
     j.stage='searching';
     const r=await playlist.search(plan,{api:d.spotify.api,check:()=>check(j),
       searching:(q,page)=>{j.msg=page?'Pesquisando '+q+' · página '+page:'Procurando “'+q+'”'},
@@ -86,7 +86,23 @@ function create(d,show=()=>{}){
         return d.spotify.api(...args);
       }
     }
-    j.url=await playlist.save(j.draft,api,ready,{
+    if(j.mode==='visual'){
+      j.engine='Spotify · Visual';
+      j.url=await require('./spotify-visual').assemble({
+        name:j.name,songs:j.songs,ui:d.ui,api,sleep,ready,
+        open:url=>d.spotify.TOOLS.spotify_abrir(url?{url}:{}),
+        revision:()=>j.revision,
+        created:(url,id)=>{j.url=url;j.draft.id=id},
+        report:(stage,done,msg)=>{guard(j);Object.assign(j,{stage,done,msg})},
+        paused:async msg=>{
+          guard(j);
+          const was=j.msg;
+          j.paused=true;j.revision++;j.msg=msg;
+          d.attention?.();
+          await ready();j.msg=was;
+        }
+      });
+    }else j.url=await playlist.save(j.draft,api,ready,{
       live:j.live,
       opened:async url=>{
         j.url=url;
@@ -194,11 +210,21 @@ function create(d,show=()=>{}){
       const songs=j.songs.filter(t=>arg.selected?.includes(t.id));
       const name=String(arg.name||'').trim().slice(0,100);
       if(!name||!songs.length)throw Error('Dê um nome e selecione pelo menos uma faixa.');
-      Object.assign(j,{name,songs,draft:{songs,name},done:0,total:songs.length,missing:[],
-        saving:true,live:arg.live===true,stage:'creating',msg:'Criando a playlist privada'});
+      const mode=arg.mode??(arg.live?'live':'fast');
+      if(!['fast','live','visual'].includes(mode))throw Error('Escolha como montar a playlist.');
+      if(mode==='visual'){
+        if(!d.ui)throw Error('O modo Visual precisa do Spotify instalado no Windows.');
+        if(['planejando','executando'].includes(d.auto?.resumoTarefa()?.status))throw Error('Pause o controle do PC antes de usar o modo Visual.');
+        if(/[\x00-\x1f\x7f]/.test(name))throw Error('Escolha um nome sem quebras de linha.');
+      }
+      Object.assign(j,{name,songs,mode,revision:0,draft:{songs,name},done:0,total:songs.length,missing:[],
+        saving:true,live:mode!=='fast',stage:'creating',msg:'Criando a playlist privada'});
       return run(j,async()=>{
         try{await saveMusic(j)}
-        finally{if(j===job && j.live)d.pin?.(false)}
+        finally{
+          if(j===job && j.live)d.pin?.(false);
+          if(j===job && j.mode==='visual'&&!j.abort.signal.aborted)d.attention?.();
+        }
       });
     }
     if(j.saving&&!j.live)return;
@@ -219,6 +245,7 @@ function create(d,show=()=>{}){
       return;
     }
     if(j.state!=='rodando')return;
+    if(j.mode==='visual'&&j.saving&&action==='pause'&&!j.paused){j.revision++;d.attention?.()}
     j.paused=action==='pause';
     if(j.search)await d.navigate.navegador_pausar({id:j.search,pausado:j.paused});
   }
@@ -272,10 +299,12 @@ function init({BrowserWindow,ipcMain,screen}){
     win.webContents.on('will-navigate',e=>e.preventDefault());
     win.on('closed',()=>{win=null;instance.pause()});
     const task=instance.status();
-    if(task.live&&task.state==='rodando')win.setAlwaysOnTop(true);
+    if(task.live&&task.mode!=='visual'&&task.state==='rodando')win.setAlwaysOnTop(true);
     win.loadFile(file);
   }
-  instance=create({...deps(),pin:enabled=>{
+  instance=create({...deps(),attention:()=>{
+    if(win&&!win.isDestroyed()&&!locked()){win.show();win.focus()}
+  },pin:enabled=>{
     if(win&&!win.isDestroyed())win.setAlwaysOnTop(enabled);
   }},show);
   ipcMain.handle('operador',async(e,action,arg)=>{

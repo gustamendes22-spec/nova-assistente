@@ -26,6 +26,17 @@ public class NV {
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte sc, uint f, UIntPtr e);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(PT point);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint mode);
+  [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+  [DllImport("user32.dll")] static extern uint SendInput(uint n, INP[] keys, int size);
+  [StructLayout(LayoutKind.Sequential)] struct KEY { public ushort vk,scan; public uint flags,time; public UIntPtr extra; }
+  [StructLayout(LayoutKind.Sequential)] struct MOUSE { public int x,y; public uint data,flags,time; public UIntPtr extra; }
+  [StructLayout(LayoutKind.Explicit)] struct BOTH { [FieldOffset(0)] public KEY key; [FieldOffset(0)] public MOUSE mouse; }
+  [StructLayout(LayoutKind.Sequential)] struct INP { public uint type; public BOTH data; }
+  public static bool TypeChar(char c) {
+    INP[] pair = new INP[2];
+    for (int i=0;i<2;i++) { pair[i].type=1; pair[i].data.key.scan=(ushort)c; pair[i].data.key.flags=(uint)(4+i*2); }
+    return SendInput(2,pair,Marshal.SizeOf(typeof(INP)))==2;
+  }
   public struct PT { public int X; public int Y; }
 }
 "@
@@ -146,13 +157,13 @@ function Focar($m) {
   Frente $j.hwnd
   return @{ feito=$true }
 }
-function Deslizar($h,$x,$y) {
+function Deslizar($h,$x,$y,$frames=12) {
   $a=Cursor
   $u=$a.x; $v=$a.y
-  for ($k=1; $k -le 12; $k++) {
+  for ($k=1; $k -le $frames; $k++) {
     $c=Cursor
     if ([Math]::Abs($c.x-$u)+[Math]::Abs($c.y-$v) -gt 24) { throw 'Mouse interrompido pelo usuário.' }
-    $f=(1-[Math]::Cos([Math]::PI*$k/12))/2
+    $f=(1-[Math]::Cos([Math]::PI*$k/$frames))/2
     $u=[int]($a.x+($x-$a.x)*$f); $v=[int]($a.y+($y-$a.y)*$f)
     [void][NV]::SetCursorPos($u,$v); Start-Sleep -Milliseconds 14
   }
@@ -215,12 +226,92 @@ function Digitar($h, $d, $texto, $enter) {
 }
 function Cursor { $p = New-Object NV+PT; [void][NV]::GetCursorPos([ref]$p); return @{ x = $p.X; y = $p.Y } }
 
+
+# Controles locais do Spotify. A captura só vale para a mesma janela e a mesma leitura.
+$spVersion=0
+function SpGuard($h,$at) {
+  if ([NV]::GetForegroundWindow() -ne [IntPtr]$h) { throw 'A janela do Spotify mudou.' }
+  [uint32]$owner=0; [void][NV]::GetWindowThreadProcessId([IntPtr]$h,[ref]$owner)
+  if ((Get-Process -Id $owner).ProcessName -ne 'Spotify') { throw 'Janela fora do Spotify.' }
+  if ($at) {
+    $c=Cursor
+    if ([Math]::Abs($c.x-$at.x)+[Math]::Abs($c.y-$at.y) -gt 6) { throw 'Você moveu o mouse.' }
+    foreach($key in 1,2,16,17,18,91,92) { if ([NV]::GetAsyncKeyState($key) -lt 0) { throw 'Mouse ou teclado em uso.' } }
+  }
+}
+function SpRead($h) {
+  SpGuard $h $null
+  $script:spVersion++
+  $script:spCache=New-Object System.Collections.ArrayList
+  $items=New-Object System.Collections.ArrayList
+  $root=Raiz $h
+  $types=@($CT::Button,$CT::SplitButton,$CT::MenuItem,$CT::ListItem,$CT::Edit,$CT::ComboBox,$CT::Text,$CT::Hyperlink,$CT::Header)
+  foreach($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,(Cond $types))) {
+    try {
+      $c=$e.Current; $b=Ret $e
+      if (!$b -or !$c.IsEnabled -or $c.IsPassword) {continue}
+      $kind=TipoDe $e
+      $val=if ($kind -match '^(Edit|ComboBox|Hyperlink)$') {Valor $e} else {''}
+      $item=@{n=$items.Count;version=$spVersion;tipo=$kind;nome=($c.Name -replace '\s+',' ').Trim();valor=$val;ret=$b}
+      [void]$spCache.Add(@{control=$e;item=$item;h=$h})
+      [void]$items.Add($item)
+    } catch {}
+  }
+  SpGuard $h $null
+  return @{items=@($items);mouse=(Cursor)}
+}
+function SpAct($m) {
+  $h=$m.hwnd
+  SpGuard $h $m.at
+  if($m.version -ne $spVersion -or $m.n -lt 0 -or $m.n -ge $spCache.Count) {throw 'Alvo expirado.'}
+  $entry=$spCache[$m.n]; $e=$entry.control; $t=$entry.item
+  $c=$e.Current; $b=Ret $e
+  if ($entry.h -ne $h -or !$b -or $c.IsOffscreen -or !$c.IsEnabled -or $c.IsPassword) {throw 'Alvo indisponível.'}
+  if ($m.cmd -eq 'sp_type') {
+    if ($t.tipo -notin @('Edit','ComboBox') -or !$c.HasKeyboardFocus) {throw 'Campo de texto sem foco.'}
+    if (!$m.text -or $m.text.Length -gt 100 -or $m.text -match '[\x00-\x1f\x7f]') {throw 'Texto inválido.'}
+    SpGuard $h $m.at
+    Tecla 0x11 $false; Tecla 0x41 $false; Tecla 0x41 $true; Tecla 0x11 $true
+    Start-Sleep -Milliseconds 70
+    foreach ($ch in $m.text.ToCharArray()) {
+      if ([NV]::GetForegroundWindow() -ne [IntPtr]$h -or !$e.Current.HasKeyboardFocus -or $e.Current.IsPassword -or [NV]::GetAsyncKeyState(17) -lt 0) {throw 'Campo de texto interrompido.'}
+      $pos=Cursor
+      if ([Math]::Abs($pos.x-$m.at.x)+[Math]::Abs($pos.y-$m.at.y) -gt 6) {throw 'Você moveu o mouse.'}
+      if (![NV]::TypeChar($ch)) {throw 'O campo não recebeu o texto.'}
+      Start-Sleep -Milliseconds 24
+    }
+    return @{ok=$true}
+  }
+  if (($c.Name -replace '\s+',' ').Trim() -ne $t.nome -or [Math]::Abs($b.x-$t.ret.x)+[Math]::Abs($b.y-$t.ret.y) -gt 8) {throw 'O alvo mudou de posição.'}
+  if ($m.cmd -eq 'sp_move') {
+    $x=[int]($b.x+$b.w/2);$y=[int]($b.y+$b.h/2)
+    Deslizar $h $x $y 20
+    return Cursor
+  }
+  $pt=New-Object NV+PT; [void][NV]::GetCursorPos([ref]$pt)
+  if ([NV]::GetAncestor([NV]::WindowFromPoint($pt),2) -ne [IntPtr]$h -or !$c.BoundingRectangle.Contains([double]$pt.X,[double]$pt.Y)) {throw 'O alvo está coberto.'}
+  $hit=$A::FromPoint([System.Windows.Point]::new([double]$pt.X,[double]$pt.Y))
+  for($k=0;$k -lt 6 -and $hit -and -not [System.Windows.Automation.Automation]::Compare($hit,$e);$k++) { $hit=[System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($hit) }
+  if (!$hit -or -not [System.Windows.Automation.Automation]::Compare($hit,$e)) {throw 'O alvo do clique mudou.'}
+  SpGuard $h $m.at
+  [NV]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [NV]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+  return @{ok=$true}
+}
 while ($true) {
   $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }
   $m = $null; $o = $null
   try {
     $m = $l | ConvertFrom-Json
     $r = switch ($m.cmd) {
+      'sp_end' {
+        SpGuard $m.hwnd $m.at
+        Tecla 0x11 $false; Tecla 0x23 $false; Tecla 0x23 $true; Tecla 0x11 $true
+        @{ok=$true}
+      }
+      'sp_read' { SpRead $m.hwnd }
+      'sp_move' { SpAct $m }
+      'sp_click' { SpAct $m }
+      'sp_type' { SpAct $m }
       'alvo' { Alvo }
       'alvo_frente' { Alvo $true }
       'elementos' { Elementos $m.hwnd $m.max }

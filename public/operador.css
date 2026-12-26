@@ -26,9 +26,15 @@ ol{padding-left:23px}li{padding:7px 0;color:var(--dim)}li.active{font-weight:700
 footer{padding:14px 21px;border-top:1px solid var(--border);background:#111214}footer:empty,footer:has(.actions:empty):has(#error:empty){display:none}
 footer small{display:block;margin-top:8px;font-weight:450}
 #error{color:#ffbd95;margin:0 0 8px}#error:empty{display:none}
-.watch{display:flex;align-items:flex-start;gap:11px;color:inherit;font-size:14px;background:#18191b;padding:13px;border:1px solid var(--border);border-radius:12px;margin:6px 0 10px;cursor:pointer}
-.watch input{width:17px;height:17px;flex:none;accent-color:#fff;margin:2px 0}
-.watch small{display:block;font-weight:450;margin-top:3px}
+.modes{border:0;min-width:0;padding:0;margin:10px 0 20px}
+.modes legend{font-size:12px;color:var(--dim);font-weight:650;padding:0}
+.modes>div{display:flex;padding:4px;border:1px solid var(--border);border-radius:12px;background:#171819;margin-top:8px;gap:4px}
+.modes label{position:relative;flex:1;cursor:pointer}
+.modes input{position:absolute;opacity:0;width:1px}
+.modes span{display:block;text-align:center;padding:9px 0;border-radius:8px;font-size:13px}
+.modes :checked+span{background:#fafafa;color:#101113}
+.modes :focus-visible+span{outline:2px solid #8dcefd;outline-offset:2px}
+.modes p{margin:8px 0 0;font-size:12px}
 #view h2,.now>small{font-size:10px;text-transform:uppercase;letter-spacing:1.7px;font-weight:750;color:var(--dim)}
 #view h2{margin:23px 0 4px}
 .now{padding:2px 0 0;overflow-wrap:anywhere}

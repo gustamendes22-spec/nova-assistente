@@ -9,7 +9,12 @@ function spokenCount(s){
     (m,a,b)=>Object.hasOwn(counts,a)?String(counts[a]+(counts[b]||0)):m);
 }
 function parse(text){
-  const s=text.trim().replace(/play list/ig,'playlist'), n=spokenCount(s);
+  const request=norm(text);
+  const mode=/\b(?:modo rapido|em lote|sem acompanhar|sem abrir o spotify)\b/.test(request)?'fast':
+    /\b(?:modo visual|acompanhar|com o mouse|ver (?:o )?mouse|quero ver (?:voce |a nova )?(?:montando|criando))\b/.test(request)?'visual':'live';
+  const s=text.trim().replace(/play list/ig,'playlist')
+    .replace(/(?:\s*,?\s+(?:e\s+)?(?:eu\s+)?(?:quero\s+)?(?:no modo (?:visual|r[aá]pido|ao vivo)|modo (?:visual|r[aá]pido|ao vivo)|em lote|sem abrir o spotify|sem acompanhar|com o mouse|ver (?:o )?mouse(?: (?:mexendo|se movendo))?|acompanhar(?: (?:ao vivo|a montagem|pelo mouse))?|ver (?:voc[eê] |a nova )?(?:montando|criando)))[.!?]*$/i,'').trim();
+  const n=spokenCount(s);
   const count=n.match(/\b(\d{1,3}) (?:musicas?|sons|faixas?|cancoes)\b/);
   const year=n.replace(/\b\d+ (?:musicas?|sons|faixas?|cancoes)\b/g,'').match(/\b(anos |decada de )?((?:19|20)\d{2}|[5-9]0)\b/);
   let range;
@@ -38,7 +43,7 @@ function parse(text){
   const genre=genres[base]||base;
   if(!list.length && (!genre || /^(?:de|com|uma|as|das|para)$/.test(genre)))throw Error('Diga um gênero ou escreva “Playlist com as músicas:” e um título por linha.');
   const name=title || (list.length?'Minha seleção':[base[0].toUpperCase()+base.slice(1),year?.[0]].filter(Boolean).join(' · '));
-  return {name,genre,list,range:list.length?null:range,count:list.length || Number(count?.[1]||20),
+  return {mode,name,genre,list,range:list.length?null:range,count:list.length || Number(count?.[1]||20),
     noLive:/\b(?:sem|evit\w*|exclu\w*|nao)\b.*\b(?:ao vivo|live)\b/.test(n)};
 }
 function track(t){

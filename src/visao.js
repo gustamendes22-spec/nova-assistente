@@ -252,4 +252,16 @@ async function tela_entender({ pergunta = 'O que está acontecendo nesta janela?
 }
 
 const TOOLS = { tela_ler, tela_clicar_item, tela_digitar_item, tela_teclas, tela_foto_marcada, tela_entender };
-module.exports = { janelas,focar,terminal,proibida, _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, lerDestaque, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };
+// Ponte interna do modo Visual. Nenhum comando genérico de mouse é exposto à IA.
+const spotifyUI={
+  windows:janelas,focus:focar,cursor,
+  read:async hwnd=>{
+    const p=await chamar('sp_read',{hwnd});
+    return {...p,items:arr(p.items)};
+  },
+  end:(hwnd,at)=>chamar('sp_end',{hwnd,at}),
+  move:(hwnd,{n,version},at)=>chamar('sp_move',{hwnd,n,version,at}),
+  click:(hwnd,{n,version},at)=>chamar('sp_click',{hwnd,n,version,at}),
+  type:(hwnd,{n,version},at,text)=>chamar('sp_type',{hwnd,n,version,at,text})
+};
+module.exports = { spotifyUI,janelas,focar,terminal,proibida, _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, lerDestaque, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };
