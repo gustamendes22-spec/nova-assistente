@@ -129,7 +129,34 @@
 
   /* ---------- zona azul ---------- */
   let zAdd = false, zDel = '';
-  function desenharZona() {
+  // no título do cartão: "pergunto às 09:45". Um clique abre os ajustes no lugar da lista de carros (o cartão é pequeno)
+  let zPerg = null, zPergAberto = false;
+  const lerPerg = a => sys('zona_azul_perguntas', a || {}).then(r => { zPerg = r; pintarPergunta(); });
+  const falhou = e => { window.__roboResposta = '⚠ ' + e.message; };
+  function pintarPergunta() {
+    const tem = (R.zonaCarros || []).length > 0, b = $('zPergAbre'), p = zPerg;
+    if (tem && !p) { zPerg = {}; lerPerg().catch(() => { zPerg = null; }); }
+    const pronto = tem && p && p.hora; b.hidden = !pronto; if (!pronto) zPergAberto = false;
+    $('cZona').classList.toggle('ajustes', zPergAberto); if (!pronto) return;
+    const lig = p.ligado && (p.robo || p.telegram);
+    b.textContent = zPergAberto ? 'voltar' : lig ? 'pergunto às ' + p.hora : 'não pergunto'; b.setAttribute('aria-expanded', zPergAberto);
+    b.title = zPergAberto ? '' : lig ? `Pergunto se você estacionou às ${p.hora} (${[p.robo && 'robô', p.telegram && 'Telegram'].filter(Boolean).join(' e ')}). Clique para mudar.` : 'Clique para eu perguntar se você estacionou.';
+    if (!zPergAberto || $('zonaPerg').contains(document.activeElement) && document.activeElement.id === 'zPergHora') return;
+    const cx = (k, on, t) => `<label><input type="checkbox" data-zp="${k}" ${on ? 'checked' : ''}> ${t}</label>`;
+    $('zonaPerg').innerHTML = `<div class="zph"><span>Perguntar às</span><input id="zPergHora" class="campo" value="${esc(p.hora)}" maxlength="5" aria-label="Hora da pergunta"></div>` +
+      cx('robo', p.ligado && p.robo, 'aqui no robô') + cx('telegram', p.ligado && p.telegram, 'no Telegram') + cx('renovar', p.renovar, 'e antes de a vigia acabar') +
+      `<small>${p.hora_de === 'fixa' ? '<button type="button" id="zPergAuto">aprender a hora sozinha</button>' : p.hora_de === 'aprendida' ? 'Hora aprendida pelos seus últimos dias.' : 'Vou acertando a hora pelos seus dias.'}</small>`;
+    $('zonaPerg').querySelectorAll('[data-zp]').forEach(i => i.onchange = () => {
+      const k = i.dataset.zp, v = { [k]: i.checked };
+      if (k !== 'renovar') { const outro = k === 'robo' ? 'telegram' : 'robo'; if (!p.ligado) v[outro] = false; v.ligado = i.checked || !!(p.ligado && p[outro]); }
+      lerPerg(v).catch(falhou);
+    });
+    $('zPergHora').onchange = e => { const v = e.target.value.trim(); e.target.blur(); lerPerg({ hora: v }).catch(x => { falhou(x); pintarPergunta(); }); };
+    if ($('zPergAuto')) $('zPergAuto').onclick = () => lerPerg({ hora: 'automática' }).catch(falhou);
+  }
+  $('zPergAbre').onclick = () => { zPergAberto = !zPergAberto; pintarPergunta(); };
+  function desenharZona() { pintarZona(); pintarPergunta(); }
+  function pintarZona() {
     const z = R.zona, placa = R.placa || (z && z.placa) || '', cs = R.zonaCarros || [];
     const k = JSON.stringify([z, placa, cs, zAdd, zDel]); if ($('cZona').dataset.k === k) return; $('cZona').dataset.k = k;
     const feito = r => { window.__roboResposta = r && (r.erro || r.mensagem || r.resposta) || (r && r.precisa_login ? 'Abri o portal do eFácil: faça o login lá e clique de novo.' : 'Zona azul atualizada.'); $('cZona').dataset.k = ''; roboEstado(); };
@@ -260,7 +287,7 @@
   setInterval(() => roboMelhorias(), 60000); setTimeout(roboMelhorias, 2000);
 
   /* ---------- modo foco, área de transferência, pausa e desfazer ---------- */
-  let focoFim = 0, eventoVisto = 0, aviso = null;   // aviso local: { texto, botoes:[{r, f, pri}] } (desfazer / tradução)
+  let zonaVista = '', focoFim = 0, eventoVisto = 0, aviso = null;   // aviso local: { texto, botoes:[{r, f, pri}] } (desfazer / tradução)
   const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const apito = (f = 660, n = 2) => { for (let i = 0; i < n; i++) setTimeout(() => { try { const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = f + i * 220; g.gain.setValueAtTime(.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(.22, c.currentTime + .02); g.gain.exponentialRampToValueAtTime(.0001, c.currentTime + .3); o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + .35); setTimeout(() => c.close(), 500); } catch (_) {} }, i * 260); };
   function desenharExtras() {
@@ -275,6 +302,9 @@
     if (X.evento && X.evento.t !== eventoVisto) { const novo = eventoVisto !== 0 || Date.now() - X.evento.t < 8000; eventoVisto = X.evento.t; if (novo) { apito(X.evento.tipo === 'foco_pausa' || X.evento.tipo === 'pausa_corpo' ? 520 : 700, X.evento.tipo === 'foco_fim' ? 3 : 2); window.__roboResposta = X.evento.texto; } }
     // barra de avisos: o aviso local (desfazer/tradução) tem prioridade; depois a pausa do corpo; depois a área de transferência
     let a = aviso;
+    const zp = R.zonaPergunta, bz = zp && (k => () => sys('zona_azul_responder', { id: zp.id, resposta: k }).then(r => { window.__roboResposta = r.resposta; }));
+    if (zp && zp.id !== zonaVista) { zonaVista = zp.id; apito(587, 2); if (big && document.body.classList.contains('compacto')) $('bPainel').click(); }
+    if (!a && zp) a = { texto: '🚗 ' + zp.texto, botoes: [...zp.botoes.map(b => ({ r: b.r, pri: b.pri, f: bz(b.k) })), { r: '✕', f: bz('x') }] };
     if (!a && X.pausa) a = { texto: X.pausa.texto, botoes: [{ r: '✓ Pausei', pri: 1, f: () => sys('pausa_ok', {}) }, { r: 'Depois (15 min)', f: () => sys('pausa_adiar', { minutos: 15 }) }] };
     if (!a && X.sugestao) a = { texto: X.sugestao.texto, botoes: [...X.sugestao.acoes.map(x => ({ r: x.rotulo, pri: 1, f: () => acaoPrancheta(x.id) })), { r: '✕', f: () => sys('prancheta_acao', { acao: 'fechar' }) }] };
     const k = a ? a.texto + '|' + a.botoes.map(b => b.r).join() : '';

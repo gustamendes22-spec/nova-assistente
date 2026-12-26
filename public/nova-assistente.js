@@ -59,7 +59,7 @@
   Object.assign(ACTION_LABEL, { vigia_criar: 'Criando vigia', vigias_listar: 'Vendo vigias', vigia_apagar: 'Apagando vigia', vigia_pausar: 'Ajustando vigia', vigia_conferir_agora: 'Conferindo' });
 
   /* ---------------- zona azul (eFácil São Roque) ---------------- */
-  for (const n of ['zona_azul_tiquete', 'zona_azul_estacionei', 'zona_azul_sai', 'zona_azul_status', 'zona_azul_conferir_agora', 'zona_azul_entrar', 'zona_azul_carros']) LOCAL_TOOLS[n] = a => sysCall(n, a || {});
+  for (const n of ['zona_azul_renovar', 'zona_azul_perguntas', 'zona_azul_tiquete', 'zona_azul_estacionei', 'zona_azul_sai', 'zona_azul_status', 'zona_azul_conferir_agora', 'zona_azul_entrar', 'zona_azul_carros']) LOCAL_TOOLS[n] = a => sysCall(n, a || {});
   // a IA já desligou a vigia quando ele disse "pode ativar": só desliga se a última fala dele for mesmo de sair/desligar
   const SAIR = /\b(sai|saindo|tirei|peguei o carro|deslig\w*|desativ\w*|para\w*|cancela\w*|chega|nao precisa)\b/;
   LOCAL_TOOLS.zona_azul_sai = a => {
@@ -74,6 +74,8 @@
     { name: 'zona_azul_cancelamento', description: 'Zona azul: liga/desliga o "cancelar aviso com e-Tíquete" (a NOVA abre a emissão de R$ 2 preenchida quando aparece um aviso; o captcha é com ele) e muda o valor.', parameters: { type: 'OBJECT', properties: { ligado: { type: 'BOOLEAN' }, valor: { type: 'NUMBER' } } } },
     { name: 'zona_azul_tiquete', description: 'Zona azul: ele ATIVOU o tíquete ("ativei por 1 hora", "meu tíquete vence às 15:30"). Avisa 10 min antes de vencer (voz, tela, Telegram).', parameters: { type: 'OBJECT', properties: { minutos: { type: 'NUMBER' }, ate: { type: 'STRING', description: 'HH:MM' }, cancelar: { type: 'BOOLEAN' }, carro: { type: 'STRING', description: 'Com mais de um carro: o apelido (ex.: carro da esposa) ou a placa' } } } },
     { name: 'zona_azul_sai', description: 'Zona azul: DESLIGA a vigia. Só quando ele disser que saiu/tirou o carro ou pedir para parar/desligar. Para ligar/ativar use zona_azul_estacionei. Sem dizer o carro, desliga todos.', parameters: { type: 'OBJECT', properties: { carro: { type: 'STRING', description: 'Com mais de um carro: o apelido (ex.: carro da esposa) ou a placa' } } } },
+    { name: 'zona_azul_renovar', description: 'Zona azul: dá mais tempo de vigia para quem continua na vaga ("ainda estou na vaga", "renova a zona azul", "vigia mais 2 horas"). Sem dizer o carro, todos os que estão ligados.', parameters: { type: 'OBJECT', properties: { carro: { type: 'STRING', description: 'apelido ou placa' }, horas: { type: 'NUMBER', description: 'padrão 4' } } } },
+    { name: 'zona_azul_perguntas', description: 'Zona azul: configura as perguntas automáticas "Estacionou?" (na hora em que ele costuma estacionar) e "Ainda está na vaga?" (antes de a vigia acabar): "para de perguntar se eu estacionei", "pergunta às 10 horas", "não pergunta no Telegram". Sem argumentos, só mostra como está.', parameters: { type: 'OBJECT', properties: { ligado: { type: 'BOOLEAN' }, robo: { type: 'BOOLEAN', description: 'perguntar no robô' }, telegram: { type: 'BOOLEAN', description: 'perguntar no Telegram' }, renovar: { type: 'BOOLEAN', description: 'perguntar antes de a vigia acabar' }, hora: { type: 'STRING', description: 'HH:MM, ou "automática" para aprender' } } } },
     { name: 'zona_azul_status', description: 'Zona azul: só se a vigia está ligada e até quando. Para saber se TEM aviso/multa, use zona_azul_conferir_agora.', parameters: { type: 'OBJECT', properties: {} } },
     { name: 'zona_azul_conferir_agora', description: 'Zona azul: confere agora no portal se tem aviso/multa (todos os carros, ou o dito).', parameters: { type: 'OBJECT', properties: { carro: { type: 'STRING', description: 'Com mais de um carro: o apelido (ex.: carro da esposa) ou a placa' } } } },
     { name: 'zona_azul_carros', description: 'Zona azul: carros cadastrados (até 4). Listar (sem argumentos), cadastrar outro (adicionar=placa, apelido), dar apelido (placa + apelido) ou tirar (remover=placa ou apelido).', parameters: { type: 'OBJECT', properties: { adicionar: { type: 'STRING' }, placa: { type: 'STRING' }, apelido: { type: 'STRING' }, remover: { type: 'STRING' } } } },
@@ -85,7 +87,7 @@
     { name: 'ligacao_status', description: 'Se a ligação de aviso no celular está ligada, para qual @usuário e quantas foram hoje.', parameters: { type: 'OBJECT', properties: {} } });
   Object.assign(ACTION_LABEL, { ligacao_configurar: 'Configurando a ligação', ligacao_testar: 'Ligando para testar', ligacao_status: 'Vendo a ligação' });
   (window.__novaCmdHandlers ||= {}).zona_azul_portal = () => sysCall('zona_azul_entrar', {}).catch(e => addMsg('⚠ ' + e.message, 'sys'));
-  Object.assign(ACTION_LABEL, { zona_azul_estacionei: 'Ligando a zona azul', zona_azul_sai: 'Desligando a zona azul', zona_azul_status: 'Vendo a zona azul', zona_azul_conferir_agora: 'Conferindo o portal', zona_azul_entrar: 'Abrindo o portal' });
+  Object.assign(ACTION_LABEL, { zona_azul_estacionei: 'Ligando a zona azul', zona_azul_sai: 'Desligando a zona azul', zona_azul_renovar: 'Renovando a vigia', zona_azul_perguntas: 'Ajustando as perguntas da zona azul', zona_azul_status: 'Vendo a zona azul', zona_azul_conferir_agora: 'Conferindo o portal', zona_azul_entrar: 'Abrindo o portal' });
 
   const H = (window.__novaCmdHandlers ||= {});
   H.vigia_alternar = d => sysCall('vigia_pausar', d).then(() => LOCAL_TOOLS.vigias_listar()).catch(e => addMsg('⚠ ' + e.message, 'sys'));
@@ -174,7 +176,7 @@
         esperandoPlaca = 0; esperandoCarro = 0;
         if (r.precisa_login) return falar('Abri o portal do eFácil numa janela. Faça o login ali (eu não vejo a senha) e depois diga "estacionei" de novo.');
         const ab = r.avisos_em_aberto_agora || [];
-        return falar(`Pronto, estou de olho na zona azul ${r.apelido ? 'do ' + r.apelido + ', placa ' + r.placa : 'da placa ' + r.placa} até ${r.ate}, conferindo a cada ${r.confere_a_cada_min} minutos.` +
+        return falar(`Pronto, estou de olho na zona azul ${r.todos ? 'dos carros ' + r.todos.join(' e ') : r.apelido ? 'do ' + r.apelido + ', placa ' + r.placa : 'da placa ' + r.placa} até ${r.ate}, conferindo a cada ${r.confere_a_cada_min} minutos.` +
           ` Li ${r.avisos_no_historico || 0} aviso${r.avisos_no_historico === 1 ? '' : 's'} no histórico do portal.` +
           (ab.length ? ` Atenção: já existe aviso em aberto (${ab[0].aviso}, ${ab[0].data}${ab[0].local ? ', ' + ab[0].local : ''}).` : ' Nenhum aviso em aberto agora.') +
           ((r.outros_vigiando || []).length ? ` Continuo vigiando também: ${r.outros_vigiando.join(', ')}.` : '') +
@@ -195,8 +197,11 @@
       if (/zona azul/.test(t)) ctxZona = Date.now();
       if (!window.NovaLocked && !(window.Live && Live.on) && t.length < 80) {
         if (esperandoPlaca && Date.now() - esperandoPlaca < 5 * 60000 && m && t.replace(PLACA, '').replace(/\b(placa|e|a|eh|é)\b/g, '').trim().length < 12) return ligar(raw, m[1] + '-' + m[2]);
-        if (esperandoCarro && Date.now() - esperandoCarro < 5 * 60000 && t.length < 40 && citaCarro(t)) return ligar(raw, m ? m[1] + '-' + m[2] : '', raw);
+        if (esperandoCarro && Date.now() - esperandoCarro < 5 * 60000 && t.length < 40 && (citaCarro(t) || /\b(os dois|as duas|ambos|todos)\b/.test(t))) return ligar(raw, m ? m[1] + '-' + m[2] : '', raw);
         if (/^(estacionei|parei o carro|deixei o carro|vigia (a )?zona azul|liga (a )?zona azul)\b/.test(t)) return ligar(raw, m ? m[1] + '-' + m[2] : '', raw);
+        if (/^(eu )?(ainda|continuo) (estou |to |esta |estao )?(na vaga|estacionad[oa]s?)$/.test(t) || /^(renova|renovar|renove|continua)( vigiando)? (a )?(vigia( da zona azul)?|zona azul)( por favor)?$/.test(t)) {
+          addMsg(raw, 'user'); try { const r = await sysCall('zona_azul_renovar', {}); return falar(`Certo, continuo de olho em ${r.renovados.join(' e ')} até ${r.ate}.`); } catch (e) { return falar(e.message); }
+        }
         if (/zona azul/.test(t) && /\b(ligad[ao]|ativ[ao]|ativad[ao]|vigiando|monitorando|verificando|olhando|ate quando)\b/.test(t) && !/^(liga|ativa|pode)/.test(t)) return status(raw);
         if (ctxZona && Date.now() - ctxZona < 3 * 60000 && /^(sim[, ]*)?(pode )?(ativar|ativa|ative|liga|ligar|ligue)( (a|essa) (vigia|zona azul))?( por favor)?$/.test(t)) return ligar(raw, '');
         { // "ativei a zona azul por 1 hora" / "tíquete de 30 minutos" / "meu tíquete vence às 15:30"

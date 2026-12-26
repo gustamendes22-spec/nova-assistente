@@ -113,6 +113,9 @@
   #zonaSt .zcar { display:flex; align-items:center; gap:6px; padding:2px 0; border-bottom:1px solid rgba(255,255,255,.06); } #zonaSt .zcar .zn { flex:1; min-width:0; line-height:1.25; } #zonaSt .zcar small { opacity:.7; font-size:11px; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } #zonaSt .zcar .zn { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #zonaAcoes select.campo { min-width:0; box-sizing:border-box; background:rgba(255,255,255,.04); border:1px solid var(--line); border-radius:9px; color:inherit; font:inherit; font-size:12px; padding:5px 6px; outline:none; } #zonaAcoes select.campo option { background:#111; }
   #zonaSt .zcar button { padding:3px 9px; font-size:11.5px; flex:none; } #zonaSt .zcar .zdel { opacity:.45; padding:3px 6px; } #zonaSt .zcar .zdel:hover { opacity:1; }
+  #cZona h4 { display:flex; align-items:baseline; justify-content:space-between; gap:8px; } #zPergAbre { background:none; border:0; padding:0; font:inherit; font-size:11px; letter-spacing:0; text-transform:none; color:inherit; opacity:.7; cursor:pointer; } #zPergAbre:hover, #zPergAbre:focus-visible { opacity:1; text-decoration:underline; } #zPergAbre[hidden] { display:none; }
+  #zonaPerg { display:none; flex-direction:column; gap:5px; font-size:12px; } #cZona.ajustes #zonaPerg { display:flex; } #cZona.ajustes #zonaSt, #cZona.ajustes #zonaAcoes { display:none; }
+  #zonaPerg label { display:flex; align-items:center; gap:7px; cursor:pointer; } #zonaPerg .zph { display:flex; align-items:center; justify-content:space-between; gap:6px; } #zonaPerg .campo { width:56px; flex:none; text-align:center; padding:4px; } #zonaPerg small { opacity:.65; font-size:11px; } #zPergAuto { background:none; border:0; padding:0; font:inherit; color:inherit; text-decoration:underline; cursor:pointer; }
   #zonaAcoes { display:flex; flex-direction:column; gap:6px; margin-top:auto; } #zonaAcoes .linha { display:flex; gap:6px; } #zonaAcoes .linha > * { flex:1; min-width:0; }
   #monitor { display:none; font-size:12px; } #monitor .m { margin:5px 0; } #monitor .m span { display:flex; justify-content:space-between; color:var(--muted); }
   #monitor .barra { height:6px; border-radius:4px; background:rgba(255,255,255,.08); overflow:hidden; margin-top:3px; } #monitor .barra i { display:block; height:100%; background:var(--c); width:0; transition:width .5s; }
@@ -190,7 +193,7 @@
       <div class="card music"><h4>TOCANDO AGORA</h4><div class="t" id="mT">Nada tocando</div><div class="sub" id="mA"></div>
         <div class="ctl"><button data-m="anterior">⏮</button><button data-m="tocar_pausar">⏯</button><button data-m="proxima">⏭</button></div>
         <div class="vol"><button id="bMudo" title="Som do PC: mudo">🔊</button><input id="vol" type="range" min="0" max="100" step="2" title="Volume do PC"><button id="bMic" title="Microfone: ligar/desligar">🎙</button></div></div>
-      <div class="card" id="cZona"><h4>ZONA AZUL</h4><div id="zonaSt" class="sub">Carregando…</div><div id="zonaAcoes"></div></div>
+      <div class="card" id="cZona"><h4>ZONA AZUL<button type="button" id="zPergAbre" hidden></button></h4><div id="zonaPerg"></div><div id="zonaSt" class="sub">Carregando…</div><div id="zonaAcoes"></div></div>
       <div class="card aba-saude" id="cSaude"><h4 class="abas"><span data-aba="saude" class="on" title="Saúde do PC">SAÚDE</span><span data-aba="monitor" title="Uso do PC agora">MONITOR</span><span data-aba="news">NOTÍCIAS</span><span data-aba="melhorias" title="Melhorias que a NOVA sugere para ela mesma">💡<b id="mBadge"></b></span><i class="sp"></i><button class="mini" id="bVerif" title="Verificar a saúde do PC agora">🔍</button><button class="mini" id="bVarre" title="Varredura de vírus (Windows Defender)">🛡</button></h4>
         <div id="saude"><div class="sub">Verificando…</div></div>
         <div id="monitor"><div class="sub">Lendo…</div></div>
@@ -272,7 +275,7 @@ document.body.addEventListener('mouseenter', () => {
     if (arrastando) return;
     if (recolhido) { recolher(false); return; }          // 1º: a alcinha vira pílula
     big = true;
-    const compacto = modoRoboAgora() && !window.ROBO?.confirmacao && !window.ROBO?.alarme;
+    const compacto = modoRoboAgora() && !window.ROBO?.confirmacao && !window.ROBO?.alarme && !window.ROBO?.zonaPergunta;
     document.body.classList.toggle('compacto', compacto);
     txt('bPainel', compacto ? 'Painel' : 'Compacto');
     if (compacto) window.ritmoRobo?.();
@@ -371,6 +374,7 @@ async function pollState() {
   txt('st', st + (busca && st.length < 40 ? ' · ' + busca : '')); txt('cap', cap);
   const TF = RB && RB.tarefa, STF = TF && TF.etapas[Math.min(TF.etapa, TF.etapas.length - 1)];
   txt('pillSt', RB && RB.confirmacao ? '❓ ' + RB.confirmacao.texto
+    : RB && RB.zonaPergunta && !(LV && LV.on) ? '🚗 ' + RB.zonaPergunta.texto
     : RB && RB.extras && RB.extras.foco && !on ? (window.__focoTxt || '🍅 Foco')
     : TF && TF.status === 'executando' ? `🤖 ${Math.min(TF.etapa + 1, TF.etapas.length)}/${TF.etapas.length} · ${STF ? STF.texto : ''}`
     : TF && TF.status === 'aguardando' ? '❓ ' + (TF.pergunta || 'A tarefa precisa de você')

@@ -12,6 +12,12 @@ let perguntaEm = 0, pinEm = 0;   // a última vez que a NOVA perguntou algo por 
 const midia = require('./telegram-midia');   // áudio, foto e PDF
 const interceptores = [];   // respostas que um módulo espera (ex.: o captcha da zona azul) antes de virar pedido para a NOVA
 function interceptar(f) { interceptores.push(f); }
+const deBotao = [];   // [prefixo, função]: botões de outros módulos (os de foto e PDF continuam em telegram-midia)
+function aoBotao(prefixo, f) { deBotao.push([prefixo, f]); }
+const teclado = l => ({ inline_keyboard: (l || []).map(x => x.map(b => ({ text: String(b.t).slice(0, 60), callback_data: String(b.k).slice(0, 64) }))) });
+// mensagem com botões; devolve o número dela, para depois trocar o texto no lugar
+async function enviarBotoes(texto, linhas) { if (!T().token || !T().chatId) return null; const r = await api('sendMessage', { chat_id: T().chatId, text: String(texto).slice(0, 3900), reply_markup: teclado(linhas) }).catch(e => { lastError = e.message; }); return r && r.message_id || null; }
+async function editarBotoes(id, texto, linhas) { if (!T().token || !T().chatId || !id) return; await api('editMessageText', { chat_id: T().chatId, message_id: id, text: String(texto).slice(0, 3900), reply_markup: teclado(linhas) }).catch(e => { if (!/not modified/i.test(e.message)) lastError = e.message; }); }
 async function sendPhoto(png, legenda) { if (!T().chatId || !png) return; const fd = new FormData(); fd.append('chat_id', String(T().chatId)); if (legenda) fd.append('caption', String(legenda).slice(0, 1000)); fd.append('photo', new Blob([png], { type: 'image/png' }), 'captcha.png'); await api('sendPhoto', fd, 60000).catch(e => { lastError = e.message; }); }
 // como arquivo, a imagem chega no celular igual à original (o envio como foto recomprime). Lança erro se não chegar.
 async function sendDocument(buf, nome, tipo, legenda) {
@@ -61,6 +67,8 @@ async function handle(u) {
   if (u.callback_query) {   // botão embaixo de uma mensagem dela
     const q = u.callback_query; if (!T().chatId || !q.message || !q.message.chat || q.message.chat.id !== T().chatId) return;
     if (bloqueada()) { await api('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {}); return send(BLOQ); }
+    const dono = deBotao.find(([p]) => String(q.data || '').startsWith(p));
+    if (dono) { await api('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {}); Promise.resolve(dono[1](q, contexto())).catch(e => send('⚠ ' + e.message)); return; }   // sem segurar a fila: ler o portal demora
     return midia.botao(q, contexto()).catch(e => send('⚠ ' + e.message));
   }
   const m = u.message || u.edited_message; if (!m || !m.chat) return;
@@ -135,4 +143,4 @@ async function telegram_ligacao_teste() {
   return { enviado: true, hora, ...(push ? { firebase: !!push.enviado, ...(push.enviado ? {} : { firebase_erro: push.motivo }) } : {}), dica: 'Se chegou só a notificação e não tocou: no app NOVA do celular, ligue "Avisos pelo Telegram", confira o nome do bot (como aparece no topo da conversa) e as permissões (acesso às notificações, tela cheia, bateria sem restrições).' };
 }
 const TOOLS = { telegram_ligacao_teste, telegram_config, telegram_status, telegram_desconectar, telegram_enviar, telegram_enviar_arquivo };
-module.exports = { TOOLS, start, setHooks, send, sendPhoto, sendDocument, interceptar, _t: { handle } };
+module.exports = { TOOLS, start, setHooks, send, sendPhoto, sendDocument, interceptar, aoBotao, enviarBotoes, editarBotoes, _t: { handle } };

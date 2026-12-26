@@ -38,7 +38,7 @@ function acharCarro({ placa, carro } = {}) {
   return null;
 }
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
-let hooks = { lerPortal: null, abrirPortal: null, hud: null, telegram: null, notify: null, prepararEmissao: null, emitir: null, telegramFoto: null };
+let hooks = { lerPortal: null, abrirPortal: null, hud: null, telegram: null, notify: null, prepararEmissao: null, emitir: null, telegramFoto: null, mudouVigia: null };
 function setHooks(h) { hooks = { ...hooks, ...h }; }
 
 function placaOk(p) {
@@ -216,11 +216,35 @@ async function cicloCarro(z, agora) {
     else if (!e.login && z.falhas === 3) { const t = `Não estou conseguindo ler o portal da zona azul (${e.message}). Sigo tentando.`; tools.pushEvent('zona_azul_erro', t); try { hooks.telegram && hooks.telegram('⚠ ' + t); } catch (_) {} }
   } finally { rodando = false; }
 }
-function start() { if (!timer) timer = setInterval(() => ciclo().catch(() => {}), 30000); }
+// a NOVA estava fechada quando a vigia acabou: ao abrir, não mostra como ligada (era o que obrigava a clicar "Saí" antes de "Estacionei")
+function expirar(agora = Date.now()) { let n = 0; for (const c of carros()) if (c.ativo && c.ate && agora > Date.parse(c.ate)) { c.ativo = false; n++; } if (n) save(); return n; }
+function start() { try { expirar(); } catch (_) {} if (!timer) timer = setInterval(() => ciclo().catch(() => {}), 30000); }
 function stop() { clearInterval(timer); timer = null; }
 
+// mais tempo de vigia para quem continua na vaga (sem desligar e ligar de novo)
+const contar = (o, c) => { try { hooks.mudouVigia && hooks.mudouVigia(o, c); } catch (_) {} };
+function prolongar(placas, horas = HORAS_PADRAO, agora = Date.now()) {
+  const ate = new Date(agora + Math.min(HORAS_MAX, Math.max(0.25, +horas || HORAS_PADRAO)) * 3600e3).toISOString();
+  for (const c of carros()) if (placas.includes(c.placa)) c.ate = ate;
+  save(); return hhmm(new Date(ate));
+}
+const TODOS = /\b(os dois|as duas|os 2|ambos|todos( os carros)?|os carros)\b/;
+
 /* ---------- ferramentas ---------- */
+async function zona_azul_renovar({ placas, placa, carro, horas } = {}) {
+  const l = carros().filter(c => c.ativo); if (!l.length) throw new Error('Nenhuma vigia está ligada. Diga "estacionei" para ligar.');
+  const um = placa || carro ? acharCarro({ placa, carro }) : null, alvo = Array.isArray(placas) && placas.length ? l.filter(c => placas.includes(c.placa)) : um ? l.filter(c => c === um) : l;
+  if (!alvo.length) throw new Error('A vigia desse carro não está ligada.');
+  const ate = prolongar(alvo.map(c => c.placa), horas); for (const c of alvo) contar('ligou', c);
+  return { ate, renovados: alvo.map(c => c.apelido || c.placa) };
+}
+// "estacionei os dois": liga um depois do outro (a mesma janela do portal)
+async function estacionarTodos(horas) {
+  const l = carros(), r = []; for (const c of l) { const x = await zona_azul_estacionei({ placa: c.placa, horas }); if (x.precisa_login) return x; r.push(x); }
+  return { ...r[r.length - 1], placa: l.map(c => c.placa).join(' e '), carro: l.map(nomeCarro).join(' e '), apelido: undefined, todos: l.map(c => c.apelido || c.placa), outros_vigiando: [], avisos_no_historico: r.reduce((n, x) => n + x.avisos_no_historico, 0), avisos_em_aberto_agora: r.flatMap(x => x.avisos_em_aberto_agora) };
+}
 async function zona_azul_estacionei({ placa, carro, horas } = {}) {
+  if (!placa && carro && carros().length > 1 && TODOS.test(norm(carro))) return estacionarTodos(horas);
   const z = Z(); let c = acharCarro({ placa, carro });
   if (!c && placa) {
     const p = placaOk(placa);
@@ -245,7 +269,7 @@ async function zona_azul_estacionei({ placa, carro, horas } = {}) {
   const abertos = linhas.filter(l => !resolvido(l.situacao));
   z.vistos = [...new Set([...(z.vistos || []), ...linhas.map(l => l.aviso)])].slice(-2000);
   Object.assign(c, { ativo: true, inicio: new Date().toISOString(), ate: new Date(Date.now() + h * 3600e3).toISOString(), ultimoCiclo: Date.now(), ultimaVez: new Date().toISOString(), erro: null, falhas: 0, avisouLogin: false });
-  save();
+  save(); contar('ligou', c);
   let saldo; const cc = cancelamento();
   // (o "Estacionei" NÃO abre mais a tela de emissão só para ler o saldo: navegar pelo e-Tíquete no meio da vigia
   //  tirava o portal da tela de "Regularizar" e as conferências seguintes não achavam a pesquisa. O saldo é lido
@@ -262,7 +286,7 @@ async function zona_azul_sai({ placa, carro } = {}) {
   const alvo = c ? [c] : carros(), estavam = alvo.filter(x => x.ativo);
   for (const x of alvo) x.ativo = false;
   if (!carros().length) Z().ativo = false;
-  save();
+  save(); for (const x of estavam) contar('saiu', x);
   return { desligado: true, estava_ligado: estavam.length > 0, placa: (c || estavam[0] || Z()).placa || undefined, desligados: estavam.map(nomeCarro), ainda_vigiando: carros().filter(x => x.ativo).map(nomeCarro) };
 }
 const statusCarro = z => ({ placa: z.placa, apelido: z.apelido || undefined, ligado: !!z.ativo, ate: z.ativo && z.ate ? hhmm(new Date(z.ate)) : undefined, ultima_conferida: z.ativo && z.ultimaVez ? hhmm(new Date(z.ultimaVez)) : undefined, tiquete_ate: z.tiqueteAte && Date.parse(z.tiqueteAte) > Date.now() ? hhmm(new Date(z.tiqueteAte)) : undefined, erro: z.ativo && z.erro || undefined });
@@ -341,5 +365,5 @@ async function zona_azul_cancelamento({ ligado, valor } = {}) {
   save(); const c = cancelamento(); return { ligado: c.ligado, valor: 'R$ ' + reais(c.valor), pendente: pend ? { aviso: pend.aviso, ate: hhmm(new Date(pend.limite)) } : null, hoje: z.tiquetesAuto && z.tiquetesAuto.dia === diaHoje() ? z.tiquetesAuto.n : 0, limite_dia: MAX_DIA };
 }
 async function zona_azul_captcha({ texto } = {}) { const r = await responderCaptcha(texto); return { resposta: r || 'Não há e-Tíquete esperando captcha agora.' }; }
-const TOOLS = { zona_azul_cancelamento, zona_azul_captcha, zona_azul_carros, zona_azul_tiquete, zona_azul_estacionei, zona_azul_sai, zona_azul_status, zona_azul_conferir_agora, zona_azul_entrar };
-module.exports = { TOOLS, start, stop, setHooks, resumo, carrosTela, PORTAL, responderCaptcha, _t: { prepararCancelamento, get pend() { return pend; }, set pend(v) { pend = v; }, cancelamento, acharCarro, carros, ciclo, conferir, placaOk, dataDoAviso, resolvido, avisoTiquete } };
+const TOOLS = { zona_azul_cancelamento, zona_azul_captcha, zona_azul_carros, zona_azul_tiquete, zona_azul_estacionei, zona_azul_renovar, zona_azul_sai, zona_azul_status, zona_azul_conferir_agora, zona_azul_entrar };
+module.exports = { TOOLS, start, stop, setHooks, prolongar, resumo, carrosTela, PORTAL, responderCaptcha, _t: { expirar, prepararCancelamento, get pend() { return pend; }, set pend(v) { pend = v; }, cancelamento, acharCarro, carros, ciclo, conferir, placaOk, dataDoAviso, resolvido, avisoTiquete } };
