@@ -1,6 +1,28 @@
 # NOVA · Operador
 
-Abra **Menu → Trabalho → Operador** no aplicativo para Windows. Também dá para escrever ou falar o pedido. Os botões Spotify, Planilha e Computador preenchem exemplos que você pode editar.
+Abra **Menu → Trabalho → Operador** no aplicativo para Windows. Também dá para escrever ou falar o pedido. Os botões Playlist, Agenda, Planilha e Computador preenchem exemplos que você pode editar.
+
+## Vários pedidos de uma vez
+
+> Organiza minha semana, monta a planilha de gastos e faz uma playlist de rock.
+
+Ela faz uma coisa depois da outra. O próximo pedido começa 4 segundos depois que o atual termina; **Esperar** segura. Se um pedido precisa de você (conferir a agenda, por exemplo), a fila espera. Enquanto ela trabalha, use **Pedir mais uma coisa**. Em **Já terminaram** ficam os botões para abrir ou desfazer. **Cancelar** para só a atual; **Parar tudo** esvazia a fila ("Operador, para tudo" também). Cabem 8 pedidos.
+
+## Aprende isso
+
+> Aprende isso.
+> Aprende a cadastrar cliente.
+
+1. A janela vira um cartão pequeno no canto. Faça a tarefa uma vez, no programa que quiser, e clique em **Pronto** (ou Ctrl + Alt + P).
+2. Confira os passos, tire os que sobraram, marque **Muda a cada vez** no que for diferente todo dia (nome do cliente, por exemplo) e dê um nome.
+3. Depois é só dizer o nome: "cadastra cliente". Ela pergunta o que muda e repete com o mouse.
+
+- Cada botão e campo é achado pelo nome, então a tarefa continua valendo se a janela mudar de lugar ou de tamanho. Se não achar, ela para, mostra onde está e espera: **Continuar** ou **Pular este passo**.
+- **Senha, código de segurança e número de cartão não são gravados.** Nesses campos ela para e espera você preencher. Banco, gerenciador de senhas e terminal ela não grava nem repete.
+- Antes de enviar, apagar, pagar ou instalar, ela pergunta no robô.
+- Num documento (Bloco de Notas, Word) ela só acrescenta o texto no fim; não troca o que já está escrito.
+- Tudo fica só neste PC. Os passos não vão para IA nenhuma.
+- Ela não grava arrastar com o mouse nem rolagem, e programas que não informam os botões ao Windows são repetidos pela posição na janela.
 
 ## Playlist
 
@@ -58,6 +80,6 @@ A entrada direta com tabulações ou ponto e vírgula dispensa a IA para organiz
 Leia o pedido e clique em **Iniciar no PC**. O modelo pode receber os títulos das janelas e os elementos da janela em uso. Se precisar de uma captura, o Gemini pode receber a imagem da janela. Feche dados privados antes de iniciar. A automação depende dos controles que cada aplicativo expõe ao Windows. Deixe o computador desbloqueado e acompanhe as etapas.
 
 - Use **Ctrl + Alt + P**, o botão **Pausar** ou mova o mouse durante a automação do PC. Para continuar, acrescente uma orientação se necessário.
-- O painel aceita uma tarefa por vez. A rodada de controle do PC para após 40 ações ou 15 minutos e permite continuar. O pedido pode ter até 600 caracteres.
+- A rodada de controle do PC para após 40 ações ou 15 minutos e permite continuar. O pedido pode ter até 600 caracteres.
 - A NOVA pede confirmação para ações identificadas como sensíveis. Bancos, terminais e campos de senha têm restrições. Assuma a tarefa se precisar entrar em uma conta.
 - Cancelar interrompe as próximas ações. As que já foram feitas podem permanecer no aplicativo. Confira também arquivos parciais caso interrompa o Excel.

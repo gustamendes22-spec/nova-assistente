@@ -189,7 +189,7 @@ const FERRAMENTAS = [
   D('tela_digitar_item', 'Escreve num campo da última leitura pelo número (nunca senha).', { n: { type: 'NUMBER' }, texto: S('o texto'), enter: { type: 'BOOLEAN' } }, ['n', 'texto']),
   D('tela_teclas', 'Aperta teclas na janela da frente (ex.: ctrl+s, alt+tab, "tab tab enter").', { teclas: S('combinação') }, ['teclas']),
   D('tela_entender', 'Entende o que está acontecendo na tela (erros, avisos, se algo terminou) e responde.', { pergunta: S('o que ele quer saber') }),
-  D('operador_iniciar', 'Cria uma playlist no Spotify (artista, estilo, show, turnê, álbum ou momento) ou planilha no Excel, organiza a agenda, ou abre o Modo Operador para uma tarefa visível no PC. Encaminhe o pedido inteiro.', { pedido:S('pedido completo') }, ['pedido']),
+  D('operador_iniciar', 'Cria uma playlist no Spotify (artista, estilo, show, turnê, álbum ou momento) ou planilha no Excel, organiza a agenda, aprende uma tarefa que ele vai mostrar ("aprende isso"), repete uma já ensinada, ou abre o Modo Operador para uma tarefa visível no PC. Aceita vários pedidos numa frase: encaminhe o pedido inteiro, uma vez só.', { pedido:S('pedido completo') }, ['pedido']),
   D('tarefa_autonoma', 'Faz uma tarefa de VÁRIAS etapas no PC sozinha (planeja, executa, confere, tenta alternativas). Ex.: "abre o Excel, cria uma planilha de gastos e salva na área de trabalho".', { objetivo: S('a tarefa completa, com os detalhes que ele disse') }, ['objetivo']),
   D('tarefa_status', 'Como está a tarefa autônoma (etapas, onde parou).'),
   D('tarefa_pausar', 'Pausa a tarefa autônoma.'),

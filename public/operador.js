@@ -174,6 +174,51 @@ $('mais').onsubmit=async e=>{
   const pedido=$('outro').value.trim();if(!pedido)return;
   try{await send('request',{pedido});$('outro').value='';await refresh()}catch(x){$('error').textContent=x.message}
 };
+// "Aprende isso": enquanto ele mostra, a revisão dos passos, e a repetição.
+let lista;
+async function showTaught(){
+  const l=lista=await send('aprendidas'),box=$('lista');box.replaceChildren();
+  for(const t of l){
+    const row=el('div','',box,'song pedido'),info=el('span',t.nome,row);
+    el('small',t.passos+(t.passos===1?' passo':' passos')+(t.usos?' · repetida '+t.usos+(t.usos===1?' vez':' vezes'):''),info);
+    button('Fazer',async()=>{await send('request',{pedido:t.nome,tipo:'repetir'});composition=false;last=''},false,row);
+    const f=button('Esquecer',async()=>{if(f.textContent==='Esquecer'){f.textContent='Esquecer mesmo?';return}await send('esquecer',{item:t.id});await showTaught()},false,row);
+  }
+}
+button('Ensinar uma tarefa',async()=>{await send('request',{pedido:'aprende isso',tipo:'aprender'});composition=false;last=''},false,$('ensinar'));
+function showSteps(j){
+  const box=$('view');
+  if(j.gravando){
+    // o cartão é pequeno: o último passo entra no lugar da instrução
+    if(j.passos?.length)$('msg').textContent=j.passos.at(-1).texto;
+    if(j.aviso)$('msg').textContent=j.aviso;
+    return;
+  }
+  if(j.kind==='aprender'&&j.state==='revisar'){
+    if(j.aviso)el('p',j.aviso,box,'aviso');
+    const name=el('label','Nome da tarefa',box),field=el('input','',name);
+    field.type='text';field.id='title';field.maxLength=60;field.value=j.name||'';field.placeholder='Ex.: cadastrar cliente';
+    el('h2','Passos',box);
+    j.passos.forEach((p,i)=>{
+      const row=el('div','',box,'song passo');row.dataset.i=i;
+      el('small',String(i+1),row);const info=el('span',p.texto,row);
+      if(p.tipo==='digitar'){
+        const label=el('label','',info,'muda'),c=el('input','',label);c.type='checkbox';c.name='muda';label.append('Muda a cada vez: perguntar na hora');
+      }
+      const x=button('✕',()=>{row.remove()},false,row);x.setAttribute('aria-label','Tirar o passo '+(i+1));
+    });
+    return;
+  }
+  if(j.state==='dados'){
+    for(const q of j.perguntas){
+      const label=el('label',q.campo,box),f=el('input','',label);f.type='text';f.name='dado';f.dataset.i=q.i;f.maxLength=2000;f.placeholder='Da última vez: '+q.exemplo;
+    }
+    el('p','O que ficar em branco eu não escrevo.',box);box.querySelector('input')?.focus();return;
+  }
+  const steps=el('ol','',box),fim=j.state==='fim';
+  (j.passos||[]).forEach((p,i)=>el('li',(j.kind==='repetir'&&(fim||i<j.done)?'✓ ':'')+p.texto,steps,j.state==='rodando'&&i===j.done?'active':''));
+  steps.querySelector('.active')?.scrollIntoView({block:'nearest'});
+}
 function draw(j){
   if(j.state==='bloqueada'){
     $('fila').hidden=true;filaKey='';$('espera').replaceChildren();$('feitos').replaceChildren();$('outro').value='';
@@ -185,8 +230,10 @@ function draw(j){
   const input=!j.id||composition;
   countdown(j);showQueue(j,input);
   $('job').hidden=input;$('compose').hidden=!input;
-  if(input){$('engine').textContent='';$('actions').replaceChildren();return}
-  const key=[j.id,j.state,j.done,j.paused,j.msg,j.task?.status,j.task?.etapa,j.task?.acoes,j.saving,j.stage,j.url,j.notice].join('|');
+  document.body.classList.toggle('gravando',!!j.gravando);
+  if(input){$('engine').textContent='';$('actions').replaceChildren();if(!lista){lista=[];showTaught().catch(()=>{lista=undefined})}return}
+  lista=undefined;
+  const key=[j.id,j.state,j.done,j.paused,j.msg,j.task?.status,j.task?.etapa,j.task?.acoes,j.saving,j.stage,j.url,j.notice,j.gravando&&j.passos?.at(-1)?.texto,j.gravando&&j.aviso,j.travou].join('|');
   if(last===key)return;
   if(j.kind==='spotify' && j.state!==previousState){
     document.querySelector('main').scrollTop=0;
@@ -204,14 +251,14 @@ function draw(j){
   box.replaceChildren();
   if(!keepFooter)$('actions').replaceChildren();
   $('engine').textContent=j.engine||'';
-  $('kind').textContent={spotify:'Spotify',pc:'Computador',planilha:'Planilha ao vivo',agenda:'Agenda'}[j.kind];
+  $('kind').textContent={spotify:'Spotify',pc:'Computador',planilha:'Planilha ao vivo',agenda:'Agenda',aprender:'Aprender',repetir:'Tarefa ensinada'}[j.kind];
   $('original').textContent=j.text;
-  $('name').textContent=j.name||({pc:'Controle do computador',spotify:'Montar playlist',planilha:'Montar planilha',agenda:'Organizar a agenda'})[j.kind];
-  $('state').textContent=({autorizar:'Revisão',conectar:'Conectar sua conta',erro:'Interrompida',fim:'Concluída',cancelada:'Cancelada',revisar:'Confira',duvida:'Preciso de você'})[j.state]||(j.paused?'Pausada':'Em andamento');
+  $('name').textContent=j.name||({pc:'Controle do computador',spotify:'Montar playlist',planilha:'Montar planilha',agenda:'Organizar a agenda',aprender:j.gravando?'Estou olhando':'O que eu vi',repetir:'Repetir a tarefa'})[j.kind];
+  $('state').textContent=({autorizar:'Revisão',conectar:'Conectar sua conta',erro:'Interrompida',fim:'Concluída',cancelada:'Cancelada',revisar:'Confira',duvida:'Preciso de você',dados:'Preciso de você'})[j.state]||(j.gravando?'Gravando':j.travou?'Preciso de você':j.paused?'Pausada':'Em andamento');
   if(j.kind==='spotify' && j.state==='rodando' && !j.paused){
     $('state').textContent=j.saving?(j.stage==='verifying'?'Conferindo':j.mode==='visual'?'Controlando o Spotify':j.live?'Montando ao vivo':'Salvando'):'Procurando faixas';
   }
-  $('amount').textContent=j.total?j.done+' / '+j.total:'';
+  $('amount').textContent=j.gravando?j.done+(j.done===1?' passo':' passos'):j.kind==='aprender'?'':j.total?j.done+' / '+j.total:'';
   $('msg').textContent=j.live&&j.paused&&j.state==='rodando'&&j.mode!=='visual'?'Montagem pausada. Continue quando quiser.':j.msg;
   $('meter').classList.toggle('stream',j.live&&j.state==='rodando');
   const meter=document.querySelector('progress');
@@ -243,6 +290,10 @@ function draw(j){
     }
   }
   if(j.table)showTable(j);
+  if(['aprender','repetir'].includes(j.kind)&&!(j.state==='erro'&&j.kind==='aprender'))showSteps(j);
+  if(j.kind==='aprender'&&j.state==='revisar')button('Guardar',()=>act('save',{name:$('title').value,passos:Array.from(document.querySelectorAll('.passo'),n=>({i:+n.dataset.i,perguntar:!!n.querySelector('[name=muda]')?.checked}))}),true);
+  if(j.state==='dados')button('Começar',()=>act('dados',{respostas:Object.fromEntries(Array.from(document.querySelectorAll('[name=dado]'),n=>[n.dataset.i,n.value.trim()]))}),true);
+  if(j.state==='fim'&&(j.kind==='aprender'||j.kind==='repetir'))button(j.kind==='aprender'?'Fazer agora':'Fazer de novo',()=>send('request',{pedido:j.name,tipo:'repetir'}),j.kind==='aprender');
   if(j.task){
     const t=j.task;
     if(t.janela)el('small',t.janela,box);
@@ -256,11 +307,16 @@ function draw(j){
   if(done){
     if(j.file||j.url)button(j.file?'Abrir planilha':'Abrir no Spotify',async()=>{const r=await act('open');if(typeof r==='string'&&r)throw Error(r)},true);
     button('Novo pedido',()=>{composition=true;$('pedido').value='';$('error').textContent=''});
-    if(j.state!=='fim')button('Editar pedido',()=>{composition=true;$('pedido').value=j.text});
+    if(j.state!=='fim'&&!['aprender','repetir'].includes(j.kind))button('Editar pedido',()=>{composition=true;$('pedido').value=j.text});
     return;
   }
   if(keepFooter||j.saving&&!j.live)return;
+  if(j.gravando){
+    button('Pronto',()=>act('pronto'),true);button('Cancelar',()=>act('cancel'));
+    $('hint').textContent='';return;
+  }
   if(j.state==='rodando'){
+    if(j.travou)button('Pular este passo',()=>act('pular'));
     button(j.paused?'Continuar':'Pausar',()=>act(j.paused?'resume':'pause',{answer:$('answer')?.value}),true);
     $('hint').textContent='Ctrl + Alt + P pausa a tarefa. Fechar a janela também pausa.';
   }

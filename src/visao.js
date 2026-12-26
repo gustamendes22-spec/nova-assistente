@@ -46,7 +46,7 @@ function chamar(cmd, args = {}, ms = 15000) {
 function parar() { try { worker && worker.kill(); } catch (_) {} worker = null; }
 
 /* ---------- regras de segurança ---------- */
-const PROIBIDO = /\b(internet ?banking|nubank|ita[uú]|bradesco|santander|banco do brasil|caixa econ[oô]mica|banco inter|sicoob|sicredi|c6 ?bank|paypal|mercado ?pago|picpay|binance|coinbase|keepass|bitwarden|1password|lastpass|gerenciador de senhas)\b/i;
+const PROIBIDO = /(?<![\p{L}\d])(internet ?banking|nubank|ita[uú](?:card)?|bradesco|santander|banco do brasil|caixa econ[oô]mica|banco inter|sicoob|sicredi|c6 ?bank|paypal|mercado ?pago|picpay|binance|coinbase|keepass|bitwarden|1password|lastpass|gerenciador de senhas)(?![\p{L}\d])/iu;   // \b não serve: "Itaú" termina em letra com acento
 const IRREVERSIVEL = /\b(enviar|envie|send|postar|publicar|publish|excluir|delete|apagar|remover|remove|lixeira|desinstalar|uninstall|instalar|install|formatar (o )?disco|format disk|comprar|buy|pagar|pay|finalizar|checkout|confirmar|confirm|transferir|assinar|sign ?out|sair sem salvar|n[aã]o salvar|don'?t save|descartar|discard|redefinir|reset|esvaziar|encerrar|desligar|reiniciar|shut ?down|restart)\b/i;
 const MENSAGEIROS = /whatsapp|telegram|discord|slack|teams|outlook|thunderbird|signal|messenger|mail|gmail/i;
 const TECLAS_IRREV = /(^|\s)(alt\+f4|shift\+(delete|del)|ctrl\+shift\+(delete|del))(\s|$)/i;
@@ -149,7 +149,7 @@ async function tela_clicar_item({ n, modo = 'simples' } = {}, guarda) {
   ultimo.t = 0;   // depois de agir, a tela mudou: leia de novo
   return { feito: true, clicou: `${TIPO_PT[it.tipo] || it.tipo} "${it.nome}"`, em: [r.x, r.y], dica: 'Leia a tela de novo para conferir o resultado.' };
 }
-async function tela_digitar_item({ n, texto, enter = false } = {}, guarda) {
+async function tela_digitar_item({ n, texto, enter = false, inserir = false } = {}, guarda) {
   const it = item(n), j = await conferirJanela();
   if (it.senha) throw new Error('Campo de senha: quem digita é você.');
   texto = String(texto == null ? '' : texto); if (texto.length > 5000) throw new Error('Texto grande demais.');
@@ -157,7 +157,7 @@ async function tela_digitar_item({ n, texto, enter = false } = {}, guarda) {
   if (!(await permitir(risco))) return { feito: false, motivo: 'Ele não autorizou (ou não respondeu).' };
   if(guarda)await guarda(!!risco);
   if(guarda && risco)await conferirJanela();
-  const r = await chamar('digitar', { hwnd: j.hwnd, d: { tipo: it.tipo, nome: it.nome, aid: it.aid, ret: it.ret }, b64: Buffer.from(texto, 'utf8').toString('base64'), enter: !!enter });
+  const r = await chamar('digitar', { hwnd: j.hwnd, d: { tipo: it.tipo, nome: it.nome, aid: it.aid, ret: it.ret }, b64: Buffer.from(texto, 'utf8').toString('base64'), enter: !!enter, ...(inserir ? { inserir: true } : {}) });
   ultimo.t = 0;
   return { feito: true, campo: it.nome || `item ${n}`, via: r.via };
 }
@@ -265,4 +265,33 @@ const spotifyUI={
   click:(hwnd,{n,version},at)=>chamar('sp_click',{hwnd,n,version,at}),
   type:(hwnd,{n,version},at,text)=>chamar('sp_type',{hwnd,n,version,at,text})
 };
-module.exports = { spotifyUI,janelas,focar,terminal,proibida, _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, lerDestaque, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };
+// Ponte para repetir uma tarefa ensinada: as mesmas travas do resto (banco e senha só olha; o que não se desfaz pede o "sim").
+const aprenderUI={
+  janelas,focar,cursor,
+  ler:()=>ler({max:250}),
+  // não estava na lista visível: procura pelo nome e rola até aparecer
+  async procurar(alvo){
+    const l=ultimo,r=l.janela.ret||{x:0,y:0,w:0,h:0},x=r.x+(alvo.px??.5)*r.w,y=r.y+(alvo.py??.5)*r.h;
+    const p=await chamar('procurar',{hwnd:l.janela.hwnd,d:{tipo:alvo.tipo,nome:alvo.nome,aid:alvo.aid,ret:{x:Math.round(x),y:Math.round(y),w:0,h:0}}});
+    if(!p?.achou||p.item.ativo===false)return null;
+    const i={...p.item,n:Math.max(0,...l.itens.map(i=>i.n))+1,nome:String(p.item.nome||''),aid:String(p.item.aid||''),senha:!!p.item.senha,valor:p.item.senha?'':String(p.item.valor||'')};
+    l.itens.push(i);l.t=Date.now();return i;
+  },
+  clicar:(n,modo)=>tela_clicar_item({n,modo}),
+  digitar:(n,texto,enter,inserir)=>tela_digitar_item({n,texto,enter,inserir}),
+  teclas:teclas=>tela_teclas({teclas}),
+  // programa que não informa os botões: o mesmo ponto da janela, e com pergunta se a janela falar em apagar, pagar, enviar…
+  async ponto(janela,{px,py},modo='simples'){
+    const j=await conferirJanela(),r=janela.ret;
+    if(!r||j.hwnd!==janela.hwnd)throw Error('A janela mudou. Leia a tela de novo.');
+    if(!(await permitir(riscoClique(j,{tipo:'Button',nome:'',aid:''}))))return {feito:false};
+    await chamar('clicar',{hwnd:j.hwnd,modo:['duplo','direito'].includes(modo)?modo:'simples',d:{tipo:'',nome:'',aid:'',ret:{x:Math.round(r.x+px*r.w),y:Math.round(r.y+py*r.h),w:0,h:0}}});
+    ultimo.t=0;return {feito:true};
+  },
+  async abrir(j){
+    if(proibida(j)||terminal(j))throw Error('Esse programa eu não abro sozinha.');
+    if(/\.exe$/i.test(j.caminho||'')&&!/WindowsApps/i.test(j.caminho)&&fs.existsSync(j.caminho)&&electron&&!(await electron.shell.openPath(j.caminho)))return;
+    await require('./tools').TOOLS.abrir_programa({nome:j.descricao||j.programa});
+  }
+};
+module.exports = { spotifyUI,aprenderUI,janelas,focar,terminal,proibida, _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, lerDestaque, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };

@@ -55,3 +55,11 @@ footer small{display:block;margin-top:8px;font-weight:450}
 #proximo{color:#fff;font-weight:650;margin:0 0 4px}
 .pedido>span{flex:1;min-width:0}.pedido button{flex:none;padding:6px 10px}.pedido button+button{margin-left:-3px}
 #espera>button{margin-top:10px}#mais{margin-top:16px}#mais .actions{flex-wrap:nowrap;margin-top:6px}#mais input{margin:0}#mais button{flex:none}
+#ensinadas{border-top:1px solid var(--border);margin-top:28px;padding-top:18px}#ensinadas h2{font-size:15px;margin:0 0 4px}
+.passo{align-items:flex-start}.passo>small{min-width:20px;font-variant-numeric:tabular-nums;padding-top:1px}.passo>span{flex:1;min-width:0}.passo>button{flex:none;padding:4px 9px}
+.muda{display:flex;align-items:center;gap:8px;margin-top:7px;font-weight:450;cursor:pointer}
+.gravando #msg{color:#fff;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:40px}
+.gravando #kind,.gravando #job>details,.gravando #fila,.gravando #job>h1,.gravando progress{display:none}
+.gravando header{padding:9px 14px}.gravando header img{width:22px}.gravando main{padding:10px 14px}.gravando #meter{margin:0 0 9px;padding:9px 12px;border-radius:10px}.gravando footer{padding:9px 14px}
+.gravando #state::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#fff;margin-right:8px;animation:olha 1.6s ease-in-out infinite}
+@keyframes olha{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.gravando #state::before{animation:none}}

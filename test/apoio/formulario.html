@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>Cadastro de teste</title>
+<style>body{font:16px sans-serif;margin:24px;background:#fff;color:#111}label{display:block;margin:14px 0}input{display:block;width:320px;padding:8px;font:inherit}button{padding:10px 18px;font:inherit}#vao{height:0}</style>
+<h1>Clientes</h1><button id="novo">Novo cliente</button>
+<form id="f" hidden><label>Nome <input id="nome"></label><label>Telefone <input id="fone"></label><label>Senha do portal <input id="s" type="password"></label><div id="vao"></div><button id="ok" type="button">Salvar cadastro</button></form>
+<p id="fim"></p>
+<script>
+// segunda rodada: tudo muda de lugar e o botão de salvar sai da vista, como num site que mudou
+let vez=0;const $=i=>document.getElementById(i),porta=new URLSearchParams(location.search).get('porta');
+$('novo').onclick=()=>{$('f').hidden=false;$('fim').textContent=''};
+$('ok').onclick=()=>{fetch('http://127.0.0.1:'+porta+'/?'+new URLSearchParams({nome:$('nome').value,fone:$('fone').value,senha:$('s').value.length}),{mode:'no-cors'});
+  $('f').reset();$('f').hidden=true;$('fim').textContent='Salvo '+(++vez);document.body.style.marginLeft='140px';document.body.style.paddingTop='60px';$('vao').style.height='1100px';scrollTo(0,0)};
+</script>

@@ -4,6 +4,7 @@ const {randomUUID}=require('node:crypto');
 const {setTimeout:wait}=require('node:timers/promises');
 const tools=require('./tools');
 const intent=require('../public/operador-intencao');
+intent.nomes=()=>require('./aprender').nomes();
 const {dividir,NOME,juntar}=require('./operador-fila');
 const playlist=require('./playlist');
 const sheet=require('./planilha-viva');
@@ -15,6 +16,8 @@ function deps(){
     lists:require('./listas').TOOLS, navigate:require('./navegador').TOOLS,
     think:require('./robo-tarefas').pensar, locked, sheet, agenda:require('./agenda-organizar'),
     web:consulta=>require('./extras').TOOLS.buscar_na_web({consulta,paginas:4}), tool:tools.runTool,
+    aprender:require('./aprender'),tela:require('./visao').aprenderUI,
+    fora:j=>{const V=require('./visao');return V.proibida(j)||V.terminal(j)},
     visual:process.platform==='win32', config:()=>tools.getConfig(),
     // o que o Spotify mostrava quando um controle não apareceu (só neste PC): é o que permite ajustar a versão seguinte
     falhou:(passo,d={})=>{try{
@@ -42,6 +45,8 @@ function create(d,show=()=>{}){
     return {...espera,state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine,
       entendi:job.entendi,aviso:job.aviso,fontes:job.fontes,blocos:job.blocos,desfazer:!!job.criados?.length,
       auto:job.auto&&job.state==='revisar'?Math.max(0,Math.ceil((job.auto-Date.now())/1000)):undefined,
+      passos:job.passos?.map(p=>({texto:d.aprender.rotulo(p),tipo:p.tipo,escrito:p.tipo==='digitar'?p.texto:undefined,campo:p.alvo?.nome||'',perguntar:!!p.perguntar})),
+      gravando:!!job.gravando,perguntas:job.perguntas,travou:!!job.travou,
       mode:job.mode,saving:!!job.saving,live:!!job.live,stage:job.stage,notice:job.notice, task:kind==='pc' && job.taskId===d.auto.resumoTarefa()?.id && job.taskId ? d.auto.resumoTarefa():null};
   }
   function guard(j){
@@ -66,7 +71,7 @@ function create(d,show=()=>{}){
   /* ---------- a fila ---------- */
   function acabou(j){
     if(j!==job||active(j)||j.contada)return;
-    j.contada=true;feitos=[j,...feitos].slice(0,MAX_FILA);
+    j.contada=true;if(j.kind!=='aprender')feitos=[j,...feitos].slice(0,MAX_FILA);
     if(fila.length&&!parada)agendar();
   }
   function agendar(ms=d.intervalo??4000){
@@ -85,6 +90,8 @@ function create(d,show=()=>{}){
     show();
     const j=job={id:randomUUID(),text,kind,daFila,msg:'Preparando',done:0,total:0,abort:new AbortController()};
     if(kind==='pc'){j.state='autorizar';j.msg='Confira a tarefa e as janelas abertas antes de iniciar.';if(daFila)d.attention?.()}
+    else if(kind==='aprender')run(j,()=>aprender(j));
+    else if(kind==='repetir')run(j,()=>prepararRepeticao(j));
     else run(j,()=>kind==='spotify'?prepareMusic(j):kind==='agenda'?prepareAgenda(j):spreadsheet(j));
     return j;
   }
@@ -274,6 +281,42 @@ function create(d,show=()=>{}){
       await wait(350);
     }
   }
+  /* ---------- "aprende isso" e a repetição ---------- */
+  async function aprender(j){
+    j.engine='Windows';j.name=d.aprender.nomeDoPedido(j.text);j.msg='Preparando para olhar o que você faz';
+    if(['planejando','executando'].includes(d.auto?.resumoTarefa()?.status))throw Error('Pause o controle do PC antes de me ensinar.');
+    const g=d.aprender.gravar({fora:d.fora||(()=>false),mudou:()=>{if(j===job){j.passos=g.passos.slice();j.done=j.passos.length;j.aviso=g.ctx.aviso}}});
+    try{
+      await g.comecou;guard(j);
+      j.gravando=true;j.msg='Faça a tarefa uma vez, no seu ritmo. No fim, clique em Pronto.';d.compacta?.(true);
+      await new Promise(ok=>{
+        j.pronto=ok;j.abort.signal.addEventListener('abort',ok,{once:true});
+        const t=setTimeout(()=>{j.aviso='Parei de gravar depois de 10 minutos.';ok()},d.limiteGravacao||600000);t.unref?.();
+      });
+    }finally{j.gravando=false;d.compacta?.(false);j.passos=await g.parar();j.done=0}
+    guard(j);
+    if(!j.passos.some(p=>p.tipo!=='janela'))throw Error('Não vi nenhum passo. Bancos, senhas e terminal eu não gravo; no resto, tente de novo clicando devagar.');
+    j.total=j.passos.length;j.state='revisar';j.msg='Confira os passos e dê um nome.';d.attention?.();
+  }
+  function prepararRepeticao(j){
+    const t=j.tarefa=d.aprender.achar(j.text);
+    if(!t)throw Error('Não achei essa tarefa. Veja a lista do que eu aprendi.');
+    j.name=t.nome;j.passos=t.passos;j.total=t.passos.length;
+    const p=t.passos.map((x,i)=>x.perguntar?{i,campo:x.alvo.nome||'Campo sem nome',exemplo:x.texto}:null).filter(Boolean);
+    if(!p.length)return repetirTarefa(j);
+    j.perguntas=p;j.state='dados';j.msg='Preencha o que muda desta vez.';d.attention?.();
+  }
+  async function repetirTarefa(j){
+    if(['planejando','executando'].includes(d.auto?.resumoTarefa()?.status))throw Error('Pause o controle do PC antes de repetir a tarefa.');
+    j.engine='Windows · com o mouse';j.msg='Vou usar o mouse. Deixe ele livre.';
+    // o que ficou em branco não é escrito: o campo fica como estiver
+    const r=j.respostas||{},feitos=j.passos.map((p,i)=>!p.perguntar?p:r[i]?{...p,texto:r[i]}:null);
+    const lista=feitos.map((p,i)=>({p,i})).filter(x=>x.p);
+    await d.aprender.repetir(lista.map(x=>x.p),{ui:d.tela,check:()=>check(j),sleep:ms=>(d.wait||wait)(ms,undefined,{signal:j.abort.signal}),
+      diga:msg=>{guard(j);j.msg=msg},feito:n=>{guard(j);j.done=n<lista.length?lista[n].i:j.total},
+      ajuda:async msg=>{guard(j);Object.assign(j,{paused:true,travou:true,pular:false,msg});d.attention?.();await check(j);j.travou=false;return j.pular?'pular':''}});
+    guard(j);d.aprender.usou(j.tarefa.id);j.state='fim';j.done=j.total;j.msg='Pronto. Confira na tela se ficou como você queria.';
+  }
   async function control(action,arg={}){
     // abrir e desfazer valem também para o que a fila já terminou
     const j=['open','undo'].includes(action)?[job,...feitos].find(x=>x&&x.id===arg.id):job;
@@ -303,6 +346,19 @@ function create(d,show=()=>{}){
       if(!blocos.length)throw Error('Marque pelo menos um item.');
       Object.assign(j,{blocos,done:0,total:blocos.length,msg:'Marcando na agenda'});
       return run(j,()=>saveAgenda(j));
+    }
+    if(j.kind==='aprender'){
+      if(action==='pronto'||(action==='pause'&&j.gravando))return j.pronto?.();
+      if(action==='save'&&j.state==='revisar'){
+        const passos=(arg.passos||[]).filter(x=>j.passos[x.i]).map(x=>{const p={...j.passos[x.i]};delete p.perguntar;return x.perguntar&&p.tipo==='digitar'?{...p,perguntar:true}:p});
+        const t=d.aprender.guardar({nome:arg.name,passos});
+        Object.assign(j,{name:t.nome,passos:t.passos,total:t.passos.length,done:t.passos.length,state:'fim',aviso:'',msg:'Aprendi. Para eu repetir, diga “'+t.nome+'” ou clique em Fazer agora.'});
+        return acabou(j);
+      }
+    }
+    if(j.kind==='repetir'){
+      if(action==='dados'&&j.state==='dados'){j.respostas=Object.fromEntries(Object.entries(arg.respostas||{}).map(([i,v])=>[i,String(v).slice(0,2000)]));return run(j,()=>repetirTarefa(j))}
+      if(action==='pular'&&j.travou){j.pular=true;j.paused=false;return}
     }
     if(action==='save' && j.state==='revisar'){
       hold(j);
@@ -335,7 +391,7 @@ function create(d,show=()=>{}){
       await pending;
     }
     if(action==='cancel'){
-      hold(j);j.abort.abort();j.state='cancelada';j.msg='Cancelada. O que já foi feito pode continuar no aplicativo.';
+      hold(j);j.abort.abort();j.state='cancelada';j.msg=j.kind==='aprender'?'Cancelada. Não guardei nada.':'Cancelada. O que já foi feito pode continuar no aplicativo.';
       if(j.live){
         d.pin?.(false);
         j.msg='Montagem interrompida. As faixas já enviadas podem permanecer no Spotify.';
@@ -353,7 +409,7 @@ function create(d,show=()=>{}){
     const text=String(pedido).trim();
     if(text.length>15000)throw Error('O pedido ultrapassa 15.000 caracteres. Divida os dados em partes menores.');
     const kind=tipo||intent(text);
-    if(!['spotify','planilha','agenda','pc','inicio','controle'].includes(kind))throw Error('Peça uma playlist, uma planilha, para organizar a agenda ou diga “Operador” seguido da tarefa.');
+    if(!['spotify','planilha','agenda','pc','aprender','repetir','inicio','controle'].includes(kind))throw Error('Peça uma playlist, uma planilha, para organizar a agenda, diga “aprende isso” ou “Operador” seguido da tarefa.');
     if(d.locked())throw Error('Desbloqueie a NOVA.');
     if(kind==='controle'){
       const tudo=/\b(?:tudo|fila)\b/i.test(text);
@@ -386,6 +442,8 @@ function create(d,show=()=>{}){
     }
     if(action==='request')return request(arg.tipo||intent(arg.pedido)?arg:{...arg,tipo:'pc'});
     if(!d.locked()){
+      if(action==='aprendidas')return d.aprender?.listar()||[];
+      if(action==='esquecer'){d.aprender.esquecer(arg.item);return}
       if(action==='tirar'){fila=fila.filter(x=>x.id!==arg.item);if(!fila.length)esvaziar();return}
       if(action==='segurar')return segurar();
       if(action==='seguir')return seguir();
@@ -397,6 +455,7 @@ function create(d,show=()=>{}){
     return control(action,arg);
   }
   return {handle,request,status,pause:()=>{
+    if(job?.gravando){job.pronto();return 'Parei de gravar. Confira os passos no Operador.'}
     if(proxima&&fila.length){segurar();return true}
     if(job?.state==='revisar'&&job.auto){hold(job);return true}
     if(job?.state!=='rodando'||(job.saving&&!job.live)||job.paused)return false;
@@ -405,7 +464,7 @@ function create(d,show=()=>{}){
 }
 let instance;
 function init({BrowserWindow,ipcMain,screen}){
-  let win;
+  let win,antes;
   const file=path.join(__dirname,'../public/operador.html');
   function show(){
     if(win&&!win.isDestroyed()){if(win.isMinimized())win.restore();win.show();return}
@@ -416,7 +475,7 @@ function init({BrowserWindow,ipcMain,screen}){
       webPreferences:{preload:path.join(__dirname,'operador-preload.js'),sandbox:true,nodeIntegration:false,contextIsolation:true}});
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     win.webContents.on('will-navigate',e=>e.preventDefault());
-    win.on('closed',()=>{win=null;instance.pause()});
+    win.on('closed',()=>{win=null;antes=null;instance.pause()});
     const task=instance.status();
     if(task.live&&task.mode!=='visual'&&task.state==='rodando')win.setAlwaysOnTop(true);
     win.loadFile(file);
@@ -425,6 +484,14 @@ function init({BrowserWindow,ipcMain,screen}){
     if(win&&!win.isDestroyed()&&!locked()){win.show();win.focus()}
   },pin:enabled=>{
     if(win&&!win.isDestroyed())win.setAlwaysOnTop(enabled);
+  },
+  // enquanto ele ensina, a janela vira um cartão pequeno no canto, sempre à vista
+  compacta:on=>{
+    if(!win||win.isDestroyed())return;
+    if(on){
+      antes=win.getBounds();const a=screen.getDisplayMatching(antes).workArea;
+      win.setMinimumSize(300,190);win.setBounds({width:340,height:246,x:a.x+a.width-350,y:a.y+a.height-256});win.setAlwaysOnTop(true);
+    }else if(antes){win.setAlwaysOnTop(false);win.setMinimumSize(360,425);win.setBounds(antes);antes=null}
   }},show);
   ipcMain.handle('operador',async(e,action,arg)=>{
     if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Janela inválida.');
@@ -435,4 +502,6 @@ async function operador_iniciar(args){
   if(!instance)throw Error('Abra o aplicativo NOVA para usar o Operador.');
   return instance.request({pedido:args?.pedido});
 }
-module.exports={init,create,intent,TOOLS:{operador_iniciar},pause:()=>instance?.pause()};
+// os nomes do que ele ensinou, para o cérebro reconhecer "cadastra cliente"
+async function operador_aprendidas(){return {nomes:locked()?[]:intent.nomes()}}
+module.exports={init,create,intent,TOOLS:{operador_iniciar,operador_aprendidas},pause:()=>instance?.pause()};

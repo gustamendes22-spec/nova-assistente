@@ -204,20 +204,37 @@ function Teclas($h, $combo) {
   }
   return @{ ok = $true }
 }
-function Digitar($h, $d, $texto, $enter) {
+# acha pelo nome mesmo fora da parte visível (rola até ele)
+function Procurar($h, $d) {
+  $e = Achar $h $d
+  if (-not $e -and ($d.nome -or $d.aid)) {
+    $tipo = $CLICAVEIS | Where-Object { ($_.ProgrammaticName -replace '^ControlType\.', '') -eq $d.tipo } | Select-Object -First 1
+    if ($tipo) {
+      $c1 = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $tipo)
+      $c2 = if ($d.nome) { New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, [string]$d.nome) } else { New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, [string]$d.aid) }
+      $longe = (Raiz $h).FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition($c1, $c2)))
+      if ($longe) { try { $longe.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 350 } catch {}; $e = Achar $h $d }
+    }
+  }
+  $b = if ($e) { Ret $e } else { $null }
+  if (-not $b) { return @{ achou = $false } }
+  $c = $e.Current
+  return @{ achou = $true; item = @{ tipo = (TipoDe $e); nome = ($c.Name -replace '\s+', ' ').Trim(); aid = $c.AutomationId; ativo = $c.IsEnabled; senha = $c.IsPassword; foco = $c.HasKeyboardFocus; valor = (Valor $e); ret = $b } }
+}
+function Digitar($h, $d, $texto, $enter, $inserir) {
   Frente $h
   $e = Achar $h $d
   if (-not $e) { throw 'O campo não está mais na tela.' }
   if ($e.Current.IsPassword) { throw 'Campo de senha: quem digita é você.' }
   $feito = $false
   try { $e.SetFocus() } catch {}
-  try { $vp = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); if (-not $vp.Current.IsReadOnly) { $vp.SetValue($texto); $feito = $true } } catch {}
+  if (-not $inserir) { try { $vp = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); if (-not $vp.Current.IsReadOnly) { $vp.SetValue($texto); $feito = $true } } catch {} }
   if (-not $feito) {   # campos que não aceitam escrever direto: clica e cola (e devolve o que estava copiado)
     [void](Clicar $h $d 'simples')
     $antes = $null; try { $antes = Get-Clipboard -Raw } catch {}
     Set-Clipboard -Value $texto; Start-Sleep -Milliseconds 60
     if ([NV]::GetForegroundWindow() -ne [IntPtr]$h) { throw 'A janela mudou durante a digitação.' }
-    Tecla 0x11 $false; Tecla 0x41 $false; Tecla 0x41 $true; Tecla 0x56 $false; Tecla 0x56 $true; Tecla 0x11 $true
+    Tecla 0x11 $false; if ($inserir) { Tecla 0x23 $false; Tecla 0x23 $true } else { Tecla 0x41 $false; Tecla 0x41 $true }; Tecla 0x56 $false; Tecla 0x56 $true; Tecla 0x11 $true   # inserir: no fim do documento, sem apagar o que já está escrito
     Start-Sleep -Milliseconds 150
     if ($antes) { try { Set-Clipboard -Value $antes } catch {} }
   }
@@ -344,7 +361,8 @@ while ($true) {
       'elementos' { Elementos $m.hwnd $m.max }
       'elementos_destaque' { Elementos $m.hwnd $m.max $true }
       'clicar' { Clicar $m.hwnd $m.d $m.modo }
-      'digitar' { Digitar $m.hwnd $m.d ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) $m.enter }
+      'digitar' { Digitar $m.hwnd $m.d ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) $m.enter $m.inserir }
+      'procurar' { Procurar $m.hwnd $m.d }
       'teclas' { Teclas $m.hwnd $m.teclas }
       'cursor' { Cursor }
       'janelas' { Janelas }
