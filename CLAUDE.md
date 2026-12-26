@@ -41,6 +41,8 @@ um resumo honesto do que foi validado e do que não foi.
 - `src/main.js` — Electron: bandeja, janelas, entalhe, HUD.
 - `src/server.js` — servidor local; ferramentas registradas com `Object.assign(tools.TOOLS, …)`.
 - `src/tools.js` — ferramentas do PC (`runTool` registra auditoria e desfazer).
+- `src/arquivo-seguro.js` — ler e gravar dados sem perder nada (cópia `.bak`, arquivo estragado vai para `.corrompido-…`, arquivo preso vira erro e nunca "vazio"). Módulo novo que guarda dados usa isto; a config (`tools.saveConfig`) já usa.
+- `public/pedidos-simples.js` — frases que o código reconhece igual no cérebro e no robô (Vitrine, clima).
 - `src/*.js` — módulos (zona azul, estudo, documentos, transcrição, limpeza, uso da IA, etc.).
 - `public/index.html` — o cérebro: atalhos locais (`processInput`), `TOOL_DECLS`, `LOCAL_TOOLS`, `buildSystemPrompt`.
 - `public/nova-*.js` — extensões do cérebro (cada uma embrulha `processInput`/`buildSystemPrompt`).

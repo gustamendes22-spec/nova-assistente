@@ -77,6 +77,15 @@
     if (/\bestud|plano de estudo|aprender\b/.test(t)) names.delete('planejar_tarefa');
     if (/\b(e-?mails?|mensage(m|ns)|whats\w*|zap|caixa de entrada|comunicac\w*|orcamentos?|compromissos? (nas|mencionad)|suspeit\w*|aguardando (retorno|resposta)|interessad\w*)\b/.test(t)) for (const n of ['comunicacoes_consultar', 'comunicacoes_filtrar', 'abrir_central_comunicacoes']) names.add(n);
     if (/\b(agenda|agendar|agendei|compromissos?|prazos?|entreg(ar|a|ue)|reuni(ao|oes)|consulta|marcar|marca|horario livre|desmarc\w*|remarc\w*)\b/.test(t)) for (const n of ['abrir_agenda', 'agenda_criar', 'agenda_ver', 'agenda_proximos', 'agenda_atualizar', 'agenda_apagar', 'agenda_concluir', 'agenda_livre', 'prazo_criar', 'prazo_listar', 'prazo_concluir', 'prazo_etapas', 'prazo_atualizar', 'prazo_apagar']) names.add(n);   // Agenda e prazos da NOVA
+    // palavras do dia a dia que não aparecem no nome da ferramenta (poucas de cada vez: cada uma pesa no limite do Groq)
+    const mais = (re, ...l) => { if (re.test(t)) for (const n of l) names.add(n); };
+    mais(/\b(gastei|gastamos|paguei|pagamos|recebi|recebemos|gastos?|despesas?|comprei|(me )?pagou|pagaram)\b.*\d|\b\d.*\b(gastei|paguei|recebi|pagou)\b/, 'financa_lancar', 'financa_resumo');
+    if (/\b(gastos?|lancamentos?|despesas?)\b/.test(t)) mais(/\b(apag\w*|exclu\w*|corrig\w*|errei|errad\w*)\b/, 'financa_apagar', 'financa_listar');
+    mais(/\b(dolar|euro|libra|peso argentino|bitcoin|cambio|cotacao d[oa])\b/, 'cotacao');
+    mais(/\b(cancel\w*|adi(a|ar|e)|remarc\w*|transfer\w*|passa|muda)\b.*\b(dentista|medic[oa]|consulta|exame|reuniao|visita|aula|academia|almoco|jantar|segunda|terca|quarta|quinta|sexta|sabado|domingo|amanha|dia \d{1,2})\b/, 'agenda_apagar', 'agenda_atualizar', 'agenda_ver', 'agenda_proximos');
+    mais(/\bvenc(e|em|er|imento|eu)\b.*\b(dia|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b/, 'prazo_criar', 'prazo_listar');
+    mais(/\b(apag\w*|exclu\w*|delet\w*|joga|jogue|remov\w*)\b.*(\b(arquivos?|pastas?|fotos?|imagens?|documentos?|pdfs?|planilhas?|videos?|lixeira|prints?)\b|\.[a-z0-9]{2,5}\b)/, 'enviar_para_lixeira', 'buscar_arquivos', 'listar_pasta');
+    mais(/\b(processador|cpu|gpu|placa de video|cooler|bateria|esquent\w*|quente|lento|travando)\b/, 'status_pc', 'notebook_saude');
     if (/\b(investig\w*|analise completa|analise aprofundada|pesquisa (profunda|aprofundada|exaustiva|completa)|relatorios?)\b/.test(t)) for (const n of ['investigacao_iniciar', 'investigacao_retomar', 'investigacao_listar']) names.add(n);
     if (/\b(especialistas?|agentes?)\b/.test(t)) for (const n of ['especialista_apagar', 'especialista_criar', 'especialista_ajustar', 'abrir_central_especialistas', 'especialista_executar', 'especialista_pausar']) names.add(n);
     if (/\b(me liga\w*|ligac\w*|liga(r)? (no|pro|para o) (meu )?celular|callmebot)\b/.test(t)) for (const n of ['ligacao_configurar', 'ligacao_testar', 'ligacao_status']) names.add(n);

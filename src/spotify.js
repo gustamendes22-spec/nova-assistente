@@ -152,7 +152,7 @@ async function ensureDevice() {
 }
 async function openUri(uri) { if (!shell) throw new Error('Sem acesso ao sistema.'); await shell.openExternal(uri); }
 
-async function findTarget(o_que, busca) {
+async function findTarget(o_que, busca, dele) {
   const q = String(busca || '').trim();
   if (o_que === 'curtidas') {
     const j = await api('GET', '/me/tracks?limit=50');
@@ -165,6 +165,7 @@ async function findTarget(o_que, busca) {
     const nq = norm(q);
     const hit = mine.find(p => norm(p.name) === nq) || mine.find(p => norm(p.name).includes(nq) || (nq && nq.includes(norm(p.name))));
     if (hit) return { nome: hit.name, context: hit.uri, abrir: hit.uri };
+    if (dele && nq) throw new Error(`Não achei uma playlist sua com o nome “${q}” no Spotify.`);   // "minha": não troca pela de um estranho
   }
   if (!q) throw new Error('Diga o nome do que quer ouvir.');
   const type = { musica: 'track', playlist: 'playlist', album: 'album', artista: 'artist' }[o_que] || 'track';
@@ -269,13 +270,21 @@ async function spotify_tocar(args) {
   }
   return r;
 }
+// "minha playlist de rock" pedida como se fosse música: é a playlist, e o nome é só "rock"
+function pedidoDePlaylist(o_que, busca) {
+  const b = String(busca || '').trim(), i = b.search(/\bplaylists?\b/i);
+  if (i < 0 || o_que === 'curtidas') return { o_que, busca: b };
+  const antes = b.slice(0, i), nome = b.slice(i).replace(/^playlists?\s*/i, '').replace(/^(?:(?:de|do|da|dos|das|com|chamada|que (?:se )?chama)\s+)+/i, '').replace(/\s+(?:no|do|pelo) spotify$/i, '').replace(/\s+(?:para|pra) tocar$/i, '').trim();
+  return { o_que: 'playlist', busca: nome || antes.replace(/\b(?:toca|toque|tocar|coloca|bota|abre|o|a|e|minha|uma|spotify)\b/gi, ' ').replace(/\s+/g, ' ').trim(), dele: /\bminhas?\b/i.test(antes) };
+}
 async function tocar({ o_que = 'musica', busca = '', posicao = 1, aleatorio }) {
   // "playlist curtidas", "músicas curtidas", "liked songs" = Músicas Curtidas (não é uma playlist pública chamada "curtidas")
   const nb = norm(busca);
   if (o_que !== 'curtidas' && /^(a |as |minhas? |da |de |das )*(playlist (de |das )?)?(musicas? )?(curtid|liked|favorit|que eu curti|que curti|gostei)/.test(nb) && nb.split(' ').length <= 5) { o_que = 'curtidas'; busca = ''; }
+  let dele = false; ({ o_que, busca, dele } = pedidoDePlaylist(o_que, busca));
   const c = cfg();
   if (!c.refresh) return playInApp(o_que, busca);
-  const t = await findTarget(o_que, busca);
+  const t = await findTarget(o_que, busca, dele);
   try {
     const dev = await ensureDevice();
     if (aleatorio !== undefined) await api('PUT', `/me/player/shuffle?state=${!!aleatorio}&device_id=${dev.id}`).catch(() => {});

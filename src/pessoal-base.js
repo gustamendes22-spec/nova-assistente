@@ -15,22 +15,10 @@ function base() {
 function setBase(d) { BASE = d; }
 const copia = o => JSON.parse(JSON.stringify(o));
 
-// lê o arquivo; se estiver corrompido, tenta a cópia anterior (.bak); se também falhar, devolve o padrão (e guarda o arquivo ruim ao lado)
-function ler(nome, padrao) {
-  const f = path.join(base(), nome + '.json');
-  const tentar = x => { try { const j = JSON.parse(fs.readFileSync(x, 'utf8')); return j && typeof j === 'object' ? j : null; } catch (_) { return null; } };
-  const j = tentar(f); if (j) return j;
-  try { if (fs.existsSync(f)) fs.renameSync(f, f + '.corrompido-' + Date.now()); } catch (_) {}   // guarda o arquivo ruim ao lado
-  return tentar(f + '.bak') || copia(padrao);
-}
-// grava num arquivo temporário e só então troca (queda de luz no meio não estraga o arquivo); mantém a versão anterior em .bak
-function gravar(nome, dados) {
-  fs.mkdirSync(base(), { recursive: true });
-  const f = path.join(base(), nome + '.json'), tmp = f + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(dados, null, 1));
-  try { if (fs.existsSync(f)) fs.copyFileSync(f, f + '.bak'); } catch (_) {}
-  fs.renameSync(tmp, f);
-}
+// leitura e gravação seguras (src/arquivo-seguro.js): estragado → volta pela cópia; preso por outro programa → erro, nunca "vazio"
+const seguro = require('./arquivo-seguro');
+const ler = (nome, padrao) => seguro.lerOu(path.join(base(), nome + '.json'), () => copia(padrao));
+const gravar = (nome, dados) => seguro.gravar(path.join(base(), nome + '.json'), JSON.stringify(dados, null, 1));
 
 const pad = n => String(n).padStart(2, '0');
 const dia = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

@@ -14,8 +14,9 @@ function base() {
 }
 function setBase(d) { BASE = d; }
 const arq = n => path.join(base(), n);
-function ler(n, padrao) { try { return JSON.parse(fs.readFileSync(arq(n), 'utf8')); } catch (_) { return padrao; } }
-function gravar(n, d) { fs.mkdirSync(base(), { recursive: true }); const t = arq(n) + '.tmp'; fs.writeFileSync(t, JSON.stringify(d, null, 1)); fs.renameSync(t, arq(n)); }
+const seguro = require('./arquivo-seguro');
+const ler = (n, padrao) => seguro.lerOu(arq(n), padrao);
+const gravar = (n, d) => seguro.gravar(arq(n), JSON.stringify(d, null, 1));
 const cfg = () => tools.getConfig();
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
 const id = () => crypto.randomBytes(4).toString('hex');

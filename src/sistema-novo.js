@@ -14,8 +14,8 @@ const tools = require('./tools');
 let electron = null; try { electron = require('electron'); if (typeof electron === 'string') electron = null; } catch (_) {}
 let ARQ = null;
 const arquivo = () => ARQ ||= path.join(electron && electron.app ? electron.app.getPath('userData') : path.join(os.tmpdir(), 'nova-test'), 'sistemas-novos.json');
-const ler = () => { try { const j = JSON.parse(fs.readFileSync(arquivo(), 'utf8')); return Array.isArray(j.sistemas) ? j : { sistemas: [] }; } catch (_) { return { sistemas: [] }; } };
-const gravar = d => { try { fs.mkdirSync(path.dirname(arquivo()), { recursive: true }); fs.writeFileSync(arquivo(), JSON.stringify(d)); } catch (_) {} };
+const ler = () => require('./arquivo-seguro').lerOu(arquivo(), () => ({ sistemas: [] }), { valida: j => !!j && Array.isArray(j.sistemas) });
+const gravar = d => { try { require('./arquivo-seguro').gravar(arquivo(), JSON.stringify(d)); } catch (_) {} };
 const achar = (d, id) => { const s = d.sistemas.find(x => x.id === id); if (!s) throw new Error('Esse planejamento não existe mais.'); return s; };
 // guarda até 20 planejamentos soltos; os que já viraram projeto (e as mudanças da Oficina) nunca saem da lista
 const podar = d => { let n = 0; d.sistemas = d.sistemas.filter(s => s.pasta || s.oficina || ++n <= 20); };

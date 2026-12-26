@@ -13,8 +13,9 @@ function arquivo() {
   return (ARQ = path.join(base || path.join(os.tmpdir(), 'nova-test'), 'ideias.json'));
 }
 function setArquivo(f) { ARQ = f; }
-function ler() { try { const j = JSON.parse(fs.readFileSync(arquivo(), 'utf8')); return Array.isArray(j.ideias) ? j : { ideias: [] }; } catch (_) { return { ideias: [] }; } }
-function gravar(d) { fs.mkdirSync(path.dirname(arquivo()), { recursive: true }); const tmp = arquivo() + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(d, null, 1)); fs.renameSync(tmp, arquivo()); }
+const seguro = require('./arquivo-seguro');
+const ler = () => seguro.lerOu(arquivo(), () => ({ ideias: [] }), { valida: j => !!j && Array.isArray(j.ideias) });
+const gravar = d => seguro.gravar(arquivo(), JSON.stringify(d, null, 1));
 
 const TIPOS = ['favor', 'falha', 'resposta', 'pergunta', 'decisao'];
 const AUTORES = ['usuario', 'nova'];

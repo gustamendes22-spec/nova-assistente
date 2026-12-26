@@ -1086,7 +1086,7 @@ function calc(expr){
 
 async function processInput(raw){
   if (window.NovaLocked) return;
-  if (!pendingConfirm && /^(?:nova[ ,]+)?(?:(?:abrir|abra|abrir a|abra a) )?(?:vitrine(?: gsm)?|criar anuncio|criar um anuncio)[.!]?$/i.test(norm(raw).trim())) return window.abrirVitrineGsm();
+  if (!pendingConfirm && window.novaPedidos?.vitrine(raw)) return window.abrirVitrineGsm();
   if (!pendingConfirm && window.novaCapturarCotacao?.(raw)) return;
   if (window.Live && Live.on && !window.__semLive){ addMsg(raw,'user'); return liveSendText(raw); }   // __semLive: trabalho interno (ex.: montar lista) roda no chat de texto
   addMsg(raw,'user');
@@ -1190,8 +1190,8 @@ async function processInput(raw){
 
   // weather
   // "previsão" sozinha não é clima ("previsão de quando fica pronto?"): precisa ser do tempo/de chuva/para um dia ou lugar
-  if ((/(clima|temperatura|\btempo\b|chuva|chover|chovendo|calor|frio|guarda.?chuva)/.test(n) || /previsao( do tempo| de chuva| (pra|para|em|de hoje|de amanha) ?.*|$)/.test(n))
-      && !/(quanto tempo|tempo de|faz tempo|ao mesmo tempo|pronto|termin|demor|claude|projeto|sistema|entrega|quando vai|quando fica)/.test(n)){
+  // "temperatura do processador" e "gastei muito tempo nisso" também não são: a regra fica em pedidos-simples.js
+  if (window.novaPedidos?.clima(raw)){
     const w = parseWeather(raw);
     return weather(w.city, w.when);
   }
@@ -1726,6 +1726,7 @@ if (!DESK){
 <script src="nova-compras.js"></script>
 <script src="nova-clipboard.js"></script>
 <script src="nova-viagens.js"></script>
+<script src="pedidos-simples.js"></script>
 <script src="agenda-frase.js"></script>
 <script src="nova-agenda.js"></script>
 <script src="nova-celular.js"></script>

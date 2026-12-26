@@ -62,6 +62,7 @@ async function ui_comando({ cmd, dados }) {
     hooks.openUI?.();
     return { ok: true };
   }
+  if (cmd === 'vitrine' && !require('./security').isLocked()) { enfileirar(cmd, null, false); hooks.openUI?.(); return { ok: true }; }   // a Vitrine é uma tela da NOVA completa: abre a janela já nela
   if (cmd === 'abrir_nova') { hooks.openUI && hooks.openUI(); return { ok: true }; }
   // modo robô: com a NOVA completa fechada, o robô resolve sozinho e ela só abre quando ele clicar em "Abrir NOVA"
   if (!brainAlive() && require('./robo').modoRobo()) return comandoNoRobo(String(cmd), dados || {});

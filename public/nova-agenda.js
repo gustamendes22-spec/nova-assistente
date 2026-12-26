@@ -169,10 +169,10 @@
   const op = (o, s) => Object.entries(o).map(([k, n]) => `<option value="${k}" ${k === s ? 'selected' : ''}>${n}</option>`).join(''), nums = l => (l ? l.join(', ') : ''), erroF = m => { L.querySelector('.agd-erro').textContent = m; };
   const pe = t => `<p class="agd-erro" role="alert"></p><div class="agd-acoes agd-perto"><button class="agd-bt agd-sim">${t}</button></div></form>`;
   function htmlC(P) {
-    const ed = P.edita, v = ed ? { ...ed, data: ed.desde || ed.data } : { titulo: P.titulo || '', data: P.dia || S.ref, hora: P.hora || '09:00', hora_fim: '', local: '', notas: '', categoria: P.categoria || agendaCategoria(P.titulo), repetir: 'nenhum', repetir_ate: '', dias_semana: [], avisar_min: null, dia_todo: false };
+    const ed = P.edita, v = ed ? { ...ed, data: ed.desde || ed.data } : { titulo: P.titulo || '', data: P.dia || S.ref, hora: P.hora || '09:00', hora_fim: '', local: '', notas: '', categoria: P.categoria || agendaCategoria(P.titulo), repetir: P.repetir || 'nenhum', repetir_ate: '', dias_semana: [], avisar_min: null, dia_todo: false };
     L.innerHTML = topo(ed ? 'Mudar' : 'Novo') + `<form class="agd-fm" id="agdForm" autocomplete="off"><label>O quê<input name="titulo" required maxlength="160" value="${esc(v.titulo)}"></label><label>${ed && ed.repete ? 'Começa em' : 'Dia'}<input type="date" name="data" required value="${v.data}"></label>
       <div class="agd-d" id="agdHoras"><label>Das<input type="time" name="hora" value="${esc(v.hora || '09:00')}"></label><label>Até<input type="time" name="hora_fim" value="${esc(v.hora_fim || '')}"></label></div><label class="agd-ck"><input type="checkbox" name="dia_todo" ${v.dia_todo ? 'checked' : ''}>Dia todo</label><label>Onde<input name="local" maxlength="120" value="${esc(v.local)}"></label>
-      <details ${ed && (ed.notas || ed.repete || ed.avisar_min) ? 'open' : ''}><summary>Mais opções</summary><div><label>Tipo<select name="categoria">${op(CATS, v.categoria)}</select></label><label>Repetir<select name="repetir">${op(REPETE, v.repetir)}</select></label>
+      <details ${ed && (ed.notas || ed.repete || ed.avisar_min) || !ed && v.repetir && v.repetir !== 'nenhum' ? 'open' : ''}><summary>Mais opções</summary><div><label>Tipo<select name="categoria">${op(CATS, v.categoria)}</select></label><label>Repetir<select name="repetir">${op(REPETE, v.repetir)}</select></label>
       <div class="agd-serie" id="agdSerie">${[1, 2, 3, 4, 5, 6, 0].map(k => `<label><input type="checkbox" name="ds" value="${k}" ${v.dias_semana.includes(k) ? 'checked' : ''}><span>${DIAS[k].slice(0, 3)}</span></label>`).join('')}</div><label id="agdAteDia">Repetir até (se quiser)<input type="date" name="repetir_ate" value="${esc(v.repetir_ate)}"></label>
       <label>Avisar quantos minutos antes<input name="avisar" value="${esc(nums(v.avisar_min))}" placeholder="padrão: ${esc(nums(cfg().avisos_min || [30, 10, 0]))}"><small>Separe por vírgula. 0 é na hora.</small></label><label>Notas<textarea name="notas" maxlength="800">${esc(v.notas)}</textarea></label></div></details>` + pe(ed ? 'Salvar' : 'Marcar');
     const f = $('agdForm'), E = f.elements, sync = () => { $('agdHoras').hidden = E.dia_todo.checked; $('agdSerie').hidden = E.repetir.value !== 'semanal'; $('agdAteDia').hidden = E.repetir.value === 'nenhum'; };
@@ -199,7 +199,7 @@
   function mostra(c, verbo, r, data) {
     const h = hojeIso(), k = entre(S.ref, data); if (S.vista === 'prazos') S.vista = 'semana'; if (S.vista !== 'semana') S.ref = data; else if (k < 0 || k > 6) S.ref = data >= h && entre(h, data) < 7 ? h : data;
     S.lado = { t: 'c', id: c.id, data }; const bate = (r.conflitos || [])[0]; carregar();
-    avisa(`${verbo}: ${nomeDia(data)}, ${curta(data)}${c.dia_todo ? '' : ', ' + c.hora}.${bate ? ` Bate com ${bate.titulo} (${bate.hora}).` : ''}${r.aviso_passado ? ' ' + r.aviso_passado : ''}`, verbo === 'Marcado' ? () => sys('agenda_apagar', { compromisso: c.id, confirmado: true }) : null);
+    avisa(`${verbo}: ${nomeDia(data)}, ${curta(data)}${c.dia_todo ? '' : ', ' + c.hora}.${bate ? ` Bate com ${bate.titulo} (${bate.hora}).` : ''}${r.aviso_passado ? ' ' + r.aviso_passado : ''}`, verbo.startsWith('Marcado') ? () => sys('agenda_apagar', { compromisso: c.id, confirmado: true }) : null);
   }
   function htmlP(P) {
     const ed = P.edita, v = ed || { titulo: '', data: P.dia || soma(hojeIso(), 7), hora: '', prioridade: 'normal', categoria: 'trabalho', descricao: '', avisos_dias: null };
@@ -233,12 +233,13 @@
   function confirma(b, acao) { if (b.classList.contains('agd-arma')) return acao(); const t = b.textContent; b.classList.add('agd-arma'); b.textContent = 'Apagar mesmo?'; setTimeout(() => { b.classList.remove('agd-arma'); b.textContent = t; }, 3500); }
   $('agdMarcar').onsubmit = async e => {
     e.preventDefault(); const t = $('agdTxt').value.trim(); if (!t) return; const x = agendaFrase(t, hojeIso()), dia = x.data || (S.vista === 'dia' ? S.ref : hojeIso());
+    if (x.sem_dia) return avisa('Esse dia não existe no calendário. Confira a data.');
     try {
       if (x.prazo && x.titulo) { const r = await sys('prazo_criar', { titulo: x.titulo, data: x.data, hora: x.hora, categoria: x.categoria === 'outro' ? 'trabalho' : x.categoria }); $('agdTxt').value = ''; if (r.duplicado) return avisa('Esse prazo já está anotado.'); S.lado = { t: 'p', id: r.prazo.id }; await carregar(); return avisa(`Prazo anotado: ${nomeDia(x.data)}, ${curta(x.data)}.${r.aviso_passado ? ' ' + r.aviso_passado : ''}`, () => sys('prazo_apagar', { prazo: r.prazo.id, confirmado: true })); }
       $('agdTxt').value = '';
-      if (!x.hora || !x.titulo) return formC({ titulo: x.titulo, data: dia, hora: x.hora, categoria: x.categoria });   // falta a hora: pergunta, não inventa
-      const r = await sys('agenda_criar', { titulo: x.titulo, data: dia, hora: x.hora, ...(x.hora_fim ? { hora_fim: x.hora_fim } : {}), categoria: x.categoria }); if (r.duplicado) return avisa('Esse compromisso já está na agenda.');
-      mostra(r.compromisso, 'Marcado', r, r.compromisso.data);
+      if (!x.hora || !x.titulo) return formC({ titulo: x.titulo, data: dia, hora: x.hora, categoria: x.categoria, repetir: x.repetir });   // falta a hora: pergunta, não inventa
+      const r = await sys('agenda_criar', { titulo: x.titulo, data: dia, hora: x.hora, ...(x.hora_fim ? { hora_fim: x.hora_fim } : {}), ...(x.repetir ? { repetir: x.repetir } : {}), categoria: x.categoria }); if (r.duplicado) return avisa('Esse compromisso já está na agenda.');
+      mostra(r.compromisso, 'Marcado' + (x.repetir ? ', ' + REPETE[x.repetir].toLowerCase() : ''), r, r.compromisso.data);
     } catch (er) { $('agdTxt').value = t; avisa(er.message); }
   };
   $('agdOrganizar').onclick = async () => { try { avisa((await sys('operador_iniciar', { pedido: 'organiza minha semana' })).resposta || 'Acompanhe no Operador.'); } catch (e) { avisa(e.message); } };

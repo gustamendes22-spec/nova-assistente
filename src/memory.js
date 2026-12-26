@@ -30,11 +30,11 @@ let FILE = null, mem = null;
 function file() { return FILE ||= path.join(app ? app.getPath('userData') : os.tmpdir(), 'memoria.json'); }
 function load() {
   if (mem) return mem;
-  try { mem = JSON.parse(fs.readFileSync(file(), 'utf8')); if (!Array.isArray(mem)) mem = []; } catch (_) { mem = []; }
+  mem = require('./arquivo-seguro').lerOu(file(), () => [], { valida: Array.isArray });
   return mem;
 }
 let versao = 0;
-function persist() { versao++; try { fs.writeFileSync(file(), JSON.stringify(mem, null, 1)); } catch (_) {} }
+function persist() { versao++; try { require('./arquivo-seguro').gravar(file(), JSON.stringify(mem, null, 1)); } catch (_) {} }
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\s.#+-]/g, ' ').replace(/\s+/g, ' ').trim();
 const STOP = new Set('a o e de da do das dos em no na nos nas um uma para pra com que se por os as ao eu meu minha voce isso esse essa como mais'.split(' '));
 const tokens = s => norm(s).split(' ').filter(w => w.length > 1 && !STOP.has(w));

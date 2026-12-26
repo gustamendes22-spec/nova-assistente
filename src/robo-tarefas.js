@@ -128,6 +128,7 @@ function reconhecer(seg, ctx = {}) {
     if (!onde && !ctx.site) { if (ctx.vivo) return null; q = soAssunto(q); return !q || RAPIDA.test(nrm(q)) ? null : { acao: 'investigar', alvo: q }; }   // ao vivo, "pesquisa quanto está o dólar" é pergunta: quem responde é a IA
     return { acao: 'pesquisar', alvo: q, onde: onde || (ctx.site === 'spotify' || Object.hasOwn(BUSCA, ctx.site || '') ? ctx.site : 'google') };
   }
+  if (require('../public/pedidos-simples').vitrine(s)) return { acao: 'tela', alvo: 'vitrine' };   // a Vitrine da loja é tela da NOVA, não programa
   // abrir
   if (ABRIR.test(n)) {
     const a = alvoDeAbrir(s), na = nrm(a); if (!na || na.length > 60) return null;
@@ -144,6 +145,7 @@ const rotulo = p => ({
   site: () => 'Abrir ' + (p.nome ? 'o ' + bonito(p.nome) : (() => { try { return new URL(p.alvo).hostname.replace(/^www\./, ''); } catch (_) { return 'o site'; } })()),
   atalho: () => p.alvo === 'Meu site' ? 'Abrir o seu site' : 'Abrir ' + p.alvo, programa: () => 'Abrir ' + bonito(p.alvo),
   tocar: () => `Tocar ${p.alvo}${p.onde ? ' no ' + bonito(p.onde) : ''}`, pesquisar: () => `Pesquisar ${p.alvo} no ${bonito(p.onde || 'google')}`,
+  tela: () => 'Abrir a Vitrine GSM',
   volume: () => p.alvo === 'definir' ? `Volume em ${p.valor}%` : p.alvo === 'mais' ? 'Aumentar o volume' : 'Abaixar o volume', midia: () => ({ proxima: 'Próxima música', anterior: 'Música anterior' }[p.alvo] || 'Tocar ou pausar'),
   explicar: () => 'Explicar', investigar: () => 'Pesquisar em várias fontes: ' + p.alvo, lista: () => 'Montar a lista', comando: () => p.titulo || p.alvo, pc: () => p.titulo || p.alvo,
 }[p.acao] || (() => p.alvo))().slice(0, 110);
@@ -305,6 +307,7 @@ async function fazer(j, p) {
       await usar('robo_atalho_abrir', { nome: a.nome }); return '';
     }
     case 'programa': { const r = await usar('abrir_programa', { nome: p.alvo }); if (r.ambiguo) throw new Error('Qual deles? ' + (r.opcoes || []).join(' ou ')); if (!r.aberto) throw new Error('Não achei esse programa'); return ''; }
+    case 'tela': await usar('abrir_nova', { tela: p.alvo }); return '';
     case 'tocar': return tocarEm(p, signal);
     case 'pesquisar':
       if (Object.hasOwn(BUSCA, p.onde || '')) await usar('abrir_site', { url: BUSCA[p.onde](encodeURIComponent(p.alvo)) }); else await usar('pesquisar_visivel', { termos: p.alvo });
@@ -391,7 +394,7 @@ function tentar(texto) {
   }
   const e = entender(t), p = e.passos[0];
   if (e.partes < 2) {
-    const meu = p && (p.acao === 'explicar' || p.acao === 'investigar' || p.acao === 'site' || p.acao === 'atalho' || p.acao === 'tocar' && p.onde === 'youtube' || p.acao === 'pesquisar' && Object.hasOwn(BUSCA, p.onde || ''));
+    const meu = p && (p.acao === 'explicar' || p.acao === 'investigar' || p.acao === 'tela' || p.acao === 'site' || p.acao === 'atalho' || p.acao === 'tocar' && p.onde === 'youtube' || p.acao === 'pesquisar' && Object.hasOwn(BUSCA, p.onde || ''));
     if (!meu) return null;
   }
   if (p?.acao === 'investigar' && e.partes < 2) { const o = dep.pesquisa().ocupado(); if (o) return { resposta: o }; }
@@ -403,7 +406,7 @@ function tentar(texto) {
    O texto da fala chega aos pedaços. Cada pedido que já se fechou ("abre o Gmail E…") roda na hora; o último, ainda aberto,
    espera uma pausa ou o fim da frase. Só o que é imediato e sem risco roda no meio; explicação, lista e o resto esperam o fim.
    Cada ação roda UMA vez por fala, mesmo que o texto mude ou que a IA do ao vivo peça a mesma coisa depois. */
-const IMEDIATAS = new Set(['site', 'atalho', 'programa', 'tocar', 'pesquisar', 'volume', 'midia']);
+const IMEDIATAS = new Set(['site', 'tela', 'atalho', 'programa', 'tocar', 'pesquisar', 'volume', 'midia']);
 const chaveDe = p => [p.acao, nrm(p.acao === 'site' ? (() => { try { return new URL(p.alvo).hostname; } catch (_) { return p.alvo; } })() : p.alvo), p.onde || '', p.valor ?? ''].join('|');
 // "abre o YouTube... não, o Spotify" → "abre o Spotify"
 const reTroca = /(?:[,;.…]\s*|\s+)(?:(?:ah|opa|ops)[,.… ]+)?(?:(?:n[ãa]o)(?=[,.…])|quer dizer|ali[áa]s|digo)[,.…\s]+(?:(?:n[ãa]o|na verdade|pera[íi]?|melhor)[,.…\s]+)*/iu;
@@ -459,7 +462,7 @@ async function pedido_falando({ fala, texto, pausa, fim } = {}) {
 }
 // a IA do ao vivo pediu uma ferramenta: se a frase já resolveu, não faz de novo. null = pode executar normalmente
 const SILENCIO = 'Já está feito e aparece na tela. Não repita com outra ferramenta e não fale nada.';
-const EQUIVALE = { abrir_site: ['site', 'atalho', 'tocar', 'pesquisar'], robo_atalho_abrir: ['atalho', 'site'], abrir_programa: ['programa', 'site'], spotify_tocar: ['tocar'], robo_volume: ['volume'], controlar_midia: ['midia', 'volume', 'tocar'],
+const EQUIVALE = { abrir_nova: ['tela'], abrir_site: ['site', 'atalho', 'tocar', 'pesquisar'], robo_atalho_abrir: ['atalho', 'site'], abrir_programa: ['programa', 'site'], spotify_tocar: ['tocar'], robo_volume: ['volume'], controlar_midia: ['midia', 'volume', 'tocar'],
   pesquisar_visivel: ['pesquisar', 'tocar', 'investigar'], pesquisar_fundo: ['investigar'], buscar_na_web: ['investigar'], fazer_lista: ['lista'], explicar: ['explicar'] };
 function antesDaFerramenta(nome, args, fala) {
   if (!F || F.id !== fala) return null; F.fechada = true;

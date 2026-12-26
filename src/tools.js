@@ -44,15 +44,41 @@ const ALIASES = {
 // Pastas liberadas (por padrão: a pasta do usuário inteira)
 let config = { allowedRoots: [HOME] };
 let configFile = null;
+// A config guarda tudo que é dele (chaves cifradas, tarefas, lembretes, zona azul): gravação segura com cópia, em src/arquivo-seguro.js.
+const seguro = require('./arquivo-seguro');
+let configGravada = '', configPresa = null, configEstado = 'ok', configRelogio = null;   // configPresa: como estava quando o arquivo não pôde ser lido
 function loadConfig(file) {
-  configFile = file;
-  try { config = { ...config, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch (_) { saveConfig(); }
+  configFile = file; configPresa = null; configGravada = '';
+  const r = seguro.ler(file, { vezes: 25, ms: 100, valida: j => !!j && typeof j === 'object' && !Array.isArray(j) });
+  configEstado = r.estado;
+  if (r.dados) config = { ...config, ...r.dados };
   if (!Array.isArray(config.allowedRoots) || !config.allowedRoots.length) config.allowedRoots = [HOME];
+  if (r.estado === 'preso') { configPresa = foto(config); tentarDepois(); }   // existe, mas não deu para ler: não grava nada por cima até conseguir
+  else if (r.estado !== 'ok') saveConfig();
   return config;
+}
+const foto = c => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, JSON.stringify(v)]));
+const tentarDepois = () => { if (!configRelogio) { configRelogio = setTimeout(() => { configRelogio = null; saveConfig(); }, 3000); configRelogio.unref?.(); } };
+// o arquivo soltou: vale o que está nele, menos o que mudou aqui enquanto ele estava preso
+function soltarConfig() {
+  const r = seguro.ler(configFile, { vezes: 1, valida: j => !!j && typeof j === 'object' && !Array.isArray(j) });
+  if (r.estado === 'preso') return false;
+  for (const [k, v] of Object.entries(r.dados || {})) if (JSON.stringify(config[k]) === configPresa[k]) config[k] = v;
+  configPresa = null; configEstado = r.estado; return true;
 }
 function saveConfig() {
   if (!configFile) return;
-  try { fs.mkdirSync(path.dirname(configFile), { recursive: true }); fs.writeFileSync(configFile, JSON.stringify(config, null, 2)); } catch (_) {}
+  if (configPresa && !soltarConfig()) return tentarDepois();
+  try {
+    const t = JSON.stringify(config, null, 2); if (t === configGravada && fs.existsSync(configFile)) return;
+    seguro.gravar(configFile, t); configGravada = t;
+  } catch (_) { tentarDepois(); }
+}
+// o que dizer a ele quando a leitura não foi normal ('' = tudo certo)
+function avisoConfig() {
+  return configEstado === 'copia' ? 'O arquivo das suas configurações estava danificado. Voltei com a cópia de segurança; confira se falta alguma mudança recente.'
+    : configEstado === 'perdido' ? 'O arquivo das suas configurações estava danificado e não havia cópia ao lado. Guardei o arquivo antigo. A cópia semanal fica em Documentos, na pasta NOVA Backups.'
+    : configEstado === 'preso' ? 'Outro programa está segurando o arquivo das suas configurações. Nada foi apagado: assim que ele soltar, eu leio de novo.' : '';
 }
 function addAllowedRoot(dir) {
   const r = path.resolve(dir);
@@ -747,5 +773,5 @@ async function runTool(name, args) {
   return r;
 }
 
-module.exports = { cerebroOuvindo, _corrigeUsuario: corrigeUsuario, _notaPrograma: notaPrograma, _programasTeste: (list, lancar) => { appsCache = { at: Date.now(), list, teste: !!list }; if (lancar) lancarApp = lancar; }, realOf, runTool, loadConfig, saveConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
+module.exports = { cerebroOuvindo, _corrigeUsuario: corrigeUsuario, _notaPrograma: notaPrograma, _programasTeste: (list, lancar) => { appsCache = { at: Date.now(), list, teste: !!list }; if (lancar) lancarApp = lancar; }, realOf, runTool, loadConfig, saveConfig, avisoConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
   setHooks, pushEvent, startScheduler, mdToHtml, parseWingetTable };

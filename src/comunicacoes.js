@@ -16,8 +16,9 @@ let electron = null; try { electron = require('electron'); if (typeof electron =
 let ARQ = null, hooks = {}, timer = null, sincronizando = false;
 const arquivo = () => ARQ ||= path.join(electron && electron.app ? electron.app.getPath('userData') : path.join(os.tmpdir(), 'nova-test'), 'comunicacoes.json');
 const VAZIO = () => ({ email: { ultimo_uid: 0, uid_validity: '' }, itens: [], acoes: [], regras: { remetentes: {} }, notificados: [], log: [] });
-function ler() { try { return { ...VAZIO(), ...JSON.parse(fs.readFileSync(arquivo(), 'utf8')) }; } catch (_) { return VAZIO(); } }
-function gravar(d) { fs.mkdirSync(path.dirname(arquivo()), { recursive: true }); const t = arquivo() + '.tmp'; fs.writeFileSync(t, JSON.stringify(d)); fs.renameSync(t, arquivo()); }
+const seguro = require('./arquivo-seguro');
+const ler = () => ({ ...VAZIO(), ...seguro.lerOu(arquivo(), VAZIO) });
+const gravar = d => seguro.gravar(arquivo(), JSON.stringify(d));
 const N = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const cfg = () => (tools.getConfig().comunicacoes ||= { ligado: true, minutos: 10, retencao_dias: 30, silencio: { de: '22:00', ate: '07:00' }, avisar: ['urgente', 'suspeito'] });
 const registrar = (d, o) => { d.log.push({ quando: new Date().toISOString(), ...o }); d.log = d.log.slice(-300); };

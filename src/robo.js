@@ -208,7 +208,7 @@ const FERRAMENTAS = [
   D('hud_fechar_avisos', 'Fecha todos os avisos que estão na tela (lembretes, zona azul, painéis), quando ele pedir "fecha os avisos" ou disser que um aviso não fecha.'),
   D('desfazer_ultima', 'Desfaz a última ação que dá para voltar atrás (lembrete, tarefa, anotação, lançamento, arquivo movido…). Diga o que foi desfeito.'),
   D('melhorias_ver', 'Mostra o relatório de melhorias de hoje (sugestões de correções e automações que você mesma fez).'),
-  D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir.'),
+  D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir. Para a Vitrine GSM ou criar um anúncio da loja: tela vitrine.', { tela: S('vitrine (opcional)') }),
   D('pesquisar_fundo', 'USE quando ele pede para PESQUISAR ou descobrir algo que pede ler sites ("pesquisa se vale a pena X", "pesquisa sobre Y", "qual o melhor Z, pesquisa aí"). Abre vários sites à vista, cruza o que eles dizem e entrega um resumo com as fontes, lido em voz alta. Para um fato rápido (cotação, horário, placar) use buscar_na_web.', { assunto: S('o que ele quer saber, com os detalhes que ele disse') }, ['assunto']),
   D('pesquisar_visivel', 'Só ABRE uma busca simples no navegador visível da NOVA, sem ler nada ("pesquisa X no Google"). Para reunir opções, preços ou montar um PC, use fazer_lista.', { termos: S('termos da busca') }, ['termos']),
   D('controle_lista', 'Controla a pesquisa atual quando o usuário pede. Para saber quantos itens já foram salvos use status.', { acao: { type:'STRING', enum:['pausar','continuar','assumir','cancelar','status'] } }, ['acao']),
@@ -314,7 +314,7 @@ async function robo_executar({ nome, args, fala } = {}) {   // fala: veio do ao 
     if (nome === 'controle_lista') return await controleLista(args?.acao);
     if (nome === 'pesquisar_visivel') return await buscaVisivel(args?.termos);
     if (nome === 'fazer_lista') return mandarLista((args && args.pedido) || '');
-    if (nome === 'abrir_nova') { await tools.runTool('ui_comando', { cmd: 'abrir_nova' }); return { ok: true }; }
+    if (nome === 'abrir_nova') { await tools.runTool('ui_comando', { cmd: /vitrine|anuncio/.test(nrmL(args && args.tela)) ? 'vitrine' : 'abrir_nova' }); return { ok: true }; }
     if (nome === 'criar_lembrete' && args && args.em_minutos == null && !args.data_hora) return { erro: 'Diga quando: em_minutos ou data_hora.' };
     if (nome === 'abrir_programa') args = { ...(args || {}), confirmar_duvida: true };   // na dúvida entre 2+ programas, pergunta
     return await tools.runTool(nome, args || {});
@@ -337,13 +337,31 @@ async function robo_contexto({ live } = {}) {
 const oai = x => { if (Array.isArray(x)) return x.map(oai); if (!x || typeof x !== 'object') return x; const o = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'type' && typeof v === 'string' ? v.toLowerCase() : oai(v); return o; };
 const GROQ = require('./groq-modelos').LISTA;
 const foraG = {};
-async function viaGroq(sys, hist, texto, sem = []) {
+/* Um pedido, várias IAs: o que uma já fez, a próxima não refaz. `mem` acompanha o pedido do começo ao fim:
+   feitas = ações que deram certo; de = quem fez (cada troca de IA conta como outra). */
+const palavras = v => typeof v === 'string' ? nrmL(v).replace(/[^a-z0-9: -]/g, ' ').split(/\s+/).filter(w => w && !/^(?:o|a|os|as|de|do|da|dos|das|um|uma|para|pra|no|na|e)$/.test(w)).join(' ') : JSON.stringify(v);
+const assinatura = (nome, args) => nome + '|' + Object.entries(args || {}).filter(([, v]) => v != null && v !== '').sort(([a], [b]) => a < b ? -1 : 1).map(([k, v]) => k + '=' + palavras(v)).join('|');
+async function executarNoPedido(mem, nome, args) {
+  const s = assinatura(nome, args), ja = mem.feitas.find(x => x.de !== mem.de && !x.reusada && x.s === s);
+  if (ja) { ja.reusada = true; return ja.res; }   // a outra IA já fez exatamente isso: devolve o resultado, sem fazer de novo
+  const res = await robo_executar({ nome, args });
+  if (!res || !res.erro) mem.feitas.push({ s, nome, args: args || {}, res, de: mem.de });
+  return res;
+}
+const jaFeito = mem => mem.feitas.length ? '\n\n[Neste mesmo pedido o sistema já executou, com sucesso, o que está abaixo. NÃO repita: faça só o que falta e responda.\n' + mem.feitas.map(x => `- ${x.nome} ${JSON.stringify(x.args).slice(0, 300)} → ${JSON.stringify(x.res).slice(0, 400)}`).join('\n') + ']' : '';
+// as IAs caíram depois de uma ação feita: diz o que foi feito, em vez de "tenta de novo"
+function resumoDoFeito(mem) {
+  const l = [...new Set(mem.feitas.filter(x => ROTULO[x.nome]).map(x => { const d = x.args.texto || x.args.nome || x.args.busca || ''; return ROTULO[x.nome] + (d ? ` (${String(d).slice(0, 80)})` : ''); }))];
+  return l.length ? `Já fiz: ${l.join('; ')}. A IA grátis parou antes de terminar a resposta, então confira se faltou alguma parte.` : '';
+}
+async function viaGroq(sys, hist, texto, sem = [], mem = { feitas: [], de: 0 }) {
   const k = chaveDe('groq'); if (!k) throw new Error('sem chave do Groq');
   const tools_ = FERRAMENTAS.filter(f => !sem.includes(f.name)).map(f => ({ type: 'function', function: { name: f.name, description: f.description, parameters: oai(f.parameters) } }));
   let ultimo = '';
+  const msgs = [{ role: 'system', content: sys }, ...hist, { role: 'user', content: texto + jaFeito(mem) }];   // uma conversa só: o próximo modelo vê o que o anterior já fez
   for (const m of GROQ) {
     if (foraG[m] > Date.now()) continue;
-    const msgs = [{ role: 'system', content: sys }, ...hist, { role: 'user', content: texto }];
+    mem.de++;
     let falhou = false;
     for (let passo = 0; passo < 5; passo++) {
       const corpo = { model: m, temperature: .4, max_tokens: 600, messages: msgs, tools: tools_, tool_choice: 'auto' };
@@ -356,7 +374,7 @@ async function viaGroq(sys, hist, texto, sem = []) {
       if (msg.tool_calls && msg.tool_calls.length) {
         msgs.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls });
         for (const tc of msg.tool_calls) { let a = {}; try { a = JSON.parse(tc.function.arguments || '{}'); } catch (_) {}
-          const res = await robo_executar({ nome: tc.function.name, args: a }); msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(res).slice(0, 6000) }); }
+          const res = await executarNoPedido(mem, tc.function.name, a); msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(res).slice(0, 6000) }); }
         continue;
       }
       const t = String(msg.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
@@ -366,9 +384,10 @@ async function viaGroq(sys, hist, texto, sem = []) {
   }
   throw new Error(ultimo || 'Groq indisponível');
 }
-async function viaGemini(sys, hist, texto, sem = []) {
+async function viaGemini(sys, hist, texto, sem = [], mem = { feitas: [], de: 0 }) {
   const k = chaveDe('gemini'); if (!k) throw new Error('sem chave do Gemini');
-  const contents = [...hist.map(h => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content }] })), { role: 'user', parts: [{ text: texto }] }];
+  const contents = [...hist.map(h => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content }] })), { role: 'user', parts: [{ text: texto + jaFeito(mem) }] }];
+  mem.de++;
   for (const m of ['gemini-3.8-flash', 'gemini-flash-latest']) {
     let ok404 = false;
     for (let passo = 0; passo < 5; passo++) {
@@ -382,7 +401,7 @@ async function viaGemini(sys, hist, texto, sem = []) {
       const ch = parts.filter(p => p.functionCall);
       if (ch.length) {
         contents.push({ role: 'model', parts });
-        const resp = []; for (const p of ch) resp.push({ functionResponse: { name: p.functionCall.name, response: await robo_executar({ nome: p.functionCall.name, args: p.functionCall.args }) } });
+        const resp = []; for (const p of ch) resp.push({ functionResponse: { name: p.functionCall.name, response: await executarNoPedido(mem, p.functionCall.name, p.functionCall.args) } });
         contents.push({ role: 'user', parts: resp }); continue;
       }
       const t = parts.map(p => p.text || '').join('').trim(); if (t) return t; break;
@@ -395,7 +414,9 @@ const histRobo = [];   // conversa recente do robô (só na memória enquanto o 
 // um passo que só a IA do robô resolve (lembrete, nota, zona azul…): ela age com as ferramentas de sempre, menos as que reabririam o pedido
 async function perguntarIA(texto) {
   const sys = (await robo_contexto({})).texto + ' Este é UM passo de um pedido maior: faça só ele e responda em uma frase curta.';
-  let erro = ''; for (const f of [viaGroq, viaGemini]) { try { return await f(sys, [], texto, ['fazer_passos', 'explicar', 'fazer_lista', 'pesquisar_fundo']); } catch (e) { erro = e.message; } }
+  const mem = { feitas: [], de: 0 };
+  let erro = ''; for (const f of [viaGroq, viaGemini]) { try { return await f(sys, [], texto, ['fazer_passos', 'explicar', 'fazer_lista', 'pesquisar_fundo'], mem); } catch (e) { erro = e.message; } }
+  if (resumoDoFeito(mem)) return resumoDoFeito(mem);
   throw new Error(/429/.test(erro) ? 'As IAs grátis chegaram no limite agora' : /sem chave/.test(erro) ? 'Falta a chave da IA no cofre' : 'A IA não respondeu');
 }
 async function robo_perguntar({ texto, origem = 'robo' } = {}) {
@@ -422,10 +443,11 @@ async function robo_perguntar({ texto, origem = 'robo' } = {}) {
   }
   const sys = (await robo_contexto({})).texto + (origem === 'telegram' ? ' A mensagem veio pelo Telegram (ele está longe do PC).' : '');
   const h = histRobo.slice(-10);
-  let resposta = '', erro = '';
+  let resposta = '', erro = ''; const mem = { feitas: [], de: 0 };
   remoto = origem === 'telegram';
-  try { for (const f of [viaGroq, viaGemini]) { try { resposta = await f(sys, h, texto); break; } catch (e) { erro = e.message; } } }
+  try { for (const f of [viaGroq, viaGemini]) { try { resposta = await f(sys, h, texto, [], mem); break; } catch (e) { erro = e.message; } } }
   finally { remoto = false; }
+  if (!resposta) resposta = resumoDoFeito(mem);
   if (!resposta) resposta = /sem chave/.test(erro) && !chaveDe('groq') && !chaveDe('gemini') ? 'Ainda não tenho as chaves das IAs no cofre. Abra a NOVA e cole a chave do Groq ou do Gemini em Configurar.'
     : /429/.test(erro) ? 'As IAs grátis chegaram no limite agora. Tenta de novo em um minuto.' : /conex/.test(erro) ? 'Estou sem internet agora.' : 'Não consegui responder agora. Tenta de novo?';
   histRobo.push({ role: 'user', content: texto }, { role: 'assistant', content: resposta }); while (histRobo.length > 20) histRobo.shift();

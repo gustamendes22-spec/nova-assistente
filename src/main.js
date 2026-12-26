@@ -566,6 +566,7 @@ app.whenReady().then(async () => {
   tools.loadConfig(path.join(app.getPath('userData'), 'config.json'));
   require('./security').init();
   tools.setHooks({ notify, checkUpdates: m => checkUpdates(m), version: app.getVersion(), hud: it => { try { require('./robo').notarAlarme(it); } catch (_) {} return extras.TOOLS.hud_popup(it).catch(() => {}); } });
+  if (tools.avisoConfig()) { log('config: ' + tools.avisoConfig()); setTimeout(() => { const av = tools.avisoConfig(); if (av) extras.TOOLS.hud_popup({ id: 'config-aviso', tipo: 'lembrete', quando: 'CONFIGURAÇÕES', texto: av, semAdiar: true }).catch(() => {}); }, 20000); }
   tools.startScheduler();
   try {
     srv = await startServer({ port: PORT, onLog: log, version: app.getVersion() });
