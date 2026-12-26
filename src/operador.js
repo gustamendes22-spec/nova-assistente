@@ -25,6 +25,8 @@ function deps(){
       // a tela inteira fica num arquivo à parte (só a última falha), ao lado da auditoria
       require('node:fs').writeFileSync(path.join(A.dir(),'operador-spotify.json'),JSON.stringify({quando:new Date().toISOString(),passo,...d},null,1));
     }catch{}},
+    // como cada playlist terminou: sem isto não dá para saber depois por que vieram menos músicas
+    anota:x=>{try{require('./audit').registrar('operador_playlist',x,x.passo!=='erro',x.passo==='erro'?x.motivo:undefined)}catch{}},
     dir:()=>tools.checkAllowed(path.join(tools.knownFolders().documentos,'NOVA Planilhas')),
     open:file=>require('electron').shell.openPath(file)
   };
@@ -62,6 +64,7 @@ function create(d,show=()=>{}){
     Promise.resolve().then(async()=>{await check(j);await fn()}).catch(e=>{
       if(j!==job||j.abort.signal.aborted)return;
       j.state='erro';j.msg=e.message||'Não consegui concluir a tarefa.';
+      if(j.kind==='spotify')d.anota?.({passo:'erro',modo:j.mode,feitas:j.done,total:j.total,motivo:j.msg});
       if(j.draft?.id)j.url='https://open.spotify.com/playlist/'+j.draft.id;
     }).then(()=>{
       acabou(j);
@@ -118,6 +121,7 @@ function create(d,show=()=>{}){
         think:d.think&&(o=>d.think({...o,aoMotor:m=>{j.engine=m}})),avisa:msg=>{guard(j);j.msg=msg}});
     await check(j);
     j.engine='Spotify';
+    d.anota?.({passo:r.duvida?'pergunta':'selecao',pediu:plan.count,achou:r.songs?.length||0,entendi:r.entendi,aviso:r.duvida||r.aviso,faltou:r.missing?.length||0,corrigido:!!(j.quantas||j.correcao)});
     if(r.duvida)return ask(j,r.duvida);
     if(!r.songs.length)throw Error('Não encontrei essas faixas. Escreva uma por linha no formato título — artista.');
     Object.assign(j,{songs:r.songs,missing:r.missing,done:r.songs.length,total:r.total||plan.count,name:r.name||plan.name,entendi:r.entendi||'',aviso:r.aviso||'',fontes:r.fontes||[]});
@@ -215,6 +219,7 @@ function create(d,show=()=>{}){
     });
     guard(j);
     j.state='fim';j.msg='Playlist privada criada e conferida.';
+    d.anota?.({passo:'fim',modo:j.mode,musicas:j.songs.length,recado:j.notice});
   }
   async function research(j){
     const req=j.text.replace(/\b(?:e\s+)?(?:(?:salv\w*|coloqu\w*|coloc\w*|mont\w*|cri\w*|ger\w*)\s+)?(?:(?:em|numa?|no)\s+)?(?:uma?\s+)?(?:planilha|excel|xlsx)\b(?: (?:no |do |de )?excel)?(?: ao vivo)?/ig,' ').trim();
@@ -402,6 +407,7 @@ function create(d,show=()=>{}){
         d.pin?.(false);
         j.msg='Montagem interrompida. As faixas já enviadas podem permanecer no Spotify.';
       }
+      if(j.kind==='spotify')d.anota?.({passo:'cancelada',modo:j.mode,feitas:j.done,total:j.total});
       acabou(j);
       if(j.search)await d.research.pesquisa_lista_cancelar({id:j.search});
       return;

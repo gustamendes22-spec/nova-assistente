@@ -173,11 +173,15 @@ async function pesquisarObra(o, { web, think, avisa, signal }) {
   avisa('Lendo sobre ' + X);
   const { dados } = await think({ titulo: 'Playlist · entender ' + X, sistema: LEROBRA, signal, prompt: `Hoje é ${new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}. Se as datas dos shows são depois de hoje, aconteceu é false.\nProcurado: ${tipo} "${X}"\n\n` + ff.map((f, i) => `[${i + 1}] ${B.txt(f.titulo, 160)}\n${recorte(f, X)}`).join('\n\n'), valida: v => (v && typeof v.achou === 'boolean' ? v : null) });
   if (!dados.achou) return null;
+  const semE = t => t.replace(/ (?:e|y|and|com)(?= )/g, '');   // "Jorge y Mateus", "Jorge & Mateus" e "Jorge e Mateus" são a mesma dupla
   // o código confere: nome, artista e música precisam estar escritos nas páginas
   const escrito = s => { const n = nrm(s); return n.length > 1 && base.includes(' ' + n + ' '); };
+  // reserva para quando a IA não diz quem canta: duplas ("Fulano & Sicrano") no título ou no resumo das notícias, das mais citadas para as menos
+  const vezes = new Map(); for (const f of ff) for (const d of new Set([...`${f.titulo || ''} . ${f.trecho || ''}`.matchAll(/(\p{Lu}\p{L}+) (?:&|&amp;|e) (\p{Lu}\p{L}+)/gu)].map(m => m[1] + ' & ' + m[2]))) vezes.set(d, (vezes.get(d) || 0) + 1);
+  const duplas = [...vezes].sort((x, y) => y[1] - x[1]).slice(0, 4).map(x => x[0]);
   const nome = B.txt(dados.nome, 80), rotulo = (nome.match(/^(turnê|show|tour|festival)\b/i) || [])[1] || '', certo = junto(nome).includes(jx) || jx.includes(junto(nome).replace(/^(?:turne|show|tour|festival|filme)/, '') || '#');
   const musicas = (Array.isArray(dados.musicas) ? dados.musicas : []).map(m => (Array.isArray(m) ? m : [m])).map(m => [B.txt(m[0], 120), B.txt(m[1], 90)]).filter(m => escrito(m[0])).slice(0, 100);
-  return { rotulo, nome: certo && nome ? nome.replace(/^(turnê|show|tour)\s+/i, '') : X, artistas: lista(dados.artistas, 8).filter(escrito), aconteceu: dados.aconteceu !== false, completo: dados.completo === true, musicas, fontes: ff.slice(0, 3).map(f => ({ titulo: B.txt(f.titulo, 100), url: f.url })) };
+  return { rotulo, nome: certo && nome ? nome.replace(/^(turnê|show|tour)\s+/i, '') : X, artistas: lista(dados.artistas, 8).filter(a => escrito(a) || semE(base).includes(semE(' ' + nrm(a) + ' '))), escrito, duplas, aconteceu: dados.aconteceu !== false, completo: dados.completo === true, musicas, fontes: ff.slice(0, 3).map(f => ({ titulo: B.txt(f.titulo, 100), url: f.url })) };
 }
 
 /* ---------- 7. a IA sugere, o código confere ---------- */
@@ -204,9 +208,10 @@ async function montar(plan, texto, { api, check, step = () => {}, avisa = () => 
     if (songs.length >= quantos) break; const filas = [];
     for (const a of artistas) {
       const f = [], meta = Math.ceil((quantos / artistas.length) * 1.3 * folga) + 2;
-      for (let pg = 0; pg < 12 && f.length < meta; pg++) {
+      // o Spotify às vezes para na primeira página: as outras buscas trazem as que faltam
+      for (const q of ['artist:"' + a.nome.replace(/"/g, '') + '"', a.nome, a.nome + ' sucessos', a.nome + ' as melhores']) for (let pg = 0; pg < 12 && f.length < meta; pg++) {
         await check(); avisa('Procurando as músicas de ' + a.nome);
-        const r = await api('GET', '/search?' + new URLSearchParams({ type: 'track', limit: '10', offset: String(pg * 10), q: 'artist:"' + a.nome.replace(/"/g, '') + '"' }));
+        const r = await api('GET', '/search?' + new URLSearchParams({ type: 'track', limit: '10', offset: String(pg * 10), q }));
         for (const t of (r.tracks?.items || []).map(P.track).filter(Boolean)) {
           if (!t.autores.some(x => x.id === a.id || nrm(x.nome) === nrm(a.nome)) || P.alternate.test(t.name) || (plan.noLive && P.live.test(t.name + ' ' + t.album)) || (plan.range && t.year && (t.year < plan.range[0] || t.year > plan.range[1]))) continue;
           if (!vistos.has(chave(t)) && !f.some(x => chave(x) === chave(t))) f.push(t);
@@ -218,16 +223,17 @@ async function montar(plan, texto, { api, check, step = () => {}, avisa = () => 
     for (let i = 0; songs.length < quantos && filas.some(f => i < f.length); i++) for (const f of filas) if (f[i] && songs.length < quantos) add(f[i]);
    }
   }
-  async function sugeridas(pedido, regra, orig) {
-    const porArtista = new Map(), limite = total <= 30 ? 2 : total <= 60 ? 3 : 5, pais = new Map();
+  async function sugeridas(pedido, regra, orig, so) {   // so: só estes artistas (nomes), sem o limite por artista
+    const porArtista = new Map(), limite = so ? total : total <= 30 ? 2 : total <= 60 ? 3 : 5, pais = new Map();
     for (let r = 0; r < 6 && songs.length < total; r++) {
       await check(); avisa(r ? 'Completando a seleção' : 'Escolhendo as músicas');
       let L; try { L = (await pensar({ titulo: 'Playlist · escolher músicas', sistema: SUGERIR, valida: validaMusicas, prompt: `Pedido: ${pedido}\n${regra}\nQuantas: ${Math.min(26, total - songs.length + 6)}. No máximo ${limite} por artista.${plan.range ? ` Só gravações originais de ${plan.range[0]} a ${plan.range[1]}.` : ''}\nJá escolhidas: ${songs.map(s => s.name + ' - ' + s.artist.split(',')[0]).join('; ') || 'nenhuma'}${missing.length ? '\nNão sugira de novo: ' + missing.slice(-20).join('; ') : ''}` })).dados; }
       catch (e) { if (e.cancelada || signal?.aborted) throw e; if (songs.length) break; return false; }
+      if (!L) break;
       const antes = songs.length;
       for (const m of L) {
         if (songs.length >= total) break; await check();
-        const k = nrm(m.artista), rot = m.titulo + ' · ' + m.artista; if ((porArtista.get(k) || 0) >= limite) continue;
+        const k = nrm(m.artista), rot = m.titulo + ' · ' + m.artista; if (so && !so.some(n => parecido(n, m.artista) >= .8)) continue; if ((porArtista.get(k) || 0) >= limite) continue;
         if (plan.range && m.ano && (m.ano < plan.range[0] || m.ano > plan.range[1])) continue;
         if (orig) {   // nacional ou internacional: confere o país antes de aceitar
           if (!pais.has(k)) { avisa('Conferindo de onde é ' + m.artista); pais.set(k, (await origem(m.artista)) || m.pais || ''); }
@@ -240,6 +246,11 @@ async function montar(plan, texto, { api, check, step = () => {}, avisa = () => 
       if (songs.length === antes && r > 1) break;
     }
     return songs.length > 0;
+  }
+  // pediu N, são N: se a busca do Spotify não bastou, a IA lembra mais músicas dos mesmos artistas e o Spotify confere uma a uma
+  async function completarCom(artistas, quantos) {
+    if (artistas.length && songs.length < quantos) await sucessos(artistas, quantos);
+    if (artistas.length && songs.length < quantos && pensar) { const n = artistas.map(x => x.nome); await sugeridas('Sucessos de ' + E(n), 'SÓ músicas gravadas por ' + E(n) + ', divididas entre eles.', '', n); }
   }
   // sem IA (sem cota ou sem internet nela): a busca por gênero do Spotify, com a mesma conferência de país
   async function soGenero(g, orig) {
@@ -266,7 +277,7 @@ async function montar(plan, texto, { api, check, step = () => {}, avisa = () => 
   if (q.tipo === 'artista') {
     const l = q.achados || []; if (!q.achados) for (const n of q.artistas) { const x = await acharArtista(api, n); if (x && x.p >= .78 && !l.some(y => y.id === x.id)) l.push(x); else if (!x || x.p < .78) missing.push('Artista: ' + n); }
     if (!l.length) return duvida(`Não achei "${q.artistas ? E(q.artistas) : a.texto}" no Spotify. Quem é o artista?`);
-    const nomes = l.map(x => x.nome); await sucessos(l, total);
+    const nomes = l.map(x => x.nome); await completarCom(l, total);
     if (!songs.length) return duvida(`Achei ${E(nomes)}, mas nenhuma música que combine com o pedido.`);
     return pronto({ nome: nomes.slice(0, 3).join(' + '), entendi: `Músicas de ${E(nomes)}.`, aviso: songs.length < total ? `Achei ${songs.length} músicas diferentes.` : '' });
   }
@@ -288,14 +299,20 @@ async function montar(plan, texto, { api, check, step = () => {}, avisa = () => 
       o = { nome: l[0].nome, artistas: l.map(x => x.nome), aconteceu: true, musicas: [], fontes: [] };
     }
     const l = []; for (const n of o.artistas) { await check(); const x = await acharArtista(api, n); if (x && x.p >= .8 && !l.some(y => y.id === x.id)) l.push(x); }
-    const nomes = l.length ? l.map(x => x.nome) : o.artistas, temRepertorio = o.aconteceu && o.musicas.length >= (o.completo ? 8 : 15);   // poucas músicas citadas numa notícia não são o show inteiro
+    // "Chitãozinho" e "Xororó" lidos como duas pessoas: junta de novo e procura a dupla
+    if (l.length < o.artistas.length) for (const x of await separarArtistas(api, o.artistas.join(' e '), .85)) if (!l.some(y => y.id === x.id)) l.push(x);
+    let nomes = l.length ? l.map(x => x.nome) : o.artistas; const temRepertorio = o.aconteceu && o.musicas.length >= (o.completo ? 8 : 15);   // poucas músicas citadas numa notícia não são o show inteiro
     if (temRepertorio && !plan.pediu) total = o.musicas.length;
     for (const [t, ar] of o.musicas) { if (songs.length >= total) break; await check(); avisa('Procurando “' + t + '”'); const x = await acharMusica(api, t, ar ? [ar, ...nomes] : nomes, plan); if (x) add(x); else fora(t); }
-    const doShow = songs.length, completar = !temRepertorio || plan.pediu; if (completar && l.length && songs.length < total) await sucessos(l, total);   // ele pediu 20, são 20
+    // nenhum artista reconhecido: quem canta é quem gravou as músicas citadas, desde que o nome esteja escrito nas páginas
+    if (!l.length) for (const n of o.duplas || []) { await check(); const x = await acharArtista(api, n); if (x && x.p >= .92 && !l.some(y => y.id === x.id)) l.push(x); }
+    if (l.length) nomes = l.map(x => x.nome);
+    if (!l.length && o.escrito) { for (const s of songs) for (const x of s.autores) if (o.escrito(x.nome) && !l.some(y => y.id === x.id)) l.push(x); if (l.length) nomes = l.map(x => x.nome); }
+    const doShow = songs.length, completar = !temRepertorio || plan.pediu; if (completar) await completarCom(l.slice(0, 8), total);   // ele pediu 20, são 20
     if (!songs.length) return duvida(`Achei ${o.nome}${nomes.length ? ' (' + E(nomes) + ')' : ''}, mas não encontrei as músicas no Spotify.`);
     const rotulo = { show: cap(o.rotulo || (/turne|tour/.test(q.palavra || '') ? 'turnê' : 'show')), festival: 'Festival', filme: cap(q.palavra || 'filme'), album: 'Álbum' }[q.que];
     return pronto({ nome: cap(o.nome), entendi: `${rotulo} ${cap(o.nome)}${nomes.length ? ', com ' + E(nomes) : ''}.`, fontes: o.fontes,
-      aviso: temRepertorio ? `Repertório publicado na internet: ${doShow} de ${Math.min(o.musicas.length, Math.max(total, doShow))} músicas encontradas no Spotify.${songs.length > doShow ? ` Completei com sucessos de ${E(nomes)}.` : ''}` : (o.aconteceu ? 'Não achei o repertório completo publicado' : 'Ainda não estreou, então não há repertório publicado') + (doShow ? `. Usei ${doShow} música${doShow > 1 ? 's' : ''} citada${doShow > 1 ? 's' : ''} nas notícias e completei com sucessos` : '. Usei os sucessos') + ` de ${E(nomes)}.` + (songs.length < total ? ` Só achei ${songs.length} músicas diferentes no Spotify.` : '') });
+      aviso: temRepertorio ? `Repertório publicado na internet: ${doShow} de ${Math.min(o.musicas.length, Math.max(total, doShow))} músicas encontradas no Spotify.${songs.length > doShow ? ` Completei com sucessos de ${E(nomes)}.` : ''}` : (o.aconteceu ? 'Não achei o repertório completo publicado' : 'Ainda não estreou, então não há repertório publicado') + (doShow ? `. Usei ${doShow} música${doShow > 1 ? 's' : ''} citada${doShow > 1 ? 's' : ''} nas notícias e completei com sucessos` : '. Usei os sucessos') + (nomes.length ? ` de ${E(nomes)}.` : '. Não descobri quem canta: escreva os artistas em “Não era isso?” que eu completo.') + (songs.length < total ? ` Só achei ${songs.length} músicas diferentes no Spotify.` : '') });
   }
   // estilo ou tema
   const orig = q.origem || (q.tipo === 'genero' ? ORIGEM(nrm(q.genero)) : ''), regra = (q.tipo === 'genero' ? 'Estilo: ' + q.genero + '. ' : 'Tema: ' + (q.resumo || a.texto) + '. ') + (orig === 'fora' ? 'SÓ artistas de fora do Brasil: nenhum brasileiro, nem os que cantam em inglês.' : orig === 'brasil' ? 'SÓ artistas brasileiros.' : '');

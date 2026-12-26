@@ -100,3 +100,19 @@ test('Playlist · a observação entende quantas músicas ele quer, sem confundi
     const q=E.quantas(f,achadas);assert.deepEqual([q.n,q.so],[n,so],f);}
   assert.ok(E.quantas('quero 300 músicas',8).demais);
 });
+
+// 26/12/2026, de novo: pediu 25 e vieram 8. A IA leu "Chitãozinho" e "Xororó" como duas pessoas (ou não disse quem canta) e não havia de quem completar.
+test('Playlist · completa a quantidade mesmo quando a IA erra o nome das duplas ou o Spotify para na primeira página',async()=>{
+  const f='monta uma playlist da turne entre tempos com 25 musicas',duplas=['Chitãozinho & Xororó','Jorge & Mateus'];
+  const roda=async(artistas,{musicas=cita(8),umaPagina,ia}={})=>{
+    const pg={titulo:'Turnê Entretempos',url:'https://jornal.exemplo/c',trecho:'Turnê Entretempos: '+duplas.join(' e ')+'.',texto:'Entretempos. '+F2.map(t=>t.name).join(', ')};
+    return E.montar(P.parse(f,{solto:true}),f,{check:()=>{},origem:async()=>'BR',web:async()=>({resultados:[pg]}),api:umaPagina?async(m,u)=>/offset=[1-9]/.test(u)?{tracks:{items:[]}}:api2(m,u):api2,
+      think:async o=>{if(/escolher/.test(o.titulo)){if(!ia)throw Error('sem cota');return {dados:o.valida({musicas:[['Bohemian Rhapsody','Queen'],...F2.map(t=>[t.name,t.artists[0].name])]})}}return {dados:o.valida({achou:true,nome:'Turnê Entretempos',artistas,aconteceu:false,musicas})}}});
+  };
+  for(const a of [['Chitãozinho','Xororó','Jorge','Mateus'],['Chitãozinho y Xororó','Jorge and Mateus'],[],duplas]){
+    const r=await roda(a);assert.equal(r.songs.length,25,a.join()||'sem artistas');assert.equal(new Set(r.songs.map(s=>s.id)).size,25);assert.ok(r.songs.every(s=>duplas.includes(s.artist)));
+  }
+  const p=await roda(duplas,{umaPagina:true,ia:true});assert.equal(p.songs.length,25);assert.ok(p.songs.every(s=>duplas.includes(s.artist)),'a IA só completa com quem é do show');
+  const semDono=await roda([],{musicas:cita(8).map(m=>[m[0],''])});assert.equal(semDono.songs.length,25);
+  const curta=await roda(duplas,{umaPagina:true});assert.ok(curta.songs.length<25);assert.match(curta.aviso,/Só achei \d+ músicas/);
+});
