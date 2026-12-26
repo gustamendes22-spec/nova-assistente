@@ -12,6 +12,7 @@ public class NV {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
+  [DllImport("user32.dll")] public static extern IntPtr GetTopWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
@@ -23,6 +24,8 @@ public class NV {
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out PT p);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte sc, uint f, UIntPtr e);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(PT point);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint mode);
   public struct PT { public int X; public int Y; }
 }
 "@
@@ -54,6 +57,7 @@ function Frente($h) {
   if ([NV]::IsIconic($p)) { [void][NV]::ShowWindow($p, 9) }
   [NV]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [NV]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)   # libera o SetForegroundWindow
   [void][NV]::SetForegroundWindow($p); Start-Sleep -Milliseconds 120
+  if ([NV]::GetForegroundWindow() -ne $p) { throw 'Não consegui trazer a janela para a frente.' }
 }
 function Raiz($h) { $r = $A::FromHandle([IntPtr]$h); if (-not $r) { throw 'A janela fechou.' }; return $r }
 function TipoDe($e) { return ($e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '') }
@@ -117,12 +121,53 @@ function Ponto($e, $d) {
   $b = if ($e) { Ret $e } else { $d.ret }
   return @([int]($b.x + $b.w / 2), [int]($b.y + $b.h / 2))
 }
+function Janelas {
+  $lista = @()
+  $h=[NV]::GetTopWindow([IntPtr]::Zero)
+  for ($i=0; $i -lt 400 -and $h -ne [IntPtr]::Zero; $i++) {
+    $atual=$h; $h=[NV]::GetWindow($atual,2)
+    if (-not [NV]::IsWindowVisible($atual) -or ([NV]::GetWindowLong($atual,-20) -band 0x80)) { continue }
+    $t=TituloDe $atual
+    if (-not $t -or $t -match '^NOVA( |$)|127\.0\.0\.1:47811|^Program Manager$') { continue }
+    [uint32]$p=0; [void][NV]::GetWindowThreadProcessId($atual,[ref]$p)
+    if ($excl -contains $p) { continue }
+    try {
+      $pn=(Get-Process -Id $p -ErrorAction Stop).ProcessName
+      if ($pn -notmatch '^(ShellExperienceHost|SearchHost|StartMenuExperienceHost|TextInputHost|LockApp)$') {
+        $lista += @{ hwnd=[int64]$atual; titulo=$t; programa=$pn }
+      }
+    } catch {}
+  }
+  return @{ lista=$lista }
+}
+function Focar($m) {
+  $j = (Janelas).lista | Where-Object { $_.hwnd -eq $m.hwnd -and $_.programa -eq $m.programa -and $_.titulo -eq $m.titulo }
+  if (-not $j) { throw 'A janela mudou. Leia novamente.' }
+  Frente $j.hwnd
+  return @{ feito=$true }
+}
+function Deslizar($h,$x,$y) {
+  $a=Cursor
+  $u=$a.x; $v=$a.y
+  for ($k=1; $k -le 12; $k++) {
+    $c=Cursor
+    if ([Math]::Abs($c.x-$u)+[Math]::Abs($c.y-$v) -gt 24) { throw 'Mouse interrompido pelo usuário.' }
+    $f=(1-[Math]::Cos([Math]::PI*$k/12))/2
+    $u=[int]($a.x+($x-$a.x)*$f); $v=[int]($a.y+($y-$a.y)*$f)
+    [void][NV]::SetCursorPos($u,$v); Start-Sleep -Milliseconds 14
+  }
+  $pt=New-Object NV+PT
+  [void][NV]::GetCursorPos([ref]$pt)
+  if ([Math]::Abs($pt.X-$x)+[Math]::Abs($pt.Y-$y) -gt 3 -or [NV]::GetForegroundWindow() -ne [IntPtr]$h -or [NV]::GetAncestor([NV]::WindowFromPoint($pt),2) -ne [IntPtr]$h) {
+    throw 'O alvo do clique mudou ou está coberto.'
+  }
+}
 function Clicar($h, $d, $modo) {
   Frente $h
   $e = Achar $h $d
   if (-not $e -and $d.exigir) { throw 'O elemento não está mais na tela.' }
   $p = Ponto $e $d
-  [void][NV]::SetCursorPos($p[0], $p[1]); Start-Sleep -Milliseconds 60
+  Deslizar $h $p[0] $p[1]
   $dn = 0x02; $up = 0x04; if ($modo -eq 'direito') { $dn = 0x08; $up = 0x10 }
   $vezes = if ($modo -eq 'duplo') { 2 } else { 1 }
   for ($i = 0; $i -lt $vezes; $i++) { [NV]::mouse_event($dn, 0, 0, 0, [UIntPtr]::Zero); [NV]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 70 }
@@ -134,6 +179,7 @@ function Teclas($h, $combo) {
   Frente $h
   foreach ($c in ($combo -split '\s+')) {
     if (-not $c) { continue }
+    if ([NV]::GetForegroundWindow() -ne [IntPtr]$h) { throw 'A janela mudou durante o atalho.' }
     $partes = $c.ToLower() -split '\+'; $vks = @()
     foreach ($k in $partes) {
       if ($VK.ContainsKey($k)) { $vks += $VK[$k] }
@@ -159,11 +205,12 @@ function Digitar($h, $d, $texto, $enter) {
     [void](Clicar $h $d 'simples')
     $antes = $null; try { $antes = Get-Clipboard -Raw } catch {}
     Set-Clipboard -Value $texto; Start-Sleep -Milliseconds 60
+    if ([NV]::GetForegroundWindow() -ne [IntPtr]$h) { throw 'A janela mudou durante a digitação.' }
     Tecla 0x11 $false; Tecla 0x41 $false; Tecla 0x41 $true; Tecla 0x56 $false; Tecla 0x56 $true; Tecla 0x11 $true
     Start-Sleep -Milliseconds 150
     if ($antes) { try { Set-Clipboard -Value $antes } catch {} }
   }
-  if ($enter) { Start-Sleep -Milliseconds 80; Tecla 0x0D $false; Tecla 0x0D $true }
+  if ($enter) { Start-Sleep -Milliseconds 80; if ([NV]::GetForegroundWindow() -ne [IntPtr]$h) { throw 'A janela mudou.' }; Tecla 0x0D $false; Tecla 0x0D $true }
   return @{ ok = $true; via = $(if ($feito) { 'campo' } else { 'colar' }) }
 }
 function Cursor { $p = New-Object NV+PT; [void][NV]::GetCursorPos([ref]$p); return @{ x = $p.X; y = $p.Y } }
@@ -182,6 +229,8 @@ while ($true) {
       'digitar' { Digitar $m.hwnd $m.d ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) $m.enter }
       'teclas' { Teclas $m.hwnd $m.teclas }
       'cursor' { Cursor }
+      'janelas' { Janelas }
+      'focar' { Focar $m }
       'ping' { @{ ok = $true } }
       default { throw "Comando desconhecido: $($m.cmd)" }
     }

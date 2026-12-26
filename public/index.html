@@ -1651,6 +1651,7 @@ async function refreshSpotify(){
   try{
     const st = await sysCall('spotify_status', {});
     $('spStatus').textContent = st.conectado ? `✅ conectado${st.usuario ? ' · ' + st.usuario : ''}${st.premium === false ? ' · sem Premium' : st.premium ? ' · Premium' : ''}` : st.client_id ? 'não conectado' : 'não configurado';
+    if(st.conectado && !st.pode_criar)$('spStatus').textContent+=' · Reconecte para criar playlists privadas';
     if (st.redirect_uri) $('spRedirect').textContent = st.redirect_uri;
     $('spDisconnect').style.display = st.conectado ? '' : 'none';
   }catch(e){ $('spStatus').textContent = ''; }
@@ -2073,5 +2074,7 @@ window.Vision = { privacidade(){ mode=null; stopPowers(true); }, scanFace, start
   _t: { gesture, zona, quadro(maos, t){ mode = 'powers'; passo.last = { landmarks: maos }; lastT = video.currentTime; ultimaAnalise = t ?? performance.now(); passo({}); }, set relogio(v){ ultimaMao = v; }, get estado(){ return { mode, curPos: {...curPos}, wasPinch, particulas: particles.length, holdG }; } } };
 
 </script>
+<script src="operador-intencao.js"></script>
+<script src="nova-operador.js"></script>
 </body>
 </html>

@@ -634,6 +634,7 @@ app.whenReady().then(async () => {
   // o robô atualiza na hora quando surge uma pergunta de confirmação ou a tarefa muda (sem esperar a próxima consulta)
   const cutucarRobo = () => { if (notchWin && !notchWin.isDestroyed()) notchWin.webContents.executeJavaScript('window.roboEstado && roboEstado()', false).catch(() => {}); };
   autonomia.setHooks({ notify, mudou: cutucarRobo });
+  require('./operador').init(require('electron'));
   require('./confirmar').ouvir(() => { if (notchHidden) notchShow(true); cutucarRobo(); });
   autonomia.aoIniciar();
   // modo estudo: lembrete à noite e o painel do estudo (na NOVA completa)
@@ -654,7 +655,7 @@ app.whenReady().then(async () => {
   require('./claudejanela').iniciar(ICON);
   // ao fechar o Claude, a frente volta para quem estava antes (a NOVA em tela cheia, por exemplo): a barra de tarefas não aparece
   require('./claudejanela').setHooks({ primeiroPlano: () => fgHwnd, focar: alvo => alvo === 'nova' ? winctlOut('focus') : (/^\d+$/.test(String(alvo)) ? winctlOut('focushwnd', { NOVA_HW: String(alvo) }) : null) });   // janela do Claude (claude.ai com o visual da NOVA)
-  globalShortcut.register('Control+Alt+P', () => { if (autonomia.pausarAtalho()) notify('NOVA', 'Tarefa pausada.'); });   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
+  globalShortcut.register('Control+Alt+P', () => { if (autonomia.pausarAtalho() || require('./operador').pause()) notify('NOVA', 'Tarefa pausada.'); });   // cópia de segurança semanal dos dados da NOVA (Documentos\\NOVA Backups)
   app.on('will-quit', () => { activity.stop(); vigias.stop(); try { require('./precos').stop(); } catch (_) {} zona.stop(); try { require('./vida').stop(); require('./backup').stop(); require('./melhorias').stop(); require('./visao').parar(); require('./estudo').stop(); require('./robo-extras').stop(); require('./contexto').stop(); require('./sincronia').desligar(); } catch (_) {} try { require('./oficina').parar(); } catch (_) {} });
   createNotch(); createHud();
   configurarPalmas(tools.getConfig().duasPalmas === true);

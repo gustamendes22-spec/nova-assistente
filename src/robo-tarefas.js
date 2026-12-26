@@ -434,6 +434,12 @@ async function pedido_falando({ fala, texto, pausa, fim } = {}) {
   if (!F || F.id !== fala) F = { id: fala, chaves: new Set(), feitos: [], resto: '', fechada: false, tratado: false };
   if (F.fechada) return { ignorado: true, tratado: F.tratado };   // o texto que chega atrasado não repete nada
   const t = corrigir(texto).trim(), n = nrm(t).replace(/[.!?]+$/, '');
+  if(require('./operador').intent(texto)){
+    if(!fim)return {novos:0,tratado:false};
+    F.fechada=true;F.operador=true;F.tratado=true;
+    const r=await tools.runTool('operador_iniciar',{pedido:texto});
+    return {tratado:true,novos:1,resposta:r.resposta};
+  }
   if (fim) {
     F.fechada = true;
     const v = vozDoAoVivo(n); if (v) { F.tratado = true; return { tratado: true, voz: cfg().roboLiveVoz, resposta: v }; }
@@ -457,6 +463,7 @@ const EQUIVALE = { abrir_site: ['site', 'atalho', 'tocar', 'pesquisar'], robo_at
   pesquisar_visivel: ['pesquisar', 'tocar', 'investigar'], pesquisar_fundo: ['investigar'], buscar_na_web: ['investigar'], fazer_lista: ['lista'], explicar: ['explicar'] };
 function antesDaFerramenta(nome, args, fala) {
   if (!F || F.id !== fala) return null; F.fechada = true;
+  if(F.operador)return {instrucao:'Pedido encaminhado ao Operador. Não repita a ação.'};
   if (F.tratado && (nome === 'fazer_passos' || EQUIVALE[nome])) return { ja_feito: F.feitos.map(x => x.texto), instrucao: SILENCIO };
   if (nome === 'fazer_passos') {
     const e = entender(corrigir(args && args.pedido)), novos = e.passos.filter(p => { const k = chaveDe(p); if (F.chaves.has(k)) return false; F.chaves.add(k); return true; });
@@ -506,4 +513,4 @@ async function pesquisar_fundo({ assunto } = {}) {
   return { comecou: true, pedido: j.id, instrucao: 'A pesquisa começou e aparece na tela; no fim, um cartão abre com o resumo e é lido por ele mesmo. Não pesquise de outro jeito nem responda de cabeça: fique em silêncio ou diga só "Vou pesquisar".' };
 }
 const TOOLS = { pedido_falando, pedido_estado, pedido_cancelar, pedido_config, fazer_passos, explicar, pesquisar_fundo };
-module.exports = { TOOLS, tentar, antesDaFerramenta, vozLive: () => cfg().roboLiveVoz === 'sempre' ? 'sempre' : 'cartao', emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, _t: { soAssunto, separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, corrigir, zerar: () => { P = F = null; siteFalta = 0; } } };
+module.exports = { TOOLS, pensar, tentar, antesDaFerramenta, vozLive: () => cfg().roboLiveVoz === 'sempre' ? 'sempre' : 'cartao', emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, _t: { soAssunto, separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, corrigir, zerar: () => { P = F = null; siteFalta = 0; } } };

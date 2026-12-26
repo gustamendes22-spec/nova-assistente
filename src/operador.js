@@ -1,0 +1,232 @@
+// Sessão local do Operador. O agente pode preparar a seleção, nunca aprová-la.
+const path=require('node:path');
+const {randomUUID}=require('node:crypto');
+const {setTimeout:wait}=require('node:timers/promises');
+const tools=require('./tools');
+const intent=require('../public/operador-intencao');
+const playlist=require('./playlist');
+const sheet=require('./planilha-viva');
+const auto=()=>require('./autonomia');
+const locked=()=>require('./security').isLocked();
+function deps(){
+  return {
+    spotify:require('./spotify'), auto:auto(), research:require('./pesquisador').TOOLS,
+    lists:require('./listas').TOOLS, navigate:require('./navegador').TOOLS,
+    think:require('./robo-tarefas').pensar, locked, sheet,
+    dir:()=>tools.checkAllowed(path.join(tools.knownFolders().documentos,'NOVA Planilhas')),
+    open:file=>require('electron').shell.openPath(file)
+  };
+}
+function create(d,show=()=>{}){
+  let job;
+  const active=j=>j && !['fim','erro','cancelada'].includes(j.state);
+  function status(){
+    if(d.locked())return {state:'bloqueada'};
+    if(!job)return {state:'inicio'};
+    const {state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine}=job;
+    return {state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine,
+      saving:!!job.saving, task:kind==='pc' && job.taskId===d.auto.resumoTarefa()?.id && job.taskId ? d.auto.resumoTarefa():null};
+  }
+  function guard(j){
+    if(j!==job||j.abort.signal.aborted)throw Error('Tarefa cancelada.');
+    if(d.locked())throw Error('A NOVA foi bloqueada. A operação foi interrompida.');
+  }
+  async function check(j){
+    guard(j);
+    while(j.paused){await wait(150);guard(j)}
+  }
+  function run(j,fn){
+    j.state='rodando';
+    Promise.resolve().then(async()=>{await check(j);await fn()}).catch(e=>{
+      if(j!==job||j.abort.signal.aborted)return;
+      j.state='erro';j.msg=e.message||'Não consegui concluir a tarefa.';
+      if(j.draft?.id)j.url='https://open.spotify.com/playlist/'+j.draft.id;
+    });
+  }
+  async function prepareMusic(j){
+    const plan=playlist.parse(j.text);
+    const auth=await d.spotify.TOOLS.spotify_status();
+    await check(j);
+    if(!auth.pode_criar){
+      j.state='conectar';j.msg=auth.client_id?'Reconecte o Spotify para permitir criar playlists privadas.':'Informe seu Client ID em Configurar → Spotify na NOVA.';return;
+    }
+    const session=d.spotify.session();
+    j.name=plan.name;j.total=plan.count;j.engine='Spotify';j.msg='Buscando faixas no catálogo';
+    const r=await playlist.search(plan,{api:d.spotify.api,check:()=>check(j),step:(songs,missing)=>{
+      j.songs=songs;j.missing=missing;j.done=songs.length;
+    }});
+    await check(j);
+    if(!r.songs.length)throw Error('Não encontrei faixas compatíveis. Tente outro gênero ou uma faixa por linha no formato título — artista.');
+    if(session!==d.spotify.session())throw Error('A conta mudou. Repita a pesquisa.');
+    j.auth=session;j.state='revisar';j.msg=j.done<j.total?'Seleção parcial. Revise as faixas encontradas.':'Confira a seleção antes de criar a playlist privada.';
+  }
+  async function research(j){
+    const req=j.text.replace(/\b(?:e\s+)?(?:(?:salv\w*|coloqu\w*|coloc\w*|mont\w*|cri\w*|ger\w*)\s+)?(?:(?:em|numa?|no)\s+)?(?:uma?\s+)?(?:planilha|excel|xlsx)\b(?: (?:no |do |de )?excel)?(?: ao vivo)?/ig,' ').trim();
+    if(req.length>600)throw Error('Resuma a pesquisa em até 600 caracteres.');
+    const r=await d.research.pesquisa_lista({pedido:req});
+    if(r.ocupado)throw Error(r.aviso);
+    if(j.abort.signal.aborted){await d.research.pesquisa_lista_cancelar({id:r.id});return guard(j)}
+    j.search=r.id;
+    try{
+      for(;;){
+        await check(j);
+        const {atual, historico=[]}=await d.research.pesquisa_lista_status();
+        const s=[atual,...historico].find(x=>x?.id===r.id);
+        if(!s)throw Error('A pesquisa mudou. Consulte Minhas listas.');
+        j.msg=s.etapa;j.engine=s.modelo||s.motor;j.done=s.total;j.total=s.meta||0;
+        if(s.fim){
+          if(s.cancelada || !s.lista)throw Error(s.erro||'Pesquisa sem resultados.');
+          j.partial=!!s.parcial||!s.ok;
+          return await d.lists.lista_ver({lista:s.lista});
+        }
+        await wait(500);
+      }
+    }catch(e){
+      if(d.locked())await d.research.pesquisa_lista_cancelar({id:r.id}).catch(()=>{});
+      throw e;
+    }finally{j.search=null}
+  }
+  async function spreadsheet(j){
+    const list=j.text.match(/\blista\s+["“]([^"”]+)["”]/i);
+    const lookup=/\b(pesquis\w*|busc\w*|busqu\w*|cot(?:ar|e|a)|procur\w*|encontr\w*|compar\w*)\b|\bmont\w* (?:um |o )?(?:pc|computador)\b/i.test(j.text);
+    let t;
+    if(list)t=sheet.fromList(await d.lists.lista_ver({lista:list[1]}));
+    else if(lookup&&!/[;\t]/.test(j.text))t=sheet.fromList(await research(j));
+    else t=await d.sheet.plan(j.text,options=>d.think({...options,signal:j.abort.signal,aoMotor:m=>{j.engine=m}}));
+    await check(j);
+    Object.assign(j,{table:t,total:t.rows.length,done:0,name:t.title,msg:'Preparando o arquivo',engine:'Excel'});
+    const result=await d.sheet.write(t,{dir:d.dir(),check:()=>check(j),progress:(n,native)=>{
+      j.done=n;j.engine=native?'Microsoft Excel':'NOVA · XLSX';j.msg='Preenchendo a linha '+n;
+    }});
+    guard(j);j.file=result.file;j.state='fim';j.engine=result.excel?'Microsoft Excel':'NOVA · XLSX';
+    j.msg=(t.rows.length?'Planilha salva e conferida.':'Modelo em branco salvo.')+(j.partial?' A pesquisa foi parcial. Confira as fontes.':'');
+  }
+  async function pc(j){
+    const request=j.text.replace(/^(?:nova[, ]+)?(?:modo )?operador\b[,: ]*/i,'').trim();
+    if(request.length>600)throw Error('Resuma a tarefa do computador em até 600 caracteres.');
+    if(!request)throw Error('Descreva a tarefa no PC.');
+    const current=d.auto.resumoTarefa();
+    if(current && ['planejando','executando','pausada','aguardando'].includes(current.status)){
+      j.text=current.objetivo;j.taskId=current.id;j.msg='Há uma tarefa anterior. Conclua ou cancele antes de iniciar outra.';
+    }else{
+      const start=d.auto.TOOLS.tarefa_autonoma({objetivo:request},true);
+      j.taskId=d.auto.resumoTarefa()?.id;
+      const result=await start;
+      if(result.iniciada===false && d.auto.resumoTarefa()?.status!=='pausada')throw Error(result.motivo);
+    }
+    while(true){
+      guard(j);
+      const t=d.auto.resumoTarefa();
+      if(!t||t.id!==j.taskId)throw Error('A tarefa mudou.');
+      j.engine=t.motor||'Windows';j.total=t.etapas.length;j.done=t.etapa;
+      j.msg=t.pergunta||t.motivo||t.atual||t.ultima||'Montando as etapas';
+      j.paused=['pausada','aguardando'].includes(t.status);
+      if(['concluida','falhou','cancelada'].includes(t.status)){
+        j.state=t.status==='concluida'?'fim':t.status==='falhou'?'erro':'cancelada';return;
+      }
+      await wait(350);
+    }
+  }
+  async function control(action,arg={}){
+    const j=job;
+    if(!j||arg.id!==j.id)throw Error('O pedido mudou. Atualize o painel.');
+    guard(j);
+    if(action==='open' && j.file)return d.open(j.file);
+    if(action==='open' && j.url)return d.spotify.TOOLS.spotify_abrir({url:j.url});
+    if(!active(j))return;
+    if(action==='connect' && j.state==='conectar')return d.spotify.TOOLS.spotify_conectar();
+    if(action==='retry' && j.state==='conectar')return run(j,()=>prepareMusic(j));
+    if(action==='save' && j.state==='revisar'){
+      const songs=j.songs.filter(t=>arg.selected?.includes(t.id));
+      const name=String(arg.name||'').trim().slice(0,100);
+      if(!name||!songs.length)throw Error('Dê um nome e selecione pelo menos uma faixa.');
+      j.name=name;j.draft={songs,name};j.msg='Criando e conferindo no Spotify';j.saving=true;
+      return run(j,async()=>{
+        const auth=await d.spotify.TOOLS.spotify_status();
+        if(!auth.pode_criar||d.spotify.session()!==j.auth)throw Error('A conta mudou. Repita a pesquisa.');
+        j.url=await playlist.save(j.draft,d.spotify.api,async()=>{
+          await check(j);
+          if(d.spotify.session()!==j.auth)throw Error('A conta mudou durante a criação.');
+        });
+        j.songs=songs;j.done=j.total=songs.length;j.state='fim';j.msg='Playlist privada criada e conferida.';
+      });
+    }
+    if(j.saving)return;
+    if(!['pause','resume','cancel'].includes(action))return;
+    if(j.kind==='pc' && j.taskId===d.auto.resumoTarefa()?.id && j.taskId){
+      const fn={cancel:'tarefa_cancelar',pause:'tarefa_pausar',resume:'tarefa_continuar'}[action];
+      const pending=d.auto.TOOLS[fn]({resposta:arg.answer});
+      if(action==='resume')j.taskId=d.auto.resumoTarefa()?.id;
+      await pending;
+    }
+    if(action==='cancel'){
+      j.abort.abort();j.state='cancelada';j.msg='Cancelada. O que já foi feito pode continuar no aplicativo.';
+      if(j.search)await d.research.pesquisa_lista_cancelar({id:j.search});
+      return;
+    }
+    if(j.state!=='rodando')return;
+    j.paused=action==='pause';
+    if(j.search)await d.navigate.navegador_pausar({id:j.search,pausado:j.paused});
+  }
+  async function request({pedido='',tipo}={}){
+    const text=String(pedido).trim();
+    if(text.length>15000)throw Error('O pedido ultrapassa 15.000 caracteres. Divida os dados em partes menores.');
+    const kind=tipo||intent(text);
+    if(!['spotify','planilha','pc','inicio','controle'].includes(kind))throw Error('Peça uma playlist, uma planilha ou diga “Operador” seguido da tarefa.');
+    if(d.locked())throw Error('Desbloqueie a NOVA.');
+    if(kind==='controle' && active(job)){
+      await control(/cancel|parar/i.test(text)?'cancel':/paus/i.test(text)?'pause':'resume',{id:job.id});
+      return {resposta:'Confira o andamento no Operador.'};
+    }
+    show();
+    if(kind==='inicio'||kind==='controle'||active(job))return {resposta:active(job)?'O Operador já tem uma tarefa. Confira o painel.':'Operador aberto.'};
+    if(!text)throw Error('Descreva seu pedido.');
+    const j=job={id:randomUUID(),text,kind,msg:'Preparando',done:0,total:0,abort:new AbortController()};
+    if(kind==='pc'){j.state='autorizar';j.msg='Confira a tarefa e as janelas abertas antes de iniciar.'}
+    else run(j,()=>kind==='spotify'?prepareMusic(j):spreadsheet(j));
+    return {resposta:kind==='pc'?'Revise a tarefa no Operador.':'Acompanhe no Operador.'};
+  }
+  async function handle(action,arg={}){
+    if(action==='status'){
+      const s=status();
+      if(s.id&&s.id===arg.id && s.done===arg.done && s.state===arg.state){delete s.table;delete s.songs;delete s.missing}
+      return s;
+    }
+    if(action==='request')return request({...arg,tipo:arg.tipo||intent(arg.pedido)||'pc'});
+    if(action==='start'&&job?.state==='autorizar'&&arg.id===job.id){
+      guard(job);const j=job;run(j,()=>pc(j));return;
+    }
+    return control(action,arg);
+  }
+  return {handle,request,status,pause:()=>{
+    if(job?.state!=='rodando'||job.saving||job.paused)return false;
+    control('pause',{id:job.id}).catch(()=>{});return true;
+  }};
+}
+let instance;
+function init({BrowserWindow,ipcMain,screen}){
+  let win;
+  const file=path.join(__dirname,'../public/operador.html');
+  function show(){
+    if(win&&!win.isDestroyed()){if(win.isMinimized())win.restore();win.show();return}
+    const a=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    const width=Math.min(a.width,468),height=Math.min(a.height-24,780);
+    win=new BrowserWindow({width,height,x:a.x+a.width-width-10,y:a.y+12,minWidth:360,minHeight:425,
+      autoHideMenuBar:true,backgroundColor:'#101113',title:'NOVA · Operador',
+      webPreferences:{preload:path.join(__dirname,'operador-preload.js'),sandbox:true,nodeIntegration:false,contextIsolation:true}});
+    win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    win.webContents.on('will-navigate',e=>e.preventDefault());
+    win.on('closed',()=>{win=null;instance.pause()});
+    win.loadFile(file);
+  }
+  instance=create(deps(),show);
+  ipcMain.handle('operador',async(e,action,arg)=>{
+    if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Janela inválida.');
+    return instance.handle(action,arg);
+  });
+}
+async function operador_iniciar(args){
+  if(!instance)throw Error('Abra o aplicativo NOVA para usar o Operador.');
+  return instance.request({pedido:args?.pedido});
+}
+module.exports={init,create,intent,TOOLS:{operador_iniciar},pause:()=>instance?.pause()};

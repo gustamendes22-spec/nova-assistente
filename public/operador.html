@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOVA · Operador</title>
+<link rel="stylesheet" href="operador.css">
+<script src="operador-intencao.js" defer></script>
+<script src="operador.js" defer></script>
+</head>
+<body>
+<header><img src="cavalo-cheio.svg" width="34" alt=""><b>N O V A</b><span>Operador</span><span id="engine"></span></header>
+<main>
+<form id="compose">
+<h1>O que vamos fazer?</h1>
+<div class="actions" id="examples"></div>
+<label for="pedido">Pedido</label>
+<textarea id="pedido" rows="7" placeholder="Crie uma playlist de rock nacional com 20 músicas" required></textarea>
+<p>Para uma planilha sem IA, cole cabeçalhos e linhas separados por ponto e vírgula ou tabulação. Para uma playlist, escreva “Playlist:” e uma faixa por linha.</p>
+<button class="primary">Começar</button>
+</form>
+<section id="job" hidden>
+<small id="kind"></small><h1 id="name"></h1>
+<details><summary>Pedido original</summary><p id="original"></p></details>
+<div id="meter"><div class="line"><b id="state"></b><span id="amount"></span></div><progress></progress><p id="msg" role="status"></p></div>
+<div id="view"></div>
+</section>
+</main>
+<footer><p id="error" role="alert"></p><div class="actions" id="actions"></div><small id="hint"></small></footer>
+</body></html>

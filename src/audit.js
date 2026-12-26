@@ -28,6 +28,7 @@ function clean(v, d = 0) {
 // ctx (opcional): de onde veio o pedido — { via: 'atalho' | 'ia', pedido: frase dele } — para o relatório de melhorias
 function registrar(nome, args, ok, erro, ctx) {
   if (!nome || QUIET.test(nome)) return;
+  if (nome === 'operador_iniciar') { args={};ctx=null; }
   if (nome === "vitrine_gsm_gerar") args = { modelo: args?.modelo, quantidade: args?.fotos?.length };
   if (nome === 'oficina_criar') args = { tipo: args?.tipo, projeto: args?.projeto, texto: args?.texto };
   if (nome === 'oficina_anexar') args = { id: args?.id, nome: args?.nome, uso: args?.uso };

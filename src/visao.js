@@ -131,39 +131,60 @@ function item(n) {
 }
 async function conferirJanela() {
   const j = await chamar('alvo');
-  if (!ultimo || j.hwnd !== ultimo.janela.hwnd) throw new Error(`A janela da frente mudou (agora é "${j.titulo}"). Leia a tela de novo.`);
+  if (!ultimo || j.hwnd !== ultimo.janela.hwnd || j.titulo !== ultimo.janela.titulo) throw new Error(`A janela da frente mudou (agora é "${j.titulo}"). Leia a tela de novo.`);
   if (proibida(j)) throw new Error('Por segurança, em banco e gerenciador de senhas eu só olho. Essa ação é com você.');
   return j;
 }
 
 /* ---------- agir ---------- */
 async function tela_ler({ max } = {}) { return resumo(await ler({ max })); }
-async function tela_clicar_item({ n, modo = 'simples' } = {}) {
+async function tela_clicar_item({ n, modo = 'simples' } = {}, guarda) {
   const it = item(n), j = await conferirJanela();
   if (!it.ativo) throw new Error(`O item ${n} está desativado.`);
-  if (!(await permitir(riscoClique(j, it)))) return { feito: false, motivo: 'Ele não autorizou (ou não respondeu). Não tente de novo sem ele pedir.' };
-  const r = await chamar('clicar', { hwnd: j.hwnd, d: { tipo: it.tipo, nome: it.nome, aid: it.aid, ret: it.ret }, modo: ['duplo', 'direito'].includes(modo) ? modo : 'simples' });
+  const risco=riscoClique(j, it);
+  if (!(await permitir(risco))) return { feito: false, motivo: 'Ele não autorizou (ou não respondeu). Não tente de novo sem ele pedir.' };
+  if(guarda)await guarda(!!risco);
+  if(guarda && risco)await conferirJanela();
+  const r = await chamar('clicar', { hwnd: j.hwnd, d: { exigir:true, tipo: it.tipo, nome: it.nome, aid: it.aid, ret: it.ret }, modo: ['duplo', 'direito'].includes(modo) ? modo : 'simples' });
   ultimo.t = 0;   // depois de agir, a tela mudou: leia de novo
   return { feito: true, clicou: `${TIPO_PT[it.tipo] || it.tipo} "${it.nome}"`, em: [r.x, r.y], dica: 'Leia a tela de novo para conferir o resultado.' };
 }
-async function tela_digitar_item({ n, texto, enter = false } = {}) {
+async function tela_digitar_item({ n, texto, enter = false } = {}, guarda) {
   const it = item(n), j = await conferirJanela();
   if (it.senha) throw new Error('Campo de senha: quem digita é você.');
   texto = String(texto == null ? '' : texto); if (texto.length > 5000) throw new Error('Texto grande demais.');
-  if (!(await permitir(riscoDigitar(j, it, texto, enter)))) return { feito: false, motivo: 'Ele não autorizou (ou não respondeu).' };
+  const risco=riscoDigitar(j, it, texto, enter);
+  if (!(await permitir(risco))) return { feito: false, motivo: 'Ele não autorizou (ou não respondeu).' };
+  if(guarda)await guarda(!!risco);
+  if(guarda && risco)await conferirJanela();
   const r = await chamar('digitar', { hwnd: j.hwnd, d: { tipo: it.tipo, nome: it.nome, aid: it.aid, ret: it.ret }, b64: Buffer.from(texto, 'utf8').toString('base64'), enter: !!enter });
   ultimo.t = 0;
   return { feito: true, campo: it.nome || `item ${n}`, via: r.via };
 }
-async function tela_teclas({ teclas } = {}) {
+async function tela_teclas({ teclas } = {}, janelaEsperada, guarda) {
   teclas = String(teclas || '').trim().toLowerCase(); if (!teclas || teclas.length > 80) throw new Error('Diga as teclas, ex.: ctrl+s ou tab tab enter.');
   if (/\bwin\+l\b|ctrl\+alt\+(del|delete)/.test(teclas)) throw new Error('Essa combinação eu não aperto.');
   const j = await chamar('alvo');
   if (proibida(j)) throw new Error('Por segurança, em banco e gerenciador de senhas eu só olho.');
-  if (!(await permitir(riscoTeclas(j, teclas)))) return { feito: false, motivo: 'Ele não autorizou (ou não respondeu).' };
+  if (janelaEsperada && (j.hwnd!==janelaEsperada.hwnd||j.titulo!==janelaEsperada.titulo)) throw Error('A janela mudou. Leia novamente.');
+  const risco=riscoTeclas(j, teclas);
+  if (!(await permitir(risco))) return { feito: false, motivo: 'Ele não autorizou (ou não respondeu).' };
+  if(guarda)await guarda(!!risco);
+  if(guarda && risco)await conferirJanela();
   await chamar('teclas', { hwnd: j.hwnd, teclas });
   if (ultimo) ultimo.t = 0;
   return { feito: true, teclas, janela: j.titulo };
+}
+async function janelas(){
+  const r=await chamar('janelas');
+  return arr(r.lista).filter(j=>j?.hwnd && !proibida(j) && !terminal(j)).slice(0,30);
+}
+function terminal(j){return /^(?:cmd|powershell(?:_ise)?|pwsh|WindowsTerminal|regedit|mmc|conhost|wscript|cscript|mintty)$/i.test(j.programa) || /^(?:Executar|Run)$/i.test(j.titulo)}
+async function focar(j){
+  if(!j || proibida(j) || terminal(j))throw Error('Janela indisponível para o operador.');
+  const result=await chamar('focar',{hwnd:j.hwnd,programa:j.programa,titulo:j.titulo});
+  ultimo=null;
+  return result;
 }
 async function cursor() { return chamar('cursor'); }
 
@@ -183,9 +204,11 @@ function marcar(px, w, h, caixas) {
   }
   return px;
 }
-async function fotoMarcada() {
+async function fotoMarcada(leitura) {
   if (!electron || !electron.desktopCapturer) throw new Error('A foto da tela só funciona no app NOVA.');
-  const l = ultimo && Date.now() - ultimo.t < 5000 ? ultimo : await ler({});
+  if(leitura && (leitura!==ultimo || leitura.itens.some(i=>i.senha)))throw Error('Janela protegida ou alterada.');
+  const l = leitura || (ultimo && Date.now() - ultimo.t < 5000 ? ultimo : await ler({}));
+  if(leitura && (await chamar('alvo_frente')).hwnd!==l.janela.hwnd)throw Error('Traga a janela para a frente antes da foto.');
   const { desktopCapturer, screen, nativeImage } = electron;
   const jr = l.janela.ret; if (!jr) throw new Error('Não consegui o tamanho da janela.');
   // a tela onde a janela está (coordenadas reais de pixel)
@@ -229,4 +252,4 @@ async function tela_entender({ pergunta = 'O que está acontecendo nesta janela?
 }
 
 const TOOLS = { tela_ler, tela_clicar_item, tela_digitar_item, tela_teclas, tela_foto_marcada, tela_entender };
-module.exports = { _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, lerDestaque, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };
+module.exports = { janelas,focar,terminal,proibida, _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, lerDestaque, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };

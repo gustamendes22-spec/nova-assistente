@@ -13,6 +13,7 @@ Object.assign(tools.TOOLS, spotify.TOOLS, require('./memory').TOOLS, require('./
 const iaUso = require('./ia-uso'); iaUso.instalar();
 Object.assign(tools.TOOLS, iaUso.TOOLS, require('./transcricao').TOOLS, require('./limpeza').TOOLS, require('./planejador').TOOLS, require('./sistema-novo').TOOLS, require('./olho').TOOLS, require('./olho-camadas').TOOLS, require('./memoria-extra').TOOLS, require('./trabalho-fluxo').TOOLS, require('./cerebro').TOOLS, require('./pesquisa').TOOLS, require('./autopilot').TOOLS, require('./especialistas').TOOLS, require('./ai-activity').TOOLS, require('./codex').TOOLS, require('./dia-a-dia').TOOLS, require('./garantias').TOOLS, require('./diario').TOOLS, require('./precos').TOOLS, require('./compras').TOOLS, require('./clipboard').TOOLS, require('./viagens').TOOLS, require('./agenda').TOOLS, require('./sincronia').TOOLS, require('./celular-push').TOOLS, require('./sistema-etapas').TOOLS, require('./agentes-vivo').TOOLS, require('./chat-agentes').TOOLS, require('./chat-publicar').TOOLS, require('./prototipo').TOOLS, require('./projecao-pro').TOOLS, require('./listas').TOOLS, require('./oficina').TOOLS);
 tools.TOOLS.missao_aviso = () => require('./celular-push').avisar('A NOVA concluiu uma missão. Veja os detalhes no PC.');
+Object.assign(tools.TOOLS, require('./operador').TOOLS);
 tools.TOOLS.vitrine_gsm_gerar = require('./vitrine-gsm').gerar;
 Object.assign(tools.TOOLS, require('./vitrine-postar').TOOLS);
 Object.assign(tools.TOOLS, require('./esperando').TOOLS);

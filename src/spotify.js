@@ -12,7 +12,7 @@ const shell = electron && electron.shell;
 
 const PORT = 47811;
 const REDIRECT = `http://127.0.0.1:${PORT}/spotify/callback`;
-const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read';
+const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-modify-private playlist-read-collaborative user-library-read';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
 const b64url = buf => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -57,10 +57,14 @@ async function spotify_conectar({ client_id } = {}) {
   return { abrindo_login: true, aviso: 'Abri a página de login do Spotify no navegador. Depois de autorizar, volte aqui.' };
 }
 async function tokenRequest(params) {
-  const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params) });
+  const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', signal:AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error('Spotify recusou o login: ' + (j.error_description || j.error || r.status));
   const c = cfg();
+  if(params.grant_type==='authorization_code'){
+    c.session=crypto.randomUUID();delete c.user;delete c.refresh;
+  }
+  if (j.scope || params.grant_type === 'authorization_code') c.scopes = String(j.scope || '').split(' ');
   c.access = j.access_token; c.exp = Date.now() + (j.expires_in - 60) * 1000;
   if (j.refresh_token) c.refresh = j.refresh_token;
   save();
@@ -88,11 +92,12 @@ async function accessToken() {
 }
 async function api(method, path, body, retry = true) {
   const t = await accessToken();
-  const r = await fetch('https://api.spotify.com/v1' + path, { method, headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch('https://api.spotify.com/v1' + path, { method, signal: AbortSignal.timeout(20000), headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401 && retry) { cfg().access = null; return api(method, path, body, false); }
   if (r.status === 204 || r.status === 202) return {};
   const txt = await r.text(); let j = {}; try { j = txt ? JSON.parse(txt) : {}; } catch (_) {}
   if (!r.ok) {
+    if (r.status === 429) throw Object.assign(Error('Limite do Spotify. Aguarde '+(Number(r.headers.get('retry-after'))||30)+' segundos.'),{code:429});
     const reason = j.error?.reason || '';
     const msg = j.error?.message || ('HTTP ' + r.status);
     throw Object.assign(new Error(reason === 'PREMIUM_REQUIRED' ? 'Dar play pela NOVA exige Spotify Premium.' : reason === 'NO_ACTIVE_DEVICE' ? 'Nenhum Spotify aberto.' : 'Spotify: ' + msg), { code: reason || r.status });
@@ -335,9 +340,9 @@ async function spotify_minhas_playlists() {
 }
 async function spotify_status() {
   const c = cfg();
-  return { client_id: !!c.clientId, conectado: !!c.refresh, usuario: c.user?.nome || null, premium: c.user ? c.user.premium : null, redirect_uri: REDIRECT };
+  return { pode_criar: !!c.refresh && !!c.scopes?.includes('playlist-modify-private'), client_id: !!c.clientId, conectado: !!c.refresh, usuario: c.user?.nome || null, premium: c.user ? c.user.premium : null, redirect_uri: REDIRECT };
 }
-async function spotify_desconectar() { const c = cfg(); delete c.refresh; delete c.access; delete c.exp; delete c.user; save(); return { desconectado: true }; }
+async function spotify_desconectar() { const c = cfg(); delete c.session; delete c.scopes; delete c.refresh; delete c.access; delete c.exp; delete c.user; save(); return { desconectado: true }; }
 
 /* ------------------------------------------------------------------ */
 /* Abrir o app do Spotify instalado (já logado), nunca o site          */
@@ -368,4 +373,4 @@ const origAbrirSite = tools.TOOLS.abrir_site;
 tools.TOOLS.abrir_site = async a => (a && a.url && webToUri(String(a.url).match(/^https?:/) ? a.url : 'https://' + a.url)) ? spotify_abrir({ url: /^https?:/.test(a.url) ? a.url : 'https://' + a.url }) : origAbrirSite(a);
 
 const TOOLS = { spotify_abrir, controlar_midia, spotify_conectar, spotify_tocar, spotify_controle, spotify_tocando, spotify_minhas_playlists, spotify_status, spotify_desconectar };
-module.exports = { TOOLS, handleCallback, REDIRECT };
+module.exports = { TOOLS, handleCallback, REDIRECT, api, session:()=>cfg().session };

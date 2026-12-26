@@ -189,6 +189,7 @@ const FERRAMENTAS = [
   D('tela_digitar_item', 'Escreve num campo da última leitura pelo número (nunca senha).', { n: { type: 'NUMBER' }, texto: S('o texto'), enter: { type: 'BOOLEAN' } }, ['n', 'texto']),
   D('tela_teclas', 'Aperta teclas na janela da frente (ex.: ctrl+s, alt+tab, "tab tab enter").', { teclas: S('combinação') }, ['teclas']),
   D('tela_entender', 'Entende o que está acontecendo na tela (erros, avisos, se algo terminou) e responde.', { pergunta: S('o que ele quer saber') }),
+  D('operador_iniciar', 'Cria uma playlist no Spotify ou planilha no Excel, ou abre o Modo Operador para uma tarefa visível no PC. Encaminhe o pedido inteiro.', { pedido:S('pedido completo') }, ['pedido']),
   D('tarefa_autonoma', 'Faz uma tarefa de VÁRIAS etapas no PC sozinha (planeja, executa, confere, tenta alternativas). Ex.: "abre o Excel, cria uma planilha de gastos e salva na área de trabalho".', { objetivo: S('a tarefa completa, com os detalhes que ele disse') }, ['objetivo']),
   D('tarefa_status', 'Como está a tarefa autônoma (etapas, onde parou).'),
   D('tarefa_pausar', 'Pausa a tarefa autônoma.'),
@@ -290,7 +291,7 @@ const PERMITIDAS = new Set(FERRAMENTAS.map(f => f.name));
    • só ler/consultar: livre;  • mexer na tela/tarefas no PC: não pelo robô (ninguém está no PC para confirmar);
    • o resto (lembretes, música, programas, anotações, zona azul…): pede o PIN do Telegram, se ele definiu um. */
 const SO_LEITURA_REMOTO = new Set(['listar_lembretes', 'zona_azul_status', 'musica_atual', 'listar_notas', 'listar_tarefas', 'status_pc', 'noticias', 'cotacao', 'buscar_na_web', 'memoria_buscar', 'tarefa_status', 'objetivos_listar', 'melhorias_ver']);
-const TELA_REMOTO = /^(controle_lista$|fazer_passos$|explicar$|pesquisar_visivel$|pesquisar_fundo$|tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
+const TELA_REMOTO = /^(operador_iniciar$|controle_lista$|fazer_passos$|explicar$|pesquisar_visivel$|pesquisar_fundo$|tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
 let remoto = false, pinPendente = null;
 const ROTULO = { fazer_lista: 'montar uma lista', criar_lembrete: 'criar um lembrete', cancelar_lembrete: 'cancelar um lembrete', zona_azul_estacionei: 'ligar a vigia da zona azul', zona_azul_sai: 'desligar a vigia da zona azul', zona_azul_tiquete: 'marcar o tíquete da zona azul', controlar_midia: 'controlar a música', robo_volume: 'mexer no volume', spotify_tocar: 'tocar no Spotify', abrir_programa: 'abrir um programa no PC', abrir_site: 'abrir um site no PC', robo_atalho_abrir: 'abrir um atalho no PC', anotar: 'fazer uma anotação', criar_tarefa: 'criar uma tarefa', memoria_salvar: 'salvar na memória', robo_agua: 'marcar água', claude_janela: 'abrir o Claude no PC', gpt_janela: 'abrir o ChatGPT no PC', objetivo_marco: 'marcar um objetivo', foco_iniciar: 'ligar o modo foco', foco_parar: 'desligar o modo foco', desfazer_ultima: 'desfazer a última ação', abrir_nova: 'abrir a NOVA completa', tarefa_pausar: 'pausar a tarefa', tarefa_cancelar: 'cancelar a tarefa' };
 async function robo_executar({ nome, args, fala } = {}) {   // fala: veio do ao vivo (para não repetir o que já foi feito no meio da frase)
@@ -323,6 +324,7 @@ async function robo_contexto({ live } = {}) {
   return { texto: `Você é a ${r.nome || 'Nova'}, assistente pessoal${r.usuario ? ' do ' + r.usuario : ''}, agora no modo ROBÔ (o entalhe no topo da tela do PC), com a NOVA completa fechada. ` +
     `Responda em português do Brasil, curto e natural${live ? ' para ouvir' : ''} (1 a 3 frases; sem listas nem markdown). ` +
     `Agora: ${agoraTxt()}. Cidade: ${r.cidade || 'São Paulo'}.${zona}${mem} ` +
+    `Criar playlists ou planilhas e pedidos começando por Operador usam só operador_iniciar com a frase toda. Nunca diga que já acabou antes da revisão. ` +
     `Para mexer em programas: tela_ler e depois tela_clicar_item/tela_digitar_item pelo número (1 passo de cada vez, relendo a tela). Tarefas longas de várias etapas: tarefa_autonoma. Ações que não se desfazem pedem confirmação dele no robô automaticamente. ` +
     `Vários pedidos numa frase, tocar no YouTube ou abrir o site dele: fazer_passos uma vez com a frase inteira. Explicações e diferenças: explicar. ` +
     `Use as ferramentas para agir (lembretes/timers/alarmes, zona azul, música, volume e microfone, programas, sites, atalhos, notas, tarefas, notícias, pesquisa, memória). Só diga que fez depois que a ferramenta confirmar. ` +
@@ -393,12 +395,14 @@ async function perguntarIA(texto) {
   throw new Error(/429/.test(erro) ? 'As IAs grátis chegaram no limite agora' : /sem chave/.test(erro) ? 'Falta a chave da IA no cofre' : 'A IA não respondeu');
 }
 async function robo_perguntar({ texto, origem = 'robo' } = {}) {
-  texto = String(texto || '').trim().slice(0, 2000); if (!texto) throw new Error('Pergunte algo.');
+  texto = String(texto || '').trim(); if (!texto) throw new Error('Pergunte algo.');
+  if(origem!=='robo'||!require('./operador').intent(texto))texto=texto.slice(0,2000);
   try { if (require('./security').isLocked()) return { resposta: 'A NOVA está bloqueada no computador. Desbloqueie para usar.' }; } catch (_) {}
   // anúncio preenchido no site esperando a decisão: "publica", "salva como rascunho", "cancela"
   { const r = require('./vitrine-postar').falar(texto); if (r) return { resposta: r }; }
   // vários passos numa frase, tocar no YouTube, "meu site" e explicações: o maestro do robô (src/robo-tarefas.js)
   if (origem === 'robo') {
+    if(require('./operador').intent(texto))return tools.runTool('operador_iniciar',{pedido:texto});
     const r = require('./robo-tarefas').tentar(texto);
     if (r) { histRobo.push({ role: 'user', content: texto }, { role: 'assistant', content: r.resposta }); while (histRobo.length > 20) histRobo.shift(); return r; }
   }
