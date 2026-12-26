@@ -11,7 +11,8 @@
     "start": "electron .",
     "build": "electron-builder --win nsis",
     "release": "electron-builder --win nsis --publish always",
-    "test": "node --test \"test/*.test.js\""
+    "pretest": "node -e \"try{require('electron')}catch{}\"",
+    "test": "node --test --test-force-exit \"test/*.test.js\""
   },
   "dependencies": {
     "cfb": "1.2.2",
