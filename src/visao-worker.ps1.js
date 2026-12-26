@@ -66,6 +66,7 @@ function Alvo($somenteFrente = $false) {
 function Frente($h) {
   $p = [IntPtr]$h
   if ([NV]::IsIconic($p)) { [void][NV]::ShowWindow($p, 9) }
+  if ([NV]::GetForegroundWindow() -eq $p) { return }   # já está na frente: o toque no Alt abriria o menu do programa e engoliria as próximas teclas
   [NV]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [NV]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)   # libera o SetForegroundWindow
   [void][NV]::SetForegroundWindow($p); Start-Sleep -Milliseconds 120
   if ([NV]::GetForegroundWindow() -ne $p) { throw 'Não consegui trazer a janela para a frente.' }

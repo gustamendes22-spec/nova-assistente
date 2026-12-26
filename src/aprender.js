@@ -43,7 +43,7 @@ function acrescentar(passos, ev, ctx, fora) {
   if (ev.ev === 'clique') {
     naJanela(); const p = { tipo: 'clicar', modo: ev.botao === 'direito' ? 'direito' : 'simples', t: ev.t };
     if (ev.alvo && (ev.alvo.nome || ev.alvo.aid || ev.alvo.tipo === 'Edit')) p.alvo = alvoDe(ev.alvo, ev.moldura);
-    else if (ev.moldura && ev.moldura.w > 0) p.ponto = { px: +((ev.x - ev.moldura.x) / ev.moldura.w).toFixed(3), py: +((ev.y - ev.moldura.y) / ev.moldura.h).toFixed(3) }; else return false;
+    else if (ev.moldura && ev.moldura.w > 0) p.ponto = { px: +((ev.x - ev.moldura.x) / ev.moldura.w).toFixed(3), py: +((ev.y - ev.moldura.y) / ev.moldura.h).toFixed(3) }, p.xy = [ev.x, ev.y]; else return false;
     const a = passos.at(-1);
     if (a?.tipo === 'clicar' && a.modo === 'simples' && p.modo === 'simples' && ev.t - a.t < 450 && (mesmoAlvo(a.alvo, p.alvo) || (a.ponto && p.ponto && Math.abs(a.ponto.px - p.ponto.px) + Math.abs(a.ponto.py - p.ponto.py) < .02))) { a.modo = 'duplo'; return true; }
     passos.push(p); return true;
@@ -55,6 +55,8 @@ function acrescentar(passos, ev, ctx, fora) {
     if (ev.ev === 'texto' && !ev.texto && !ev.antes) return false;
     naJanela();
     if (so()?.tipo === 'clicar' && so().modo === 'simples' && mesmoAlvo(so().alvo, alvo)) passos.pop();   // o clique era só para entrar no campo
+    const r = ev.alvo.ret, xy = so()?.xy;   // clicou no campo, mas o Windows não disse a tempo o que havia ali
+    if (xy && so().modo === 'simples' && r && xy[0] >= r.x && xy[0] <= r.x + r.w && xy[1] >= r.y && xy[1] <= r.y + r.h) passos.pop();
     if (so()?.tipo === 'teclas' && so().teclas === 'ctrl+a') { passos.pop(); if (so()?.tipo === 'clicar' && mesmoAlvo(so().alvo, alvo)) passos.pop(); }
     const v = so(), segredo = ev.ev === 'senha' || sigiloso(ev.alvo, ev.texto);
     if (!segredo && v?.tipo === 'teclas' && v.teclas === 'ctrl+v' && ctx.copiou) return true;   // colou o que copiou de outro lugar: vale o colar
@@ -112,7 +114,7 @@ function gravar({ fora, mudou = () => {} }) {
   return { passos, ctx, comecou, parar: async () => { parou = true; try { p.stdin.write('fim\n'); } catch (_) {} await Promise.race([fim, new Promise(r => setTimeout(r, 4000))]); if (!acabou) try { p.kill(); } catch (_) {} return limpar(passos); } };
 }
 // tira o que não faz falta: janelas por onde só passou e o tempo dos cliques
-const limpar = l => l.filter((p, i) => p.tipo !== 'janela' || (l[i + 1] && l[i + 1].tipo !== 'janela')).map(({ t, ...p }) => p);
+const limpar = l => l.filter((p, i) => p.tipo !== 'janela' || (l[i + 1] && l[i + 1].tipo !== 'janela')).map(({ t, xy, ...p }) => p);
 
 /* ---------- guardar ---------- */
 function guardar({ id, nome, passos }) {

@@ -178,6 +178,8 @@ while ($true) {
     $achado = $null
     for ($k = $passou.Count - 1; $k -ge 0 -and -not $achado; $k--) { $q = $passou[$k]; $r = $q.i.ret; if ($q.t -le ($e.t + 30) -and $e.x -ge $r.x -and $e.x -le ($r.x + $r.w) -and $e.y -ge $r.y -and $e.y -le ($r.y + $r.h)) { $achado = $q.i } }
     for ($k = 0; $k -lt 3 -and -not $achado; $k++) { if ($k) { Start-Sleep -Milliseconds 45 }; $achado = Elem $e.x $e.y }
+    # ainda não respondeu o que está ali: o clique acabou de dar o foco a alguém; se o ponto está dentro dele, é ele
+    if (-not $achado) { try { $f = $A::FocusedElement; $i = Info $f 0; $r = $i.ret; if ($i.tipo -match $ACAO -and $e.x -ge $r.x -and $e.x -le ($r.x + $r.w) -and $e.y -ge $r.y -and $e.y -le ($r.y + $r.h)) { $achado = $i } } catch {} }
     Sai @{ ev = 'clique'; botao = $(if ($e.tipo -eq 'direito') { 'direito' } else { 'esquerdo' }); x = $e.x; y = $e.y; t = $e.t; janela = $j; moldura = (Moldura $e.h); alvo = $achado }
   } catch {} }   # uma janela que fechou no meio não derruba a gravação
   if (($n - $tFoco) -gt $(if ($script:campo) { 60 } else { 130 })) { Foco; $tFoco = [Grav]::Agora() }   # depois da fila: o texto antes do Enter já foi lido

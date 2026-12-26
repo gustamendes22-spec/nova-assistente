@@ -21,6 +21,11 @@ test('Aprender · dos cliques e do texto final aos passos que ele lê',()=>{
     clique(el('ListItem','Marina Alves',10,200),9000),clique(el('ListItem','Marina Alves',10,200),9200),clique(null,12000),tecla('ctrl+s'),{...clique(el('MenuItem','Copiar'),15000),botao:'direito'}]);
   assert.deepEqual(g.ver(),['Ir para Sistema da loja','Clicar em “Novo cliente”','Escrever “Marina Alves” em “Nome”','Escrever “(11) 90000-0000” em “Telefone” e apertar Enter','Clicar duas vezes em “Marina Alves”','Clicar em um ponto da janela','Apertar Ctrl + S','Clicar com o botão direito em “Copiar”']);
   assert.ok(!JSON.stringify(g.passos).includes('"t"'));assert.deepEqual(g.passos[5].ponto,{px:.25,py:.333});
+  // o Windows não disse a tempo o que havia no clique: se o ponto caiu dentro do campo que recebeu o texto, era para entrar nele
+  const noTel=(x,y)=>({...clique(null,1),x,y});
+  assert.deepEqual(grava([noTel(150,200),texto(tel,'123')]).ver().slice(1),['Escrever “123” em “Telefone”']);
+  assert.deepEqual(grava([noTel(500,500),texto(tel,'123')]).ver().slice(1),['Clicar em um ponto da janela','Escrever “123” em “Telefone”']);
+  assert.ok(!JSON.stringify(g.passos).includes('"xy"'));
   // trocar o texto de um campo e colar algo copiado em outro lugar
   assert.deepEqual(grava([clique(nome,1),tecla('ctrl+a',true),texto(nome,'B','A')]).ver().slice(1),['Escrever “B” em “Nome”']);
   assert.deepEqual(grava([clique(nome,1),tecla('ctrl+a',true),tecla('ctrl+c',true),clique(tel,900),tecla('ctrl+v',true),texto(tel,'colado')]).ver().slice(1),['Clicar em “Nome”','Apertar Ctrl + A','Apertar Ctrl + C','Clicar em “Telefone”','Apertar Ctrl + V']);
