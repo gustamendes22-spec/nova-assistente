@@ -629,7 +629,24 @@ function abrirFolha(id, rapido, parcial) {
   folha.loadURL(url);
   return true;
 }
-async function navegador_trabalho({ estado = '', tipo = 'lista', titulo = '', lista = '', ok = false, motivo = '', folha: comFolha = true, rapido = false, pesquisa, parcial } = {}, signal) {
+// Montar PC: as opções lado a lado (src/montador.js), na mesma ideia da folha
+let montadorW = null;
+function abrirMontador(id) {
+  if (!base) return false;
+  const { BrowserWindow, screen, shell } = E(); if (!BrowserWindow) return false;
+  const url = base + 'montador.html' + (id ? '?id=' + encodeURIComponent(id) : '');
+  if (montadorW && !montadorW.isDestroyed()) { montadorW.loadURL(url); montadorW.show(); montadorW.focus(); return true; }
+  const wa = screen.getPrimaryDisplay().workArea, w = Math.min(1320, wa.width - 40), h = Math.min(820, wa.height - 40);
+  montadorW = new BrowserWindow({ width: w, height: h, minWidth: 420, minHeight: 480, x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + (wa.height - h) / 2), title: 'NOVA · Montar PC', backgroundColor: '#000000', autoHideMenuBar: true, show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  montadorW.webContents.setWindowOpenHandler(({ url: u }) => { if (/^https:/i.test(u)) shell.openExternal(u); return { action: 'deny' }; });
+  montadorW.webContents.on('will-navigate', (e, u) => { if (!u.startsWith(base)) { e.preventDefault(); if (/^https:/i.test(u)) shell.openExternal(u); } });
+  montadorW.once('ready-to-show', () => { montadorW.show(); montadorW.focus(); });
+  montadorW.on('closed', () => { montadorW = null; });
+  montadorW.loadURL(url);
+  return true;
+}
+async function navegador_trabalho({ estado = '', tipo = 'lista', titulo = '', lista = '', montador = '', ok = false, motivo = '', folha: comFolha = true, rapido = false, pesquisa, parcial } = {}, signal) {
   if (dono() && (pesquisa !== dono() || estado === 'inicio')) throw new Error('Outra pesquisa está usando o navegador.');
   if (estado === 'inicio') {
     if (pesquisa && vivo.trabalho && !vivo.trabalho.fim) throw new Error('Já existe uma navegação em andamento.');
@@ -649,7 +666,7 @@ async function navegador_trabalho({ estado = '', tipo = 'lista', titulo = '', li
     estadoLeitura();
     vivo.trabalho = { ...(vivo.trabalho || { tipo: 'lista', titulo: String(titulo).slice(0, 200), inicio: Date.now() }), fim: Date.now(), ok: !!ok, parcial: !!parcial, lista: lista || null, motivo: String(motivo || '').slice(0, 300) };
     avisarRobo();
-    const abriu = !!(ok && lista && comFolha && tools.getConfig().listaFolha !== false && abrirFolha(lista, rapido, parcial));
+    const abriu = !!(ok && lista && comFolha && tools.getConfig().listaFolha !== false && (montador ? abrirMontador(montador) : abrirFolha(lista, rapido, parcial)));
     vivo.trabalho.folha = abriu;
     return { ok: true, folha: abriu };
   }
@@ -694,4 +711,4 @@ for (const nome of ['navegador_abrir','navegador_extrair_itens','navegador_colet
   const fn = TOOLS[nome];
   TOOLS[nome] = async a => { conferirPesquisa(); return fn(a); };
 }
-module.exports = { TOOLS, pesquisa, dividirTela, setBase, setAvisarRobo: f => { avisarRobo = f; }, _t: { mesmaPagina, ITENS, ITENS_SIMPLES, CURSOR, termoDaUrl, abortado, bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };
+module.exports = { TOOLS, pesquisa, dividirTela, setBase, abrirMontador, setAvisarRobo: f => { avisarRobo = f; }, _t: { mesmaPagina, ITENS, ITENS_SIMPLES, CURSOR, termoDaUrl, abortado, bloqueado, SENSIVEL, CAMPO_PROIBIDO, SNAP, vivo, passo, liberado, DESTACAR } };

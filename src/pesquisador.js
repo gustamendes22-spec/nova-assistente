@@ -65,6 +65,7 @@ let dep = {
   passo: (t) => { try { require('./navegador')._t.passo(t); } catch (_) {} },
   listas: () => require('./listas').TOOLS,
   atividade: () => { try { return require('./ai-activity'); } catch (_) { return null; } },
+  montador: o => require('./montador').guardar(o),   // as opções lado a lado (tela Montar PC)
   espera,
 };
 
@@ -274,17 +275,20 @@ function pedidoDeMontagem(pedido) {
   const n = norm(pedido);
   if (!/\b(mont(a|ar|e|em|agem|agens)|configurac(ao|oes)|setups?|builds?)\b/.test(n) || !/\b(pc|pcs|computador(es)?|gamer|maquinas?)\b/.test(n)) return null;
   const q = n.match(/\b(\d+|um|uma|dois|duas|tres|quatro|cinco)\s+(?:montagens?|configuracoes?|pcs|computadores|opcoes|setups?|builds?|maquinas|modelos?|tipos?|versoes|kits?)\b/);
-  const qtd = q ? (+q[1] || NUMS[q[1]] || 1) : 1;
+  const qtd = q ? (+q[1] || NUMS[q[1]] || 1) : 3;   // sem dizer quantas: três opções lado a lado
   const o = n.match(/(?:ate|por|de|com|orcamento(?: de)?|maximo)\s*(?:r\$\s*)?(\d{1,3}(?:[.\s]\d{3})+|\d+)(?:,\d+)?\s*(mil|k)?\b/);
   const orc = o ? +o[1].replace(/[.\s]/g, '') * (o[2] ? 1000 : 1) : 0;
-  return { qtd: Math.min(5, Math.max(1, qtd)), orcamento: orc >= 500 ? orc : null };
+  const uso = /\bgam(er|es)\b|\bjog(o|os|ar)\b/.test(n) ? '' : /\b(edicao|editar|render\w*|3d|arquitetura|autocad)\b/.test(n) ? 'edicao' : /\b(trabalho|trabalhar|escritorio|estud\w+|home office|office|basico|loja|empresa)\b/.test(n) ? 'trabalho' : '';
+  return { qtd: Math.min(5, Math.max(1, qtd)), orcamento: orc >= 500 ? orc : null, ...(uso ? { uso } : {}) };
 }
 function planoDeMontagem(pedido, m) {
-  const o = m.orcamento || 5000, alto = o > 6500, baixo = o <= 3200;
+  const o = m.orcamento || 5000, alto = o > 6500 || m.uso === 'edicao' && o > 5500, baixo = o <= 3200;
+  // trabalho e estudo: sem placa de vídeo, com processador que já tem vídeo integrado
+  if (m.uso === 'trabalho') return { ...planoDeMontagem(pedido, { ...m, uso: '' }), uso: 'trabalho', partes: [['Processador', o > 3500 ? 'processador ryzen 7 8700g' : 'processador ryzen 5 vídeo integrado'], ['Placa-mãe', o > 3500 ? 'placa mãe b650m' : 'placa mãe b550m'], ['Memória RAM', o > 3500 ? 'memória ddr5 16gb' : 'memória ddr4 16gb'], ['SSD', baixo ? 'ssd nvme 500gb' : 'ssd nvme 1tb'], ['Fonte', 'fonte 500w 80 plus'], ['Gabinete', 'gabinete micro atx']].map(([parte, busca]) => ({ parte, busca })) };
   const partes = [['Processador', alto ? 'processador ryzen 7' : 'processador ryzen 5'], ['Placa-mãe', alto ? 'placa mãe am5' : 'placa mãe am4'], ['Memória RAM', alto ? 'memória ddr5 32gb' : 'memória ddr4 16gb'],
     ['SSD', baixo ? 'ssd nvme 500gb' : 'ssd nvme 1tb'], ['Placa de vídeo', alto ? 'placa de vídeo 12gb' : 'placa de vídeo 8gb'], ['Fonte', alto ? 'fonte 750w 80 plus' : 'fonte 600w 80 plus'], ['Gabinete', 'gabinete gamer']].map(([parte, busca]) => ({ parte, busca }));
   return { nome: `${m.qtd} ${m.qtd === 1 ? 'montagem' : 'montagens'} de PC` + (m.orcamento ? ' até ' + reais(m.orcamento).replace(',00', '') : ''), tipo: 'produtos', colunas: ['Item', 'Produto', 'Preço', 'Loja'], chave: 'Item', colParte: '',
-    busca: pedido, quantidade: 5, orcamento: m.orcamento, partes, montagens: m.qtd, modelo: 'código' };
+    busca: pedido, quantidade: 5, orcamento: m.orcamento, partes, montagens: m.qtd, modelo: 'código', ...(m.uso ? { uso: m.uso } : {}) };
 }
 const wattsDe = t => { const m = norm(t).match(/(\d{3,4})\s?w\b/); return m ? +m[1] : 0; };
 const fontePara = t => { t = norm(t); return /4090|4080|7900|5080|5090/.test(t) ? 850 : /4070|7800|7700 ?xt|3080|5070/.test(t) ? 650 : 450; };
@@ -292,18 +296,20 @@ function montarPeloCodigo(plano, opcoes) {
   const pega = re => { const k = Object.keys(opcoes).find(p => re.test(norm(p))); return k ? { k, ops: opcoes[k].slice().sort((a, b) => a.preco - b.preco) } : null; };
   const cpu = pega(/process|cpu/), mb = pega(/mae\b|mobo|placa\s*-?\s*mae/), ram = pega(/memoria|\bram\b/), ssd = pega(/ssd|armazen|nvme/), gpu = pega(/video|gpu|grafica/), psu = pega(/fonte|psu/), gab = pega(/gabinete/);
   if (!cpu || !mb || !ram) return [];
-  const cands = [];
-  for (const c of cpu.ops) {
+  const cands = [], { temVideo } = require('./montador');
+  for (const c of gpu ? cpu.ops : cpu.ops.filter(x => temVideo(x.produto))) {   // sem placa de vídeo, só processador que dá imagem
     const sc = soqueteCPU(c.produto);
     for (const m of mb.ops.filter(m => !sc || !soquetePlaca(m.produto) || soquetePlaca(m.produto) === sc).slice(0, 2)) {
-      const sp = soquetePlaca(m.produto) || sc, dm = ddr(m.produto) || (/AM5|LGA1851/.test(sp) ? 'DDR5' : '');
-      const r = ram.ops.find(x => !dm || !ddr(x.produto) || ddr(x.produto) === dm); if (!r) continue;
+      const sp = soquetePlaca(m.produto) || sc, dm = ddr(m.produto) || (/AM5|LGA1851/.test(sp) ? 'DDR5' : sp === 'AM4' ? 'DDR4' : '');
+      const cabem = ram.ops.filter(x => !dm || !ddr(x.produto) || ddr(x.produto) === dm), rams = gpu ? cabem.slice(0, 1) : cabem.slice(0, 3);
+      // sem placa de vídeo, o que diferencia uma opção da outra é o processador, a memória e o SSD
+      for (const r of rams) for (const s of !ssd ? [null] : gpu ? ssd.ops.slice(0, 1) : ssd.ops.slice(0, 3))
       for (const g of gpu ? gpu.ops : [null]) {
         const p = psu ? (psu.ops.find(x => !wattsDe(x.produto) || wattsDe(x.produto) >= (g ? fontePara(g.produto) : 400)) || null) : null;
         if (psu && !p) continue;
-        const esc = [{ parte: cpu.k, ...c }, { parte: mb.k, ...m }, { parte: ram.k, ...r }, ...(ssd ? [{ parte: ssd.k, ...ssd.ops[0] }] : []), ...(g ? [{ parte: gpu.k, ...g }] : []), ...(p ? [{ parte: psu.k, ...p }] : []), ...(gab ? [{ parte: gab.k, ...gab.ops[0] }] : [])];
+        const esc = [{ parte: cpu.k, ...c }, { parte: mb.k, ...m }, { parte: ram.k, ...r }, ...(s ? [{ parte: ssd.k, ...s }] : []), ...(g ? [{ parte: gpu.k, ...g }] : []), ...(p ? [{ parte: psu.k, ...p }] : []), ...(gab ? [{ parte: gab.k, ...gab.ops[0] }] : [])];
         const av = problemasDaMontagem(esc, plano.orcamento); if (av.problemas.length) continue;
-        cands.push({ esc, total: av.total, compat: av.compat, desempenho: c.preco + 1.6 * (g ? g.preco : 0), chave: c.produto + '|' + (g ? g.produto : '') });
+        cands.push({ esc, total: av.total, compat: av.compat, desempenho: c.preco + 1.6 * (g ? g.preco : 0) + (gpu ? 0 : 0.7 * r.preco + 0.6 * (s ? s.preco : 0)), chave: c.produto + '|' + (g ? g.produto : r.produto + '|' + (s ? s.produto : '')) });
       }
     }
   }
@@ -333,14 +339,15 @@ function opcoesPeloCodigo(parte, itens, orcamento) {
   const r = REGRAS_PECA.find(([p]) => p.test(norm(parte))); if (!r) return [];
   const fatia = orcamento ? (FATIA.find(([re]) => re.test(norm(parte))) || [0, 0.5])[1] * orcamento : Infinity;
   const L = require('./listas')._t;
-  const ops = [];
+  const ops = [], caras = [];   // caras: passam da fatia desta peça; só entram se faltar opção (o total continua sendo conferido)
   for (const x of itens || []) {
     const v = L.itemDaPagina(['Produto', 'Preço', 'Loja'], 'Produto', { nome: x.nome, texto: x.texto, link: x.link });
     const n = norm(v.Produto), pr = preco(v['Preço']);
-    if (!v.Produto || !(pr > 0) || pr > fatia || !r[1].test(n) || r[2].test(n) || ops.some(o => norm(o.produto) === n)) continue;
+    if (!v.Produto || !(pr > 0) || !r[1].test(n) || r[2].test(n) || ops.concat(caras).some(o => norm(o.produto) === n)) continue;
     const lj = v.Loja === 'não achou' || !v.Loja ? require('./listas')._t.lojaDoLink(x.link) : /^kabum!?$/i.test(v.Loja) ? 'KaBuM!' : v.Loja;
-    ops.push({ produto: String(v.Produto).slice(0, 160), preco: pr, loja: lj, fonte: x.link || '' });
+    (pr > fatia ? caras : ops).push({ produto: String(v.Produto).slice(0, 160), preco: pr, loja: lj, fonte: x.link || '' });
   }
+  if (ops.length < 2) ops.push(...caras.sort((a, b) => a.preco - b.preco).slice(0, 3 - ops.length));
   ops.sort((a, b) => a.preco - b.preco);
   if (ops.length <= 6) return ops;
   return [0, 1, 2, 3, 4, 5].map(k => ops[Math.round(k * (ops.length - 1) / 5)]);   // do mais barato ao mais caro
@@ -426,6 +433,7 @@ ${linhas}`, MONTAR, { pensar: 'low', tempo: 60000 })).dados;
     const faltam = esc.filter(x => !x.produto).map(x => x.parte);
     const av = problemasDaMontagem(esc.filter(x => x.produto), plano.orcamento);
     if (faltam.length) av.problemas.unshift('faltou: ' + faltam.join(', '));
+    if (plano.uso === 'trabalho' && !require('./montador').temVideo((esc[0] || {}).produto)) av.problemas.push('processador sem vídeo integrado');
     return { nome: String(m.nome || 'Montagem ' + (k + 1)).slice(0, 80), esc, ...av, compat: m.compatibilidade ? String(m.compatibilidade).slice(0, 120) : av.compat };
   });
   etapa('Montando as configurações'); let ms = avaliar(await pedir());
@@ -527,6 +535,10 @@ async function motor(j, listaExistente) {
     if (faltam.length) throw new Error('Faltam peças para calcular o total: ' + faltam.map(a => a.parte).join(', '));
     etapa('Montando as configurações');
     let ms = montarPeloCodigo(plano, opcoes);   // o código combina (instantâneo, sempre dentro das regras); a IA só se ele não achar
+    if (!ms.length && plano.orcamento) {   // encaixa, mas não cabe: diz quanto falta em vez de gastar IA com as mesmas peças
+      const min = montarPeloCodigo({ ...plano, orcamento: null, montagens: 9 }, opcoes).map(m => m.total).sort((a, b) => a - b)[0];
+      if (min) throw new Error(`a montagem mais barata que encaixa fica em ${reais(min)} só de peças, e o limite era ${reais(plano.orcamento)}`);
+    }
     if (!ms.length) ms = await montar(j, plano, opcoes);
     const boas = ms.filter(m => !m.problemas.length);
     if (!boas.length) throw new Error('nenhuma montagem ficou dentro das regras: ' + (ms[0] ? ms[0].problemas.join('; ') : 'sem resposta'));
@@ -536,6 +548,7 @@ async function motor(j, listaExistente) {
       itens.push({ Item: `${k + 1} · TOTAL`, Produto: m.nome + (m.compat ? ' — ' + m.compat : ''), 'Preço': reais(m.total), Loja: '', fonte: '' });
     });
     await gravarLote(j, itens); j.montagens = boas;
+    try { j.montador = dep.montador({ job: j.id, pedido: j.pedido, orcamento: plano.orcamento, montagens: boas, opcoes, lista: j.lista, uso: plano.uso }); } catch (e) { etapa('As opções ficaram em Minhas listas (a tela Montar PC falhou: ' + e.message + ')'); }
     if (boas.length < plano.montagens) etapa(`Fiz ${boas.length} de ${plano.montagens} montagens (as outras não ficaram dentro das regras)`);
   }
   return { lista: j.lista, total: j.total || 0, plano };
@@ -604,13 +617,13 @@ async function rodar(j) {
   j.fim = Date.now();
   const motivo = j.ok ? '' : j.resumo || (j.cancelar ? j.erro : 'Não consegui montar a lista: ' + j.erro);
   etapa(j.ok ? (j.parcial ? 'Resultado parcial' : 'Lista pronta') + ` · ${j.total} itens` : motivo);
-  try { await nav.navegador_trabalho({ estado: 'fim', pesquisa: j.id, ok: j.ok, lista: j.total ? j.lista : '', motivo, parcial: j.parcial, rapido: j.rapido }); } catch (_) {}
+  try { await nav.navegador_trabalho({ estado: 'fim', pesquisa: j.id, ok: j.ok, lista: j.total ? j.lista : '', motivo, parcial: j.parcial, rapido: j.rapido, ...(j.montador ? { montador: j.montador } : {}) }); } catch (_) {}
   try { A && A.concluir('lista:' + j.id, { ok: j.ok, cancelado: !!j.cancelar, resultado: j.resumo, erro: j.erro }); } catch (_) {}
   historico.unshift(publico(j)); historico.length = Math.min(historico.length, 10);
 }
 function publico(j) { return j && {
   parcial: !!j.parcial, rapido: j.rapido, cancelada: !!j.cancelar, meta: j.meta, feitos: j.feitos,
-  montagens: j.plano?.montagens || 0, primeiro: j.primeiro, partes: j.partes, amostra: j.amostra,
+  montagens: j.plano?.montagens || 0, montador: j.montador || null, primeiro: j.primeiro, partes: j.partes, amostra: j.amostra,
   id: j.id, pedido: j.pedido, motor: j.motor, modelo: j.modelo, etapa: j.etapa, inicio: j.inicio, fim: j.fim || null, ok: j.fim ? !!j.ok : null, lista: j.lista || null, nome: j.nomeLista || null, total: j.total || 0, resumo: j.resumo || '', erro: j.erro || '' }; }
 
 /* ---------- ferramentas ---------- */
@@ -643,7 +656,7 @@ async function pesquisa_lista_config({ motor, luna_por_dia, modo } = {}) {
 
 module.exports = {
   TOOLS: { pesquisa_lista, pesquisa_lista_status, pesquisa_lista_cancelar, pesquisa_lista_config },
-  pedidoDeMontagem, fontes, geminiJSON,
+  pedidoDeMontagem, fontes, geminiJSON, pecas: { soqueteCPU, soquetePlaca, ddr, wattsDe, fontePara },
   andamento: id => job?.id === id ? publico(job) : null,
   _t: { planoMaps, pedidoDeMontagem, planoDeMontagem, montarPeloCodigo, comLimite, geminiJSON, opcoesPeloCodigo, preco, problemasDaMontagem, soqueteCPU, soquetePlaca, exemploDe, setDep: o => { dep = { ...dep, ...o }; }, arrumarPlano, fontes, jsonDe, esquemaItens, lerComIA, aguardar: async (ms = 60000) => { const t0 = Date.now(); while (ativo() && Date.now() - t0 < ms) await espera(20); return publico(job); }, zerar: () => { job = null; historico.length = 0; } },
 };

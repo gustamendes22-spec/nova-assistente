@@ -5726,7 +5726,7 @@ test('pesquisador RÁPIDO: as buscas das peças saem juntas (abas invisíveis), 
 test('montagem sem IA: reconhece o pedido e combina peças compatíveis dentro do orçamento (3 perfis diferentes)', () => {
   const P = require('../src/pesquisador')._t;
   assert.deepEqual(P.pedidoDeMontagem('faz uma lista de peças para montar um computador gamer, e faz umas 3 montagens de computador com o preço de ate 5000 reais'), { qtd: 3, orcamento: 5000 });
-  assert.deepEqual(P.pedidoDeMontagem('monta um pc gamer até 5 mil'), { qtd: 1, orcamento: 5000 });
+  assert.deepEqual(P.pedidoDeMontagem('monta um pc gamer até 5 mil'), { qtd: 3, orcamento: 5000 }, 'sem dizer quantas: três opções');
   assert.deepEqual(P.pedidoDeMontagem('faz 2 configurações de PC de até R$ 3.500'), { qtd: 2, orcamento: 3500 });
   assert.equal(P.pedidoDeMontagem('lista de assistências técnicas em São Roque'), null);
   assert.equal(P.pedidoDeMontagem('faz uma lista de processadores ryzen'), null);

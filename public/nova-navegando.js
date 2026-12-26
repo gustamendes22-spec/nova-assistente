@@ -349,7 +349,12 @@
     montarLista({ ...p, doRobo: true });
   };
   window.__novaNavegando.ocupado = () => !!trabalho;   // lista sendo montada em segundo plano
-  window.novaCapturarLista = raw => { if (window.__agenteAtivo || window.NovaLocked) return false; const p = pedidoDeLista(raw); if (!p) return false; montarLista(p); return true; };
+  // tela Montar PC: "abre o montador", "monta um PC para um cliente" (com valor ou uso, já procura as peças)
+  LOCAL_TOOLS.montador_abrir = () => sys('montador_abrir', {}).then(() => ({ aberto: true, instrucao: 'Diga só que abriu a tela Montar PC.' }));
+  TOOL_DECLS.push({ name: 'montador_abrir', description: 'Abre a tela Montar PC: três configurações lado a lado, margem dele e orçamento do cliente ("abre o montar PC", "mostra o PC que você montou", "orçamento de PC"). Para PROCURAR peças com um valor ("monta um PC gamer até 5 mil"), use fazer_lista.', parameters: { type: 'OBJECT', properties: {} } });
+  if (typeof ACTION_LABEL !== 'undefined') ACTION_LABEL.montador_abrir = 'Abrindo Montar PC';
+  const abreMontador = t => { const n = nrm(t).replace(/[.!?]+$/, ''); return /^(abre|abrir|mostra|abra|quero ver)( o| a)?( tela)?( de)? (montador( de pc)?|montar pc|orcamentos? de pc|pcs? que (voce|vc) montou)$/.test(n) || /^(monta|monte|montar|faz|fazer|faca)( um)?( orcamento de)? (pc|computador)( para| pra)?( um| o)? cliente$/.test(n); };
+  window.novaCapturarLista = raw => { if (!window.__agenteAtivo && !window.NovaLocked && abreMontador((window.NovaEscuta && window.NovaEscuta.chamado(String(raw || ''), cfg.name)) ?? raw)) { sys('montador_abrir', {}).then(() => reply('Abri a tela Montar PC.')).catch(e => addMsg('⚠ ' + e.message, 'sys')); return true; } if (window.__agenteAtivo || window.NovaLocked) return false; const p = pedidoDeLista(raw); if (!p) return false; montarLista(p); return true; };
 
   const _pi = processInput;
   processInput = function (text, ...rest) {

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOVA · Montar PC</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="montador.css">
+<script src="montador.js" defer></script>
+</head>
+<body>
+<header>
+  <h1><i aria-hidden="true"></i>Montar PC</h1>
+  <select id="antes" aria-label="Orçamentos anteriores" hidden></select>
+  <button type="button" id="novo" hidden>Novo PC</button>
+  <button type="button" id="fechar" aria-label="Fechar">×</button>
+</header>
+<p id="frase" aria-live="polite"></p>
+<main><section id="centro"></section><aside id="lado" hidden aria-label="Detalhes"></aside></main>
+<footer id="contas" hidden></footer>
+<div id="aviso" role="status" hidden></div>
+</body>
+</html>

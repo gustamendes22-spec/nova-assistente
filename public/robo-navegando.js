@@ -92,7 +92,7 @@
     if (!tb.fim) return;
     const estado = j.cancelada ? 'Cancelada' : tb.parcial ? 'Resultado parcial' : tb.ok ? (fontes(j) ? 'Pesquisa pronta' : 'Lista pronta') : 'Pesquisa interrompida';
     txt('nvEstado', estado);
-    const msg = tb.motivo || (fontes(j) ? 'Abrindo o resumo…' : tb.ok ? (j.total ? j.total + ' itens em Minhas listas.' : 'Salva em Minhas listas.') : 'Nenhum item confirmado.');
+    const msg = tb.motivo || (fontes(j) ? 'Abrindo o resumo…' : tb.ok && j.montador ? 'Abrindo as opções lado a lado.' : tb.ok ? (j.total ? j.total + ' itens em Minhas listas.' : 'Salva em Minhas listas.') : 'Nenhum item confirmado.');
     txt('nvPassos', msg);
     if (document.body.classList.contains('navFim')) return;
     document.body.classList.add('navFim'); rosto.set(tb.ok ? 'conseguiu' : 'repouso');
