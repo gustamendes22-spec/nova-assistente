@@ -3649,11 +3649,30 @@ test('agenda (tela): comandos de abrir por voz/texto, botão, script e ligação
   // frases que NÃO podem ser engolidas (precisam ir para a IA)
   for (const f of ['marca dentista amanhã às 15h', 'o que tenho na agenda amanhã', 'agenda do Google', 'prazo do sistema é sexta', 'anota um prazo', 'não abre a agenda de ninguém por favor']) assert.equal(atalho(f), null, f);
   const html = R('public/index.html'); assert.ok(html.includes('id="btnAgenda"') && html.includes('<script src="nova-agenda.js">'));
+  assert.ok(html.indexOf('agenda-frase.js') > 0 && html.indexOf('agenda-frase.js') < html.indexOf('nova-agenda.js'), 'a leitura da frase carrega antes da tela');
   assert.ok(/agenda\|agendar[^\n]*'agenda_criar'[^\n]*'prazo_criar'/.test(R('public/nova-groq.js')), 'o Groq recebe as ferramentas da agenda');
   assert.ok(/agenda_resumo_hoje/.test(R('public/nova-briefing.js')) && /agenda_resumo_hoje/.test(R('src/contexto.js')), 'resumo do dia e contexto usam a agenda');
   for (const n of ['agenda_criar', 'agenda_ver', 'agenda_livre', 'prazo_criar', 'prazo_etapas', 'abrir_agenda']) assert.ok(js.includes(`name: '${n}'`), n + ' declarada para a IA');
   const srv = tools.TOOLS; for (const n of ['agenda_criar', 'agenda_intervalo', 'agenda_resumo_hoje', 'prazo_criar', 'prazo_etapas']) assert.equal(typeof require('../src/agenda').TOOLS[n], 'function', n);
   void srv;
+});
+
+test('agenda (tela): "marcar" entende a frase sem IA e, para mudar uma repetição, a tela recebe o que ela tem de próprio', () => {
+  const { agendaFrase, agendaCategoria } = require('../public/agenda-frase'), seg = '2026-12-28';
+  const f = t => { const x = agendaFrase(t, seg); return [x.titulo, x.data, x.hora, x.hora_fim, x.prazo]; };
+  assert.deepEqual(f('dentista terça às 9h'), ['Dentista', '2026-12-29', '09:00', '', false]);
+  assert.deepEqual(f('reunião dia 15 das 10h às 11h30'), ['Reunião', '2027-01-15', '10:00', '11:30', false]);
+  assert.deepEqual(f('Montar PC gamer depois de amanhã das 14:00 às 16:30'), ['Montar PC gamer', '2026-12-30', '14:00', '16:30', false]);
+  assert.deepEqual(f('NOVA, marca na agenda consulta segunda às 3 da tarde'), ['Consulta', '2027-01-04', '15:00', '', false]);
+  assert.deepEqual(f('entregar o notebook da Marina até sexta às 18h'), ['Entregar o notebook da Marina', '2027-01-01', '18:00', '', true]);
+  assert.deepEqual(f('levar o carro 05/01 às 8h'), ['Levar o carro', '2027-01-05', '08:00', '', false]);
+  assert.deepEqual(f('trocar tela 15,6 do Dell amanhã 10h'), ['Trocar tela 15,6 do Dell', '2026-12-29', '10:00', '', false]);
+  // número que não é hora fica no título; o que falta fica vazio (a tela pergunta, não inventa)
+  assert.deepEqual(f('buscar 2 notebooks sábado'), ['Buscar 2 notebooks', '2027-01-02', '', '', false]);
+  assert.deepEqual(f('cortar cabelo'), ['Cortar cabelo', '', '', '', false]); assert.deepEqual(f('terça às 9h'), ['', '2026-12-29', '09:00', '', false]);
+  assert.deepEqual(f('dia 31/02 às 10h teste')[1], ''); assert.deepEqual(['Dentista', 'Pagar o DAS', 'Limpeza das máquinas', 'Almoço com a mãe', 'Xadrez'].map(agendaCategoria), ['saude', 'financeiro', 'trabalho', 'pessoal', 'outro']);
+  const { ocorrencias } = require('../src/agenda')._t, o = ocorrencias({ id: 'a', titulo: 'Aula', data: '2026-12-07', hora: '19:00', repetir: 'semanal', dias_semana: [1, 3], repetir_ate: '2027-02-01', avisar_min: [60] }, '2026-12-09', '2026-12-09')[0];
+  assert.deepEqual([o.data, o.desde, o.dias_semana, o.repetir_ate, o.avisar_min], ['2026-12-09', '2026-12-07', [1, 3], '2027-02-01', [60]]);
 });
 
 test('groq: modelos desligados (llama 3.x) fora de todos os módulos; qwen com raciocínio escondido', async () => {

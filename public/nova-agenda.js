@@ -1,4 +1,6 @@
-/* NOVA — AGENDA: aba completa com compromissos (dia, semana, mês), prazos com etapas e avisos. Servidor: src/agenda.js.
+/* NOVA — AGENDA: os próximos 7 dias, dia, mês e prazos com etapas. Servidor: src/agenda.js. Estilo: agenda.css.
+   Hoje é a única coluna clara e vem sempre primeiro; o dia inteiro cabe na tela; o detalhe só abre quando ele clica.
+   "Marcar" escrito embaixo é entendido por código (agenda-frase.js), sem IA. "Organizar a semana" abre o Operador.
    Os avisos (30/10 min antes, 7/3/1 dia antes dos prazos…) são dados pelo servidor, mesmo com esta tela fechada.
    O Google Agenda (se ligado em src/vida.js) aparece aqui só para leitura. Aberta por voz/texto: "agenda", "minha agenda", "meus prazos"… */
 (function () {
@@ -10,395 +12,281 @@
   const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const doIso = s => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d, 12); };
   const soma = (s, n) => { const d = doIso(s); d.setDate(d.getDate() + n); return iso(d); };
-  const brd = s => (s ? s.split('-').reverse().join('/') : '');
-  const emMin = h => { const m = String(h || '').match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; };
+  const entre = (a, b) => Math.round((doIso(b) - doIso(a)) / 864e5);
+  const emMin = h => { const m = String(h || '').match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null; }, hm = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
   const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-  const DIAS3 = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], DIASL = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
-  const CATS = { trabalho: ['Trabalho', '#4da3ff'], pessoal: ['Pessoal', '#b58cff'], saude: ['Saúde', '#3ddc97'], estudo: ['Estudo', '#ffc857'], financeiro: ['Financeiro', '#ff8a5c'], casa: ['Casa', '#5ce0e0'], outro: ['Outro', '#9aa7bd'], google: ['Google Agenda', '#7c8aa6'] };
-  const cor = c => (CATS[c] || CATS.outro)[1];
-  const H = 48;   // altura de uma hora na grade
-  const SIT = { atrasado: ['ATRASADO', 'var(--sem-erro)'], hoje: ['HOJE', 'var(--sem-aviso)'], urgente: ['URGENTE', 'var(--sem-aviso)'], semana: ['ESTA SEMANA', 'var(--id-destaque)'], folga: ['COM FOLGA', 'rgba(255,255,255,.45)'], concluido: ['CONCLUÍDO', 'var(--ok)'] };
-  const diasTxt = p => p.situacao === 'concluido' ? 'concluído' : p.dias_restantes < 0 ? `há ${-p.dias_restantes} dia${p.dias_restantes === -1 ? '' : 's'}` : p.dias_restantes === 0 ? 'hoje' + (p.hora ? ' às ' + p.hora : '') : p.dias_restantes === 1 ? 'amanhã' : `em ${p.dias_restantes} dias`;
+  const DIASL = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'], DIAS = DIASL.map(d => d.replace('-feira', ''));
+  const CATS = { trabalho: 'Trabalho', pessoal: 'Pessoal', saude: 'Saúde', estudo: 'Estudo', financeiro: 'Financeiro', casa: 'Casa', outro: 'Outro' };
+  const REPETE = { nenhum: 'Não repete', diario: 'Todo dia', dias_uteis: 'Dias úteis', semanal: 'Toda semana', mensal: 'Todo mês', anual: 'Todo ano' };
+  const BANDEIRA = '<svg viewBox="0 0 11 14" aria-hidden="true" fill="currentColor"><path d="M0 0h1.6v14H0zM2.6.6 11 4 2.6 7.6z"/></svg>', RISCO = 'M0 5.2C28 3 62 1.8 100 4.6C64 5.4 30 7.8 0 5.2Z';
+  const hojeIso = () => iso(new Date()), nomeDia = s => DIAS[doIso(s).getDay()], curta = s => { const d = doIso(s); return `${d.getDate()} de ${MESES[d.getMonth()]}`; };
+  const duracao = m => (m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + pad(m % 60) : '')), plural = (n, a, b) => n + ' ' + (n === 1 ? a : b), minAgora = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 
-  /* ---------------- estilo ---------------- */
-  const css = document.createElement('style');
-  css.textContent = `
-  #agdC{position:fixed;inset:0;z-index:95;display:none;color:#e6eefb;font-family:Inter,system-ui,sans-serif;
-    background:radial-gradient(ellipse 70% 60% at 30% 20%,rgba(var(--id-rgb),.10),transparent 60%),radial-gradient(ellipse at 50% 40%,#0a1424,#03060d 75%);
-    grid-template-rows:auto minmax(0,1fr);gap:10px;padding:12px 14px;overflow:hidden}
-  #agdC.on{display:grid;animation:agdEntra .35s ease} @keyframes agdEntra{from{opacity:0;transform:scale(1.01)}}
-  #agdC ::-webkit-scrollbar{width:6px;height:6px} #agdC ::-webkit-scrollbar-thumb{background:rgba(var(--id-rgb),.3);border-radius:6px}
-  #agdC .v{background:linear-gradient(160deg,rgba(255,255,255,.045),rgba(255,255,255,.012));border:1px solid rgba(var(--id-clara-rgb),.16);border-radius:14px;backdrop-filter:blur(10px)}
-  #agdC button.ab{background:rgba(var(--id-rgb),.08);color:inherit;border:1px solid rgba(var(--id-clara-rgb),.25);border-radius:8px;padding:5px 11px;font-size:12px;cursor:pointer;font-family:inherit}
-  #agdC button.ab:hover{background:rgba(var(--id-rgb),.2);border-color:var(--id-destaque)} #agdC button.ab.on{background:rgba(var(--id-rgb),.3);border-color:var(--id-destaque)}
-  #agdC button.ab.pri{background:rgba(var(--id-rgb),.32);border-color:var(--id-destaque);font-weight:600} #agdC button.ab.perigo{border-color:var(--sem-erro);color:var(--sem-erro)} #agdC button.ab.perigo.arma{background:var(--sem-erro);color:#fff}
-  #agdC input,#agdC select,#agdC textarea{background:rgba(0,0,0,.35);color:inherit;border:1px solid rgba(var(--id-clara-rgb),.22);border-radius:8px;padding:6px 8px;font-size:12.5px;font-family:inherit;min-width:0;color-scheme:dark}
-  #agdC textarea{resize:vertical;min-height:54px}
-  .agd-top{display:flex;align-items:center;gap:10px;padding:9px 14px;flex-wrap:wrap}
-  .agd-top b.t{font-family:Orbitron,Inter;letter-spacing:.2em;font-size:13px;color:var(--id-destaque)}
-  .agd-nav{display:flex;gap:4px;align-items:center} .agd-rot{font-size:15px;font-weight:600;min-width:190px} .agd-rot::first-letter{text-transform:uppercase}
-  .agd-kpis{display:flex;gap:6px;flex:1;flex-wrap:wrap;justify-content:flex-end}
-  .agd-kpi{padding:4px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.07);background:rgba(0,0,0,.25);min-width:64px;cursor:pointer}
-  .agd-kpi b{display:block;font-family:Orbitron,Inter;font-size:16px;line-height:1.1} .agd-kpi small{font-size:9px;letter-spacing:.1em;opacity:.6;text-transform:uppercase}
-  .agd-kpi.alerta b{color:var(--sem-erro)}
-  .agd-meio{display:grid;grid-template-columns:262px minmax(0,1fr) 344px;gap:10px;min-height:0}
-  .agd-lado,.agd-dir{padding:11px;display:flex;flex-direction:column;gap:9px;overflow:auto;min-height:0} .agd-lado>*,.agd-dir>*{flex:none}
-  .agd-lado h5,.agd-dir h5{margin:4px 2px 0;font-size:9.5px;letter-spacing:.18em;opacity:.55;font-weight:500;text-transform:uppercase}
-  .agd-mini{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;font-size:11px;text-align:center}
-  .agd-mini .h{opacity:.45;font-size:9.5px;padding:2px 0} .agd-mini .d{padding:5px 0;border-radius:7px;cursor:pointer;position:relative} .agd-mini .d:hover{background:rgba(var(--id-rgb),.15)}
-  .agd-mini .d.fora{opacity:.35} .agd-mini .d.hoje{border:1px solid var(--id-destaque)} .agd-mini .d.sel{background:rgba(var(--id-rgb),.35)}
-  .agd-mini .d i{position:absolute;left:50%;bottom:1px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--id-destaque)} .agd-mini .d i.p{background:var(--sem-aviso);margin-left:2px}
-  .agd-mininav{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:600} .agd-mininav span::first-letter{text-transform:uppercase}
-  .agd-pz{border:1px solid rgba(255,255,255,.07);border-left:3px solid var(--k);border-radius:9px;padding:6px 9px;background:rgba(0,0,0,.22);cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr);gap:3px;min-width:0}
-  .agd-pz:hover{background:rgba(var(--id-rgb),.1)} .agd-pz .l1{display:flex;justify-content:space-between;gap:6px;font-size:12px} .agd-pz .l1 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0} .agd-pz .l1 em{flex:none}
-  .agd-pz .l1 em{font-style:normal;font-size:10px;white-space:nowrap;color:var(--k)} .agd-pz small{font-size:10.5px;opacity:.6}
-  .agd-bar{height:4px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden} .agd-bar i{display:block;height:100%;background:var(--id-destaque);border-radius:3px}
-  .agd-leg{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:10.5px;opacity:.75} .agd-leg span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--k);margin-right:5px}
-  .agd-centro{display:flex;flex-direction:column;min-height:0;overflow:hidden}
-  .agd-cab{display:grid;border-bottom:1px solid rgba(255,255,255,.08);flex:none}
-  .agd-cab .c{padding:6px 6px 4px;text-align:center;border-left:1px solid rgba(255,255,255,.05);min-width:0;cursor:pointer} .agd-cab .c:first-child{border-left:none}
-  .agd-cab .c small{display:block;font-size:10px;letter-spacing:.14em;opacity:.55;text-transform:uppercase} .agd-cab .c b{font-size:17px;font-weight:600}
-  .agd-cab .c.hoje b{background:var(--id-destaque);color:#04101c;border-radius:50%;display:inline-block;width:28px;line-height:28px}
-  .agd-dt{display:grid;gap:2px;padding:2px 3px 4px;border-bottom:1px solid rgba(255,255,255,.08);flex:none;max-height:92px;overflow:auto}
-  .agd-chip{font-size:11px;padding:2px 7px;border-radius:6px;border-left:3px solid var(--k);background:color-mix(in srgb,var(--k) 20%,transparent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
-  .agd-chip:hover{background:color-mix(in srgb,var(--k) 40%,transparent)} .agd-chip.pz{border-left-color:var(--sem-aviso);background:rgba(255,181,71,.12)} .agd-chip.feito{opacity:.5;text-decoration:line-through} .agd-chip.g{border-left-style:dashed}
-  .agd-corpo{flex:1;overflow:auto;position:relative;min-height:0} .agd-grade{display:grid;position:relative}
-  .agd-hrs{position:relative} .agd-hrs span{position:absolute;right:6px;font-size:10px;opacity:.5;transform:translateY(-50%)}
-  .agd-col{position:relative;border-left:1px solid rgba(255,255,255,.06);cursor:cell;background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px);background-size:100% ${H}px}
-  .agd-col.hoje{background-color:rgba(var(--id-rgb),.05)}
-  .agd-ev{position:absolute;border-radius:7px;border-left:3px solid var(--k);background:color-mix(in srgb,var(--k) 26%,rgba(8,16,30,.85));padding:2px 6px;font-size:11px;line-height:1.25;overflow:hidden;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.35)}
-  .agd-ev:hover{z-index:5;background:color-mix(in srgb,var(--k) 42%,rgba(8,16,30,.9))} .agd-ev.sel{outline:2px solid var(--id-destaque);z-index:6} .agd-ev b{font-weight:600} .agd-ev small{display:block;opacity:.7;font-size:10px}
-  .agd-ev.g{border-left-style:dashed;background:color-mix(in srgb,var(--k) 14%,rgba(8,16,30,.8))} .agd-ev.feito{opacity:.45} .agd-ev.feito b{text-decoration:line-through}
-  .agd-agora{position:absolute;left:0;right:0;height:0;border-top:2px solid var(--sem-erro);z-index:4;pointer-events:none} .agd-agora::before{content:"";position:absolute;left:-4px;top:-5px;width:8px;height:8px;border-radius:50%;background:var(--sem-erro)}
-  .agd-mes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));flex:1;min-height:0;grid-auto-rows:1fr} .agd-mes .h{padding:5px;text-align:center;font-size:10px;letter-spacing:.14em;opacity:.55;text-transform:uppercase;grid-auto-rows:auto}
-  .agd-cel{border-top:1px solid rgba(255,255,255,.06);border-left:1px solid rgba(255,255,255,.05);padding:3px 4px;display:flex;flex-direction:column;gap:2px;min-width:0;min-height:0;overflow:hidden;cursor:cell}
-  .agd-cel:hover{background:rgba(var(--id-rgb),.06)} .agd-cel.fora{opacity:.4} .agd-cel.hoje .n{background:var(--id-destaque);color:#04101c;border-radius:50%;width:22px;line-height:22px;text-align:center} .agd-cel.sel{background:rgba(var(--id-rgb),.12)}
-  .agd-cel .n{font-size:11.5px;font-weight:600;align-self:flex-start} .agd-cel .mais{font-size:10px;opacity:.65;padding-left:4px}
-  .agd-prazos{overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:0}
-  .agd-abas{display:flex;gap:6px;flex-wrap:wrap;align-items:center} .agd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
-  .agd-card{border:1px solid rgba(255,255,255,.08);border-top:3px solid var(--k);border-radius:12px;padding:10px 12px;background:rgba(0,0,0,.25);display:grid;gap:6px;cursor:pointer;min-width:0}
-  .agd-card:hover{background:rgba(var(--id-rgb),.09)} .agd-card.sel{outline:2px solid var(--id-destaque)} .agd-card h4{margin:0;font-size:13.5px;line-height:1.3}
-  .agd-card .m{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;opacity:.8} .agd-card .pill{font-size:9.5px;letter-spacing:.1em;padding:1px 8px;border-radius:999px;border:1px solid var(--k);color:var(--k);white-space:nowrap}
-  .agd-vazio{font-size:12.5px;opacity:.6;padding:16px;line-height:1.6}
-  .agd-dir h3{margin:0;font-size:15px;line-height:1.35} .agd-grade2{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12.5px} .agd-grade2 span:nth-child(odd){opacity:.55}
-  .agd-lin{display:flex;gap:6px;flex-wrap:wrap;align-items:center} .agd-nota{font-size:11.5px;opacity:.7;line-height:1.5} .agd-txt{white-space:pre-wrap;font-size:12.5px;line-height:1.5;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:8px 10px}
-  .agd-form{display:grid;gap:8px} .agd-form label{display:grid;gap:3px;font-size:10.5px;letter-spacing:.1em;opacity:.9;text-transform:uppercase} .agd-form label>span{opacity:.6}
-  .agd-form .lin2{display:grid;grid-template-columns:1fr 1fr;gap:8px} .agd-form .ck{display:flex;align-items:center;gap:7px;font-size:12px;text-transform:none;letter-spacing:0;opacity:.9;grid-template-columns:none}
-  .agd-form .dsem{display:flex;gap:4px;flex-wrap:wrap} .agd-form .dsem label{display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border:1px solid rgba(var(--id-clara-rgb),.25);border-radius:999px;font-size:11px;letter-spacing:0;text-transform:none;opacity:1;cursor:pointer}
-  .agd-form .dsem label:has(input:checked){background:rgba(var(--id-rgb),.3);border-color:var(--id-destaque)}
-  .agd-et{display:flex;align-items:center;gap:7px;padding:4px 2px;font-size:12.5px;border-bottom:1px solid rgba(255,255,255,.05)} .agd-et.f span{opacity:.5;text-decoration:line-through} .agd-et span{flex:1;min-width:0;overflow-wrap:anywhere}
-  .agd-et button{background:none;border:none;color:inherit;opacity:.45;cursor:pointer;font-size:14px;padding:0 4px} .agd-et button:hover{opacity:1;color:var(--sem-erro)}
-  .agd-conf{border:1px solid var(--sem-aviso);border-radius:10px;padding:7px 10px;font-size:12px;background:rgba(255,181,71,.08)} .agd-erro{border:1px solid var(--sem-erro);border-radius:10px;padding:7px 10px;font-size:12px;background:rgba(255,77,109,.08)}
-  @media (max-width:1250px){ .agd-meio{grid-template-columns:minmax(0,1fr) 330px} .agd-lado{display:none} }
-  @media (max-width:900px){ .agd-meio{grid-template-columns:1fr;overflow:auto} #agdC{overflow:auto} }`;
-  document.head.append(css);
-
-  const raiz = document.createElement('div'); raiz.id = 'agdC';
-  raiz.innerHTML = `
-    <div class="agd-top v"><b class="t">📅 AGENDA</b>
-      <div class="agd-nav"><button class="ab" id="agdAnt" title="Anterior">‹</button><button class="ab" id="agdHoje">Hoje</button><button class="ab" id="agdProx" title="Próximo">›</button></div>
-      <div class="agd-rot" id="agdRot"></div>
-      <div class="agd-nav" id="agdVistas"><button class="ab" data-v="dia">Dia</button><button class="ab" data-v="semana">Semana</button><button class="ab" data-v="mes">Mês</button><button class="ab" data-v="prazos">⏳ Prazos</button></div>
-      <div class="agd-kpis" id="agdKpis"></div>
-      <button class="ab pri" id="agdNovoC">＋ Compromisso</button><button class="ab pri" id="agdNovoP">＋ Prazo</button>
-      <button class="ab" id="agdCfg" title="Avisos e expediente">⚙</button><button class="ab" id="agdX" title="Fechar (Esc)">✕</button></div>
-    <div class="agd-meio"><aside class="agd-lado v" id="agdLado"></aside><section class="agd-centro v" id="agdCentro"></section><aside class="agd-dir v" id="agdDir"></aside></div>`;
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'agenda.css'; css.dataset.cavalo = ''; document.head.append(css);
+  if (typeof agendaFrase !== 'function') { const s = document.createElement('script'); s.src = 'agenda-frase.js'; document.head.append(s); }
+  const raiz = document.createElement('div'); raiz.id = 'agdC'; raiz.setAttribute('role', 'dialog'); raiz.setAttribute('aria-label', 'Agenda');
+  raiz.innerHTML = `<header><h1><i aria-hidden="true"></i>Agenda</h1>
+      <div class="agd-tempo"><button type="button" id="agdAnt" aria-label="Voltar">‹</button><b id="agdRot" aria-live="polite"></b><button type="button" id="agdProx" aria-label="Avançar">›</button><button type="button" id="agdHoje">Hoje</button></div>
+      <nav id="agdVistas" aria-label="Como ver"><button type="button" data-v="semana">7 dias</button><button type="button" data-v="dia">Dia</button><button type="button" data-v="mes">Mês</button><button type="button" data-v="prazos">Prazos</button></nav>
+      <button type="button" id="agdX" aria-label="Fechar a agenda">×</button></header>
+    <p id="agdFrase"></p>
+    <main><section id="agdCentro"></section><aside id="agdLado" hidden aria-label="Detalhes"></aside></main>
+    <footer><form id="agdMarcar" autocomplete="off"><label for="agdTxt">Marcar</label><input id="agdTxt" maxlength="160" placeholder="dentista terça às 9h"><button>Marcar</button></form>
+      <button type="button" class="agd-bt" id="agdOrganizar">Organizar a semana</button><button type="button" class="agd-bt agd-nao" id="agdCfg">Avisos</button></footer>
+    <div id="agdAviso" role="status" hidden></div>`;
   document.body.append(raiz);
+  const L = $('agdLado'), centro = $('agdCentro');
 
-  /* ---------------- estado ---------------- */
-  const S = { aberto: false, vista: 'semana', ref: iso(new Date()), dados: null, painel: { t: 'dia' }, filtroP: 'abertos', t: 0, erro: '' };
-  const hojeIso = () => iso(new Date());
-  const inicioSemana = s => { const d = doIso(s); return soma(s, -((d.getDay() + 6) % 7)); };   // segunda
+  /* ---------------- estado e dados ---------------- */
+  // lado: null | { t: 'c' compromisso | 'p' prazo | 'fc' 'fp' formulários | 'cfg' avisos, id, data, v }
+  const S = { aberto: false, vista: 'semana', ref: hojeIso(), dados: null, perto: [], lado: null, filtro: 'abertos', t: 0, erro: '', assina: '' };
+  const VAZIO = { compromissos: [], prazos: [], config: {} }, D = () => S.dados || VAZIO, cfg = () => D().config || {};
+  const inicioSemana = s => soma(s, -((doIso(s).getDay() + 6) % 7));   // segunda
   function janela() {
     if (S.vista === 'dia') return [S.ref, S.ref];
-    if (S.vista === 'semana') { const a = inicioSemana(S.ref); return [a, soma(a, 6)]; }
-    const d = doIso(S.ref), p = iso(new Date(d.getFullYear(), d.getMonth(), 1, 12)), a = inicioSemana(p), fim = iso(new Date(d.getFullYear(), d.getMonth() + 1, 0, 12));
-    return [a, soma(inicioSemana(fim), 6)];
+    if (S.vista !== 'mes') { const a = S.vista === 'prazos' ? hojeIso() : S.ref; return [a, soma(a, 6)]; }
+    const d = doIso(S.ref); return [inicioSemana(iso(new Date(d.getFullYear(), d.getMonth(), 1, 12))), soma(inicioSemana(iso(new Date(d.getFullYear(), d.getMonth() + 1, 0, 12))), 6)];
   }
+  let vez = 0;
   async function carregar(silencioso) {
-    let [de, ate] = janela();
-    // o painel esquerdo (mini calendário) também precisa do mês inteiro
-    const d = doIso(S.ref), m1 = iso(new Date(d.getFullYear(), d.getMonth(), 1, 12)), m2 = iso(new Date(d.getFullYear(), d.getMonth() + 1, 0, 12)), a1 = inicioSemana(m1), a2 = soma(inicioSemana(m2), 6);
-    if (a1 < de) de = a1; if (a2 > ate) ate = a2;
-    try { S.dados = await sys('agenda_intervalo', { de, ate }); S.erro = ''; }
-    catch (e) { S.erro = e.message; if (!silencioso) S.dados = S.dados || null; }
-    desenha();
+    const eu = ++vez, [de, ate] = janela(), h = hojeIso(), am = soma(h, 1);
+    try {
+      const [d, p] = await Promise.all([sys('agenda_intervalo', { de, ate }), de <= h && ate >= am ? null : sys('agenda_intervalo', { de: h, ate: am })]);
+      if (eu !== vez) return;   // ele já mudou de semana: esta resposta é velha
+      S.dados = d; S.perto = (p || d).compromissos.filter(o => o.data === h || o.data === am); S.erro = '';
+    } catch (e) { if (eu !== vez) return; S.erro = e.message; }
+    const assina = JSON.stringify([S.dados, S.perto, S.erro, h, minAgora()]); if (silencioso && assina === S.assina) return;
+    S.assina = assina; pinta();
   }
-  const dados = () => S.dados || { compromissos: [], prazos: [], hoje: hojeIso(), config: {}, categorias: [] };
-  const evsDoDia = dia => dados().compromissos.filter(o => o.data === dia);
-  const pzDoDia = dia => dados().prazos.filter(p => p.status !== 'concluido' && p.data === dia);
-  const achaC = (id, data) => dados().compromissos.find(o => o.id === id && (!data || o.data === data)) || dados().compromissos.find(o => o.id === id);
-  const achaP = id => dados().prazos.find(p => p.id === id);
+  const doDia = d => D().compromissos.filter(o => o.data === d && !o.dia_todo), diaTodo = d => D().compromissos.filter(o => o.data === d && o.dia_todo), abertos = () => D().prazos.filter(p => p.status !== 'concluido'), prazosDe = d => abertos().filter(p => p.data === d);
+  const achaC = (id, data) => D().compromissos.find(o => o.id === id && (!data || o.data === data)) || S.perto.find(o => o.id === id && (!data || o.data === data)), achaP = id => D().prazos.find(p => p.id === id);
+  const iniDe = o => emMin(o.hora) || 0, fimDe = o => { const a = iniDe(o), b = emMin(o.hora_fim); return Math.min(1440, b == null || b <= a ? a + 60 : Math.max(b, a + 15)); };
+  const expediente = () => { const e = cfg().expediente || ['08:00', '18:00'], a = emMin(e[0]), b = emMin(e[1]); return a != null && b > a ? [a, b] : [480, 1080]; }, hh = m => Math.floor(m / 60) + 'h' + (m % 60 ? pad(m % 60) : '');
 
   /* ---------------- desenho ---------------- */
   function rotulo() {
     const d = doIso(S.ref);
-    if (S.vista === 'dia') return `${DIASL[d.getDay()]}, ${d.getDate()} de ${MESES[d.getMonth()]}`;
-    if (S.vista === 'semana') { const a = doIso(inicioSemana(S.ref)), b = doIso(soma(inicioSemana(S.ref), 6)); return a.getMonth() === b.getMonth() ? `${a.getDate()}–${b.getDate()} de ${MESES[a.getMonth()]} de ${a.getFullYear()}` : `${a.getDate()} ${MESES[a.getMonth()].slice(0, 3)} – ${b.getDate()} ${MESES[b.getMonth()].slice(0, 3)} ${b.getFullYear()}`; }
-    if (S.vista === 'mes') return `${MESES[d.getMonth()]} de ${d.getFullYear()}`;
-    return 'Prazos e entregas';
+    if (S.vista === 'dia') return nomeDia(S.ref) + ', ' + curta(S.ref);
+    if (S.vista === 'mes') return MESES[d.getMonth()] + ' de ' + d.getFullYear();
+    if (S.vista === 'prazos') return '';
+    const f = doIso(soma(S.ref, 6)), m = x => MESES[x.getMonth()].slice(0, 3); return d.getMonth() === f.getMonth() ? `${d.getDate()} a ${f.getDate()} de ${MESES[d.getMonth()]}` : `${d.getDate()} ${m(d)} a ${f.getDate()} ${m(f)}`;
   }
-  function desenha() {
-    if (!S.aberto) return;
-    $('agdRot').textContent = rotulo(); $('agdAnt').style.visibility = $('agdProx').style.visibility = S.vista === 'prazos' ? 'hidden' : 'visible';
-    for (const b of $('agdVistas').children) b.classList.toggle('on', b.dataset.v === S.vista);
-    kpis(); lado();
-    if (S.vista === 'prazos') centroPrazos(); else if (S.vista === 'mes') centroMes(); else centroGrade();
-    direita();
+  function frase() {
+    if (S.erro) return `Não consegui abrir a agenda: ${esc(S.erro)}`;
+    if (!S.dados) return 'Abrindo…';
+    const h = hojeIso(), tudo = S.perto.filter(o => o.data === h && !o.dia_todo).sort((x, y) => iniDe(x) - iniDe(y)), l = tudo.filter(o => !o.feito), a = minAgora(), prox = l.find(o => iniDe(o) >= a), ja = l.find(o => iniDe(o) < a && fimDe(o) > a), v = abertos().filter(p => p.situacao === 'atrasado'), am = S.perto.filter(o => o.data > h && !o.dia_todo).sort((x, y) => iniDe(x) - iniDe(y))[0];
+    let s = ja ? `Agora é <b>${esc(ja.titulo)}</b>, até ${hm(fimDe(ja) % 1440)}. ` : '';
+    if (prox) { const f = iniDe(prox) - a; s += `${ja ? 'Depois' : 'O próximo é'} <b>${esc(prox.titulo)}</b>, ${f === 0 ? 'agora' : f < 60 ? 'em ' + f + ' min' : 'às ' + prox.hora}. `; }
+    else if (!ja) s += `${tudo.length ? 'Hoje não falta mais nada.' : 'Nada com hora marcada hoje.'} ${am ? `Amanhã começa às ${am.hora} com <b>${esc(am.titulo)}</b>. ` : ''}`;
+    if (v.length) { const k = -v[0].dias_restantes; s += `<button type="button" data-p="${esc(v[0].id)}">${esc(v[0].titulo)} venceu ${k === 0 ? 'hoje' : k === 1 ? 'ontem' : 'há ' + k + ' dias'}</button>${v.length > 1 ? ` e mais ${v.length - 1}` : ''}.`; }
+    return s;
   }
-  function kpis() {
-    const D = dados(), ab = D.prazos.filter(p => p.status !== 'concluido'), hoje = D.compromissos.filter(o => o.data === D.hoje && !o.feito).length, atr = ab.filter(p => p.situacao === 'atrasado').length;
-    const sem = D.compromissos.filter(o => o.data >= D.hoje && o.data <= soma(D.hoje, 6) && !o.feito).length;
-    $('agdKpis').innerHTML = `<div class="agd-kpi" data-k="hoje"><b>${hoje}</b><small>hoje</small></div><div class="agd-kpi" data-k="semana"><b>${sem}</b><small>7 dias</small></div>
-      <div class="agd-kpi" data-k="prazos"><b>${ab.length}</b><small>prazos abertos</small></div><div class="agd-kpi ${atr ? 'alerta' : ''}" data-k="atrasados"><b>${atr}</b><small>atrasados</small></div>`;
-    for (const k of $('agdKpis').children) k.onclick = () => { const t = k.dataset.k; if (t === 'hoje') irPara('dia', D.hoje); else if (t === 'semana') irPara('semana', D.hoje); else { S.filtroP = t === 'atrasados' ? 'atrasados' : 'abertos'; irPara('prazos'); } };
+  function encaixa(l) {   // lado a lado quando dois se sobrepõem
+    const r = l.map(o => ({ o, a: iniDe(o), b: fimDe(o) })).sort((x, y) => x.a - y.a || y.b - x.b); let g = [], fim = -1;
+    const fecha = () => { const col = []; for (const e of g) { let k = 0; while (col[k] > e.a) k++; col[k] = e.b; e.k = k; } g.forEach(e => { e.n = col.length; }); g = []; };
+    for (const e of r) { if (g.length && e.a >= fim) { fecha(); fim = -1; } g.push(e); fim = Math.max(fim, e.b); } fecha(); return r;
   }
+  const sel = (t, id, data) => (S.lado && S.lado.t === t && S.lado.id === id && (!data || S.lado.data === data) ? 'agd-sel' : '');
+  const btP = p => `<button type="button" class="agd-pz ${p.situacao === 'atrasado' ? 'agd-venceu' : ''}" data-p="${esc(p.id)}">${BANDEIRA}<span>${esc(p.titulo)}</span></button>`, btT = o => `<button type="button" class="agd-pz" data-c="${esc(o.id)}" data-dt="${o.data}"><span>${esc(o.titulo)}</span></button>`;
+  const cheio = o => (o.categoria === 'trabalho' ? '' : 'agd-vaz');
+  function semana() {
+    const dias = Array.from({ length: 7 }, (_, i) => soma(S.ref, i)), h = hojeIso(), tudo = dias.flatMap(doDia), [e1, e2] = expediente();
+    // o dia inteiro cabe na tela: o expediente, e abre mais só se houver algo fora dele
+    const ini = Math.floor(Math.min(e1, ...tudo.map(iniDe)) / 60) * 60, fim = Math.ceil(Math.max(e2, ...tudo.map(fimDe)) / 60) * 60, y = m => (m - ini) / (fim - ini) * 100, passoH = fim - ini > 960 ? 120 : 60, hs = []; for (let m = ini; m < fim; m += 60) hs.push(m);
+    const a = minAgora(), vendo = dias.includes(h) && a > ini && a < fim, alto = Math.max(300, (centro.clientHeight || 560) - 142);
+    centro.innerHTML = `<div class="agd-sem ${dias[0] === h ? 'agd-tem' : ''}"><div class="agd-horas"><div>${hs.slice(1).filter(m => (m - ini) % passoH === 0 && (!vendo || Math.abs(m - a) > 24)).map(m => `<span style="top:${y(m)}%">${m / 60}h</span>`).join('')}${vendo ? `<span class="agd-ja" style="top:${y(a)}%">${hm(a)}</span>` : ''}</div></div>` + dias.map(d => {
+      const e = d === h, alto2 = [...diaTodo(d).map(btT), ...prazosDe(d).map(btP)], ev = doDia(d);
+      return `<div class="agd-dia ${e ? 'agd-hoje' : ''}"><div class="agd-cab ${alto2.length > 1 ? 'agd-dois' : ''}"><button type="button" data-ir="${d}" aria-label="Abrir ${nomeDia(d)}, ${curta(d)}">${e ? `<strong class="agd-num">${doIso(d).getDate()}</strong><small>hoje<br>${nomeDia(d)}</small>` : `<small>${nomeDia(d)}</small><strong class="agd-num">${doIso(d).getDate()}</strong>`}</button>${alto2.length > 2 ? alto2[0] + `<button type="button" class="agd-pz" data-ir="${d}"><span>mais ${alto2.length - 1}</span></button>` : alto2.join('') || (e ? `<span class="agd-res">${ev.length ? plural(ev.length, 'compromisso', 'compromissos') : 'Nada marcado'}</span>` : '')}</div>
+      <div class="agd-corpo" data-vago="${d}">${hs.slice(1).map(m => `<i style="top:${y(m)}%"></i>`).join('')}${encaixa(ev).map(({ o, a: i, b: f, k, n }) => { const px = (f - i) / (fim - ini) * alto; return `<button type="button" class="agd-ev ${cheio(o)} ${o.origem === 'google' ? 'agd-g' : ''} ${o.feito ? 'agd-feito' : ''} ${px < 38 ? 'agd-um' : ''} ${n > 1 ? 'agd-meio' : ''} ${sel('c', o.id, o.data)}" data-c="${esc(o.id)}" data-dt="${o.data}" title="${esc(o.titulo)}, ${o.hora}" style="--n:${Math.max(1, Math.floor((px - 26) / 16))};top:calc(${y(i)}% + 1px);height:max(23px,calc(${(f - i) / (fim - ini) * 100}% - 2px));left:calc(${k / n * 100}% + 4px);width:calc(${100 / n}% - 8px)"><b>${esc(o.titulo)}</b><span>${o.hora}</span></button>`; }).join('')}${e && vendo ? `<svg class="agd-risco" style="top:${y(a)}%" viewBox="0 0 100 9" preserveAspectRatio="none" aria-hidden="true"><path d="${RISCO}"/></svg>` : ''}</div></div>`;
+    }).join('') + '</div>';
+    for (const c of centro.querySelectorAll('.agd-corpo')) {
+      const quando = ev => { const r = c.getBoundingClientRect(); return Math.min(fim - 30, Math.max(ini, Math.round((ini + (ev.clientY - r.top) / r.height * (fim - ini)) / 30) * 30)); }; let g = null;
+      c.onpointermove = ev => { if (ev.pointerType !== 'mouse' || ev.target.closest('.agd-ev')) { if (g) g.remove(); g = null; return; } const m = quando(ev); if (!g) { g = document.createElement('div'); g.className = 'agd-vago'; c.append(g); } g.style.top = y(m) + '%'; g.textContent = 'Marcar às ' + hm(m); };
+      c.onpointerleave = () => { if (g) g.remove(); g = null; };
+      c.onclick = ev => { if (ev.target.closest('.agd-ev') || innerWidth <= 820) return; formC({ data: c.dataset.vago, hora: hm(quando(ev)) }); };
+    }
+  }
+  function dia() {
+    const l = doDia(S.ref).sort((x, y) => iniDe(x) - iniDe(y)), h = hojeIso(), li = [], [e1, e2] = expediente(), alto = [...diaTodo(S.ref).map(btT), ...prazosDe(S.ref).map(btP)]; let pos = e1, livre = 0;
+    const vago = (a, b) => { if (b - a < 30) return; livre += b - a; li.push(`<li><button type="button" class="agd-livre" data-novo="${hm(a)}"><span>${hm(a)}</span><span>${duracao(b - a)} livre</span></button></li>`); };
+    for (const o of l) { const a = iniDe(o); vago(pos, Math.min(a, e2)); pos = Math.max(pos, fimDe(o)); li.push(`<li><button type="button" class="agd-lin ${o.feito ? 'agd-feito' : ''} ${sel('c', o.id, o.data)}" data-c="${esc(o.id)}" data-dt="${o.data}"><strong class="agd-num">${o.hora}</strong><span><b>${esc(o.titulo)}</b>${esc([o.local, o.origem === 'google' ? 'Google Agenda' : o.categoria === 'trabalho' || o.categoria === 'outro' ? '' : CATS[o.categoria]].filter(Boolean).join(', '))}</span><span>${duracao(fimDe(o) - a)}</span></button></li>`); }
+    vago(pos, e2);
+    centro.innerHTML = `<div class="agd-um-dia"><div class="agd-capa ${S.ref === h ? 'agd-inv' : ''}"><h2>${S.ref === h ? 'Hoje, ' : ''}${nomeDia(S.ref)}</h2><div class="agd-num">${doIso(S.ref).getDate()}</div><p>${l.length ? plural(l.length, 'compromisso', 'compromissos') : 'Nada com hora marcada'}${livre ? `, ${duracao(livre)} livres entre ${hh(e1)} e ${hh(e2)}` : ''}.</p>${alto.join('')}</div><ul class="agd-lista">${li.join('')}</ul></div>`;
+  }
+  function mes() {
+    const [ini, ult] = janela(), m = doIso(S.ref).getMonth(), q = entre(ini, ult) + 1, cabem = q > 35 ? 2 : 3;
+    centro.innerHTML = '<div class="agd-mes">' + [1, 2, 3, 4, 5, 6, 0].map(i => `<small>${DIAS[i].slice(0, 3)}</small>`).join('') + Array.from({ length: q }, (_, i) => {
+      const x = soma(ini, i), l = [...diaTodo(x).map(o => `<span>${esc(o.titulo)}</span>`), ...prazosDe(x).map(p => `<span>${BANDEIRA}${esc(p.titulo)}</span>`), ...doDia(x).map(o => `<span><em>${o.hora}</em> ${esc(o.titulo)}</span>`)];
+      return `<button type="button" class="agd-cel ${x === hojeIso() ? 'agd-hoje' : ''} ${doIso(x).getMonth() !== m ? 'agd-fora' : ''}" data-ir="${x}" aria-label="${nomeDia(x)}, ${curta(x)}: ${plural(l.length, 'item', 'itens')}"><strong class="agd-num">${doIso(x).getDate()}</strong>${l.slice(0, l.length > cabem ? cabem - 1 : cabem).join('')}${l.length > cabem ? `<span class="agd-mais">mais ${l.length - cabem + 1}</span>` : ''}</button>`;
+    }).join('') + '</div>';
+  }
+  const falta = p => { const k = p.dias_restantes; return p.status === 'concluido' ? ['✓', 'entregue'] : k === 0 ? ['0', p.situacao === 'atrasado' ? 'venceu hoje' : 'é hoje' + (p.hora ? '<br>às ' + p.hora : '')] : [Math.abs(k), `${Math.abs(k) === 1 ? 'dia' : 'dias'}<br>${k < 0 ? 'de atraso' : k === 1 ? '(amanhã)' : 'para entregar'}`]; };
+  const quandoP = p => `${nomeDia(p.data)}, ${curta(p.data)}${p.hora ? ' às ' + p.hora : ''}${p.prioridade === 'alta' ? ', prioridade alta' : ''}`;
+  function prazos() {
+    const F = { abertos: abertos(), atrasados: abertos().filter(p => p.situacao === 'atrasado'), concluidos: D().prazos.filter(p => p.status === 'concluido') }, l = F[S.filtro] || F[S.filtro = 'abertos'];
+    centro.innerHTML = `<div class="agd-prazos"><div class="agd-fil">${[['abertos', 'Abertos'], ['atrasados', 'Vencidos'], ['concluidos', 'Entregues']].map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${S.filtro === k}">${t} ${F[k].length}</button>`).join('')}<button type="button" class="agd-bt" data-anota="1">Anotar prazo</button></div>` + (l.map(p => {
+      const [a, b] = falta(p), g = p.progresso, px = p.etapas.find(e => !e.feito);
+      return `<div class="agd-pr ${p.status === 'concluido' ? 'agd-ok' : p.situacao === 'atrasado' ? 'agd-venceu' : ''}"><div class="agd-falta"><strong class="agd-num">${a}</strong><span>${b}</span></div><div class="agd-oq"><div class="agd-h3" role="heading" aria-level="2"><button type="button" data-p="${esc(p.id)}">${esc(p.titulo)}</button></div><p>${quandoP(p)}</p></div><div class="agd-an">${g.total ? `<div class="agd-passos" role="img" aria-label="${g.feitas} de ${g.total} etapas">${p.etapas.map((_, i) => `<i class="${i < g.feitas ? 'agd-f' : ''}"></i>`).join('')}</div><p>${px ? 'Falta: ' + esc(px.texto) : 'Todas as etapas feitas'}</p>` : ''}</div><div class="agd-ac"><button type="button" class="agd-bt" data-conc="${esc(p.id)}">${p.status === 'concluido' ? 'Reabrir' : 'Entreguei'}</button></div></div>`;
+    }).join('') || `<p class="agd-nada">${S.filtro === 'atrasados' ? 'Nenhum prazo vencido.' : S.filtro === 'concluidos' ? 'Nenhum prazo entregue ainda.' : 'Nenhum prazo aberto. Escreva embaixo “entregar o site até sexta”: eu aviso 7, 3 e 1 dia antes, no dia, e cobro se atrasar.'}</p>`) + '</div>';
+  }
+
+  /* ---------------- painel do lado ---------------- */
+  const topo = t => `<div class="agd-topo"><span>${t}</span><button type="button" class="agd-x" data-fecha="1" aria-label="Fechar">×</button></div>`, h2 = t => `<div class="agd-h2" role="heading" aria-level="2">${esc(t)}</div>`;
+  const fecha = () => { S.lado = null; pinta(); };
   function lado() {
-    const D = dados(), ref = doIso(S.ref), ano = ref.getFullYear(), mes = ref.getMonth();
-    const primeiro = new Date(ano, mes, 1, 12), ini = inicioSemana(iso(primeiro));
-    let h = `<div class="agd-mininav"><button class="ab" data-mm="-1">‹</button><span>${MESES[mes]} ${ano}</span><button class="ab" data-mm="1">›</button></div><div class="agd-mini">` + DIAS3.slice(1).concat(DIAS3[0]).map(x => `<span class="h">${x[0].toUpperCase()}</span>`).join('');
-    for (let i = 0; i < 42; i++) {
-      const dia = soma(ini, i), dd = doIso(dia), tem = D.compromissos.some(o => o.data === dia), pz = D.prazos.some(p => p.status !== 'concluido' && p.data === dia);
-      h += `<div class="d ${dd.getMonth() !== mes ? 'fora' : ''} ${dia === D.hoje ? 'hoje' : ''} ${dia === S.ref ? 'sel' : ''}" data-d="${dia}">${dd.getDate()}${tem ? '<i></i>' : ''}${pz ? '<i class="p"></i>' : ''}</div>`;
-    }
-    h += '</div><h5>⏳ Prazos mais próximos</h5>';
-    const ab = D.prazos.filter(p => p.status !== 'concluido').slice(0, 6);
-    h += ab.length ? ab.map(p => `<div class="agd-pz" data-p="${p.id}" style="--k:${SIT[p.situacao][1]}"><div class="l1"><span>${esc(p.titulo)}</span><em>${diasTxt(p)}</em></div>${p.progresso.total ? `<div class="agd-bar"><i style="width:${p.progresso.pct}%"></i></div>` : ''}<small>${brd(p.data)}${p.hora ? ' ' + p.hora : ''}${p.prioridade === 'alta' ? ' · prioridade alta' : ''}</small></div>`).join('') : '<div class="agd-nota">Nenhum prazo aberto. Use “＋ Prazo” para anotar uma entrega.</div>';
-    h += '<h5>Categorias</h5><div class="agd-leg">' + Object.entries(CATS).filter(([k]) => k !== 'google' || D.google_ligado).map(([k, v]) => `<span style="--k:${v[1]}">${v[0]}</span>`).join('') + '</div>';
-    $('agdLado').innerHTML = h;
-    for (const b of $('agdLado').querySelectorAll('[data-mm]')) b.onclick = () => { const d = doIso(S.ref); d.setDate(1); d.setMonth(d.getMonth() + +b.dataset.mm); S.ref = iso(d); carregar(); };
-    for (const x of $('agdLado').querySelectorAll('[data-d]')) x.onclick = () => { S.ref = x.dataset.d; S.painel = { t: 'dia' }; if (S.vista === 'prazos') S.vista = 'semana'; carregar(); };
-    for (const x of $('agdLado').querySelectorAll('[data-p]')) x.onclick = () => { S.painel = { t: 'p', id: x.dataset.p }; desenha(); };
+    const P = S.lado, k = P ? [P.t, P.id, P.data].join('|') : ''; raiz.querySelector('main').classList.toggle('agd-com', !!P); const era = L.dataset.k; L.hidden = !P; L.dataset.k = k; if (!P) { L.innerHTML = ''; return; }
+    if (era !== k) { L.style.animation = 'none'; void L.offsetWidth; L.style.animation = ''; }
+    if (P.t === 'c') { const o = achaC(P.id, P.data); if (o) return detalheC(o); S.lado = null; return lado(); }
+    if (P.t === 'p') { const p = achaP(P.id); if (p) return detalheP(p); S.lado = null; return lado(); }
+    if (era === k && !P.novo) return;   // formulário aberto: não mexe no que ele está escrevendo
+    P.novo = false; ({ fc: htmlC, fp: htmlP, cfg: htmlCfg })[P.t](P);
   }
-  const nomeEv = o => `${o.origem === 'google' ? '' : (o.repete ? '↻ ' : '')}${esc(o.titulo)}`;
-  const chipC = o => `<div class="agd-chip ${o.feito ? 'feito' : ''} ${o.origem === 'google' ? 'g' : ''}" data-c="${esc(o.id)}" data-dt="${o.data}" style="--k:${cor(o.categoria)}" title="${esc(o.titulo)}">${o.hora ? o.hora + ' ' : ''}${nomeEv(o)}</div>`;
-  const chipP = p => `<div class="agd-chip pz" data-p="${p.id}" title="Prazo: ${esc(p.titulo)}">⏳ ${esc(p.titulo)}${p.hora ? ' · ' + p.hora : ''}</div>`;
-
-  function layout(evs) {   // lado a lado quando se sobrepõem
-    const l = evs.map(o => { const a = emMin(o.hora) || 0; let b = emMin(o.hora_fim); if (b == null || b <= a) b = a + 60; return { o, a, b }; }).sort((x, y) => x.a - y.a || y.b - x.b);
-    let grupo = [], fimGrupo = -1; const flush = () => { const cols = []; for (const e of grupo) { let c = 0; while (cols[c] != null && cols[c] > e.a) c++; cols[c] = e.b; e.col = c; } grupo.forEach(e => e.n = cols.length); grupo = []; };
-    for (const e of l) { if (grupo.length && e.a >= fimGrupo) { flush(); fimGrupo = -1; } grupo.push(e); fimGrupo = Math.max(fimGrupo, e.b); }
-    if (grupo.length) flush(); return l;
+  function detalheC(o) {
+    const min = o.avisar_min || cfg().avisos_min || [30, 10, 0], antes = min.filter(x => x > 0), av = [antes.length ? antes.join(', ').replace(/, (\d+)$/, ' e $1') + ' min antes' : '', min.includes(0) ? 'na hora' : ''].filter(Boolean).join(' e ');
+    L.innerHTML = topo(nomeDia(o.data) + ', ' + curta(o.data)) + h2(o.titulo) + `<div class="agd-num agd-hora">${o.dia_todo ? 'Dia todo' : o.hora + '–' + hm(fimDe(o) % 1440)}</div><p>${esc([o.local, o.origem === 'google' ? '' : CATS[o.categoria], o.repete ? REPETE[o.repetir].toLowerCase() : ''].filter(Boolean).join(', '))}</p>` +
+      (o.origem === 'google' ? '<p>Vem do Google Agenda. Para mudar, edite no Google.</p>' : `<p>${o.feito ? 'Feito.' : o.dia_todo ? 'Aviso às ' + esc(cfg().hora_aviso || '09:00') + '.' : av ? 'Aviso ' + av + '.' : 'Sem aviso.'}</p>`) + (o.notas ? `<p class="agd-nota">${esc(o.notas)}</p>` : '') +
+      (o.origem === 'google' ? '' : `<div class="agd-acoes"><button type="button" class="agd-bt ${o.feito ? '' : 'agd-sim'}" data-a="feito">${o.feito ? 'Desfazer' : 'Feito'}</button><button type="button" class="agd-bt" data-a="muda">Mudar</button><button type="button" class="agd-bt agd-nao" data-a="apaga">${o.repete ? 'Apagar todas' : 'Apagar'}</button>${o.repete ? '<button type="button" class="agd-bt agd-nao" data-a="apaga1">Apagar só este dia</button>' : ''}</div>`);
+    const b = a => L.querySelector(`[data-a=${a}]`); if (!b('feito')) return;
+    b('feito').onclick = () => faz(() => sys('agenda_concluir', { compromisso: o.id, data: o.data, desfazer: o.feito }));
+    b('muda').onclick = () => formC({ edita: o });
+    b('apaga').onclick = e => confirma(e.currentTarget, () => faz(() => sys('agenda_apagar', { compromisso: o.id, confirmado: true }), 'Apagado: ' + o.titulo));
+    if (b('apaga1')) b('apaga1').onclick = e => confirma(e.currentTarget, () => faz(() => sys('agenda_apagar', { compromisso: o.id, so_este_dia: true, data: o.data }), `Tirei só ${nomeDia(o.data)}, ${curta(o.data)}.`));
   }
-  function centroGrade() {
-    const D = dados(), dias = S.vista === 'dia' ? [S.ref] : Array.from({ length: 7 }, (_, i) => soma(inicioSemana(S.ref), i)), n = dias.length, col = `54px repeat(${n},minmax(0,1fr))`;
-    let h = `<div class="agd-cab" style="grid-template-columns:${col}"><div></div>` + dias.map(d => { const dd = doIso(d); return `<div class="c ${d === D.hoje ? 'hoje' : ''}" data-d="${d}"><small>${DIAS3[dd.getDay()]}</small><b>${dd.getDate()}</b></div>`; }).join('') + '</div>';
-    const temDia = dias.some(d => evsDoDia(d).some(o => o.dia_todo) || pzDoDia(d).length);
-    if (temDia) h += `<div class="agd-dt" style="grid-template-columns:${col}"><div></div>` + dias.map(d => `<div style="display:grid;gap:2px;align-content:start;min-width:0">${evsDoDia(d).filter(o => o.dia_todo).map(chipC).join('')}${pzDoDia(d).map(chipP).join('')}</div>`).join('') + '</div>';
-    h += `<div class="agd-corpo" id="agdCorpo"><div class="agd-grade" style="grid-template-columns:${col};height:${24 * H}px"><div class="agd-hrs">` + Array.from({ length: 24 }, (_, i) => i ? `<span style="top:${i * H}px">${pad(i)}:00</span>` : '').join('') + '</div>';
-    for (const d of dias) {
-      h += `<div class="agd-col ${d === D.hoje ? 'hoje' : ''}" data-col="${d}">`;
-      for (const e of layout(evsDoDia(d).filter(o => !o.dia_todo))) {
-        const w = 100 / e.n, top = e.a / 60 * H, alt = Math.max(20, (e.b - e.a) / 60 * H - 2), o = e.o, sel = S.painel.t === 'c' && S.painel.id === o.id && S.painel.data === o.data;
-        h += `<div class="agd-ev ${o.feito ? 'feito' : ''} ${o.origem === 'google' ? 'g' : ''} ${sel ? 'sel' : ''}" data-c="${esc(o.id)}" data-dt="${o.data}" style="--k:${cor(o.categoria)};top:${top}px;height:${alt}px;left:calc(${e.col * w}% + 2px);width:calc(${w}% - 5px)"><b>${nomeEv(o)}</b>${alt > 30 ? `<small>${o.hora}${o.hora_fim ? '–' + o.hora_fim : ''}${o.local ? ' · ' + esc(o.local) : ''}</small>` : ''}</div>`;
-      }
-      if (d === D.hoje) { const ag = new Date(); h += `<div class="agd-agora" id="agdAgora" style="top:${(ag.getHours() * 60 + ag.getMinutes()) / 60 * H}px"></div>`; }
-      h += '</div>';
-    }
-    h += '</div></div>';
-    const rolou = $('agdCorpo') ? $('agdCorpo').scrollTop : null, manter = rolou != null && S._vistaAnt === S.vista;
-    $('agdCentro').innerHTML = h;
-    const agora = new Date(); $('agdCorpo').scrollTop = manter ? rolou : Math.max(0, (dias.includes(D.hoje) ? agora.getHours() + agora.getMinutes() / 60 - 2 : 7) * H);
-    S._vistaAnt = S.vista;
-    ligaEventos();
-    for (const c of $('agdCentro').querySelectorAll('.agd-col')) c.onclick = e => {
-      if (e.target !== c) return; const r = c.getBoundingClientRect(), min = Math.max(0, Math.min(23 * 60 + 45, Math.round(((e.clientY - r.top) / H * 60) / 15) * 15));
-      formC({ data: c.dataset.col, hora: `${pad(Math.floor(min / 60))}:${pad(min % 60)}` });
-    };
-    for (const c of $('agdCentro').querySelectorAll('.agd-cab .c')) c.onclick = () => { S.ref = c.dataset.d; S.painel = { t: 'dia' }; if (S.vista === 'semana') S.vista = 'dia'; carregar(); };
-  }
-  function centroMes() {
-    const D = dados(), ref = doIso(S.ref), mes = ref.getMonth(), ini = janela()[0];
-    let h = '<div class="agd-mes" style="flex:none">' + DIAS3.slice(1).concat(DIAS3[0]).map(x => `<div class="h">${x}</div>`).join('') + '</div><div class="agd-mes">';
-    const semanas = Math.ceil((1 + (doIso(janela()[1]) - doIso(ini)) / 864e5) / 7);
-    for (let i = 0; i < semanas * 7; i++) {
-      const dia = soma(ini, i), dd = doIso(dia), ev = evsDoDia(dia), pz = pzDoDia(dia), itens = [...ev.filter(o => o.dia_todo), ...ev.filter(o => !o.dia_todo)].map(chipC).concat(pz.map(chipP)), max = 3;
-      h += `<div class="agd-cel ${dd.getMonth() !== mes ? 'fora' : ''} ${dia === D.hoje ? 'hoje' : ''} ${dia === S.ref ? 'sel' : ''}" data-cel="${dia}"><span class="n">${dd.getDate()}</span>${itens.slice(0, max).join('')}${itens.length > max ? `<span class="mais" data-d="${dia}">+${itens.length - max} mais</span>` : ''}</div>`;
-    }
-    $('agdCentro').innerHTML = h + '</div>'; S._vistaAnt = S.vista;
-    ligaEventos();
-    for (const c of $('agdCentro').querySelectorAll('.agd-cel')) { c.onclick = e => { if (e.target.closest('[data-c],[data-p]')) return; S.ref = c.dataset.cel; S.painel = { t: 'dia' }; desenha(); }; c.ondblclick = e => { if (e.target.closest('[data-c],[data-p]')) return; formC({ data: c.dataset.cel }); }; }
-    for (const m of $('agdCentro').querySelectorAll('.mais')) m.onclick = e => { e.stopPropagation(); S.ref = m.dataset.d; S.vista = 'dia'; S.painel = { t: 'dia' }; carregar(); };
-  }
-  function ligaEventos() {
-    for (const e of $('agdCentro').querySelectorAll('[data-c]')) e.onclick = ev => { ev.stopPropagation(); S.painel = { t: 'c', id: e.dataset.c, data: e.dataset.dt }; desenha(); };
-    for (const e of $('agdCentro').querySelectorAll('[data-p]')) e.onclick = ev => { ev.stopPropagation(); S.painel = { t: 'p', id: e.dataset.p }; desenha(); };
-  }
-  function centroPrazos() {
-    const D = dados(), f = S.filtroP, todos = D.prazos;
-    const lista = todos.filter(p => f === 'abertos' ? p.status !== 'concluido' : f === 'atrasados' ? p.situacao === 'atrasado' : f === 'concluidos' ? p.status === 'concluido' : true);
-    const cont = { abertos: todos.filter(p => p.status !== 'concluido').length, atrasados: todos.filter(p => p.situacao === 'atrasado').length, concluidos: todos.filter(p => p.status === 'concluido').length, todos: todos.length };
-    let h = `<div class="agd-prazos"><div class="agd-abas">` + [['abertos', 'Abertos'], ['atrasados', 'Atrasados'], ['concluidos', 'Concluídos'], ['todos', 'Todos']].map(([k, n]) => `<button class="ab ${f === k ? 'on' : ''}" data-f="${k}">${n} (${cont[k]})</button>`).join('') + `<span style="flex:1"></span><button class="ab pri" id="agdNovoP2">＋ Novo prazo</button></div>`;
-    h += lista.length ? '<div class="agd-grid">' + lista.map(p => {
-      const s = SIT[p.situacao], sel = S.painel.t === 'p' && S.painel.id === p.id;
-      return `<div class="agd-card ${sel ? 'sel' : ''}" data-p="${p.id}" style="--k:${s[1]}"><div class="m"><span class="pill">${s[0]}</span><span>${diasTxt(p)}</span></div><h4>${esc(p.titulo)}</h4>
-        <div class="m"><span>📆 ${brd(p.data)}${p.hora ? ' às ' + p.hora : ''}</span><span style="color:${cor(p.categoria)}">${(CATS[p.categoria] || CATS.outro)[0]}</span></div>
-        ${p.progresso.total ? `<div class="agd-bar"><i style="width:${p.progresso.pct}%"></i></div><div class="m"><span>${p.progresso.feitas} de ${p.progresso.total} etapas</span><span>${p.progresso.pct}%</span></div>` : ''}
-        ${p.prioridade === 'alta' ? '<div class="m" style="color:var(--sem-aviso)">▲ prioridade alta</div>' : ''}</div>`;
-    }).join('') + '</div>' : `<div class="agd-vazio">${f === 'abertos' ? 'Nenhum prazo aberto. Anote o que precisa entregar e até quando: eu aviso 7, 3 e 1 dia antes, no dia, e cobro se atrasar.<br>Dica: diga “anota um prazo: entregar o sistema até sexta”.' : 'Nada nesta lista.'}</div>`;
-    $('agdCentro').innerHTML = h + '</div>'; S._vistaAnt = S.vista;
-    for (const b of $('agdCentro').querySelectorAll('[data-f]')) b.onclick = () => { S.filtroP = b.dataset.f; desenha(); };
-    for (const c of $('agdCentro').querySelectorAll('[data-p]')) c.onclick = () => { S.painel = { t: 'p', id: c.dataset.p }; desenha(); };
-    $('agdNovoP2').onclick = () => formP({});
-  }
-
-  /* ---------------- painel da direita ---------------- */
-  const catSel = (v) => `<select name="categoria">${Object.entries(CATS).filter(([k]) => k !== 'google').map(([k, c]) => `<option value="${k}" ${k === (v || 'outro') ? 'selected' : ''}>${c[0]}</option>`).join('')}</select>`;
-  function direita() {
-    const P = S.painel, el = $('agdDir');
-    if (P.t === 'form-c') return formCHtml(el);
-    if (P.t === 'form-p') return formPHtml(el);
-    if (P.t === 'cfg') return cfgHtml(el);
-    if (P.t === 'c') { const o = achaC(P.id, P.data); if (o) return detalheC(el, o); S.painel = { t: 'dia' }; }
-    if (P.t === 'p') { const p = achaP(P.id); if (p) return detalheP(el, p); S.painel = { t: 'dia' }; }
-    return diaHtml(el);
-  }
-  function diaHtml(el) {
-    const D = dados(), dia = S.ref, dd = doIso(dia), ev = evsDoDia(dia), pz = pzDoDia(dia);
-    let h = `<h3>${DIASL[dd.getDay()]}, ${dd.getDate()} de ${MESES[dd.getMonth()]}${dia === D.hoje ? ' · hoje' : ''}</h3><div class="agd-lin"><button class="ab pri" id="agdAddC">＋ Compromisso neste dia</button><button class="ab" id="agdAddP">＋ Prazo</button></div>`;
-    h += '<h5>Compromissos</h5>' + (ev.length ? ev.map(o => `<div class="agd-pz" data-c="${esc(o.id)}" data-dt="${o.data}" style="--k:${cor(o.categoria)}"><div class="l1"><span>${nomeEv(o)}</span><em>${o.dia_todo ? 'dia todo' : o.hora + (o.hora_fim ? '–' + o.hora_fim : '')}</em></div>${o.local ? `<small>📍 ${esc(o.local)}</small>` : ''}${o.origem === 'google' ? '<small>Google Agenda</small>' : ''}</div>`).join('') : '<div class="agd-nota">Nada marcado neste dia.</div>');
-    if (pz.length) h += '<h5>Prazos que vencem hoje</h5>' + pz.map(p => `<div class="agd-pz" data-p="${p.id}" style="--k:${SIT[p.situacao][1]}"><div class="l1"><span>⏳ ${esc(p.titulo)}</span><em>${p.hora || 'hoje'}</em></div></div>`).join('');
-    h += `<h5>Horários livres</h5><div class="agd-nota" id="agdLivres">calculando…</div>`;
-    el.innerHTML = h;
-    $('agdAddC').onclick = () => formC({ data: dia }); $('agdAddP').onclick = () => formP({ data: dia });
-    for (const x of el.querySelectorAll('[data-c]')) x.onclick = () => { S.painel = { t: 'c', id: x.dataset.c, data: x.dataset.dt }; desenha(); };
-    for (const x of el.querySelectorAll('[data-p]')) x.onclick = () => { S.painel = { t: 'p', id: x.dataset.p }; desenha(); };
-    sys('agenda_livre', { data: dia, duracao_min: 60 }).then(r => { const e = $('agdLivres'); if (e && S.ref === dia) e.innerHTML = r.livres.length ? `Com 1 h livre (${r.expediente}):<br>${r.livres.map(x => `<b>${x}</b>`).join(' · ')}` : `Sem uma hora livre no expediente (${r.expediente}).`; }).catch(() => { const e = $('agdLivres'); if (e) e.textContent = ''; });
-  }
-  function confirma(btn, acao) { if (btn.classList.contains('arma')) return acao(); btn.classList.add('arma'); const t = btn.textContent; btn.textContent = 'Confirmar?'; setTimeout(() => { btn.classList.remove('arma'); btn.textContent = t; }, 3500); }
-  const apagou = async (fn) => { try { await fn(); S.painel = { t: 'dia' }; await carregar(); } catch (e) { erro(e.message); } };
-  function erro(m) { const el = $('agdDir'); const e = document.createElement('div'); e.className = 'agd-erro'; e.textContent = '⚠ ' + m; el.prepend(e); setTimeout(() => e.remove(), 6000); }
-  function detalheC(el, o) {
-    const rep = { diario: 'todo dia', dias_uteis: 'dias úteis', semanal: 'toda semana', mensal: 'todo mês', anual: 'todo ano' }[o.repetir];
-    const ext = o.origem !== 'local';
-    let h = `<div class="agd-lin"><button class="ab" id="agdVoltar">‹ ${brd(o.data)}</button></div><h3>${o.feito ? '✔ ' : ''}${esc(o.titulo)}</h3>
-      <div class="agd-grade2"><span>Quando</span><span>${DIASL[doIso(o.data).getDay()]}, ${brd(o.data)}${o.dia_todo ? ' · dia todo' : ' · ' + o.hora + (o.hora_fim ? ' às ' + o.hora_fim : '')}</span>
-      ${o.local ? `<span>Local</span><span>${esc(o.local)}</span>` : ''}<span>Categoria</span><span style="color:${cor(o.categoria)}">${(CATS[o.categoria] || CATS.outro)[0]}</span>${rep ? `<span>Repete</span><span>${rep}</span>` : ''}</div>`;
-    if (o.notas) h += `<div class="agd-txt">${esc(o.notas)}</div>`;
-    if (ext) h += '<div class="agd-nota">Vem do Google Agenda (somente leitura aqui). Para mudar, edite no Google.</div>';
-    else h += `<div class="agd-lin"><button class="ab" id="agdFeito">${o.feito ? '↩ Desfazer feito' : '✔ Feito'}</button><button class="ab" id="agdEdit">✎ Editar</button></div><div class="agd-lin"><button class="ab perigo" id="agdDel">🗑 Apagar${o.repete ? ' todas' : ''}</button>${o.repete ? '<button class="ab perigo" id="agdDel1">Só este dia</button>' : ''}</div>`;
-    el.innerHTML = h; $('agdVoltar').onclick = () => { S.painel = { t: 'dia' }; S.ref = o.data; carregar(); };
-    if (ext) return;
-    $('agdFeito').onclick = () => apagou2(() => sys('agenda_concluir', { compromisso: o.id, data: o.data, desfazer: o.feito }));
-    $('agdEdit').onclick = () => formC({ edita: o });
-    $('agdDel').onclick = e => confirma(e.currentTarget, () => apagou(() => sys('agenda_apagar', { compromisso: o.id, confirmado: true })));
-    if ($('agdDel1')) $('agdDel1').onclick = e => confirma(e.currentTarget, () => apagou(() => sys('agenda_apagar', { compromisso: o.id, so_este_dia: true, data: o.data })));
-  }
-  const apagou2 = async fn => { try { await fn(); await carregar(); } catch (e) { erro(e.message); } };
-  function detalheP(el, p) {
-    const s = SIT[p.situacao];
-    let h = `<div class="agd-lin"><button class="ab" id="agdVoltar">‹ Voltar</button><span class="agd-chip pz" style="border-left-color:${s[1]};cursor:default">${s[0]} · ${diasTxt(p)}</span></div><h3>⏳ ${esc(p.titulo)}</h3>
-      <div class="agd-grade2"><span>Prazo</span><span>${DIASL[doIso(p.data).getDay()]}, ${brd(p.data)}${p.hora ? ' às ' + p.hora : ''}</span><span>Categoria</span><span style="color:${cor(p.categoria)}">${(CATS[p.categoria] || CATS.outro)[0]}</span><span>Prioridade</span><span>${p.prioridade}</span></div>`;
-    if (p.descricao) h += `<div class="agd-txt">${esc(p.descricao)}</div>`;
-    h += `<h5>Etapas${p.progresso.total ? ` · ${p.progresso.feitas}/${p.progresso.total} (${p.progresso.pct}%)` : ''}</h5>${p.progresso.total ? `<div class="agd-bar"><i style="width:${p.progresso.pct}%"></i></div>` : ''}`;
-    h += (p.etapas.length ? p.etapas.map((e, i) => `<div class="agd-et ${e.feito ? 'f' : ''}"><input type="checkbox" data-e="${e.id}" ${e.feito ? 'checked' : ''}><span>${esc(e.texto)}</span><button data-x="${e.id}" title="Remover">×</button></div>`).join('') : '<div class="agd-nota">Quebre o prazo em passos (ex.: modelagem, API, testes) para acompanhar o progresso.</div>');
-    h += `<div class="agd-lin"><input id="agdNovaEt" placeholder="Nova etapa… (Enter)" style="flex:1"><button class="ab" id="agdAddEt">＋</button></div>`;
-    h += `<div class="agd-lin"><button class="ab ${p.status === 'concluido' ? '' : 'pri'}" id="agdConc">${p.status === 'concluido' ? '↩ Reabrir' : '✔ Concluir prazo'}</button><button class="ab" id="agdEditP">✎ Editar</button><button class="ab perigo" id="agdDelP">🗑 Apagar</button></div>`;
-    el.innerHTML = h; $('agdVoltar').onclick = () => { S.painel = { t: 'dia' }; desenha(); };
-    for (const c of el.querySelectorAll('[data-e]')) c.onchange = () => apagou2(() => sys('prazo_etapas', { prazo: p.id, acao: c.checked ? 'marcar' : 'desmarcar', etapa: c.dataset.e }));
-    for (const x of el.querySelectorAll('[data-x]')) x.onclick = () => apagou2(() => sys('prazo_etapas', { prazo: p.id, acao: 'remover', etapa: x.dataset.x }));
-    const add = () => { const v = $('agdNovaEt').value.trim(); if (v) apagou2(() => sys('prazo_etapas', { prazo: p.id, acao: 'adicionar', texto: v })); };
-    $('agdAddEt').onclick = add; $('agdNovaEt').onkeydown = e => { if (e.key === 'Enter') add(); };
-    $('agdConc').onclick = () => apagou2(() => sys('prazo_concluir', { prazo: p.id, reabrir: p.status === 'concluido' }));
-    $('agdEditP').onclick = () => formP({ edita: p });
-    $('agdDelP').onclick = e => confirma(e.currentTarget, () => apagou(() => sys('prazo_apagar', { prazo: p.id, confirmado: true })));
+  function detalheP(p) {
+    const [a, b] = falta(p), novaEt = $('agdNovaEt'), tinha = novaEt ? novaEt.value : '', foco = novaEt && document.activeElement === novaEt;
+    L.innerHTML = topo('Prazo') + h2(p.titulo) + `<div class="agd-falta ${p.situacao === 'atrasado' ? 'agd-venceu' : ''}"><div class="agd-num agd-hora agd-gr">${a}</div><span>${b}</span></div><p>${quandoP(p)}</p>${p.descricao ? `<p class="agd-nota">${esc(p.descricao)}</p>` : ''}<div class="agd-et">${p.etapas.map(e => `<div><label><input type="checkbox" data-e="${esc(e.id)}" ${e.feito ? 'checked' : ''}><span>${esc(e.texto)}</span></label><button type="button" data-x="${esc(e.id)}" aria-label="Tirar a etapa ${esc(e.texto)}">×</button></div>`).join('')}<form class="agd-fm" id="agdEtForm"><label>Nova etapa<input id="agdNovaEt" maxlength="200" autocomplete="off"></label></form></div>
+      <div class="agd-acoes"><button type="button" class="agd-bt ${p.status === 'concluido' ? '' : 'agd-sim'}" data-conc="${esc(p.id)}">${p.status === 'concluido' ? 'Reabrir' : 'Entreguei'}</button><button type="button" class="agd-bt" data-a="muda">Mudar</button><button type="button" class="agd-bt agd-nao" data-a="apaga">Apagar</button></div>`;
+    $('agdNovaEt').value = tinha; if (foco) $('agdNovaEt').focus();
+    for (const c of L.querySelectorAll('[data-e]')) c.onchange = () => faz(() => sys('prazo_etapas', { prazo: p.id, acao: c.checked ? 'marcar' : 'desmarcar', etapa: c.dataset.e }));
+    for (const x of L.querySelectorAll('[data-x]')) x.onclick = () => faz(() => sys('prazo_etapas', { prazo: p.id, acao: 'remover', etapa: x.dataset.x }));
+    $('agdEtForm').onsubmit = e => { e.preventDefault(); const v = $('agdNovaEt').value.trim(); if (!v) return; $('agdNovaEt').value = ''; faz(() => sys('prazo_etapas', { prazo: p.id, acao: 'adicionar', texto: v })); };
+    L.querySelector('[data-a=muda]').onclick = () => formP({ edita: p });
+    L.querySelector('[data-a=apaga]').onclick = e => confirma(e.currentTarget, () => faz(() => sys('prazo_apagar', { prazo: p.id, confirmado: true }), 'Apagado: ' + p.titulo));
   }
 
   /* ---------------- formulários ---------------- */
-  function formC(o) { S.painel = { t: 'form-c', o }; desenha(); const t = $('agdDir').querySelector('[name=titulo]'); if (t) t.focus(); }
-  function formP(o) { S.painel = { t: 'form-p', o }; desenha(); const t = $('agdDir').querySelector('[name=titulo]'); if (t) t.focus(); }
-  const val = (f, n) => (f.elements[n] ? f.elements[n].value : '');
-  function formCHtml(el) {
-    const ed = S.painel.o.edita, v = ed || { data: S.painel.o.data || S.ref, hora: S.painel.o.hora || '09:00', hora_fim: '' }, dia_todo = ed ? !!ed.dia_todo : false;
-    const dsem = ed && ed.repetir === 'semanal' ? (ed.dias_semana || []) : [];
-    el.innerHTML = `<div class="agd-lin"><button class="ab" id="agdCancel">‹ Cancelar</button></div><h3>${ed ? 'Editar compromisso' : 'Novo compromisso'}</h3>
-      <form class="agd-form" id="agdForm" autocomplete="off">
-        <label>Título<input name="titulo" required maxlength="160" value="${esc(ed ? ed.titulo : '')}" placeholder="Ex.: Reunião com cliente"></label>
-        <div class="lin2"><label>Dia<input type="date" name="data" required value="${v.data}"></label><label class="ck" style="align-self:end;padding-bottom:6px"><input type="checkbox" name="dia_todo" ${dia_todo ? 'checked' : ''}>Dia todo</label></div>
-        <div class="lin2" id="agdHoras"><label>Início<input type="time" name="hora" value="${esc(v.hora || '')}"></label><label>Fim<input type="time" name="hora_fim" value="${esc(v.hora_fim || '')}"></label></div>
-        <label>Local<input name="local" maxlength="120" value="${esc(ed ? ed.local : '')}" placeholder="Opcional"></label>
-        <div class="lin2"><label>Categoria${catSel(ed ? ed.categoria : 'pessoal')}</label><label>Repetir<select name="repetir">${[['nenhum', 'Não repete'], ['diario', 'Todo dia'], ['dias_uteis', 'Dias úteis'], ['semanal', 'Toda semana'], ['mensal', 'Todo mês'], ['anual', 'Todo ano']].map(([k, n]) => `<option value="${k}" ${k === (ed ? ed.repetir : 'nenhum') ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
-        <div id="agdRepete" style="display:none;gap:8px;grid-auto-flow:row" class="agd-form"><div class="dsem">${DIAS3.slice(1).concat(DIAS3[0]).map((n, i) => { const k = (i + 1) % 7; return `<label><input type="checkbox" name="ds" value="${k}" ${dsem.includes(k) ? 'checked' : ''}>${n}</label>`; }).join('')}</div>
-          <label>Repetir até (opcional)<input type="date" name="repetir_ate" value="${esc(ed ? ed.repetir_ate : '')}"></label></div>
-        <label>Avisar antes (minutos, separados por vírgula)<input name="avisar" value="${ed && ed.avisar_min ? ed.avisar_min.join(', ') : ''}" placeholder="padrão: ${esc((dados().config.avisos_min || [30, 10, 0]).join(', '))}  (0 = na hora)"></label>
-        <label>Notas<textarea name="notas" maxlength="800" placeholder="Opcional">${esc(ed ? ed.notas : '')}</textarea></label>
-        <div class="agd-lin"><button class="ab pri" type="submit">${ed ? 'Salvar' : 'Marcar na agenda'}</button></div></form><div id="agdAviso"></div>`;
-    const f = $('agdForm'), sync = () => { $('agdHoras').style.display = f.elements.dia_todo.checked ? 'none' : 'grid'; $('agdRepete').style.display = val(f, 'repetir') === 'nenhum' ? 'none' : 'grid'; $('agdRepete').querySelector('.dsem').style.display = val(f, 'repetir') === 'semanal' ? 'flex' : 'none'; };
-    f.elements.dia_todo.onchange = sync; f.elements.repetir.onchange = sync; sync();
-    $('agdCancel').onclick = () => { S.painel = { t: 'dia' }; desenha(); };
+  const formC = o => { S.lado = { t: 'fc', novo: true, id: o.edita ? o.edita.id : 'novo', data: Date.now(), ...o, dia: o.data }; pinta(); }, formP = o => { S.lado = { t: 'fp', novo: true, id: o.edita ? o.edita.id : 'novo', data: Date.now(), ...o, dia: o.data }; pinta(); };
+  const op = (o, s) => Object.entries(o).map(([k, n]) => `<option value="${k}" ${k === s ? 'selected' : ''}>${n}</option>`).join(''), nums = l => (l ? l.join(', ') : ''), erroF = m => { L.querySelector('.agd-erro').textContent = m; };
+  const pe = t => `<p class="agd-erro" role="alert"></p><div class="agd-acoes agd-perto"><button class="agd-bt agd-sim">${t}</button></div></form>`;
+  function htmlC(P) {
+    const ed = P.edita, v = ed ? { ...ed, data: ed.desde || ed.data } : { titulo: P.titulo || '', data: P.dia || S.ref, hora: P.hora || '09:00', hora_fim: '', local: '', notas: '', categoria: P.categoria || agendaCategoria(P.titulo), repetir: 'nenhum', repetir_ate: '', dias_semana: [], avisar_min: null, dia_todo: false };
+    L.innerHTML = topo(ed ? 'Mudar' : 'Novo') + `<form class="agd-fm" id="agdForm" autocomplete="off"><label>O quê<input name="titulo" required maxlength="160" value="${esc(v.titulo)}"></label><label>${ed && ed.repete ? 'Começa em' : 'Dia'}<input type="date" name="data" required value="${v.data}"></label>
+      <div class="agd-d" id="agdHoras"><label>Das<input type="time" name="hora" value="${esc(v.hora || '09:00')}"></label><label>Até<input type="time" name="hora_fim" value="${esc(v.hora_fim || '')}"></label></div><label class="agd-ck"><input type="checkbox" name="dia_todo" ${v.dia_todo ? 'checked' : ''}>Dia todo</label><label>Onde<input name="local" maxlength="120" value="${esc(v.local)}"></label>
+      <details ${ed && (ed.notas || ed.repete || ed.avisar_min) ? 'open' : ''}><summary>Mais opções</summary><div><label>Tipo<select name="categoria">${op(CATS, v.categoria)}</select></label><label>Repetir<select name="repetir">${op(REPETE, v.repetir)}</select></label>
+      <div class="agd-serie" id="agdSerie">${[1, 2, 3, 4, 5, 6, 0].map(k => `<label><input type="checkbox" name="ds" value="${k}" ${v.dias_semana.includes(k) ? 'checked' : ''}><span>${DIAS[k].slice(0, 3)}</span></label>`).join('')}</div><label id="agdAteDia">Repetir até (se quiser)<input type="date" name="repetir_ate" value="${esc(v.repetir_ate)}"></label>
+      <label>Avisar quantos minutos antes<input name="avisar" value="${esc(nums(v.avisar_min))}" placeholder="padrão: ${esc(nums(cfg().avisos_min || [30, 10, 0]))}"><small>Separe por vírgula. 0 é na hora.</small></label><label>Notas<textarea name="notas" maxlength="800">${esc(v.notas)}</textarea></label></div></details>` + pe(ed ? 'Salvar' : 'Marcar');
+    const f = $('agdForm'), E = f.elements, sync = () => { $('agdHoras').hidden = E.dia_todo.checked; $('agdSerie').hidden = E.repetir.value !== 'semanal'; $('agdAteDia').hidden = E.repetir.value === 'nenhum'; };
+    let mexeuTipo = !!ed; E.categoria.onchange = () => { mexeuTipo = true; }; E.titulo.oninput = () => { if (!mexeuTipo) E.categoria.value = agendaCategoria(E.titulo.value); }; E.dia_todo.onchange = E.repetir.onchange = sync; sync(); E.titulo.focus();
     f.onsubmit = async e => {
-      e.preventDefault();
-      const a = { titulo: val(f, 'titulo'), data: val(f, 'data'), local: val(f, 'local'), categoria: val(f, 'categoria'), notas: val(f, 'notas'), repetir: val(f, 'repetir'), repetir_ate: val(f, 'repetir_ate') };
-      if (f.elements.dia_todo.checked) { a.dia_todo = true; a.hora = ''; } else { a.hora = val(f, 'hora'); a.hora_fim = val(f, 'hora_fim'); if (!a.hora) return aviso('Diga o horário de início ou marque “Dia todo”.', true); a.dia_todo = false; if (!a.hora_fim) delete a.hora_fim; }
-      if (a.repetir === 'semanal') a.dias_semana = [...f.querySelectorAll('[name=ds]:checked')].map(x => +x.value);
-      const av = val(f, 'avisar').trim(); a.avisar_min = av === '' ? null : av;
+      e.preventDefault(); const dt = E.dia_todo.checked, ds = [...f.querySelectorAll('[name=ds]:checked')].map(x => +x.value).sort(), av = E.avisar.value.trim();
+      if (!dt && !E.hora.value) return erroF('Diga a hora ou marque “Dia todo”.');
+      if (!dt && E.hora_fim.value && E.hora_fim.value <= E.hora.value) return erroF('O fim precisa ser depois do começo.');
+      const n = { titulo: E.titulo.value.trim(), data: E.data.value, local: E.local.value.trim(), categoria: E.categoria.value, notas: E.notas.value.trim(), repetir: E.repetir.value, repetir_ate: E.repetir.value === 'nenhum' ? '' : E.repetir_ate.value, dias_semana: E.repetir.value === 'semanal' ? ds : [], avisar_min: av === '' ? null : av };
+      const horas = dt ? { dia_todo: true, hora: '' } : { dia_todo: false, hora: E.hora.value, ...(E.hora_fim.value ? { hora_fim: E.hora_fim.value } : {}) };
+      let a; if (!ed) a = { ...n, ...horas }; else {
+        // só o que mudou: assim uma repetição não perde o primeiro dia nem os avisos próprios
+        a = {}; const igual = (x, y) => JSON.stringify(x == null ? '' : x) === JSON.stringify(y == null ? '' : y); for (const k of Object.keys(n)) if (!igual(k === 'avisar_min' ? String(n[k] || '').replace(/\s/g, '') : n[k], k === 'avisar_min' ? (v.avisar_min || []).join(',') : v[k])) a[k] = n[k];
+        if (dt !== !!v.dia_todo || (!dt && (horas.hora !== v.hora || (horas.hora_fim || '') !== (v.hora_fim || '')))) Object.assign(a, horas); if (!Object.keys(a).length) return volta(ed);
+      }
       try {
-        const r = ed ? await sys('agenda_atualizar', { compromisso: ed.id, ...a }) : await sys('agenda_criar', a);
-        if (r.duplicado) return aviso('Esse compromisso já está na agenda.', true);
-        const cf = (r.conflitos || []).length ? `Atenção: bate com ${r.conflitos.map(c => `“${c.titulo}” (${c.hora}–${c.hora_fim})`).join(', ')}.` : '';
-        const id = ed ? ed.id : r.compromisso.id, data = (r.compromisso || r.atualizado).data;
-        S.ref = data; S.painel = { t: 'c', id, data }; await carregar();
-        if (cf) { const x = document.createElement('div'); x.className = 'agd-conf'; x.textContent = '⚠ ' + cf; $('agdDir').prepend(x); }
-      } catch (er) { aviso(er.message, true); }
-    };
-    function aviso(m) { $('agdAviso').innerHTML = `<div class="agd-erro">⚠ ${esc(m)}</div>`; }
-  }
-  function formPHtml(el) {
-    const ed = S.painel.o.edita, v = ed || { data: S.painel.o.data || soma(S.ref > hojeIso() ? S.ref : hojeIso(), 7), prioridade: 'normal', categoria: 'trabalho' };
-    el.innerHTML = `<div class="agd-lin"><button class="ab" id="agdCancel">‹ Cancelar</button></div><h3>${ed ? 'Editar prazo' : 'Novo prazo'}</h3>
-      <form class="agd-form" id="agdForm" autocomplete="off">
-        <label>O que precisa entregar<input name="titulo" required maxlength="160" value="${esc(ed ? ed.titulo : '')}" placeholder="Ex.: Entregar o sistema multiempresa"></label>
-        <div class="lin2"><label>Até o dia<input type="date" name="data" required value="${v.data}"></label><label>Hora (opcional)<input type="time" name="hora" value="${esc(ed ? ed.hora : '')}"></label></div>
-        <div class="lin2"><label>Prioridade<select name="prioridade">${['baixa', 'normal', 'alta'].map(k => `<option value="${k}" ${k === v.prioridade ? 'selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></label><label>Categoria${catSel(ed ? ed.categoria : 'trabalho')}</label></div>
-        <label>Descrição<textarea name="descricao" maxlength="800" placeholder="Opcional">${esc(ed ? ed.descricao : '')}</textarea></label>
-        ${ed ? '' : '<label>Etapas (uma por linha, opcional)<textarea name="etapas" placeholder="Modelagem&#10;API&#10;Tela de login&#10;Dockerfile"></textarea></label>'}
-        <label>Avisar quantos dias antes<input name="avisos" placeholder="padrão: ${esc((dados().config.prazo_dias || [7, 3, 1, 0]).join(', '))}  (0 = no dia)"></label>
-        <div class="agd-lin"><button class="ab pri" type="submit">${ed ? 'Salvar' : 'Anotar prazo'}</button></div></form><div id="agdAviso"></div>`;
-    $('agdCancel').onclick = () => { S.painel = ed ? { t: 'p', id: ed.id } : { t: 'dia' }; desenha(); };
-    $('agdForm').onsubmit = async e => {
-      e.preventDefault(); const f = e.target;
-      const a = { titulo: val(f, 'titulo'), data: val(f, 'data'), hora: val(f, 'hora'), prioridade: val(f, 'prioridade'), categoria: val(f, 'categoria'), descricao: val(f, 'descricao') };
-      const av = val(f, 'avisos').trim(); a.avisos_dias = av === '' ? null : av;
-      if (!ed) a.etapas = val(f, 'etapas').split('\n').map(x => x.trim()).filter(Boolean);
-      try {
-        const r = ed ? await sys('prazo_atualizar', { prazo: ed.id, ...a }) : await sys('prazo_criar', a);
-        if (r.duplicado) return ($('agdAviso').innerHTML = '<div class="agd-erro">⚠ Esse prazo já está anotado.</div>');
-        const id = (r.prazo || r.atualizado).id; S.painel = { t: 'p', id }; await carregar();
-        if (r.aviso_passado) { const x = document.createElement('div'); x.className = 'agd-conf'; x.textContent = '⚠ ' + r.aviso_passado; $('agdDir').prepend(x); }
-      } catch (er) { $('agdAviso').innerHTML = `<div class="agd-erro">⚠ ${esc(er.message)}</div>`; }
+        const r = ed ? await sys('agenda_atualizar', { compromisso: ed.id, ...a }) : await sys('agenda_criar', a); if (r.duplicado) return erroF('Esse compromisso já está na agenda.');
+        const c = r.compromisso || r.atualizado; mostra(c, ed ? 'Mudado' : 'Marcado', r, ed && ed.repete && !a.data ? ed.data : c.data);
+      } catch (er) { erroF(er.message); }
     };
   }
-  function cfgHtml(el) {
-    const C = dados().config;
-    el.innerHTML = `<div class="agd-lin"><button class="ab" id="agdCancel">‹ Voltar</button></div><h3>⚙ Avisos da agenda</h3>
-      <form class="agd-form" id="agdForm" autocomplete="off">
-        <label>Compromissos: avisar (minutos antes)<input name="avisos_min" value="${esc((C.avisos_min || []).join(', '))}"><span class="agd-nota" style="text-transform:none;letter-spacing:0">0 = na hora. Pode ser mudado em cada compromisso.</span></label>
-        <label>Prazos: avisar (dias antes)<input name="prazo_dias" value="${esc((C.prazo_dias || []).join(', '))}"></label>
-        <div class="lin2"><label>Hora do aviso diário<input type="time" name="hora_aviso" value="${esc(C.hora_aviso || '09:00')}"></label><label>Prazo com hora: avisar (h antes)<input type="number" name="prazo_horas_antes" min="0" max="48" value="${C.prazo_horas_antes == null ? 2 : C.prazo_horas_antes}"></label></div>
-        <div class="lin2"><label>Expediente (início)<input type="time" name="expediente_inicio" value="${esc((C.expediente || ['08:00'])[0])}"></label><label>Expediente (fim)<input type="time" name="expediente_fim" value="${esc((C.expediente || [0, '18:00'])[1])}"></label></div>
-        <label class="ck"><input type="checkbox" name="telegram" ${C.telegram !== false ? 'checked' : ''}>Também avisar no Telegram (se configurado)</label>
-        <div class="agd-nota">Os avisos falam em voz alta, aparecem na tela e continuam funcionando com esta janela fechada. Prazos atrasados são lembrados todo dia, até 14 dias.</div>
-        <div class="agd-lin"><button class="ab pri" type="submit">Salvar</button></div></form><div id="agdAviso"></div>`;
-    $('agdCancel').onclick = () => { S.painel = { t: 'dia' }; desenha(); };
-    $('agdForm').onsubmit = async e => { e.preventDefault(); const f = e.target; try { await sys('agenda_config', { avisos_min: val(f, 'avisos_min'), prazo_dias: val(f, 'prazo_dias'), hora_aviso: val(f, 'hora_aviso'), prazo_horas_antes: +val(f, 'prazo_horas_antes'), expediente_inicio: val(f, 'expediente_inicio'), expediente_fim: val(f, 'expediente_fim'), telegram: f.elements.telegram.checked }); S.painel = { t: 'dia' }; await carregar(); } catch (er) { $('agdAviso').innerHTML = `<div class="agd-erro">⚠ ${esc(er.message)}</div>`; } };
+  const volta = o => { S.lado = { t: 'c', id: o.id, data: o.data }; pinta(); };
+  // depois de marcar: vai para o dia, abre o detalhe e diz se bateu com outro (com desfazer, quando é novo)
+  function mostra(c, verbo, r, data) {
+    const h = hojeIso(), k = entre(S.ref, data); if (S.vista === 'prazos') S.vista = 'semana'; if (S.vista !== 'semana') S.ref = data; else if (k < 0 || k > 6) S.ref = data >= h && entre(h, data) < 7 ? h : data;
+    S.lado = { t: 'c', id: c.id, data }; const bate = (r.conflitos || [])[0]; carregar();
+    avisa(`${verbo}: ${nomeDia(data)}, ${curta(data)}${c.dia_todo ? '' : ', ' + c.hora}.${bate ? ` Bate com ${bate.titulo} (${bate.hora}).` : ''}${r.aviso_passado ? ' ' + r.aviso_passado : ''}`, verbo === 'Marcado' ? () => sys('agenda_apagar', { compromisso: c.id, confirmado: true }) : null);
+  }
+  function htmlP(P) {
+    const ed = P.edita, v = ed || { titulo: '', data: P.dia || soma(hojeIso(), 7), hora: '', prioridade: 'normal', categoria: 'trabalho', descricao: '', avisos_dias: null };
+    L.innerHTML = topo(ed ? 'Mudar prazo' : 'Novo prazo') + `<form class="agd-fm" id="agdForm" autocomplete="off"><label>O que precisa entregar<input name="titulo" required maxlength="160" value="${esc(v.titulo)}"></label><div class="agd-d"><label>Até o dia<input type="date" name="data" required value="${v.data}"></label><label>Hora (se tiver)<input type="time" name="hora" value="${esc(v.hora || '')}"></label></div>${ed ? '' : '<label>Etapas, uma por linha (se quiser)<textarea name="etapas"></textarea></label>'}<label>Prioridade<select name="prioridade">${op({ normal: 'Normal', alta: 'Alta', baixa: 'Baixa' }, v.prioridade)}</select></label>
+      <details ${ed && (ed.descricao || ed.avisos_dias) ? 'open' : ''}><summary>Mais opções</summary><div><label>Tipo<select name="categoria">${op(CATS, v.categoria)}</select></label><label>Descrição<textarea name="descricao" maxlength="800">${esc(v.descricao)}</textarea></label><label>Avisar quantos dias antes<input name="avisos" value="${esc(nums(v.avisos_dias))}" placeholder="padrão: ${esc(nums(cfg().prazo_dias || [7, 3, 1, 0]))}"><small>Separe por vírgula. 0 é no dia.</small></label></div></details>` + pe(ed ? 'Salvar' : 'Anotar');
+    const f = $('agdForm'), E = f.elements; E.titulo.focus();
+    f.onsubmit = async e => {
+      e.preventDefault(); const av = E.avisos.value.trim(), n = { titulo: E.titulo.value.trim(), data: E.data.value, hora: E.hora.value, prioridade: E.prioridade.value, categoria: E.categoria.value, descricao: E.descricao.value.trim(), avisos_dias: av === '' ? null : av }; let a = n;
+      if (!ed) n.etapas = E.etapas.value.split('\n').map(x => x.trim()).filter(Boolean);
+      else { a = {}; for (const k of Object.keys(n)) if (String(k === 'avisos_dias' ? String(n[k] || '').replace(/\s/g, '') : n[k] || '') !== String(k === 'avisos_dias' ? (v.avisos_dias || []).join(',') : v[k] || '')) a[k] = n[k]; if (!Object.keys(a).length) { S.lado = { t: 'p', id: ed.id }; return pinta(); } }
+      try {
+        const r = ed ? await sys('prazo_atualizar', { prazo: ed.id, ...a }) : await sys('prazo_criar', a); if (r.duplicado) return erroF('Esse prazo já está anotado.');
+        const p = r.prazo || r.atualizado; S.lado = { t: 'p', id: p.id }; await carregar(); avisa(`${ed ? 'Mudado' : 'Prazo anotado'}: ${nomeDia(p.data)}, ${curta(p.data)}.${r.aviso_passado ? ' ' + r.aviso_passado : ''}`, ed ? null : () => sys('prazo_apagar', { prazo: p.id, confirmado: true }));
+      } catch (er) { erroF(er.message); }
+    };
+  }
+  function htmlCfg() {
+    const C = cfg();
+    L.innerHTML = topo('Avisos e expediente') + `<form class="agd-fm" id="agdForm" autocomplete="off"><label>Compromissos: minutos antes<input name="avisos_min" value="${esc(nums(C.avisos_min))}"><small>Separe por vírgula. 0 é na hora.</small></label><label>Prazos: dias antes<input name="prazo_dias" value="${esc(nums(C.prazo_dias))}"></label><div class="agd-d"><label>Aviso do dia às<input type="time" name="hora_aviso" value="${esc(C.hora_aviso || '09:00')}"></label><label>Prazo com hora: horas antes<input type="number" name="prazo_horas_antes" min="0" max="48" value="${C.prazo_horas_antes == null ? 2 : +C.prazo_horas_antes}"></label></div><div class="agd-d"><label>Expediente das<input type="time" name="expediente_inicio" value="${hm(expediente()[0])}"></label><label>até<input type="time" name="expediente_fim" value="${hm(expediente()[1])}"></label></div><label class="agd-ck"><input type="checkbox" name="telegram" ${C.telegram !== false ? 'checked' : ''}>Avisar também no Telegram</label><small>Os avisos falam e aparecem na tela mesmo com a agenda fechada. Prazo vencido é lembrado todo dia, até 14 dias.</small>` + pe('Salvar');
+    $('agdForm').onsubmit = async e => { e.preventDefault(); const E = e.target.elements, a = { prazo_horas_antes: +E.prazo_horas_antes.value, telegram: E.telegram.checked }; for (const k of ['avisos_min', 'prazo_dias', 'hora_aviso', 'expediente_inicio', 'expediente_fim']) a[k] = E[k].value; try { await sys('agenda_config', a); S.lado = null; await carregar(); avisa('Avisos salvos.'); } catch (er) { erroF(er.message); } };
+  }
+
+  /* ---------------- ações ---------------- */
+  let relogio = 0;
+  function avisa(t, desfaz) {
+    const a = $('agdAviso'); a.innerHTML = `<span>${esc(t)}</span>${desfaz ? '<button type="button">Desfazer</button>' : ''}`; a.hidden = false;
+    if (desfaz) a.querySelector('button').onclick = async () => { a.hidden = true; S.lado = null; try { await desfaz(); await carregar(); } catch (e) { avisa(e.message); } };
+    clearTimeout(relogio); relogio = setTimeout(() => { a.hidden = true; }, desfaz ? 9000 : 6000);
+  }
+  async function faz(fn, msg, desfaz) { try { await fn(); await carregar(); if (msg) avisa(msg, desfaz); } catch (e) { avisa(e.message); } }
+  function confirma(b, acao) { if (b.classList.contains('agd-arma')) return acao(); const t = b.textContent; b.classList.add('agd-arma'); b.textContent = 'Apagar mesmo?'; setTimeout(() => { b.classList.remove('agd-arma'); b.textContent = t; }, 3500); }
+  $('agdMarcar').onsubmit = async e => {
+    e.preventDefault(); const t = $('agdTxt').value.trim(); if (!t) return; const x = agendaFrase(t, hojeIso()), dia = x.data || (S.vista === 'dia' ? S.ref : hojeIso());
+    try {
+      if (x.prazo && x.titulo) { const r = await sys('prazo_criar', { titulo: x.titulo, data: x.data, hora: x.hora, categoria: x.categoria === 'outro' ? 'trabalho' : x.categoria }); $('agdTxt').value = ''; if (r.duplicado) return avisa('Esse prazo já está anotado.'); S.lado = { t: 'p', id: r.prazo.id }; await carregar(); return avisa(`Prazo anotado: ${nomeDia(x.data)}, ${curta(x.data)}.${r.aviso_passado ? ' ' + r.aviso_passado : ''}`, () => sys('prazo_apagar', { prazo: r.prazo.id, confirmado: true })); }
+      $('agdTxt').value = '';
+      if (!x.hora || !x.titulo) return formC({ titulo: x.titulo, data: dia, hora: x.hora, categoria: x.categoria });   // falta a hora: pergunta, não inventa
+      const r = await sys('agenda_criar', { titulo: x.titulo, data: dia, hora: x.hora, ...(x.hora_fim ? { hora_fim: x.hora_fim } : {}), categoria: x.categoria }); if (r.duplicado) return avisa('Esse compromisso já está na agenda.');
+      mostra(r.compromisso, 'Marcado', r, r.compromisso.data);
+    } catch (er) { $('agdTxt').value = t; avisa(er.message); }
+  };
+  $('agdOrganizar').onclick = async () => { try { avisa((await sys('operador_iniciar', { pedido: 'organiza minha semana' })).resposta || 'Acompanhe no Operador.'); } catch (e) { avisa(e.message); } };
+  $('agdCfg').onclick = () => { S.lado = { t: 'cfg', novo: true }; pinta(); };
+  raiz.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || !raiz.contains(b)) return; const d = b.dataset;
+    if (d.v) irPara(d.v, d.v === 'semana' ? hojeIso() : null); else if (d.ir) irPara('dia', d.ir);
+    else if (d.c) { S.lado = sel('c', d.c, d.dt) ? null : { t: 'c', id: d.c, data: d.dt }; pinta(); } else if (d.p) { S.lado = { t: 'p', id: d.p }; pinta(); }
+    else if (d.fecha) fecha(); else if (d.novo) formC({ data: S.ref, hora: d.novo }); else if (d.f) { S.filtro = d.f; pinta(); } else if (d.anota) formP({});
+    else if (d.conc) { const p = achaP(d.conc); if (!p) return; const reabrir = p.status === 'concluido'; faz(() => sys('prazo_concluir', { prazo: p.id, reabrir }), reabrir ? '' : 'Entregue: ' + p.titulo, reabrir ? null : () => sys('prazo_concluir', { prazo: p.id, reabrir: true })); }
+  });
+  function pinta() {
+    if (!S.aberto) return;
+    // o foco do teclado volta para o mesmo botão depois de redesenhar
+    const at = document.activeElement, chave = at && centro.contains(at) ? ['c', 'dt', 'p', 'ir', 'f', 'conc', 'novo'].filter(k => at.dataset[k]).map(k => `[data-${k}="${CSS.escape(at.dataset[k])}"]`).join('') : '', rolou = centro.dataset.v === S.vista ? (centro.querySelector('.agd-prazos,.agd-lista,.agd-mes') || {}).scrollTop : 0;
+    $('agdRot').textContent = rotulo(); raiz.querySelector('.agd-tempo').style.visibility = S.vista === 'prazos' ? 'hidden' : ''; for (const b of $('agdVistas').children) b.setAttribute('aria-pressed', b.dataset.v === S.vista);
+    lado(); $('agdFrase').innerHTML = frase(); ({ semana, dia, mes, prazos })[S.vista](); centro.dataset.v = S.vista;
+    if (rolou) centro.querySelector('.agd-prazos,.agd-lista,.agd-mes').scrollTop = rolou; if (chave) { const f = centro.querySelector(chave); if (f) f.focus({ preventScroll: true }); }
   }
 
   /* ---------------- abrir / fechar / navegação ---------------- */
-  function irPara(vista, dia) { S.vista = vista; if (dia) S.ref = dia; S.painel = { t: 'dia' }; carregar(); }
+  function irPara(vista, dia) { S.vista = vista; if (dia) S.ref = dia; S.lado = null; $('agdAviso').hidden = true; carregar(); }
   function abrir(o) {
+    o = o || {};
     for (const el of document.querySelectorAll('.side.open')) if (el.id !== 'drawer') el.classList.remove('open');
     for (const n of ['novaCentral', 'novaAgentes', 'novaComunicacoes']) if (window[n] && window[n].aberta) try { window[n].fechar(); } catch (_) {}
-    S.aberto = true; window.__centralAberta = true; raiz.classList.add('on');
-    if (o && o.vista) S.vista = o.vista; if (o && o.data) S.ref = o.data; if (o && o.filtro) S.filtroP = o.filtro; S.painel = { t: 'dia' };
-    if (o && o.novo === 'compromisso') S.painel = { t: 'form-c', o: { data: S.ref } }; if (o && o.novo === 'prazo') S.painel = { t: 'form-p', o: {} };
-    carregar(); clearInterval(S.t); S.t = setInterval(() => { if (S.aberto && !/form|cfg/.test(S.painel.t) && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) carregar(true); }, 20000);
+    S.aberto = true; window.__centralAberta = true; raiz.classList.add('agd-on'); $('agdAviso').hidden = true;
+    const h = hojeIso(); if (['dia', 'semana', 'mes', 'prazos'].includes(o.vista)) S.vista = o.vista;
+    S.ref = /^\d{4}-\d\d-\d\d$/.test(o.data || '') ? o.data : h; if (S.vista === 'semana' && S.ref > h && entre(h, S.ref) < 7) S.ref = h;   // "quinta" já aparece na semana que começa hoje
+    if (o.filtro) S.filtro = o.filtro; S.lado = null; pinta();
+    if (o.novo === 'compromisso') formC({ data: o.data || h }); if (o.novo === 'prazo') formP({});
+    carregar(); clearInterval(S.t); S.t = setInterval(() => { if (S.aberto) carregar(true); }, 20000);
   }
-  function fechar() { S.aberto = false; window.__centralAberta = false; raiz.classList.remove('on'); clearInterval(S.t); }
-  const passo = d => { const n = d; if (S.vista === 'dia') S.ref = soma(S.ref, n); else if (S.vista === 'semana') S.ref = soma(S.ref, 7 * n); else if (S.vista === 'mes') { const x = doIso(S.ref); x.setDate(1); x.setMonth(x.getMonth() + n); S.ref = iso(x); } else return; carregar(); };
-  $('agdAnt').onclick = () => passo(-1); $('agdProx').onclick = () => passo(1); $('agdHoje').onclick = () => { S.ref = hojeIso(); S.painel = { t: 'dia' }; carregar(); };
-  for (const b of $('agdVistas').children) b.onclick = () => irPara(b.dataset.v);
-  $('agdNovoC').onclick = () => formC({ data: S.ref }); $('agdNovoP').onclick = () => formP({}); $('agdCfg').onclick = () => { S.painel = { t: 'cfg' }; desenha(); }; $('agdX').onclick = fechar;
-  addEventListener('keydown', e => { if (!S.aberto || e.key !== 'Escape') return; if (/form|cfg/.test(S.painel.t)) { S.painel = { t: 'dia' }; desenha(); } else fechar(); });
+  function fechar() { S.aberto = false; window.__centralAberta = false; raiz.classList.remove('agd-on'); clearInterval(S.t); }
+  const passo = n => { if (S.vista === 'prazos') return; if (S.vista === 'mes') { const x = doIso(S.ref); x.setDate(1); x.setMonth(x.getMonth() + n); S.ref = iso(x); } else S.ref = soma(S.ref, S.vista === 'dia' ? n : 7 * n); S.lado = null; carregar(); };
+  $('agdAnt').onclick = () => passo(-1); $('agdProx').onclick = () => passo(1); $('agdHoje').onclick = () => { S.ref = hojeIso(); S.lado = null; carregar(); }; $('agdX').onclick = fechar;
+  addEventListener('keydown', e => {
+    if (!S.aberto) return; const campo = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
+    if (e.key === 'Escape') { if (S.lado) fecha(); else if (campo && raiz.contains(document.activeElement) && $('agdTxt').value) { $('agdTxt').value = ''; } else fechar(); }
+    else if (!campo && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) passo(e.key === 'ArrowLeft' ? -1 : 1);
+  });
+  // é só começar a digitar: o texto entra no "Marcar" daqui (antes ia para o campo da tela inicial, escondido atrás)
+  addEventListener('keydown', e => {
+    if (!S.aberto || e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey || window.NovaLocked) return;
+    const f = document.activeElement; if (/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName) || f.isContentEditable || document.querySelector('.modal.open,dialog[open]')) return;
+    $('agdTxt').focus();
+  }, true);
+  let rz = 0; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (S.aberto && S.vista === 'semana') semana(); }, 120); });
   window.novaAgenda = { abrir, fechar, recarregar: () => S.aberto && carregar(true), get aberta() { return S.aberto; } };
   const bt = $('btnAgenda'); if (bt) bt.onclick = () => abrir();
   (window.__novaCmdHandlers ||= {}).agenda_abrir = d => abrir(d || {});

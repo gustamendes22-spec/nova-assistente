@@ -110,7 +110,7 @@ function ocorrencias(c, de, ate, incluirCancelados = false) {
     if (ex === 'cancelado' && !incluirCancelados) return null;
     const dia_todo = !!c.dia_todo || !c.hora;
     return { id: c.id, chave: c.id + '@' + data, origem: 'local', titulo: c.titulo, data, hora: dia_todo ? '' : c.hora, hora_fim: dia_todo ? '' : (c.hora_fim || ''), dia_todo,
-      local: c.local || '', notas: c.notas || '', categoria: c.categoria || 'outro', repete: rep !== 'nenhum', repetir: rep, feito: ex === 'feito', cancelado: ex === 'cancelado',
+      local: c.local || '', notas: c.notas || '', categoria: c.categoria || 'outro', repete: rep !== 'nenhum', repetir: rep, desde: c.data, dias_semana: c.dias_semana || [], repetir_ate: c.repetir_ate || '', avisar_min: c.avisar_min != null ? listaMin(c.avisar_min) : null, feito: ex === 'feito', cancelado: ex === 'cancelado',
       inicio: dia_todo ? null : ms(data, c.hora), fim: dia_todo ? null : ms(data, c.hora_fim || c.hora) };
   };
   if (rep === 'nenhum') { if (c.data >= de && c.data <= ate) { const o = mk(c.data); if (o) out.push(o); } return out; }
@@ -138,7 +138,7 @@ function situacaoPrazo(p, agora = new Date()) {
   return { situacao: atrasado ? 'atrasado' : dias === 0 ? 'hoje' : dias <= 3 ? 'urgente' : dias <= 7 ? 'semana' : 'folga', dias_restantes: dias };
 }
 const resumoPrazo = (p, agora) => ({ id: p.id, titulo: p.titulo, descricao: p.descricao || '', data: p.data, hora: p.hora || '', categoria: p.categoria || 'outro', prioridade: p.prioridade || 'normal', status: p.status || 'aberto',
-  etapas: etapasDe(p).map(e => ({ id: e.id, texto: e.texto, feito: !!e.feito })), progresso: progresso(p), concluido_em: p.concluido_em || '', ...situacaoPrazo(p, agora) });
+  etapas: etapasDe(p).map(e => ({ id: e.id, texto: e.texto, feito: !!e.feito })), progresso: progresso(p), avisos_dias: p.avisos_dias != null ? listaDiasPrazo(p.avisos_dias) : null, concluido_em: p.concluido_em || '', ...situacaoPrazo(p, agora) });
 const ORDEM_SIT = { atrasado: 0, hoje: 1, urgente: 2, semana: 3, folga: 4, concluido: 5 };
 const ordenaPrazos = (a, b) => (ORDEM_SIT[a.situacao] - ORDEM_SIT[b.situacao]) || (a.data < b.data ? -1 : a.data > b.data ? 1 : 0) || (PRIORIDADES.indexOf(b.prioridade) - PRIORIDADES.indexOf(a.prioridade));
 
