@@ -118,7 +118,7 @@ html.cavalo .brief.tl:not(.cen){top:212px;max-height:calc(50vh - 192px)}
 
 /* títulos das telas que já existiam */
 html.cavalo .card h3{font:400 23px/1.2 var(--cav-tit);color:#fff;margin-bottom:10px}
-html.cavalo :is(#agdC,#comC,#ctl,#escC) header b{font-weight:600}
+html.cavalo :is(#agdC,#msgC,#ctl,#escC) header b{font-weight:600}
 html.cavalo .side header h2{font:400 18px/1.2 var(--cav-tit);color:#fff}
 html.cavalo .modal{background:#000000e0}
 html.cavalo .side{background:#000}

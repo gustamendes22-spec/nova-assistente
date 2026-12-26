@@ -2787,16 +2787,16 @@ test('o que espera por você: junta os módulos, o mais urgente primeiro, e um c
   const E = require('../src/esperando'); const ok = v => async () => v;
   E._t.setDep({
     agenda: () => ({ agenda_resumo_hoje: ok({ prazos: [{ titulo: 'Pagar fornecedor', situacao: 'hoje', prazo: '25/12/2026' }, { titulo: 'Entregar o Dell', situacao: 'atrasado', prazo: '23/12/2026' }], compromissos: [{ titulo: 'Dentista', hora: '15:00', local: 'Centro' }] }) }),
-    com: () => ({ comunicacoes_listar: ok({ acoes_pendentes: 1, itens: [{ de: 'Marina Alves <marina@x.com>', assunto: 'Notebook', prioridade: 'urgente' }, { de: 'Loja X', assunto: 'Oferta', prioridade: 'normal' }] }) }),
+    fila: () => [{ de: 'Marina Alves', resumo: 'Notebook', urgente: true }, ...['B', 'C', 'D'].map(de => ({ de, resumo: 'x' }))],
     precos: () => ({ precos_listar: ok({ produtos: [{ nome: 'SSD 480', ativo: true, preco_desejado: 210, preco_atual: 201, disponivel: true }, { nome: 'RTX', ativo: true, preco_desejado: 3000, preco_atual: 3399 }, { nome: 'Sem consulta', ativo: true, preco_desejado: 50, preco_atual: null }] }) }),
     oficina: () => { throw new Error('quebrado'); }, autonomia: () => ({ resumoTarefa: () => ({ status: 'aguardando', pergunta: 'Qual pasta?', objetivo: 'Organizar' }) }),
   });
   const r = await E.TOOLS.esperando_voce();
   assert.equal(r.itens[0].titulo, 'Entregar o Dell'); assert.match(r.itens[0].detalhe, /atrasado/);
   const T = r.itens.map(i => i.titulo);
-  for (const t of ['Pagar fornecedor', 'Responder Marina Alves', 'Uma ação pronta para você aprovar', 'SSD 480 por R$ 201', 'Qual pasta?', 'Dentista']) assert.ok(T.includes(t), t + ' em ' + T.join(' | '));
-  assert.equal(r.total, 7); assert.ok(!T.some(t => /RTX|Loja X|Sem consulta/.test(t))); assert.ok(r.itens.every(i => !('peso' in i)));
-  E._t.setDep({ agenda: () => ({ agenda_resumo_hoje: ok({ prazos: [], compromissos: [] }) }), com: () => ({ comunicacoes_listar: ok({ acoes_pendentes: 0, itens: [] }) }), precos: () => ({ precos_listar: ok({ produtos: [] }) }), oficina: () => ({ esperando: () => [] }), autonomia: () => ({ resumoTarefa: () => null }) });
+  for (const t of ['Pagar fornecedor', 'Responder Marina Alves', 'Mais 1 pessoa espera resposta', 'SSD 480 por R$ 201', 'Qual pasta?', 'Dentista']) assert.ok(T.includes(t), t + ' em ' + T.join(' | '));
+  assert.equal(r.total, 9); assert.ok(!T.some(t => /RTX|Sem consulta/.test(t))); assert.ok(r.itens.every(i => !('peso' in i)));
+  E._t.setDep({ agenda: () => ({ agenda_resumo_hoje: ok({ prazos: [], compromissos: [] }) }), fila: () => [], precos: () => ({ precos_listar: ok({ produtos: [] }) }), oficina: () => ({ esperando: () => [] }), autonomia: () => ({ resumoTarefa: () => null }) });
   assert.deepEqual(await E.TOOLS.esperando_voce(), { total: 0, itens: [] });
   assert.equal(typeof require('../src/oficina').esperando, 'function');
 });

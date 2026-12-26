@@ -63,6 +63,7 @@ function inverso(nome, a = {}, r = {}, ctx) {
     case 'limpeza_executar': return r.caminhos && r.caminhos.length && { d: `limpeza (${r.enviados_para_lixeira} item(ns) para a Lixeira, ${r.liberado})`, interno: 'restaurar_lixeira', args: { caminhos: r.caminhos } };
     case 'criar_lembrete': return r.id && { d: `lembrete "${curto(a.texto)}"`, tool: 'cancelar_lembrete', args: { id: r.id } };
     case 'cancelar_lembrete': return ctx && { d: `cancelamento do lembrete "${curto(ctx.texto)}"`, interno: 'repor_lembrete', args: ctx };
+    case 'mensagens_decidir': return a.como !== 'voltar' && { d: 'mudança na fila de Mensagens', tool: 'mensagens_decidir', args: { ids: a.ids, como: 'voltar' } };
     case 'criar_tarefa': return r.criada && r.criada.id && { d: `tarefa "${curto(r.criada.texto)}"`, tool: 'apagar_tarefa', args: { id: r.criada.id } };
     case 'concluir_tarefa': return r.concluida && !a.desfazer && { d: `tarefa marcada como feita ("${curto(r.concluida)}")`, tool: 'concluir_tarefa', args: { texto: r.concluida, desfazer: true } };
     case 'apagar_tarefa': return ctx && { d: `tarefa apagada ("${curto(ctx.texto)}")`, interno: 'repor_tarefa', args: ctx };

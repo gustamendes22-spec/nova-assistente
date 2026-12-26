@@ -148,5 +148,5 @@ async function montador_orcamento({ id, montagem, pdf = false, telegram = false 
   if (telegram) { await dep.telegram(buf, base + '.pdf', 'application/pdf', o.texto.replace(/\*/g, '')); return { enviado: true }; }
   const dir = path.join(dep.docs(), 'NOVA Orçamentos'); fs.mkdirSync(dir, { recursive: true }); const f = arquivoLivre(dir, base); fs.writeFileSync(f, buf); dep.abrirArquivo(f); return { arquivo: f };
 }
-async function montador_abrir({ id } = {}) { const ok = require('./navegador').abrirMontador(id || ''); if (!ok) throw new Error('A tela Montar PC só abre no computador.'); return { aberto: true }; }
+async function montador_abrir({ id, novo } = {}) { const ok = require('./navegador').abrirMontador(id || '', novo); if (!ok) throw new Error('A tela Montar PC só abre no computador.'); return { aberto: true }; }
 module.exports = { TOOLS: { montador_abrir, montador_ver, montador_trocas, montador_novo, montador_mudar, montador_orcamento }, guardar, temVideo, _t: { conferir, contas, orcamento, folha, semCooler, formato, curto, dados, nomeCliente, setDep: o => { dep = { ...dep, ...o }; } } };

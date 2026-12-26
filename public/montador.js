@@ -115,5 +115,7 @@
     C = r.config || {}; L = r.lista || []; if (r.vazio) return formulario();
     P = r.projeto; $('centro').scrollTop = 0; abreLado(P.escolhida != null ? { t: 'orc' } : null); pinta();
   }
-  (async () => { const q = new URLSearchParams(location.search); if (q.get('id')) return carrega(q.get('id')); let s = null; try { s = (await sys('pesquisa_lista_status')).atual; } catch (_) {} if (s && !s.fim && s.montagens) { try { const r = await sys('montador_ver'); C = r.config || {}; L = r.lista || []; } catch (_) {} return acompanha(s.id, {}); } carrega(); })();
+  (async () => { const q = new URLSearchParams(location.search); if (q.get('id')) return carrega(q.get('id'));
+    if (q.get('novo')) { try { const r = await sys('montador_ver'); C = r.config || {}; L = r.lista || []; } catch (_) {} return formulario({ uso: /^(jogos|trabalho|edicao)$/.test(q.get('uso')) ? q.get('uso') : 'jogos', teto: +q.get('teto') > 0 ? num(q.get('teto')) : '', cliente: q.get('cliente') || '' }); }   // veio de uma mensagem do cliente
+    let s = null; try { s = (await sys('pesquisa_lista_status')).atual; } catch (_) {} if (s && !s.fim && s.montagens) { try { const r = await sys('montador_ver'); C = r.config || {}; L = r.lista || []; } catch (_) {} return acompanha(s.id, {}); } carrega(); })();
 })();

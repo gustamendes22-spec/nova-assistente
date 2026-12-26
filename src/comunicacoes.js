@@ -120,42 +120,43 @@ function limparAntigos(d) {
 async function comunicacoes_sincronizar({ forcar = false } = {}) {
   if (sincronizando) return { ocupado: true };
   sincronizando = true;
-  const d = ler(), novos = [], erros = [];
+  const novos = [], erros = [];
   try {
+    // a rede vem primeiro; os dados guardados só são lidos depois, para não passar por cima do que ele decidiu enquanto isso
+    const antes = ler().email, st = await require('./email').TOOLS.email_status().catch(() => ({ conectado: false }));
+    let r = null, erroEmail = '', w = null;
     // e-mail (só os novos desde o último UID; somente leitura)
-    const st = await require('./email').TOOLS.email_status().catch(() => ({ conectado: false }));
-    if (st.conectado || hooks.emailNovos) {
-      try {
-        const r = await (hooks.emailNovos || require('./email').emailNovos)({ desde_uid: forcar ? 0 : d.email.ultimo_uid, uid_validity: d.email.uid_validity, max: 40, dias: 3 });
-        d.email = { ultimo_uid: r.ultimo_uid, uid_validity: r.uid_validity, ultima: new Date().toISOString(), conta: st.usuario || '' };
-        for (const m of r.emails) {
-          const id = idItem('email', (r.uid_validity || '') + ':' + m.uid); if (d.itens.some(i => i.id === id)) continue;
-          const f = filtrar(m, d.regras.remetentes);
-          const it = { id, canal: 'email', uid: m.uid, de: m.de, de_email: m.de_email, assunto: m.assunto, data: m.data, recebido: new Date().toISOString(), lido_no_gmail: m.lido,
-            texto: String(m.texto || '').slice(0, 4000), anexos: m.anexos || [], links: (m.links || []).slice(0, 10), ...f, situacao: 'nova' };
-          d.itens.push(it); novos.push(it);
-        }
-        if (r.pulados) registrar(d, { tipo: 'aviso', texto: `${r.pulados} e-mail(s) mais antigos não entraram nesta leitura (limite de 40 por vez).` });
-      } catch (e) { erros.push('E-mail: ' + e.message); d.email.erro = e.message; }
-    }
+    if (st.conectado || hooks.emailNovos) try { r = await (hooks.emailNovos || require('./email').emailNovos)({ desde_uid: forcar ? 0 : antes.ultimo_uid, uid_validity: antes.uid_validity, max: 40, dias: 3 }); } catch (e) { erroEmail = e.message; erros.push('E-mail: ' + e.message); }
     // WhatsApp (notificações do Windows; somente leitura)
-    if (process.platform === 'win32' || hooks.whatsapp) {
-      try {
-        const w = await (hooks.whatsapp || require('./whatsapp').TOOLS.whatsapp_mensagens)({ quantidade: 60, horas: 48 });
-        for (const m of w.mensagens || []) {
-          const id = idItem('whatsapp', m.id + '|' + m.de + '|' + m.texto); if (d.itens.some(i => i.id === id)) continue;
-          const f = filtrar({ de_email: '', de_nome: m.de, assunto: '', texto: m.texto, data: m.quando, links: (String(m.texto).match(/https?:\/\/\S+/g) || []), anexos: [], cab: {} }, {});
-          if (f.caixa === 'automaticos' || f.caixa === 'promocoes') f.caixa = 'pessoas';   // no WhatsApp quase tudo é pessoa
-          const it = { id, canal: 'whatsapp', de: m.de, assunto: '', data: m.quando, recebido: new Date().toISOString(), texto: String(m.texto || '').slice(0, 1500), anexos: [], links: [], ...f, precisa_ia: f.caixa !== 'suspeito' && String(m.texto || '').length > 25, situacao: 'nova' };
-          d.itens.push(it); novos.push(it);
-        }
-      } catch (e) { if (!/Só funciona no Windows/.test(e.message)) erros.push('WhatsApp: ' + e.message); }
+    if (process.platform === 'win32' || hooks.whatsapp) try { w = await (hooks.whatsapp || require('./whatsapp').TOOLS.whatsapp_mensagens)({ quantidade: 60, horas: 48 }); } catch (e) { if (!/Só funciona no Windows/.test(e.message)) erros.push('WhatsApp: ' + e.message); }
+    const d = ler();
+    if (erroEmail) d.email.erro = erroEmail;
+    if (r) {
+      d.email = { ultimo_uid: r.ultimo_uid, uid_validity: r.uid_validity, ultima: new Date().toISOString(), conta: st.usuario || '' };
+      for (const m of r.emails) {
+        const id = idItem('email', (r.uid_validity || '') + ':' + m.uid); if (d.itens.some(i => i.id === id)) continue;
+        const f = filtrar(m, d.regras.remetentes);
+        const it = { id, canal: 'email', uid: m.uid, msgid: m.msgid || '', de: m.de, de_email: m.de_email, assunto: m.assunto, data: m.data, recebido: new Date().toISOString(), lido_no_gmail: m.lido,
+          texto: String(m.texto || '').slice(0, 4000), anexos: m.anexos || [], links: (m.links || []).slice(0, 10), ...f, situacao: 'nova' };
+        d.itens.push(it); novos.push(it);
+      }
+      if (r.pulados) registrar(d, { tipo: 'aviso', texto: `${r.pulados} e-mail(s) mais antigos não entraram nesta leitura (limite de 40 por vez).` });
+    }
+    for (const m of (w && w.mensagens) || []) {
+      const id = idItem('whatsapp', m.id + '|' + m.de + '|' + m.texto); if (d.itens.some(i => i.id === id)) continue;
+      const f = filtrar({ de_email: '', de_nome: m.de, assunto: '', texto: m.texto, data: m.quando, links: (String(m.texto).match(/https?:\/\/\S+/g) || []), anexos: [], cab: {} }, {});
+      if (f.caixa === 'automaticos' || f.caixa === 'promocoes') f.caixa = 'pessoas';   // no WhatsApp quase tudo é pessoa
+      const it = { id, canal: 'whatsapp', de: m.de, assunto: '', data: m.quando, recebido: new Date().toISOString(), texto: String(m.texto || '').slice(0, 1500), anexos: [], links: [], ...f, precisa_ia: f.caixa !== 'suspeito' && (String(m.texto || '').length > 25 || /\?/.test(m.texto || '')), situacao: 'nova' };
+      d.itens.push(it); novos.push(it);
     }
     limparAntigos(d);
     registrar(d, { tipo: 'sincronizacao', novos: novos.length, erros: erros.length });
     gravar(d);
+    // quem ele já respondeu pelo Gmail sai da fila sozinho (lê só para quem e quando foi enviado)
+    const fila = require('./mensagens');
+    if ((st.conectado || hooks.emailEnviados) && fila.emailNaFila(d)) try { const env = await (hooks.emailEnviados || require('./email').emailEnviados)({ dias: 8 }), d2 = ler(); if (fila.baixarRespondidas(d2, env)) gravar(d2); } catch (_) {}
     avisar(novos.filter(i => !i.precisa_ia));   // o que a IA ainda vai analisar só avisa depois da análise
-    return { novos: novos.length, por_caixa: contar(novos), erros, pendentes_ia: d.itens.filter(i => i.precisa_ia && !i.analise).length };
+    return { novos: novos.length, por_caixa: contar(novos), erros, pendentes_ia: ler().itens.filter(i => i.precisa_ia && !i.analise).length };
   } finally { sincronizando = false; }
 }
 const contar = l => l.reduce((o, i) => (o[i.caixa] = (o[i.caixa] || 0) + 1, o), {});
@@ -176,7 +177,7 @@ function avisar(itens) {
   if (emSilencio()) return 0;
   const t = alvo.length === 1 ? `${alvo[0].caixa === 'suspeito' ? '⚠ E-mail suspeito' : '📨 ' + (alvo[0].canal === 'whatsapp' ? 'WhatsApp' : 'E-mail') + ' urgente'} de ${alvo[0].de}: ${alvo[0].analise && alvo[0].analise.resumo || alvo[0].assunto || String(alvo[0].texto).slice(0, 90)}`
     : `📨 ${alvo.length} mensagens pedem sua atenção (${alvo.filter(i => i.caixa === 'suspeito').length} suspeita(s)).`;
-  try { hooks.hud && hooks.hud({ id: 'com-' + alvo[0].id, tipo: 'lembrete', quando: 'COMUNICAÇÕES', texto: t, semAdiar: false, acoes: [{ rotulo: 'Abrir a Central', cmd: 'comunicacoes_abrir' }] }); } catch (_) {}
+  try { hooks.hud && hooks.hud({ id: 'com-' + alvo[0].id, tipo: 'lembrete', quando: 'MENSAGENS', texto: t, semAdiar: false, acoes: [{ rotulo: 'Abrir Mensagens', cmd: 'comunicacoes_abrir', dados: { caixa: alvo.every(i => i.caixa === 'suspeito') ? 'suspeitas' : 'espera' } }] }); } catch (_) {}
   try { tools.pushEvent('comunicacao', t); } catch (_) {}
   return alvo.length;
 }
@@ -185,7 +186,7 @@ function avisar(itens) {
 async function comunicacoes_pendentes_ia({ limite = 6 } = {}) {
   const d = ler();
   const l = d.itens.filter(i => i.precisa_ia && !i.analise && (i.tentativas_ia || 0) < 3).sort((a, b) => ({ urgente: 0, importante: 1, normal: 2 }[a.prioridade] - { urgente: 0, importante: 1, normal: 2 }[b.prioridade])).slice(0, Math.max(1, Math.min(10, +limite || 6)));
-  return { itens: l.map(i => ({ id: i.id, canal: i.canal, de: i.de, assunto: i.assunto, data: i.data, texto: String(i.texto || '').slice(0, 1800), anexos: (i.anexos || []).map(a => a.nome), prazo_pelo_texto: i.prazo, intencoes_pelo_texto: i.intencoes })) };
+  return { itens: l.map(i => ({ id: i.id, canal: i.canal, de: i.de, assunto: i.assunto, data: i.data, texto: String(i.texto || '').slice(0, 1800), anexos: (i.anexos || []).map(a => a.nome), prazo_pelo_texto: i.prazo, intencoes_pelo_texto: i.intencoes, antes: i.canal === 'whatsapp' ? d.itens.filter(x => x !== i && x.canal === 'whatsapp' && x.de === i.de && Date.parse(x.data) <= Date.parse(i.data) && Date.parse(i.data) - Date.parse(x.data) < 12 * 36e5).slice(-4).map(x => String(x.texto || '').slice(0, 300)) : [] })) };
 }
 const CATS = ['pessoal', 'trabalho', 'cliente', 'comercial', 'financeiro', 'cobranca', 'orcamento', 'pedido', 'agendamento', 'reuniao', 'suporte', 'informativo', 'spam', 'suspeito', 'outros'];
 async function comunicacoes_salvar_analise({ analises = [], falhou = [] } = {}) {
@@ -197,6 +198,8 @@ async function comunicacoes_salvar_analise({ analises = [], falhou = [] } = {}) 
     const an = { categoria: CATS.includes(N(a.categoria)) ? N(a.categoria) : 'outros', prioridade: ['urgente', 'importante', 'normal'].includes(N(a.prioridade)) ? N(a.prioridade) : i.prioridade,
       resumo: s(a.resumo).slice(0, 400), intencao: s(a.intencao).slice(0, 300), faltando: (Array.isArray(a.faltando) ? a.faltando : []).map(s).filter(Boolean).slice(0, 6),
       proxima_acao: s(a.proxima_acao).slice(0, 300), sistema: s(a.sistema).slice(0, 40) || i.sistema || null, confianca: Math.max(0, Math.min(1, +a.confianca || 0.5)), quando: new Date().toISOString() };
+    if (typeof a.pede_resposta === 'boolean') an.pede_resposta = a.pede_resposta;
+    const tr = [s(a.trecho_pedido), s(a.prazo && a.prazo.trecho)].filter(x => x.length > 3 && x.length <= 140 && N(String(i.texto || '').replace(/\s+/g, ' ')).includes(N(x))); if (tr.length) an.trechos = tr;   // só vale o que está mesmo escrito na mensagem
     // a IA não pode "rebaixar" um suspeito nem transformar promoção em urgente sem motivo do texto
     if (i.caixa === 'suspeito') an.prioridade = 'importante';
     i.analise = an; i.prioridade = an.prioridade === 'urgente' && !(URG.test(N(i.texto + ' ' + i.assunto)) || (i.prazo && i.prazo.horas != null && i.prazo.horas <= 48)) ? 'importante' : an.prioridade;
@@ -276,4 +279,5 @@ function start() {
 function stop() { clearInterval(timer); timer = null; }
 
 const TOOLS = { comunicacoes_sincronizar, comunicacoes_pendentes_ia, comunicacoes_salvar_analise, comunicacoes_listar, comunicacoes_ver, comunicacoes_corrigir, comunicacoes_acoes, comunicacoes_acao_decidir, comunicacoes_config, comunicacoes_apagar_dados };
-module.exports = { TOOLS, start, stop, setHooks: h => { hooks = { ...hooks, ...h }; }, _t: { filtrar, acharPrazo, emSilencio, setArquivo: f => { ARQ = f; }, ler } };
+const base = { ler, gravar, registrar, N, cfg, EXEC };   // para o mensagens.js (a fila de quem espera)
+module.exports = { base, TOOLS, start, stop, setHooks: h => { hooks = { ...hooks, ...h }; }, _t: { filtrar, acharPrazo, emSilencio, setArquivo: f => { ARQ = f; }, ler } };

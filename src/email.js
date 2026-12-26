@@ -114,7 +114,7 @@ async function emailNovos({ desde_uid = 0, uid_validity, max = 40, dias = 3 } = 
       const de = (m.envelope.from && m.envelope.from[0]) || {};
       const html = p && p.html ? String(p.html) : '';
       const links = [...new Set([...(html.matchAll(/href\s*=\s*["']([^"']+)["']/gi))].map(x => x[1]).concat([...String((p && p.text) || '').matchAll(/https?:\/\/[^\s<>"')\]]+/g)].map(x => x[0])))].filter(u => /^https?:/i.test(u)).slice(0, 40);
-      out.push({ uid: m.uid, de: quem(m.envelope.from), de_email: String(de.address || '').toLowerCase(), de_nome: de.name || '', para: quem(m.envelope.to),
+      out.push({ uid: m.uid, msgid: String((p && p.messageId) || m.envelope.messageId || '').replace(/[<>\s]/g, '').slice(0, 300), de: quem(m.envelope.from), de_email: String(de.address || '').toLowerCase(), de_nome: de.name || '', para: quem(m.envelope.to),
         assunto: m.envelope.subject || '(sem assunto)', data: m.envelope.date ? new Date(m.envelope.date).toISOString() : '', lido: m.flags ? m.flags.has('\\Seen') : true,
         texto: p ? textoDe(p).slice(0, 6000) : '', links,
         anexos: ((p && p.attachments) || []).map(a => ({ nome: a.filename || '', tipo: a.contentType || '', tamanho: a.size || 0 })).slice(0, 15),
@@ -125,4 +125,16 @@ async function emailNovos({ desde_uid = 0, uid_validity, max = 40, dias = 3 } = 
   });
 }
 
-module.exports = { emailNovos, TOOLS: { email_status, email_conectar, email_desconectar, email_listar, email_ler }, _t: { textoDe, setCripto: c => { _cripto = c; }, setConectar: f => { _conectar = f; } } };
+// PARA QUEM ele já respondeu (Mensagens): só o destinatário e a hora dos enviados, somente leitura; o texto não é baixado
+async function emailEnviados({ dias = 8, max = 200 } = {}) {
+  const cli = await abrir(), out = [];
+  try {
+    const cx = (await cli.list()).find(c => c.specialUse === '\\Sent'); if (!cx) return out;
+    await cli.mailboxOpen(cx.path, { readOnly: true });
+    const uids = ((await cli.search({ since: new Date(Date.now() - Math.min(30, +dias || 8) * 864e5) }, { uid: true })) || []).sort((a, b) => a - b).slice(-max);
+    if (uids.length) for await (const m of cli.fetch(uids, { uid: true, envelope: true }, { uid: true })) out.push({ data: m.envelope.date ? new Date(m.envelope.date).toISOString() : '', para: [...(m.envelope.to || []), ...(m.envelope.cc || [])].map(a => String(a.address || '').toLowerCase()).filter(Boolean) });
+    return out;
+  } finally { try { await cli.logout(); } catch (_) {} }
+}
+
+module.exports = { emailNovos, emailEnviados, TOOLS: { email_status, email_conectar, email_desconectar, email_listar, email_ler }, _t: { textoDe, setCripto: c => { _cripto = c; }, setConectar: f => { _conectar = f; } } };

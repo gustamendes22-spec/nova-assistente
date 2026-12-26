@@ -631,10 +631,10 @@ function abrirFolha(id, rapido, parcial) {
 }
 // Montar PC: as opções lado a lado (src/montador.js), na mesma ideia da folha
 let montadorW = null;
-function abrirMontador(id) {
+function abrirMontador(id, novo) {
   if (!base) return false;
   const { BrowserWindow, screen, shell } = E(); if (!BrowserWindow) return false;
-  const url = base + 'montador.html' + (id ? '?id=' + encodeURIComponent(id) : '');
+  const url = base + 'montador.html' + (id ? '?id=' + encodeURIComponent(id) : novo ? '?' + new URLSearchParams({ novo: '1', uso: String(novo.uso || ''), teto: String(+novo.teto || ''), cliente: String(novo.cliente || '').slice(0, 60) }) : '');
   if (montadorW && !montadorW.isDestroyed()) { montadorW.loadURL(url); montadorW.show(); montadorW.focus(); return true; }
   const wa = screen.getPrimaryDisplay().workArea, w = Math.min(1320, wa.width - 40), h = Math.min(820, wa.height - 40);
   montadorW = new BrowserWindow({ width: w, height: h, minWidth: 420, minHeight: 480, x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + (wa.height - h) / 2), title: 'NOVA · Montar PC', backgroundColor: '#000000', autoHideMenuBar: true, show: false,
