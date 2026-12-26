@@ -50,3 +50,8 @@ footer small{display:block;margin-top:8px;font-weight:450}
 .fix{margin:14px 0 20px}.fix .actions{flex-wrap:nowrap;margin-top:6px}.fix input[type=text]{margin:0}.fix button{flex:none}
 .block time{min-width:92px;font-variant-numeric:tabular-nums;color:#c9cdd2;font-size:13px}
 .block b{margin-left:auto;color:#fff}
+#fila{border-top:1px solid var(--border);margin-top:22px;padding-top:16px}#compose[hidden]~#job[hidden]~#fila{border:0;margin-top:0}
+#fila h2{font-size:13px;font-weight:650;color:#f4f5f6;margin:6px 0 2px}#feitos h2{margin-top:20px}
+#proximo{color:#fff;font-weight:650;margin:0 0 4px}
+.pedido>span{flex:1;min-width:0}.pedido button{flex:none;padding:6px 10px}.pedido button+button{margin-left:-3px}
+#espera>button{margin-top:10px}#mais{margin-top:16px}#mais .actions{flex-wrap:nowrap;margin-top:6px}#mais input{margin:0}#mais button{flex:none}

@@ -8,6 +8,7 @@ function button(label,fn,primary=false,parent=$('actions')){
   const b=el('button',label,parent,primary?'primary':'');b.type='button';
   b.onclick=async()=>{b.disabled=true;$('error').textContent='';
     try{await fn();await refresh()}catch(e){$('error').textContent=e.message}finally{b.disabled=false}};
+  return b;
 }
 let current='',last='',composition=false,seq=0,previous,previousState,footerKey;
 const examples={
@@ -135,15 +136,54 @@ function showTable(j){
     el('p',j.file,box);
   }
 }
+// O que vem depois e o que já terminou. Fica fora do #view para não apagar o que ele está digitando.
+const COISA={spotify:'Playlist',planilha:'Planilha',agenda:'Agenda',pc:'Computador',aprender:'Aprender',repetir:'Tarefa ensinada'};
+let filaKey='';
+function showQueue(j,input){
+  const fila=j.fila||[],feitos=j.feitos||[],ativa=!!j.id&&!['fim','erro','cancelada'].includes(j.state);
+  $('mais').hidden=input||!ativa;
+  $('fila').hidden=!(fila.length||feitos.length||!$('mais').hidden);
+  $('proximo').hidden=!j.proximo;
+  if(j.proximo)$('proximo').textContent='Próximo pedido em '+j.proximo+' s';
+  const key=JSON.stringify([fila,feitos,j.parada,!!j.proximo,ativa]);
+  if(key===filaKey)return;filaKey=key;
+  const box=$('espera'),out=$('feitos');box.replaceChildren();out.replaceChildren();
+  if(fila.length){
+    const topo=el('div','',box,'line');el('h2','Depois desta',topo);
+    if(j.parada)button('Continuar a fila',()=>send('seguir'),true,topo);
+    else if(j.proximo)button('Esperar',()=>send('segurar'),false,topo);
+    for(const x of fila){
+      const row=el('div','',box,'song pedido'),info=el('span',x.text,row);
+      el('small',COISA[x.kind]||'',info);
+      button('✕',()=>send('tirar',{item:x.id}),false,row).setAttribute('aria-label','Tirar da fila: '+x.text);
+    }
+    if(ativa)button('Parar tudo',()=>send('parar_tudo'),false,box);
+  }
+  if(feitos.length){
+    el('h2','Já terminaram',out);
+    for(const x of feitos){
+      const row=el('div','',out,'song pedido'),info=el('span',x.name,row);
+      el('small',(x.state==='erro'?'Interrompida · ':'')+x.msg,info);
+      if(x.abrir)button('Abrir',async()=>{const r=await send('open',{id:x.id});if(typeof r==='string'&&r)throw Error(r)},false,row);
+      if(x.desfazer)button('Desfazer',()=>send('undo',{id:x.id}),false,row);
+    }
+  }
+}
+$('mais').onsubmit=async e=>{
+  e.preventDefault();$('error').textContent='';
+  const pedido=$('outro').value.trim();if(!pedido)return;
+  try{await send('request',{pedido});$('outro').value='';await refresh()}catch(x){$('error').textContent=x.message}
+};
 function draw(j){
   if(j.state==='bloqueada'){
+    $('fila').hidden=true;filaKey='';$('espera').replaceChildren();$('feitos').replaceChildren();$('outro').value='';
     current='';$('pedido').value='';
     $('job').hidden=$('compose').hidden=true;
     $('view').replaceChildren();$('actions').replaceChildren();$('error').textContent='Desbloqueie a NOVA.';last='';return;
   }
   if(current!==j.id){$('original').parentNode.open=false;current=j.id;composition=false;$('error').textContent='';document.querySelector('main').scrollTop=0}
   const input=!j.id||composition;
-  countdown(j);
+  countdown(j);showQueue(j,input);
   $('job').hidden=input;$('compose').hidden=!input;
   if(input){$('engine').textContent='';$('actions').replaceChildren();return}
   const key=[j.id,j.state,j.done,j.paused,j.msg,j.task?.status,j.task?.etapa,j.task?.acoes,j.saving,j.stage,j.url,j.notice].join('|');

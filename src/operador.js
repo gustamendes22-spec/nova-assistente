@@ -4,6 +4,7 @@ const {randomUUID}=require('node:crypto');
 const {setTimeout:wait}=require('node:timers/promises');
 const tools=require('./tools');
 const intent=require('../public/operador-intencao');
+const {dividir,NOME,juntar}=require('./operador-fila');
 const playlist=require('./playlist');
 const sheet=require('./planilha-viva');
 const auto=()=>require('./autonomia');
@@ -27,12 +28,18 @@ function deps(){
 }
 function create(d,show=()=>{}){
   let job;
+  // Uma tarefa por vez; o que chega durante ela espera na fila e começa sozinho quando a atual termina.
+  let fila=[],feitos=[],proxima=0,parada=false,relogio;
+  const MAX_FILA=8;
   const active=j=>j && !['fim','erro','cancelada'].includes(j.state);
   function status(){
     if(d.locked())return {state:'bloqueada'};
-    if(!job)return {state:'inicio'};
+    const espera={fila:fila.map(x=>({id:x.id,kind:x.kind,text:x.text})),parada,
+      proximo:proxima&&fila.length?Math.max(1,Math.ceil((proxima-Date.now())/1000)):0,
+      feitos:feitos.filter(j=>j!==job).map(j=>({id:j.id,kind:j.kind,state:j.state,name:j.name||j.text,msg:j.msg,abrir:!!(j.file||j.url),desfazer:!!j.criados?.length}))};
+    if(!job)return {state:'inicio',...espera};
     const {state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine}=job;
-    return {state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine,
+    return {...espera,state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine,
       entendi:job.entendi,aviso:job.aviso,fontes:job.fontes,blocos:job.blocos,desfazer:!!job.criados?.length,
       auto:job.auto&&job.state==='revisar'?Math.max(0,Math.ceil((job.auto-Date.now())/1000)):undefined,
       mode:job.mode,saving:!!job.saving,live:!!job.live,stage:job.stage,notice:job.notice, task:kind==='pc' && job.taskId===d.auto.resumoTarefa()?.id && job.taskId ? d.auto.resumoTarefa():null};
@@ -51,7 +58,35 @@ function create(d,show=()=>{}){
       if(j!==job||j.abort.signal.aborted)return;
       j.state='erro';j.msg=e.message||'Não consegui concluir a tarefa.';
       if(j.draft?.id)j.url='https://open.spotify.com/playlist/'+j.draft.id;
+    }).then(()=>{
+      acabou(j);
+      if(j===job&&j.daFila&&['revisar','duvida','conectar'].includes(j.state)&&!j.auto)d.attention?.();   // veio da fila: ele pode não estar olhando
     });
+  }
+  /* ---------- a fila ---------- */
+  function acabou(j){
+    if(j!==job||active(j)||j.contada)return;
+    j.contada=true;feitos=[j,...feitos].slice(0,MAX_FILA);
+    if(fila.length&&!parada)agendar();
+  }
+  function agendar(ms=d.intervalo??4000){
+    clearTimeout(relogio);proxima=Date.now()+ms;
+    relogio=setTimeout(()=>{
+      if(!fila.length||active(job)||parada){proxima=0;return}
+      if(d.locked())return agendar(1000);
+      proxima=0;iniciar({...fila.shift(),daFila:true});
+    },ms);
+    relogio.unref?.();
+  }
+  function segurar(){clearTimeout(relogio);proxima=0;parada=true}
+  function seguir(){parada=false;if(fila.length&&!active(job))agendar(0)}
+  function esvaziar(){clearTimeout(relogio);proxima=0;parada=false;fila=[]}
+  function iniciar({text,kind,daFila}){
+    show();
+    const j=job={id:randomUUID(),text,kind,daFila,msg:'Preparando',done:0,total:0,abort:new AbortController()};
+    if(kind==='pc'){j.state='autorizar';j.msg='Confira a tarefa e as janelas abertas antes de iniciar.';if(daFila)d.attention?.()}
+    else run(j,()=>kind==='spotify'?prepareMusic(j):kind==='agenda'?prepareAgenda(j):spreadsheet(j));
+    return j;
   }
   async function prepareMusic(j){
     const plan=playlist.parse(j.text,{solto:true});
@@ -240,7 +275,8 @@ function create(d,show=()=>{}){
     }
   }
   async function control(action,arg={}){
-    const j=job;
+    // abrir e desfazer valem também para o que a fila já terminou
+    const j=['open','undo'].includes(action)?[job,...feitos].find(x=>x&&x.id===arg.id):job;
     if(!j||arg.id!==j.id)throw Error('O pedido mudou. Atualize o painel.');
     if(action==='open'&&j.url&&!d.locked())return d.spotify.TOOLS.spotify_abrir({url:j.url});
     // Tira da agenda só o que este pedido criou.
@@ -249,8 +285,8 @@ function create(d,show=()=>{}){
       for(const id of ids)await d.tool('agenda_apagar',{id,confirmado:true});
       j.state='cancelada';j.msg='Desfeito. Tirei da agenda '+(ids.length===1?'o compromisso que eu tinha marcado.':'os '+ids.length+' compromissos que eu tinha marcado.');return;
     }
+    if(action==='open'&&j.file&&!d.locked())return d.open(j.file);
     guard(j);
-    if(action==='open' && j.file)return d.open(j.file);
     if(!active(j))return;
     if(action==='connect' && j.state==='conectar')return d.spotify.TOOLS.spotify_conectar();
     if(action==='retry' && j.state==='conectar')return run(j,()=>prepareMusic(j));
@@ -304,6 +340,7 @@ function create(d,show=()=>{}){
         d.pin?.(false);
         j.msg='Montagem interrompida. As faixas já enviadas podem permanecer no Spotify.';
       }
+      acabou(j);
       if(j.search)await d.research.pesquisa_lista_cancelar({id:j.search});
       return;
     }
@@ -318,17 +355,28 @@ function create(d,show=()=>{}){
     const kind=tipo||intent(text);
     if(!['spotify','planilha','agenda','pc','inicio','controle'].includes(kind))throw Error('Peça uma playlist, uma planilha, para organizar a agenda ou diga “Operador” seguido da tarefa.');
     if(d.locked())throw Error('Desbloqueie a NOVA.');
-    if(kind==='controle' && active(job)){
-      await control(/cancel|parar/i.test(text)?'cancel':/paus/i.test(text)?'pause':'resume',{id:job.id});
-      return {resposta:'Confira o andamento no Operador.'};
+    if(kind==='controle'){
+      const tudo=/\b(?:tudo|fila)\b/i.test(text);
+      if(tudo&&/cancel|par[ae]/i.test(text))esvaziar();
+      if(active(job))await control(/cancel|par[ae]/i.test(text)?'cancel':/paus/i.test(text)?'pause':'resume',{id:job.id});
+      else if(/continu|retom/i.test(text))seguir();
+      return {resposta:tudo&&!active(job)?'Parei tudo.':'Confira o andamento no Operador.'};
     }
-    show();
-    if(kind==='inicio'||kind==='controle'||active(job))return {resposta:active(job)?'O Operador já tem uma tarefa. Confira o painel.':'Operador aberto.'};
+    if(kind==='inicio'){show();return {resposta:'Operador aberto.'}}
     if(!text)throw Error('Descreva seu pedido.');
-    const j=job={id:randomUUID(),text,kind,msg:'Preparando',done:0,total:0,abort:new AbortController()};
-    if(kind==='pc'){j.state='autorizar';j.msg='Confira a tarefa e as janelas abertas antes de iniciar.'}
-    else run(j,()=>kind==='spotify'?prepareMusic(j):kind==='agenda'?prepareAgenda(j):spreadsheet(j));
-    return {resposta:kind==='pc'?'Revise a tarefa no Operador.':'Acompanhe no Operador.'};
+    // o mesmo pedido chegando duas vezes (voz e texto) não entra duas vezes
+    const tem=x=>(active(job)&&job.text===x.text)||fila.some(y=>y.text===x.text);
+    const pedidos=(tipo?[{text,kind}]:dividir(text)).map(x=>({...x,kind:x.kind||kind})).filter(x=>!tem(x));
+    if(!pedidos.length)return {resposta:'Esse pedido já está no Operador.'};
+    if(fila.length+pedidos.length>MAX_FILA)throw Error('Cabem até '+MAX_FILA+' pedidos na fila. Espere algum terminar.');
+    const ocupado=active(job)||fila.length>0,nomes=juntar(pedidos.map(x=>NOME[x.kind]));
+    fila.push(...pedidos.map(x=>({id:randomUUID(),text:x.text,kind:x.kind})));
+    show();
+    if(ocupado){if(!active(job)&&!proxima)seguir();return {resposta:'Coloquei na fila: '+nomes+'. Faço assim que terminar a atual.'}}
+    parada=false;clearTimeout(relogio);proxima=0;
+    const primeiro=fila.shift();iniciar(primeiro);
+    if(pedidos.length>1)return {resposta:'Vou fazer uma coisa por vez: '+nomes+'. Acompanhe no Operador.'};
+    return {resposta:primeiro.kind==='pc'?'Revise a tarefa no Operador.':'Acompanhe no Operador.'};
   }
   async function handle(action,arg={}){
     if(action==='status'){
@@ -336,13 +384,20 @@ function create(d,show=()=>{}){
       if(s.id&&s.id===arg.id && s.done===arg.done && s.state===arg.state){delete s.table;delete s.songs;delete s.missing;delete s.blocos}
       return s;
     }
-    if(action==='request')return request({...arg,tipo:arg.tipo||intent(arg.pedido)||'pc'});
+    if(action==='request')return request(arg.tipo||intent(arg.pedido)?arg:{...arg,tipo:'pc'});
+    if(!d.locked()){
+      if(action==='tirar'){fila=fila.filter(x=>x.id!==arg.item);if(!fila.length)esvaziar();return}
+      if(action==='segurar')return segurar();
+      if(action==='seguir')return seguir();
+      if(action==='parar_tudo'){esvaziar();return active(job)?control('cancel',{id:job.id}):undefined}
+    }
     if(action==='start'&&job?.state==='autorizar'&&arg.id===job.id){
       guard(job);const j=job;run(j,()=>pc(j));return;
     }
     return control(action,arg);
   }
   return {handle,request,status,pause:()=>{
+    if(proxima&&fila.length){segurar();return true}
     if(job?.state==='revisar'&&job.auto){hold(job);return true}
     if(job?.state!=='rodando'||(job.saving&&!job.live)||job.paused)return false;
     control('pause',{id:job.id}).catch(()=>{});return true;

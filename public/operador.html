@@ -17,7 +17,7 @@
 <div class="actions" id="examples"></div>
 <label for="pedido">Pedido</label>
 <textarea id="pedido" rows="7" placeholder="Monta uma playlist com as músicas da turnê Entretempos" required></textarea>
-<p>Playlist por artista, estilo, show, turnê, álbum ou momento. Para escolher as músicas, escreva “Playlist:” e uma por linha. Para uma planilha pronta, cole as linhas separadas por ponto e vírgula.</p>
+<p>Playlist por artista, estilo, show, turnê, álbum ou momento. Para escolher as músicas, escreva “Playlist:” e uma por linha. Para uma planilha pronta, cole as linhas separadas por ponto e vírgula. Pode pedir várias coisas de uma vez: faço uma depois da outra.</p>
 <button class="primary">Começar</button>
 </form>
 <section id="job" hidden>
@@ -25,6 +25,12 @@
 <details><summary>Pedido original</summary><p id="original"></p></details>
 <div id="meter"><div class="line"><b id="state"></b><span id="amount"></span></div><progress></progress><p id="msg" role="status"></p><p id="auto" role="status" hidden></p></div>
 <div id="view"></div>
+</section>
+<section id="fila" hidden>
+<p id="proximo" role="status" hidden></p>
+<div id="espera"></div>
+<form id="mais"><label for="outro">Pedir mais uma coisa</label><div class="actions"><input type="text" id="outro" maxlength="600" placeholder="Entra na fila e começa depois desta"><button>Pôr na fila</button></div></form>
+<div id="feitos"></div>
 </section>
 </main>
 <footer><p id="error" role="alert"></p><div class="actions" id="actions"></div><small id="hint"></small></footer>
