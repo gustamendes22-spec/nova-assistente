@@ -16,7 +16,11 @@ function deps(){
     web:consulta=>require('./extras').TOOLS.buscar_na_web({consulta,paginas:4}), tool:tools.runTool,
     visual:process.platform==='win32', config:()=>tools.getConfig(),
     // o que o Spotify mostrava quando um controle não apareceu (só neste PC): é o que permite ajustar a versão seguinte
-    falhou:(passo,controles)=>{try{require('./audit').registrar('operador_visual',{passo,controles:controles.join(' | ').slice(0,1800)},false,'Não apareceu na tela: '+passo)}catch{}},
+    falhou:(passo,d={})=>{try{
+      const A=require('./audit');A.registrar('operador_visual',{passo,musica:d.musica,ultimos:(d.rastro||[]).slice(-6).join(' > ')},false,'Não apareceu na tela: '+passo);
+      // a tela inteira fica num arquivo à parte (só a última falha), ao lado da auditoria
+      require('node:fs').writeFileSync(path.join(A.dir(),'operador-spotify.json'),JSON.stringify({quando:new Date().toISOString(),passo,...d},null,1));
+    }catch{}},
     dir:()=>tools.checkAllowed(path.join(tools.knownFolders().documentos,'NOVA Planilhas')),
     open:file=>require('electron').shell.openPath(file)
   };

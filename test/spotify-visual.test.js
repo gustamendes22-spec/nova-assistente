@@ -35,12 +35,13 @@ test('Spotify Visual · só aceita o botão da música certa',()=>{
   assert.ok(matchRow([entry('Nome diferente','Hyperlink',50,185,'https://open.spotify.com/track/'+code(1)),items[2]],song,field('')));
 });
 // Spotify de mentira: a playlist já existe (criada pela conexão); a busca fica embaixo, fora da tela, e aparece com a rodinha
-function fixture({interrupt='',lost=false,mutate=false,semBusca=false,rolagem=0,relink=false}={}){
+function fixture({interrupt='',lost=false,mutate=false,semBusca=false,rolagem=0,comecaEm=0,relink=false}={}){
+  let recusas=interrupt==='alvo'?2:0;
   const log=[],saved=[],posts=[],faltou=[];
   let query='',rolou=0,mouse={x:1,y:1},focuses=0;
   const snapshot=()=>{
-    const t=tracks.find(t=>query.startsWith(t.name)),l=[entry('Café da tarde','Text'),entry('O que você quer ouvir?','Edit',300,2)];
-    return semBusca||rolou<rolagem?l:[...l,field(query),...(t?row(t):[])];
+    const t=tracks.find(t=>query.startsWith(t.name)),l=[entry('Café da tarde','Text',10,20-rolou),entry('O que você quer ouvir?','Edit',300,2)];
+    return semBusca||rolou<rolagem||rolou>rolagem+2?l:[...l,field(query),...(t?row(t):[])];
   };
   const ui={
     windows:async()=>[{programa:'Chrome',hwnd:55},{programa:'Spotify',hwnd:9}],
@@ -51,19 +52,22 @@ function fixture({interrupt='',lost=false,mutate=false,semBusca=false,rolagem=0,
       if(interrupt==='window'){interrupt='';throw Error('A janela do Spotify mudou.')}
       return {items:snapshot(),mouse};
     },
-    wheel:async(h,at,delta)=>{assert.deepEqual(at,mouse);log.push('roda '+delta);if(delta===-720)rolou++},
+    wheel:async(h,at,delta)=>{assert.deepEqual(at,mouse);log.push('roda '+delta);if(Math.abs(delta)===240)rolou=Math.max(0,Math.min(12,rolou-Math.sign(delta)))},
+    hover:async()=>{log.push('meio da página');return mouse={x:450,y:400}},
     move:async(h,e)=>{
       log.push('move '+e.nome);mouse={x:e.ret.x,y:e.ret.y};
       if(interrupt==='song'&&e.nome==='Adicionar'){interrupt='';o.pause()}
       return mouse;
     },
     click:async(h,e)=>{
-      assert.equal(log.at(-1),'move '+e.nome);log.push('click '+e.nome);
+      assert.equal(log.at(-1),'move '+e.nome);
+      if(recusas-->0){log.push('recusou');throw Error('O alvo do clique mudou.|Button Outro')}
+      log.push('click '+e.nome);
       if(e.nome==='Adicionar'&&!lost){const t=mutate?tracks[1]:tracks.find(t=>query.startsWith(t.name));saved.push(relink?{...t,id:code(90+saved.length)}:t);query=''}
     },
     type:async(h,e,at,value)=>{assert.equal(e.tipo,'Edit');assert.match(e.nome,/Buscar músicas/);log.push('type '+value);query=value}
   };
-  const spotify={session:()=>1,TOOLS:{spotify_status:()=>({pode_criar:true}),spotify_abrir:a=>{log.push(a.url||'app');rolou=0}},
+  const spotify={session:()=>1,TOOLS:{spotify_status:()=>({pode_criar:true}),spotify_abrir:a=>{log.push(a.url||'app');rolou=comecaEm}},
     api:async(method,path,body)=>{
       if(method==='POST'){
         posts.push([path,body]);
@@ -93,11 +97,19 @@ test('Spotify Visual · nasce privada e cada música é pesquisada e adicionada 
   assert.equal(o.status().done,2);assert.equal(o.status().notice,undefined);
   assert.ok(!log.some(s=>/O que você quer ouvir/.test(s)),'não confunde com a busca geral do Spotify');
 });
+test('Spotify Visual · passou da busca: chega ao fim da página e volta até achar',async()=>{
+  const {o,start,log,saved}=fixture({rolagem:2,comecaEm:9});
+  await start();await fim(o);assert.deepEqual(saved,tracks);assert.ok(log.includes('roda 240'));assert.equal(o.status().notice,undefined);
+});
+test('Spotify Visual · página que se mexe na hora do clique: tenta de novo sem parar para pedir ajuda',async()=>{
+  const {o,start,saved,log}=fixture({interrupt:'alvo'});
+  await start();await fim(o);assert.deepEqual(saved,tracks);assert.equal(log.filter(s=>s==='recusou').length,2);assert.equal(o.status().notice,undefined);
+});
 test('Spotify Visual · rola a página até a busca, sem clicar no título',async()=>{
   const {o,start,log,saved}=fixture({rolagem:3});
   await start();await fim(o);
-  assert.deepEqual(saved,tracks);assert.ok(log.filter(s=>s==='roda -720').length>=3);
-  assert.ok(log.includes('move Café da tarde'));assert.ok(!log.includes('click Café da tarde'));
+  assert.deepEqual(saved,tracks);assert.ok(log.filter(s=>s==='roda -240').length>=3);
+  assert.ok(log.includes('meio da página'));assert.ok(!log.includes('click Café da tarde'));
 });
 test('Spotify Visual · versão da mesma música com outro código vale; outra música para tudo',async()=>{
   const a=fixture({relink:true});await a.start();await fim(a.o);assert.equal(a.saved.length,2);
@@ -107,7 +119,7 @@ test('Spotify Visual · versão da mesma música com outro código vale; outra m
 test('Spotify Visual · sem a busca na tela ou sem retorno do clique, confere e termina pela conexão sem duplicar',async()=>{
   const a=fixture({semBusca:true});await a.start();await fim(a.o);
   assert.deepEqual(a.saved,tracks);assert.equal(a.posts.length,3);assert.match(a.o.status().notice,/conexão/);
-  assert.match(a.faltou[0][0],/busca/);assert.ok(a.faltou[0][1].some(c=>/O que você quer ouvir/.test(c)));
+  assert.match(a.faltou[0][0],/busca/);assert.ok(a.faltou[0][1].tela.some(c=>/O que você quer ouvir/.test(c)));assert.ok(a.faltou[0][1].rastro.some(c=>/não apareceu/.test(c)));
   const b=fixture({lost:true});await b.start();await fim(b.o);assert.deepEqual(b.saved,tracks);
 });
 test('Spotify Visual · mudança da janela pausa sem acionar outro programa',async()=>{

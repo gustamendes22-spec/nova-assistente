@@ -235,7 +235,7 @@ function SpGuard($h,$at) {
   if ((Get-Process -Id $owner).ProcessName -ne 'Spotify') { throw 'Janela fora do Spotify.' }
   if ($at) {
     $c=Cursor
-    if ([Math]::Abs($c.x-$at.x)+[Math]::Abs($c.y-$at.y) -gt 6) { throw 'Você moveu o mouse.' }
+    if ([Math]::Abs($c.x-$at.x)+[Math]::Abs($c.y-$at.y) -gt 14) { throw 'Você moveu o mouse.' }   # um esbarrão de poucos pixels não conta
     foreach($key in 1,2,16,17,18,91,92) { if ([NV]::GetAsyncKeyState($key) -lt 0) { throw 'Mouse ou teclado em uso.' } }
   }
 }
@@ -268,7 +268,9 @@ function SpAct($m) {
   $c=$e.Current; $b=Ret $e
   if ($entry.h -ne $h -or !$b -or $c.IsOffscreen -or !$c.IsEnabled -or $c.IsPassword) {throw 'Alvo indisponível.'}
   if ($m.cmd -eq 'sp_type') {
-    if ($t.tipo -notin @('Edit','ComboBox') -or !$c.HasKeyboardFocus) {throw 'Campo de texto sem foco.'}
+    if ($t.tipo -notin @('Edit','ComboBox')) {throw 'Campo de texto sem foco.'}
+    for ($k=0; $k -lt 14 -and !$e.Current.HasKeyboardFocus; $k++) { if ($k -eq 6) { try { $e.SetFocus() } catch {} }; Start-Sleep -Milliseconds 90 }   # o foco demora um pouco para aparecer
+    if (!$e.Current.HasKeyboardFocus) {throw 'Campo de texto sem foco.'}
     if (!$m.text -or $m.text.Length -gt 100 -or $m.text -match '[\x00-\x1f\x7f]') {throw 'Texto inválido.'}
     SpGuard $h $m.at
     Tecla 0x11 $false; Tecla 0x41 $false; Tecla 0x41 $true; Tecla 0x11 $true
@@ -276,7 +278,7 @@ function SpAct($m) {
     foreach ($ch in $m.text.ToCharArray()) {
       if ([NV]::GetForegroundWindow() -ne [IntPtr]$h -or !$e.Current.HasKeyboardFocus -or $e.Current.IsPassword -or [NV]::GetAsyncKeyState(17) -lt 0) {throw 'Campo de texto interrompido.'}
       $pos=Cursor
-      if ([Math]::Abs($pos.x-$m.at.x)+[Math]::Abs($pos.y-$m.at.y) -gt 6) {throw 'Você moveu o mouse.'}
+      if ([Math]::Abs($pos.x-$m.at.x)+[Math]::Abs($pos.y-$m.at.y) -gt 14) {throw 'Você moveu o mouse.'}
       if (![NV]::TypeChar($ch)) {throw 'O campo não recebeu o texto.'}
       Start-Sleep -Milliseconds 24
     }
@@ -290,9 +292,25 @@ function SpAct($m) {
   }
   $pt=New-Object NV+PT; [void][NV]::GetCursorPos([ref]$pt)
   if ([NV]::GetAncestor([NV]::WindowFromPoint($pt),2) -ne [IntPtr]$h -or !$c.BoundingRectangle.Contains([double]$pt.X,[double]$pt.Y)) {throw 'O alvo está coberto.'}
-  $hit=$A::FromPoint([System.Windows.Point]::new([double]$pt.X,[double]$pt.Y))
-  for($k=0;$k -lt 6 -and $hit -and -not [System.Windows.Automation.Automation]::Compare($hit,$e);$k++) { $hit=[System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($hit) }
-  if (!$hit -or -not [System.Windows.Automation.Automation]::Compare($hit,$e)) {throw 'O alvo do clique mudou.'}
+  # No Chromium (Spotify) a primeira resposta de "o que está neste ponto" costuma vir errada e as seguintes certas: pergunta mais de uma vez.
+  $ok=$false; $hit=$null
+  for ($q=0; $q -lt 8 -and -not $ok; $q++) {
+    if ($q) { Start-Sleep -Milliseconds 70 }
+    try {
+      $hit=$A::FromPoint([System.Windows.Point]::new([double]$pt.X,[double]$pt.Y)); $x=$hit
+      for ($k=0; $k -lt 14 -and $x; $k++) {
+        if ([System.Windows.Automation.Automation]::Compare($x,$e)) { $ok=$true; break }
+        $x=[System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($x)
+      }
+    } catch {}
+  }
+  # Continua sem bater: só recusa se por cima houver OUTRO controle clicável. Moldura, texto ou a página inteira não impedem.
+  if (-not $ok -and $hit) {
+    $tipoHit=''; $nomeHit=''; $r=$null
+    try { $tipoHit=TipoDe $hit; $nomeHit=($hit.Current.Name -replace '\s+',' ').Trim(); $r=$hit.Current.BoundingRectangle } catch {}
+    $cobre=$r -and $r.Contains($c.BoundingRectangle)
+    if ($tipoHit -match '^(Button|SplitButton|MenuItem|Hyperlink|Edit|ComboBox|CheckBox|TabItem|ListItem)$' -and -not $cobre -and $nomeHit -ne $t.nome) { throw "O alvo do clique mudou.|$tipoHit $nomeHit" }
+  }
   SpGuard $h $m.at
   [NV]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [NV]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
   return @{ok=$true}
@@ -310,6 +328,12 @@ while ($true) {
         $giro=[Math]::Max(-1200,[Math]::Min(1200,[int]$m.delta))
         [NV]::mouse_event(0x0800,0,0,[BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$giro),0),[UIntPtr]::Zero)
         @{ok=$true}
+      }
+      'sp_hover' {   # leva o mouse para o meio da página, para a rodinha rolar o lugar certo
+        SpGuard $m.hwnd $m.at
+        $w=Ret (Raiz $m.hwnd)
+        Deslizar $m.hwnd ([int]($w.x+$w.w*0.45)) ([int]($w.y+$w.h*0.58)) 14
+        Cursor
       }
       'sp_read' { SpRead $m.hwnd }
       'sp_move' { SpAct $m }

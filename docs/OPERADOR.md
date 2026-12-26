@@ -18,7 +18,7 @@ A NOVA entende artista (mesmo com o nome falado errado), estilo, show, turnê, �
 
 Com a seleção completa, a montagem começa sozinha em 14 segundos. Qualquer clique, tecla ou rolagem na janela do Operador segura a contagem (Ctrl + Alt + P também), e aí você pode desmarcar músicas e mudar o nome.
 
-- **Com o mouse** (padrão): a playlist já nasce privada, a NOVA abre ela no Spotify, digita cada música na busca da própria playlist e clica em Adicionar. Deixe o Spotify instalado, maximizado e na mesma conta da NOVA. Se um controle não aparecer na tela, só aquela música vai pela conexão, depois de conferir que ela não entrou.
+- **Com o mouse** (padrão): a playlist já nasce privada, a NOVA abre ela no Spotify, digita cada música na busca da própria playlist e clica em Adicionar. Deixe o Spotify instalado, maximizado e na mesma conta da NOVA. Se um controle não aparecer na tela, só aquela música vai pela conexão, depois de conferir que ela não entrou. A última falha fica em `auditoria/operador-spotify.json`, na pasta de dados da NOVA, com o que o Spotify mostrava.
 - **Ao vivo**: adiciona uma música por vez, com o mouse livre.
 - **Rápido**: salva todas de uma vez, sem abrir o Spotify.
 

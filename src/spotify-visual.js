@@ -33,8 +33,11 @@ function heading(items,name){
 const pauseError=message=>Object.assign(Error(message),{pause:true});
 const reveal=items=>named(items,/^(?:encontrar mais|buscar mais|find more|adicionar musicas|add songs|adicionar a esta playlist|add to this playlist)$/);
 const field=items=>named(items,localSearch,edit)||items.filter(e=>edit(e)&&localSearch.test(clean(e.nome))).sort((a,b)=>cy(b)-cy(a))[0];
-async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused,revision,falhou=()=>{}}){
-  let hwnd,mouse,epoch=revision(),reopen=false,semTela=0;
+async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused:pausar,revision,falhou=()=>{}}){
+  const rastro=[];   // o que aconteceu, para o registro de uma falha
+  const anota=s=>{rastro.push(String(s).slice(0,160));if(rastro.length>40)rastro.shift()};
+  const paused=m=>{anota('pausa: '+m);return pausar(String(m).split('|')[0])};
+  let hwnd,mouse,epoch=revision(),reopen=false,semTela=0,i0=0,noMeio=false;
   const url='https://open.spotify.com/playlist/'+id,base='/playlists/'+id;
   const check=async()=>{
     await ready();
@@ -42,7 +45,7 @@ async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused,rev
   };
   async function focus(){
     if(reopen && epoch!==revision()){
-      await ready();await open(url);await sleep(600);
+      await ready();await open(url);await sleep(900);i0=0;
     }
     for(let i=0;i<25;i++){
       await ready();
@@ -52,7 +55,7 @@ async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused,rev
         hwnd=window.hwnd;
         await ready();
         await ui.focus(window);
-        mouse=await ui.cursor();epoch=revision();
+        mouse=await ui.cursor();epoch=revision();noMeio=false;
         return;
       }
       await sleep(420);
@@ -63,17 +66,18 @@ async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused,rev
   async function screen(){
     await check();
     const page=await ui.read(hwnd);
-    if(Math.abs(page.mouse.x-mouse.x)+Math.abs(page.mouse.y-mouse.y)>12)
+    if(Math.abs(page.mouse.x-mouse.x)+Math.abs(page.mouse.y-mouse.y)>20)
       throw pauseError('Você moveu o mouse. Continue quando quiser.');
     return ultimaTela=page.items;
   }
   // Acha o controle e age. false = não apareceu. Voltar de uma pausa invalida a leitura anterior, inclusive o ponto de clique.
   const REFAZER=Symbol();
   async function locate(find,{action='click',text='',tries=8}={}){
-    try{
+    for(let falhas=0;;)try{
       if(revision()!==epoch){await focus();return REFAZER}
       for(let k=0;k<tries;k++){
         const target=find(await screen());
+        if(target&&action!=='read')anota(action+' '+target.tipo+' "'+String(target.nome).slice(0,50)+'" em '+target.ret.x+','+target.ret.y);
         if(target){
           if(action==='read')return target;
           await check();
@@ -93,6 +97,12 @@ async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused,rev
       return false;
     }catch(e){
       if(!e.pause && !/janela|mouse|alvo|campo|Spotify fora|elemento|cursor/i.test(e.message))throw e;
+      // A página se mexeu, o campo demorou a receber o foco…: lê de novo e tenta outra vez. Só a mão dele no mouse ou outra janela na frente pausam.
+      if(!e.pause && /\b(?:alvo|campo|elemento)\b/i.test(e.message) && !/mouse|janela/i.test(e.message)){
+        anota('de novo: '+e.message);
+        if(++falhas<4){await sleep(350);continue}
+        return false;
+      }
       if(epoch===revision())await paused(e.message);
       await focus();
       return REFAZER;
@@ -118,22 +128,45 @@ async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused,rev
     return false;
   }
   async function rolar(quanto){
-    try{await check();await ui.wheel(hwnd,mouse,quanto)}
+    try{
+      await check();
+      if(!noMeio&&ui.hover){mouse=await ui.hover(hwnd,mouse);noMeio=true;await check()}   // a rodinha rola o que está embaixo do mouse
+      await ui.wheel(hwnd,mouse,quanto);
+    }
     catch(e){
-      if(!e.pause&&!/janela|mouse/i.test(e.message))throw e;
+      if(!e.pause&&!/janela|mouse|alvo/i.test(e.message))throw e;
       if(epoch===revision())await paused(e.message);
       await focus();return REFAZER;
     }
-    await sleep(280);
+    await sleep(320);
   }
-  // A busca fica embaixo das músicas: rola a página com a rodinha do mouse até ela aparecer.
+  // A busca fica embaixo das músicas. Espera a página carregar e rola em passos curtos, para baixo e depois para cima, até ela aparecer.
+  const retrato=items=>items.map(e=>e.nome+e.ret.y).join('|');
+  // Deixa a busca na parte de cima da página: os resultados aparecem logo abaixo dela, e na beirada o clique pega na barra do player.
+  async function centrar(r){
+    for(let k=0;k<8&&r!==REFAZER&&r&&ui.wheel;k++){
+      const ys=ultimaTela.flatMap(e=>[e.ret.y,e.ret.y+e.ret.h]),topo=Math.min(...ys),alt=Math.max(...ys)-topo,onde=(cy(r)-topo)/alt;
+      const lado=onde>.56?-1:onde<.17?1:0;if(!lado)break;
+      const antes=cy(r);if(await rolar(lado*120)===REFAZER)return REFAZER;
+      const novo=await locate(field,{action:'read',tries:2});
+      if(!novo){if(await rolar(-lado*120)===REFAZER)return REFAZER;return locate(field,{action:'read',tries:4})}
+      r=novo;if(novo!==REFAZER&&Math.abs(cy(novo)-antes)<4)break;   // a página não rola mais
+    }
+    return r;
+  }
   async function acharBusca(){
-    for(let k=0;k<14;k++){
-      let r=await locate(field,{action:'read',tries:k?1:3});if(r)return r;
-      r=await locate(reveal,{tries:1});if(r===REFAZER)return r;if(r)continue;
-      if(!ui.wheel)return false;
-      if(!k){r=await locate(items=>heading(items,name),{action:'move',tries:1});if(r===REFAZER)return r}
-      if(await rolar(-720)===REFAZER)return REFAZER;
+    let r=await locate(field,{action:'read',tries:i0?3:9});i0=1;if(r)return centrar(r);
+    r=await locate(reveal,{tries:1});if(r===REFAZER)return r;
+    if(r){r=await locate(field,{action:'read',tries:6});if(r)return centrar(r)}
+    if(!ui.wheel)return false;
+    for(const lado of [-1,1]){
+      let antes=retrato(ultimaTela);
+      for(let k=0;k<60;k++){
+        if(await rolar(lado*240)===REFAZER)return REFAZER;
+        r=await locate(field,{action:'read',tries:1});if(r)return centrar(r);
+        const agora=retrato(ultimaTela);if(agora===antes)break;antes=agora;   // chegou ao fim da página
+      }
+      anota('rolei até o '+(lado<0?'fim':'começo')+' da página e a busca não apareceu');
     }
     return false;
   }
@@ -170,7 +203,7 @@ async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused,rev
       semTela=0;report('checking',i,'Conferindo “'+songs[i].name+'” no Spotify');
       if(await entrou(i,8)){report('added',i+1,'Adicionada · '+songs[i].name);continue}
       r='a confirmação da música';
-    }else if(r){semTela+=/busca/.test(r)?1:.4;falhou(r,ultimaTela.filter(e=>button(e)||edit(e)).slice(0,45).map(e=>e.tipo+': '+String(e.nome).slice(0,60)))}
+    }else if(r){semTela+=/busca/.test(r)?1:.4;falhou(r,{musica:songs[i].name+' - '+songs[i].artist,rastro:rastro.slice(),tela:ultimaTela.slice(0,500).map(e=>[e.tipo,String(e.nome).slice(0,90),String(e.valor||'').slice(0,60),e.ret.x,e.ret.y,e.ret.w,e.ret.h].join(' | '))})}
     // Não apareceu na tela: confere que não entrou e manda só esta pela conexão.
     await ready();
     if(!await entrou(i,1)){

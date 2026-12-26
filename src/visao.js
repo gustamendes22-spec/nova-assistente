@@ -260,6 +260,7 @@ const spotifyUI={
     return {...p,items:arr(p.items)};
   },
   wheel:(hwnd,at,delta)=>chamar('sp_wheel',{hwnd,at,delta}),
+  hover:(hwnd,at)=>chamar('sp_hover',{hwnd,at}),
   move:(hwnd,{n,version},at)=>chamar('sp_move',{hwnd,n,version,at}),
   click:(hwnd,{n,version},at)=>chamar('sp_click',{hwnd,n,version,at}),
   type:(hwnd,{n,version},at,text)=>chamar('sp_type',{hwnd,n,version,at,text})
