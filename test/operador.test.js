@@ -242,3 +242,50 @@ test('Playlist rápida · um único envio sem abrir ou fixar o painel',async()=>
   await start(false);await until(()=>o.status().state==='fim');
   assert.deepEqual(calls,['create',[id(1),id(3)]]);assert.deepEqual(pins,[]);
 });
+test('Operador · playlist completa começa sozinha com o mouse, e qualquer toque segura; correção refaz a busca',async()=>{
+  const {setTimeout:espera}=require('node:timers/promises');
+  const pedidos=[];
+  const o=create({locked:()=>false,visual:true,ui:{},config:()=>({}),spotify:{session:()=>1,TOOLS:{spotify_status:()=>({pode_criar:true})},
+    api:async(m,url)=>{pedidos.push(m+' '+url);if(/type=artist/.test(url))return {artists:{items:[{id:'art1',name:'Grupo Exemplo'}]}};
+      return {tracks:{items:[1,2,3,4].map(n=>({...track(n,['Sol','Mar','Rio','Lua'][n-1]),artists:[{id:'art1',name:'Grupo Exemplo'}]}))}}}}});
+  await o.request({pedido:'Monta uma playlist do Grupo Exemplo com 4 músicas'});await until(()=>o.status().state==='revisar');
+  const s=o.status();assert.equal(s.mode,'visual');assert.ok(s.auto>5&&s.auto<=14);assert.equal(s.entendi,'Músicas de Grupo Exemplo.');
+  await o.handle('hold',{id:s.id});assert.ok(!o.status().auto);
+  assert.ok(!pedidos.some(p=>p.startsWith('POST')),'nada é criado antes da hora');
+  await o.handle('fix',{id:s.id,text:'do Grupo Exemplo, mas sem ao vivo'});await until(()=>o.status().state==='revisar');assert.equal(o.status().songs.length,4);
+  assert.ok(o.pause(),'Ctrl+Alt+P também segura a contagem');assert.ok(!o.status().auto);
+  await o.handle('cancel',{id:s.id});await espera(5);assert.equal(o.status().state,'cancelada');
+});
+test('Operador · organiza a agenda só depois do clique e desfaz o que marcou',async()=>{
+  const usadas=[];
+  const o=create({locked:()=>false,agenda:{organizar:async()=>({nome:'Agenda',blocos:[{id:'b1',titulo:'A'},{id:'b2',titulo:'B'}],entendi:'2 itens',aviso:''}),gravar:require('../src/agenda-organizar').gravar},
+    tool:async(n,a)=>{usadas.push([n,a.titulo||a.id]);return {compromisso:{id:'c-'+a.titulo}}}});
+  for(const f of ['organiza minha agenda','NOVA, organize a minha semana','organiza as minhas tarefas'])assert.equal(intent(f),'agenda',f);
+  for(const f of ['abre a agenda','organiza minha pasta de downloads','abra o Bloco de Notas e organize minhas tarefas'])assert.notEqual(intent(f),'agenda',f);
+  await o.request({pedido:'organiza minha agenda'});await until(()=>o.status().state==='revisar');assert.deepEqual(usadas,[]);
+  const d={id:o.status().id};await o.handle('save',{...d,selected:['b2']});await until(()=>o.status().state==='fim');
+  assert.deepEqual(usadas,[['agenda_criar','B']]);assert.equal(o.status().desfazer,true);
+  await o.handle('undo',d);assert.deepEqual(usadas.at(-1),['agenda_apagar','c-B']);await o.handle('undo',d);assert.equal(usadas.length,2);
+});
+test('Windows · cancelar sem código para a tarefa do PC, e clicar sem parar no mesmo lugar conta como travado',async t=>{
+  const auto=require('../src/autonomia'),visao=require('../src/visao'),tools=require('../src/tools'),state={};
+  t.mock.method(tools,'getConfig',()=>state);t.mock.method(tools,'saveConfig',empty);t.mock.method(require('../src/security'),'isLocked',()=>false);
+  t.mock.method(require('../src/cofre'),'chave',()=>'');t.mock.method(require('../src/audit'),'registrar',empty);
+  // o servidor registra as ferramentas nesta ordem: a de missões entra depois e tinha tomado o nome
+  const TOOLS={...auto.TOOLS,...require('../src/trabalho-fluxo').TOOLS};
+  state.tarefaAuto={id:'x',objetivo:'teste',status:'pausada',etapas:[],passos:[],etapa:0,acoes:0};
+  assert.deepEqual(await TOOLS.tarefa_cancelar({}),{ok:true});assert.equal(auto.resumoTarefa().status,'cancelada');
+  const win={hwnd:4,titulo:'To Do',programa:'Todo'};let cliques=0,tela=0;const prompts=[];
+  const antes=tools.TOOLS.listar_tarefas;tools.TOOLS.listar_tarefas=async()=>({tarefas:[{texto:'Comprar tela',data:'2026-12-26',hora:''}]});t.after(()=>{tools.TOOLS.listar_tarefas=antes});
+  t.mock.method(require('../src/robo-tarefas'),'pensar',async({sistema,valida,prompt})=>{prompts.push(prompt);return {dados:valida(sistema===auto._t.PLANO?{etapas:[{texto:'Abrir a lista'}]}:{acao:{tipo:'clicar',n:1}})}});
+  visao.setChamar(async cmd=>{
+    if(cmd==='alvo'||cmd==='alvo_frente')return win;if(cmd==='cursor')return {x:0,y:0};if(cmd==='janelas')return {lista:[win]};
+    if(cmd==='elementos')return {janela:{x:0,y:0,w:900,h:600},itens:[{tipo:'Button',nome:'Menu',ativo:true,ret:{x:5,y:5,w:40,h:20}}],textos:['Relógio '+tela++]};
+    if(cmd==='clicar')cliques++;return {feito:true};
+  });
+  t.after(()=>visao.setChamar(null));
+  await auto.TOOLS.tarefa_autonoma({objetivo:'Abra um programa e organize as tarefas'},true);await until(()=>state.tarefaAuto.etapas[0].tentativas>=1);
+  assert.ok(cliques>=3&&cliques<=4,'clicou '+cliques);assert.ok(state.tarefaAuto.passos.some(p=>/mesmo lugar/.test(p.txt)));
+  await TOOLS.tarefa_cancelar({});await until(()=>!auto._t.rodando);assert.equal(auto.resumoTarefa().status,'cancelada');
+  assert.match(prompts[0],/Tarefas dele: Comprar tela \(26\/12\/2026\)/);
+});

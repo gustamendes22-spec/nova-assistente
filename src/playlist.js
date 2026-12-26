@@ -8,14 +8,15 @@ function spokenCount(s){
   return norm(s).replace(/\b([a-z]+)(?: e (uma|duas|tres|quatro|cinco|seis|sete|oito|nove))?(?= (?:musicas?|faixas?|sons|cancoes)\b)/g,
     (m,a,b)=>Object.hasOwn(counts,a)?String(counts[a]+(counts[b]||0)):m);
 }
-function parse(text){
+function parse(text,{solto}={}){   // solto: quem entende o assunto é o playlist-entender.js
   const request=norm(text);
   const mode=/\b(?:modo rapido|em lote|sem acompanhar|sem abrir o spotify)\b/.test(request)?'fast':
     /\b(?:modo visual|acompanhar|com o mouse|ver (?:o )?mouse|quero ver (?:voce |a nova )?(?:montando|criando))\b/.test(request)?'visual':'live';
   const s=text.trim().replace(/play list/ig,'playlist')
     .replace(/(?:\s*,?\s+(?:e\s+)?(?:eu\s+)?(?:quero\s+)?(?:no modo (?:visual|r[aá]pido|ao vivo)|modo (?:visual|r[aá]pido|ao vivo)|em lote|sem abrir o spotify|sem acompanhar|com o mouse|ver (?:o )?mouse(?: (?:mexendo|se movendo))?|acompanhar(?: (?:ao vivo|a montagem|pelo mouse))?|ver (?:voc[eê] |a nova )?(?:montando|criando)))[.!?]*$/i,'').trim();
   const n=spokenCount(s);
-  const count=n.match(/\b(\d{1,3}) (?:musicas?|sons|faixas?|cancoes)\b/);
+  // "umas 20 musicas" e também "coloca uns 20 rocks"
+  const count=n.match(/\b(\d{1,3}) (?:musicas?|sons|faixas?|cancoes)\b/)||n.match(/\b(?:coloca|coloque|bota|bote|poe|ponha|adiciona|adicione|com|umas|uns) (\d{1,3}) (?!anos\b)[a-z]{3,}/);
   const year=n.replace(/\b\d+ (?:musicas?|sons|faixas?|cancoes)\b/g,'').match(/\b(anos |decada de )?((?:19|20)\d{2}|[5-9]0)\b/);
   let range;
   if(year){
@@ -31,24 +32,26 @@ function parse(text){
     entries=chunk.replace(/^.*?\bcom\s+(?:as|estas|essas)\s+(?:m[uú]sicas|faixas)\b/i,'');
   }
   entries=entries.replace(/^\s*(?:(?:as|essas|estas)\s+)?(?:seguintes\s+)?(?:m[uú]sicas|faixas)\s+/i,'');
+  // "com as músicas DO fulano" é um pedido pelo artista, não uma lista de títulos
+  if(/^\s*d[aeo]s?\s/i.test(entries) && !/[;:\n]/.test(chunk))entries='';
   const spoken=/\bcom\s+(?:(?:as|estas|essas)\s+)?(?:seguintes\s+)?(?:m[uú]sicas|faixas)\s+/i.test(chunk) && !/[;:\n]/.test(chunk);
   const list=entries.split(spoken?/,\s*|\s+e\s+/i:/[;\n]+|,\s+|\s+e\s+(?=[^,;\n]+(?:\s[-–—]\s|\s(?:de|do|da|por)\s))/i)
     .map(x=>x.replace(/^\s*(?:[-•]|\d+[.)])\s*/,'').replace(/\s+no spotify[.!]?$/i,'').trim()).filter(Boolean);
   if(count && !Number(count[1]))throw Error('Peça pelo menos uma faixa.');
   if(list.length>100 || +count?.[1]>100)throw Error('Use até 100 faixas por playlist.');
   const base=spokenCount(chunk).replace(/^.*?(?:playlist|lista de (?:musicas|reproducao))\b/,'')
-    .replace(/\b(?:no spotify|do spotify|spotify|privada|para mim|pra mim|(?:com )?\d+ (?:musicas?|faixas?|sons|cancoes)|musicas|faixas|genero|estilo)\b/g,' ')
+    .replace(/\b(?:no meu spotify|no spotify|do spotify|spotify|privada|para mim|pra mim|(?:(?:com|umas|uns|de) )*\d+ (?:musicas?|faixas?|sons|cancoes)|musicas|faixas|genero|estilo)\b/g,' ')
     .replace(/\b(?:dos )?(?:anos |decada de )?(?:(?:19|20)\d{2}|[5-9]0)\b/g,' ')
     .replace(/\b(?:sem|evit\w*|nao inclua|para |pra |exclu\w*)\b.*$/,'').trim().replace(/^(?:(?:com|de|do|das|dos|da) +)+/,'').replace(/\s+/g,' ').trim();
   const genre=genres[base]||base;
-  if(!list.length && (!genre || /^(?:de|com|uma|as|das|para)$/.test(genre)))throw Error('Diga um gênero ou escreva “Playlist com as músicas:” e um título por linha.');
-  const name=title || (list.length?'Minha seleção':[base[0].toUpperCase()+base.slice(1),year?.[0]].filter(Boolean).join(' · '));
-  return {mode,name,genre,list,range:list.length?null:range,count:list.length || Number(count?.[1]||20),
+  if(!solto && !list.length && (!genre || /^(?:de|com|uma|as|das|para)$/.test(genre)))throw Error('Diga um gênero ou escreva “Playlist com as músicas:” e um título por linha.');
+  const name=title || (list.length?'Minha seleção':[(base[0]||'').toUpperCase()+base.slice(1),year?.[0]].filter(Boolean).join(' · '));
+  return {mode,pediu:!!count||!!list.length,titulo:title||'',name,genre,list,range:list.length?null:range,count:list.length || Number(count?.[1]||20),
     noLive:/\b(?:sem|evit\w*|exclu\w*|nao)\b.*\b(?:ao vivo|live)\b/.test(n)};
 }
 function track(t){
   if(!t || !/^[A-Za-z0-9]{22}$/.test(t.id) || !t.name || t.is_playable===false || t.is_local || !t.artists?.length)return null;
-  return {id:t.id,name:t.name,artist:t.artists.map(a=>a.name).join(', '),album:t.album?.name||'',year:Number(t.album?.release_date?.slice(0,4))||null};
+  return {id:t.id,name:t.name,artist:t.artists.map(a=>a.name).join(', '),autores:t.artists.map(a=>({id:a.id,nome:a.name})),album:t.album?.name||'',year:Number(t.album?.release_date?.slice(0,4))||null};
 }
 function score(t,q){
   const name=norm(t.name.split(/\s[-–—] (?:remaster|live|\d{4})/i)[0]), artist=norm(t.artist);
@@ -58,7 +61,7 @@ function score(t,q){
   if(rest && !(' '+artist+' ').includes(' '+rest+' '))return -1;
   return (rest?10:0)+(query===norm(t.name)?3:0)-(alternate.test(t.name)||live.test(t.name)?2:0);
 }
-async function search(plan,{api,step,check,searching=()=>{}}){
+async function search(plan,{api,step,check,searching=()=>{},aceita}){
   const songs=[],missing=[],seen=new Set();
   const add=t=>{
     if(!t || plan.noLive && live.test(t.name+' '+t.album) || plan.range && (!t.year || t.year<plan.range[0] || t.year>plan.range[1]))return false;
@@ -91,18 +94,15 @@ async function search(plan,{api,step,check,searching=()=>{}}){
       await check();
       searching(plan.genre,page+1);
       const {results,more}=await find(q,page*10);
-      for(const t of results){if(!alternate.test(t.name))add(t);if(songs.length>=plan.count)break}
+      for(const t of results){if(!alternate.test(t.name)&&(!aceita||await aceita(t)))add(t);if(songs.length>=plan.count)break}
       step(songs,missing);
       if(!more)break;
     }
   }
   return {songs,missing};
 }
-// Nunca repetir um POST ao perder a resposta. Após uma falha, só ler e reconciliar.
-async function save(draft,api,check,{live=false,opened=()=>{},progress=()=>{}}={}){
-  // Uma escrita por faixa só no modo acompanhado. Uma leitura final verifica a ordem.
-  if(!draft.songs.length || draft.songs.length>100 || !draft.name.trim())throw Error('Confira o nome e as faixas.');
-  const ids=draft.songs.map(t=>t.id);
+// Cria a playlist já privada e vazia (uma vez só por pedido).
+async function create(draft,api,check){
   if(!draft.id){
     await check();
     let p;
@@ -111,7 +111,14 @@ async function save(draft,api,check,{live=false,opened=()=>{},progress=()=>{}}={
     if(!/^[a-zA-Z0-9]{22}$/.test(p.id))throw Error('Resposta sem ID. Confira suas playlists no Spotify antes de repetir.');
     draft.id=p.id;
   }
-  const url='https://open.spotify.com/playlist/'+draft.id;
+  return 'https://open.spotify.com/playlist/'+draft.id;
+}
+// Nunca repetir um POST ao perder a resposta. Após uma falha, só ler e reconciliar.
+async function save(draft,api,check,{live=false,opened=()=>{},progress=()=>{}}={}){
+  // Uma escrita por faixa só no modo acompanhado. Uma leitura final verifica a ordem.
+  if(!draft.songs.length || draft.songs.length>100 || !draft.name.trim())throw Error('Confira o nome e as faixas.');
+  const ids=draft.songs.map(t=>t.id);
+  const url=await create(draft,api,check);
   await opened(url);
   const path='/playlists/'+draft.id+'/items';
   const read=async()=>{
@@ -153,4 +160,4 @@ async function save(draft,api,check,{live=false,opened=()=>{},progress=()=>{}}={
   await check();
   return url;
 }
-module.exports={parse,search,save,score};
+module.exports={parse,search,save,create,score,track,live,alternate,genres,spokenCount};

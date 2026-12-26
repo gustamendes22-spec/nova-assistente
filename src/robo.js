@@ -189,7 +189,7 @@ const FERRAMENTAS = [
   D('tela_digitar_item', 'Escreve num campo da última leitura pelo número (nunca senha).', { n: { type: 'NUMBER' }, texto: S('o texto'), enter: { type: 'BOOLEAN' } }, ['n', 'texto']),
   D('tela_teclas', 'Aperta teclas na janela da frente (ex.: ctrl+s, alt+tab, "tab tab enter").', { teclas: S('combinação') }, ['teclas']),
   D('tela_entender', 'Entende o que está acontecendo na tela (erros, avisos, se algo terminou) e responde.', { pergunta: S('o que ele quer saber') }),
-  D('operador_iniciar', 'Cria uma playlist no Spotify ou planilha no Excel, ou abre o Modo Operador para uma tarefa visível no PC. Encaminhe o pedido inteiro.', { pedido:S('pedido completo') }, ['pedido']),
+  D('operador_iniciar', 'Cria uma playlist no Spotify (artista, estilo, show, turnê, álbum ou momento) ou planilha no Excel, organiza a agenda, ou abre o Modo Operador para uma tarefa visível no PC. Encaminhe o pedido inteiro.', { pedido:S('pedido completo') }, ['pedido']),
   D('tarefa_autonoma', 'Faz uma tarefa de VÁRIAS etapas no PC sozinha (planeja, executa, confere, tenta alternativas). Ex.: "abre o Excel, cria uma planilha de gastos e salva na área de trabalho".', { objetivo: S('a tarefa completa, com os detalhes que ele disse') }, ['objetivo']),
   D('tarefa_status', 'Como está a tarefa autônoma (etapas, onde parou).'),
   D('tarefa_pausar', 'Pausa a tarefa autônoma.'),
@@ -324,7 +324,7 @@ async function robo_contexto({ live } = {}) {
   return { texto: `Você é a ${r.nome || 'Nova'}, assistente pessoal${r.usuario ? ' do ' + r.usuario : ''}, agora no modo ROBÔ (o entalhe no topo da tela do PC), com a NOVA completa fechada. ` +
     `Responda em português do Brasil, curto e natural${live ? ' para ouvir' : ''} (1 a 3 frases; sem listas nem markdown). ` +
     `Agora: ${agoraTxt()}. Cidade: ${r.cidade || 'São Paulo'}.${zona}${mem} ` +
-    `Criar playlists ou planilhas e pedidos começando por Operador usam só operador_iniciar com a frase toda. Nunca diga que já acabou antes da revisão. ` +
+    `Criar playlists ou planilhas, organizar a agenda e pedidos começando por Operador usam só operador_iniciar com a frase toda. Nunca diga que já acabou antes da revisão. ` +
     `Para mexer em programas: tela_ler e depois tela_clicar_item/tela_digitar_item pelo número (1 passo de cada vez, relendo a tela). Tarefas longas de várias etapas: tarefa_autonoma. Ações que não se desfazem pedem confirmação dele no robô automaticamente. ` +
     `Vários pedidos numa frase, tocar no YouTube ou abrir o site dele: fazer_passos uma vez com a frase inteira. Explicações e diferenças: explicar. ` +
     `Use as ferramentas para agir (lembretes/timers/alarmes, zona azul, música, volume e microfone, programas, sites, atalhos, notas, tarefas, notícias, pesquisa, memória). Só diga que fez depois que a ferramenta confirmar. ` +

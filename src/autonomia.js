@@ -62,6 +62,13 @@ Escolha UMA ação e responda só JSON: {"pensamento":"1 frase","acao":{...}}. A
 Regras: use só números da lista atual. Confira o critério de sucesso ANTES de dizer etapa_ok. Se uma ação não funcionou, NÃO repita igual: tente outro caminho (atalho de teclado, menu, outra ordem).
 Nunca digite senhas nem dados de cartão; nunca mexa em banco. Ações que não se desfazem (enviar, apagar, pagar, instalar) só se fizerem parte do pedido dele — ele vai confirmar.`;
 
+// "organize minhas tarefas no Bloco de Notas": os dados estão na NOVA, não num programa do Windows
+async function dadosDele(objetivo) {
+  const o = String(objetivo).toLowerCase(), out = [], T = tools.TOOLS;
+  if (/\b(?:minhas|as) tarefas\b|lista de tarefas|o que (?:eu )?tenho (?:pra|para) fazer/.test(o)) try { const r = await T.listar_tarefas({ quando: 'todas' }); out.push('Tarefas dele: ' + (r.tarefas.slice(0, 30).map(x => x.texto + (x.data ? ' (' + x.data.split('-').reverse().join('/') + (x.hora ? ' ' + x.hora : '') + ')' : '')).join('; ') || 'nenhuma em aberto')); } catch (_) {}
+  if (/\b(?:minha agenda|meus compromissos|minha semana|meus prazos)\b/.test(o)) try { const r = await T.agenda_ver({ periodo: 'próximos 7 dias' }); out.push('Compromissos dele: ' + (r.compromissos.slice(0, 30).map(x => x.dia + ' ' + x.horario + ' ' + x.titulo).join('; ') || 'nenhum') + '. Prazos: ' + (r.prazos_no_periodo_ou_atrasados.map(x => x.titulo + ' ' + x.prazo).join('; ') || 'nenhum')); } catch (_) {}
+  return out.length ? out.join('\n').slice(0, 2500) + '\nEsses dados já estão aqui: use este texto, não procure em outro programa.' : '';
+}
 function resumoTarefa(t) {
   if (!t) return null;
   return { id: t.id, objetivo: t.objetivo, status: t.status, etapa: t.etapa, etapas: t.etapas.map(e => ({ texto: e.texto, estado: e.estado })),
@@ -153,7 +160,7 @@ async function cicloReal() {
       obs+='\nJANELAS: '+janelas.map((j,i)=>(i+1)+' '+j.programa+' · '+j.titulo.slice(0,100)).join(' | ');
       t.atual='Conferindo a etapa '+(t.etapa+1);mudou();
       const hist = t.passos.filter(p => p.etapa === t.etapa).slice(-8).map(p => (p.ok ? '✓ ' : '✗ ') + p.txt).join('\n') || '(nada ainda)';
-      const contexto = `TAREFA: ${t.objetivo}\nPLANO: ${t.etapas.map((e, i) => `${i + 1}. ${e.texto} [${e.estado}]`).join(' / ')}\nETAPA ATUAL (${t.etapa + 1}): ${et.texto}\nCRITÉRIO DE SUCESSO: ${et.sucesso}\nTENTATIVA ${et.tentativas + 1} de ${TENTATIVAS}${et.tentativas ? ' — os caminhos anteriores falharam: use OUTRO.' : ''}\n${t.respostas && t.respostas.length ? 'RESPOSTAS DELE: ' + t.respostas.join(' | ') + '\n' : ''}O QUE JÁ FOI FEITO NESTA ETAPA:\n${hist}\n\nTELA AGORA:\n${obs}`;
+      const contexto = `TAREFA: ${t.objetivo}\n${t.dados ? t.dados + '\n' : ''}PLANO: ${t.etapas.map((e, i) => `${i + 1}. ${e.texto} [${e.estado}]`).join(' / ')}\nETAPA ATUAL (${t.etapa + 1}): ${et.texto}\nCRITÉRIO DE SUCESSO: ${et.sucesso}\nTENTATIVA ${et.tentativas + 1} de ${TENTATIVAS}${et.tentativas ? ' — os caminhos anteriores falharam: use OUTRO.' : ''}\n${t.respostas && t.respostas.length ? 'RESPOSTAS DELE: ' + t.respostas.join(' | ') + '\n' : ''}O QUE JÁ FOI FEITO NESTA ETAPA:\n${hist}\n\nTELA AGORA:\n${obs}`;
       // DECIDIR
       let d;
       try { d = await pensar(DECIDIR, contexto,t); }
@@ -175,6 +182,14 @@ async function cicloReal() {
         continue;
       }
       // mesma ação na mesma tela, de novo e de novo, sem efeito: conta como falha (força outro caminho)
+      // clicar no mesmo lugar sem parar, mesmo com a tela mudando um pouco (relógio, aviso), também é estar travado
+      const alvo = a.tipo === 'clicar' ? 'clicar|' + String((leitura && (leitura.itens || []).find(i => i.n === +a.n) || {}).nome || a.n) : a.tipo === 'abrir_programa' ? 'abrir|' + a.nome : '';
+      et.mesmoAlvo = alvo && alvo === et.ultimoAlvo ? (et.mesmoAlvo || 0) + 1 : 0; et.ultimoAlvo = alvo;
+      if (et.mesmoAlvo >= 3) {
+        et.mesmoAlvo = 0; et.ultimoAlvo = ''; et.tentativas++; registrar(t, 'Fiz a mesma coisa várias vezes no mesmo lugar e não adiantou', false);
+        if (et.tentativas >= TENTATIVAS) { et.estado = 'travou'; return parar(t, 'pausada', `Travei na etapa ${t.etapa + 1} ("${et.texto}"): cliquei várias vezes no mesmo lugar sem resultado.`); }
+        continue;
+      }
       const assin = JSON.stringify([a.tipo, a.n, a.texto, a.teclas, a.nome, a.url]) + '|' + obs.length + obs.slice(0, 400);
       et.repetidas = assin === et.ultimaAssin ? (et.repetidas || 0) + 1 : 0; et.ultimaAssin = assin;
       if (et.repetidas >= 2) {
@@ -223,7 +238,8 @@ async function tarefa_autonoma({ objetivo } = {}, operador=false) {
   const t = { operador, id: 'T' + Date.now().toString(36), objetivo, status: 'planejando', etapas: [], etapa: 0, passos: [], acoes: 0, respostas: [], inicio: Date.now() };
   cfg().tarefaAuto = t; save();
   let cid = null; try { cid = centralExec(t); } catch (_) {}
-  const plano = () => pensar(PLANO, `Tarefa: ${objetivo}\nAgora: ${new Date().toLocaleString('pt-BR')}`,t);
+  const plano = () => pensar(PLANO, `Tarefa: ${objetivo}\nAgora: ${new Date().toLocaleString('pt-BR')}${t.dados ? '\n' + t.dados : ''}`,t);
+  t.dados = await dadosDele(objetivo);
   planejando=t;
   let p; try { p = await (cid ? central().contexto({ exec: cid, tool: 'tarefa_autonoma' }, plano) : plano()); } catch (e) { if(T()===t && t.status!=='cancelada')parar(t, 'falhou', e.message); throw e; }
   finally {if(planejando===t)planejando=null}

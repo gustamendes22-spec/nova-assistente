@@ -128,6 +128,7 @@ async function tarefa_aberta({ pasta } = {}) {
   return { tarefa: t ? pub(t) : null };
 }
 async function tarefa_cancelar({ id, motivo } = {}) {
+  if (!id) return require('./autonomia').TOOLS.tarefa_cancelar();   // mesmo nome da tarefa autônoma do PC: sem o código de uma missão, é ela que ele quer parar
   const d = ler(), t = achar(d, id);
   if (['EXECUTING', 'CORRECTING'].includes(t.estado)) throw new Error('O Claude ainda está trabalhando nessa tarefa. Cancele a execução primeiro.');
   mudar(t, 'FAILED', motivo || 'cancelada pelo usuário'); t.relatorio = montarRelatorio(t, 'CANCELADA'); gravar(d);

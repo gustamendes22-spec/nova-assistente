@@ -44,3 +44,9 @@ footer small{display:block;margin-top:8px;font-weight:450}
 .added b{margin-left:auto;color:#b9edcd;font-size:15px}
 #meter.stream progress::-webkit-progress-value{background:#b9edcd}
 #meter.stream #amount{color:#b9edcd}
+#auto{color:#fff;font-weight:650}
+#view .entendi{color:#fff;font-size:15px;line-height:1.45;margin:0 0 6px}
+.aviso{margin:6px 0 10px}
+.fix{margin:14px 0 20px}.fix .actions{flex-wrap:nowrap;margin-top:6px}.fix input[type=text]{margin:0}.fix button{flex:none}
+.block time{min-width:92px;font-variant-numeric:tabular-nums;color:#c9cdd2;font-size:13px}
+.block b{margin-left:auto;color:#fff}

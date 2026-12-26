@@ -303,9 +303,12 @@ while ($true) {
   try {
     $m = $l | ConvertFrom-Json
     $r = switch ($m.cmd) {
-      'sp_end' {
+      'sp_wheel' {
         SpGuard $m.hwnd $m.at
-        Tecla 0x11 $false; Tecla 0x23 $false; Tecla 0x23 $true; Tecla 0x11 $true
+        $pt=New-Object NV+PT; [void][NV]::GetCursorPos([ref]$pt)
+        if ([NV]::GetAncestor([NV]::WindowFromPoint($pt),2) -ne [IntPtr]$m.hwnd) { throw 'O mouse não está sobre a janela do Spotify.' }
+        $giro=[Math]::Max(-1200,[Math]::Min(1200,[int]$m.delta))
+        [NV]::mouse_event(0x0800,0,0,[BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$giro),0),[UIntPtr]::Zero)
         @{ok=$true}
       }
       'sp_read' { SpRead $m.hwnd }

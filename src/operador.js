@@ -12,7 +12,11 @@ function deps(){
   return {
     ui:require('./visao').spotifyUI,spotify:require('./spotify'), auto:auto(), research:require('./pesquisador').TOOLS,
     lists:require('./listas').TOOLS, navigate:require('./navegador').TOOLS,
-    think:require('./robo-tarefas').pensar, locked, sheet,
+    think:require('./robo-tarefas').pensar, locked, sheet, agenda:require('./agenda-organizar'),
+    web:consulta=>require('./extras').TOOLS.buscar_na_web({consulta,paginas:4}), tool:tools.runTool,
+    visual:process.platform==='win32', config:()=>tools.getConfig(),
+    // o que o Spotify mostrava quando um controle não apareceu (só neste PC): é o que permite ajustar a versão seguinte
+    falhou:(passo,controles)=>{try{require('./audit').registrar('operador_visual',{passo,controles:controles.join(' | ').slice(0,1800)},false,'Não apareceu na tela: '+passo)}catch{}},
     dir:()=>tools.checkAllowed(path.join(tools.knownFolders().documentos,'NOVA Planilhas')),
     open:file=>require('electron').shell.openPath(file)
   };
@@ -25,6 +29,8 @@ function create(d,show=()=>{}){
     if(!job)return {state:'inicio'};
     const {state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine}=job;
     return {state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine,
+      entendi:job.entendi,aviso:job.aviso,fontes:job.fontes,blocos:job.blocos,desfazer:!!job.criados?.length,
+      auto:job.auto&&job.state==='revisar'?Math.max(0,Math.ceil((job.auto-Date.now())/1000)):undefined,
       mode:job.mode,saving:!!job.saving,live:!!job.live,stage:job.stage,notice:job.notice, task:kind==='pc' && job.taskId===d.auto.resumoTarefa()?.id && job.taskId ? d.auto.resumoTarefa():null};
   }
   function guard(j){
@@ -44,24 +50,55 @@ function create(d,show=()=>{}){
     });
   }
   async function prepareMusic(j){
-    const plan=playlist.parse(j.text);
+    const plan=playlist.parse(j.text,{solto:true});
     const auth=await d.spotify.TOOLS.spotify_status();
     await check(j);
     if(!auth.pode_criar){
       j.state='conectar';j.msg=auth.client_id?'Reconecte o Spotify para permitir criar playlists privadas.':'Informe seu Client ID em Configurar → Spotify na NOVA.';return;
     }
     const session=d.spotify.session();
-    j.mode=plan.mode;j.name=plan.name;j.total=plan.count;j.engine='Spotify';j.msg='Buscando faixas no catálogo';
+    // Ele quer ver a NOVA montando: com o mouse é o padrão no Windows. "modo ao vivo", "modo rápido" ou a escolha na tela mudam.
+    j.mode=plan.mode==='live'&&d.visual&&d.ui&&!/modo ao vivo|sem o mouse/i.test(j.text)?(d.config?.().operadorPlaylistModo||'visual'):plan.mode;
+    j.total=plan.count;j.engine='Spotify';j.msg='Entendendo o pedido';
     j.stage='searching';
-    const r=await playlist.search(plan,{api:d.spotify.api,check:()=>check(j),
-      searching:(q,page)=>{j.msg=page?'Pesquisando '+q+' · página '+page:'Procurando “'+q+'”'},
-      step:(songs,missing)=>{
+    const opts={api:d.spotify.api,check:()=>check(j),step:(songs,missing)=>{
       j.songs=songs;j.missing=missing;j.done=songs.length;
-    }});
+    }};
+    const r=plan.list.length&&!j.correcao?await playlist.search(plan,{...opts,
+      searching:(q,page)=>{j.msg=page?'Pesquisando '+q+' · página '+page:'Procurando “'+q+'”'}}):
+      await require('./playlist-entender').montar(plan,j.text,{...opts,web:d.web,origem:d.origem,correcao:j.correcao,signal:j.abort.signal,
+        think:d.think&&(o=>d.think({...o,aoMotor:m=>{j.engine=m}})),avisa:msg=>{guard(j);j.msg=msg}});
     await check(j);
-    if(!r.songs.length)throw Error('Não encontrei faixas compatíveis. Tente outro gênero ou uma faixa por linha no formato título — artista.');
+    j.engine='Spotify';
+    if(r.duvida)return ask(j,r.duvida);
+    if(!r.songs.length)throw Error('Não encontrei essas faixas. Escreva uma por linha no formato título — artista.');
+    Object.assign(j,{songs:r.songs,missing:r.missing,done:r.songs.length,total:r.total||plan.count,name:r.name||plan.name,entendi:r.entendi||'',aviso:r.aviso||'',fontes:r.fontes||[]});
     if(session!==d.spotify.session())throw Error('A conta mudou. Repita a pesquisa.');
-    j.stage='review';j.auth=session;j.state='revisar';j.msg=j.done<j.total?'Seleção parcial. Revise as faixas encontradas.':'Confira a seleção antes de criar a playlist privada.';
+    j.stage='review';j.auth=session;j.state='revisar';j.msg=j.done<j.total?'Achei '+j.done+' de '+j.total+'. Confira a seleção.':'Confira a seleção.';
+    // Ele já pediu a playlist: com a seleção completa começa sozinha em alguns segundos. Qualquer toque na tela segura.
+    if(d.sozinha!==false&&d.visual&&d.config?.().operadorSozinha!==false&&j.done>=j.total*.7&&j.done>=3){
+      j.auto=Date.now()+14000;
+      j.timer=setTimeout(()=>{
+        if(j!==job||j.state!=='revisar'||!j.auto||d.locked())return;
+        control('save',{id:j.id,name:j.name,mode:j.mode,selected:j.songs.map(t=>t.id)}).catch(e=>{j.auto=0;j.msg=e.message});
+      },14000);
+      j.timer.unref?.();
+    }
+  }
+  // Na dúvida, pergunta. A resposta volta como correção do mesmo pedido.
+  function ask(j,question){hold(j);j.state='duvida';j.msg=question;j.songs=j.missing=undefined;j.done=0;j.total=0;d.attention?.()}
+  function hold(j){clearTimeout(j.timer);j.auto=0}
+  async function prepareAgenda(j){
+    j.engine='Agenda';
+    const r=await d.agenda.organizar({texto:j.text+(j.correcao?'\n'+j.correcao:''),tool:d.tool,check:()=>check(j),avisa:msg=>{guard(j);j.msg=msg},
+      think:d.think&&(o=>d.think({...o,signal:j.abort.signal,aoMotor:m=>{j.engine=m}}))});
+    await check(j);
+    if(r.duvida)return ask(j,r.duvida);
+    Object.assign(j,{name:r.nome,blocos:r.blocos,entendi:r.entendi,aviso:r.aviso,total:r.blocos.length,done:0,state:'revisar',msg:'Confira os horários. Nada foi gravado ainda.'});
+  }
+  async function saveAgenda(j){
+    await d.agenda.gravar(j.blocos,d.tool,{check:()=>check(j),feito:(n,b,ids)=>{j.done=n;j.criados=ids;j.msg='Marcado · '+b.titulo}});
+    guard(j);j.state='fim';j.msg=(j.blocos.length===1?'1 compromisso marcado':j.blocos.length+' compromissos marcados')+' na sua agenda.';
   }
   async function saveMusic(j){
     const auth=await d.spotify.TOOLS.spotify_status();
@@ -87,12 +124,12 @@ function create(d,show=()=>{}){
       }
     }
     if(j.mode==='visual'){
-      j.engine='Spotify · Visual';
-      j.url=await require('./spotify-visual').assemble({
-        name:j.name,songs:j.songs,ui:d.ui,api,sleep,ready,
+      j.engine='Spotify · com o mouse';
+      j.url=await playlist.create(j.draft,api,ready);   // já nasce privada; o mouse cuida das músicas
+      const r=await require('./spotify-visual').assemble({
+        id:j.draft.id,name:j.name,songs:j.songs,ui:d.ui,api,sleep,ready,falhou:d.falhou,
         open:url=>d.spotify.TOOLS.spotify_abrir(url?{url}:{}),
         revision:()=>j.revision,
-        created:(url,id)=>{j.url=url;j.draft.id=id},
         report:(stage,done,msg)=>{guard(j);Object.assign(j,{stage,done,msg})},
         paused:async msg=>{
           guard(j);
@@ -102,6 +139,7 @@ function create(d,show=()=>{}){
           await ready();j.msg=was;
         }
       });
+      if(r.pelaConexao)j.notice=r.pelaConexao===j.songs.length?'O Spotify não mostrou os controles para o mouse; adicionei as músicas pela conexão.':r.pelaConexao+' música'+(r.pelaConexao>1?'s foram':' foi')+' pela conexão, porque não apareceram na tela do Spotify.';
     }else j.url=await playlist.save(j.draft,api,ready,{
       live:j.live,
       opened:async url=>{
@@ -201,12 +239,33 @@ function create(d,show=()=>{}){
     const j=job;
     if(!j||arg.id!==j.id)throw Error('O pedido mudou. Atualize o painel.');
     if(action==='open'&&j.url&&!d.locked())return d.spotify.TOOLS.spotify_abrir({url:j.url});
+    // Tira da agenda só o que este pedido criou.
+    if(action==='undo'&&j.criados?.length&&!d.locked()&&['fim','cancelada','erro'].includes(j.state)){
+      const ids=j.criados;j.criados=[];
+      for(const id of ids)await d.tool('agenda_apagar',{id,confirmado:true});
+      j.state='cancelada';j.msg='Desfeito. Tirei da agenda '+(ids.length===1?'o compromisso que eu tinha marcado.':'os '+ids.length+' compromissos que eu tinha marcado.');return;
+    }
     guard(j);
     if(action==='open' && j.file)return d.open(j.file);
     if(!active(j))return;
     if(action==='connect' && j.state==='conectar')return d.spotify.TOOLS.spotify_conectar();
     if(action==='retry' && j.state==='conectar')return run(j,()=>prepareMusic(j));
+    if(action==='hold')return hold(j);
+    if(action==='fix' && ['duvida','revisar'].includes(j.state)){
+      const text=String(arg.text||'').trim().slice(0,600);
+      if(!text)throw Error('Escreva o que está errado ou o que você quer.');
+      hold(j);
+      Object.assign(j,{correcao:[j.correcao,text].filter(Boolean).join('. '),songs:undefined,missing:undefined,blocos:undefined,entendi:'',aviso:'',done:0,total:0,msg:'Entendendo a correção'});
+      return run(j,()=>j.kind==='agenda'?prepareAgenda(j):prepareMusic(j));
+    }
+    if(action==='save' && j.state==='revisar' && j.kind==='agenda'){
+      const blocos=j.blocos.filter(b=>arg.selected?.includes(b.id));
+      if(!blocos.length)throw Error('Marque pelo menos um item.');
+      Object.assign(j,{blocos,done:0,total:blocos.length,msg:'Marcando na agenda'});
+      return run(j,()=>saveAgenda(j));
+    }
     if(action==='save' && j.state==='revisar'){
+      hold(j);
       const songs=j.songs.filter(t=>arg.selected?.includes(t.id));
       const name=String(arg.name||'').trim().slice(0,100);
       if(!name||!songs.length)throw Error('Dê um nome e selecione pelo menos uma faixa.');
@@ -236,7 +295,7 @@ function create(d,show=()=>{}){
       await pending;
     }
     if(action==='cancel'){
-      j.abort.abort();j.state='cancelada';j.msg='Cancelada. O que já foi feito pode continuar no aplicativo.';
+      hold(j);j.abort.abort();j.state='cancelada';j.msg='Cancelada. O que já foi feito pode continuar no aplicativo.';
       if(j.live){
         d.pin?.(false);
         j.msg='Montagem interrompida. As faixas já enviadas podem permanecer no Spotify.';
@@ -253,7 +312,7 @@ function create(d,show=()=>{}){
     const text=String(pedido).trim();
     if(text.length>15000)throw Error('O pedido ultrapassa 15.000 caracteres. Divida os dados em partes menores.');
     const kind=tipo||intent(text);
-    if(!['spotify','planilha','pc','inicio','controle'].includes(kind))throw Error('Peça uma playlist, uma planilha ou diga “Operador” seguido da tarefa.');
+    if(!['spotify','planilha','agenda','pc','inicio','controle'].includes(kind))throw Error('Peça uma playlist, uma planilha, para organizar a agenda ou diga “Operador” seguido da tarefa.');
     if(d.locked())throw Error('Desbloqueie a NOVA.');
     if(kind==='controle' && active(job)){
       await control(/cancel|parar/i.test(text)?'cancel':/paus/i.test(text)?'pause':'resume',{id:job.id});
@@ -264,13 +323,13 @@ function create(d,show=()=>{}){
     if(!text)throw Error('Descreva seu pedido.');
     const j=job={id:randomUUID(),text,kind,msg:'Preparando',done:0,total:0,abort:new AbortController()};
     if(kind==='pc'){j.state='autorizar';j.msg='Confira a tarefa e as janelas abertas antes de iniciar.'}
-    else run(j,()=>kind==='spotify'?prepareMusic(j):spreadsheet(j));
+    else run(j,()=>kind==='spotify'?prepareMusic(j):kind==='agenda'?prepareAgenda(j):spreadsheet(j));
     return {resposta:kind==='pc'?'Revise a tarefa no Operador.':'Acompanhe no Operador.'};
   }
   async function handle(action,arg={}){
     if(action==='status'){
       const s=status();
-      if(s.id&&s.id===arg.id && s.done===arg.done && s.state===arg.state){delete s.table;delete s.songs;delete s.missing}
+      if(s.id&&s.id===arg.id && s.done===arg.done && s.state===arg.state){delete s.table;delete s.songs;delete s.missing;delete s.blocos}
       return s;
     }
     if(action==='request')return request({...arg,tipo:arg.tipo||intent(arg.pedido)||'pc'});
@@ -280,6 +339,7 @@ function create(d,show=()=>{}){
     return control(action,arg);
   }
   return {handle,request,status,pause:()=>{
+    if(job?.state==='revisar'&&job.auto){hold(job);return true}
     if(job?.state!=='rodando'||(job.saving&&!job.live)||job.paused)return false;
     control('pause',{id:job.id}).catch(()=>{});return true;
   }};

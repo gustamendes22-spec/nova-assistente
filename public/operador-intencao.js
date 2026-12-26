@@ -9,6 +9,8 @@ function intencaoOperador(text){
   if(!/\b(nao|nunca) (?:quero|crie|cria|faca|monte|gera|gere)\b/.test(s)){
     if((command||/^playlist\b/.test(s))&&/\b(playlist|play list|lista de (?:musicas|reproducao))\b/.test(s))return 'spotify';
     if((command||/^planilha\b/.test(s))&&/\b(planilha|excel|xlsx)\b/.test(s))return 'planilha';
+    // organizar a agenda, a semana, os prazos… (com um programa citado, é tarefa no PC)
+    if(/\b(?:organiz\w*|arrum[ae]\w*|encaix\w*|planej\w*|distribu\w*|mont\w*|ajeit\w*)\b(?: \S+){0,5} (?:agenda|semana|compromissos|prazos|(?:minhas|as) tarefas|meu dia|rotina|horarios?)\b/.test(s)&&!/\b(?:bloco de notas|word|excel|to ?do|notion|google|arquivos?|pastas?|viagem|aula|horario de estudo|plano de)\b/.test(s))return 'agenda';
   }
   if(/^(?:(?:modo )?operador\b|(?:assum[ae]|control[ae]|us[ae]) (?:o )?(?:meu )?(pc|computador|mouse)\b|(?:faca|faz|execute) (?:isso )?(?:no (?:meu )?(?:pc|computador)|ao vivo)\b)/.test(s))return 'pc';
   return '';

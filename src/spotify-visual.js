@@ -1,5 +1,6 @@
-// A interface Windows executa as alterações. A Web API só lê a conta e
-// confirma o resultado. Nunca repetir um clique de criação ou de inclusão.
+// MODO COM O MOUSE: a playlist já nasce privada pela conta conectada; aqui a NOVA abre ela no Spotify do Windows e, música por
+// música, digita na busca da própria playlist, acha a linha certa e clica em Adicionar. A Web API confere cada inclusão.
+// Se o Spotify não mostrar um controle, só aquela música vai pela conexão (depois de conferir que ela não entrou): a playlist não para no meio.
 const clean=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const same=(a,b)=>clean(a)===clean(b)&&!!clean(a);
 const includes=(s,v)=>!!clean(v)&&(' '+clean(s)+' ').includes(' '+clean(v)+' ');
@@ -12,44 +13,41 @@ const localSearch=/^(?:busc|pesquis|procur|encontr|search|find).*\b(?:musicas?|f
 function matchRow(items,track,field){
   if(!field)return null;
   const actions=items.filter(e=>button(e)&&cy(e)>cy(field)&&
-    /^(?:adicionar|add)(?: (?:a|na|to|esta|this|the|playlist)\b.*)?$/.test(clean(e.nome))&&
+    (/^(?:adicionar|add)(?: (?:a|na|to|esta|this|the|playlist)\b.*)?$/.test(clean(e.nome))||/^(?:adicionar|add) /.test(clean(e.nome))&&includes(e.nome,track.name))&&
     !/curtid|liked|biblioteca|library|fila|queue/.test(clean(e.nome)));
   const matches=actions.filter(add=>{
     const row=items.filter(e=>e!==add&&cx(e)<cx(add)&&cy(e)>cy(field)&&Math.abs(cy(e)-cy(add))<=22);
     const links=row.filter(e=>/\/track\/|spotify:track:/.test(e.valor||''));
-    if(links.length)return links.some(e=>e.valor.includes(track.id));
+    if(links.some(e=>e.valor.includes(track.id)))return true;
     const artist=track.artist.split(', ')[0];
     return row.some(e=>same(e.nome,track.name))&&row.some(e=>same(e.nome,artist)||
       String(e.nome).split(/,\s*/).some(part=>same(part,artist)));
   });
-  if(matches.length>1){
-    return one(matches.filter(a=>items.some(e=>Math.abs(cy(e)-cy(a))<21&&same(e.nome,track.album))));
-  }
-  return one(matches);
+  // a mesma música em discos diferentes: de preferência o disco pedido, senão a primeira que o Spotify mostra
+  return matches.find(a=>items.some(e=>Math.abs(cy(e)-cy(a))<21&&same(e.nome,track.album)))||matches[0]||null;
 }
 function heading(items,name){
   return items.filter(e=>['Button','Text','Header'].includes(e.tipo)&&
     (same(e.nome,name)||e.nome===name)).sort((a,b)=>b.ret.h-a.ret.h||b.ret.x-a.ret.x)[0];
 }
-const more=(items,name)=>named(items,/^(?:mais opcoes|more options|outras opcoes)(?: para| for| de| da)? .*$/,e=>
-  button(e)&&includes(e.nome,name)&&!/(?:toca|playing|artista|artist|faixa|track)/.test(clean(e.nome)))||
-  named(items,/^(?:mais opcoes|more options|outras opcoes)(?: para esta playlist| for this playlist)?$/);
 const pauseError=message=>Object.assign(Error(message),{pause:true});
-async function assemble({name,songs,api,open,ui,ready,sleep,report,created,paused,revision}){
-  let hwnd,mouse,epoch=revision(),resumePlaylist;
-  const get=path=>api('GET',path);
+const reveal=items=>named(items,/^(?:encontrar mais|buscar mais|find more|adicionar musicas|add songs|adicionar a esta playlist|add to this playlist)$/);
+const field=items=>named(items,localSearch,edit)||items.filter(e=>edit(e)&&localSearch.test(clean(e.nome))).sort((a,b)=>cy(b)-cy(a))[0];
+async function assemble({id,name,songs,api,open,ui,ready,sleep,report,paused,revision,falhou=()=>{}}){
+  let hwnd,mouse,epoch=revision(),reopen=false,semTela=0;
+  const url='https://open.spotify.com/playlist/'+id,base='/playlists/'+id;
   const check=async()=>{
     await ready();
     if(epoch!==revision())throw pauseError('Confira a janela antes de continuar.');
   };
   async function focus(){
-    if(resumePlaylist && epoch!==revision()){
-      await ready();await open(resumePlaylist);await sleep(600);
+    if(reopen && epoch!==revision()){
+      await ready();await open(url);await sleep(600);
     }
     for(let i=0;i<25;i++){
       await ready();
       const windows=(await ui.windows()).filter(w=>/^spotify$/i.test(w.programa));
-      const window=hwnd?windows.find(w=>w.hwnd===hwnd):windows.sort((a,b)=>(b.area||0)-(a.area||0))[0];
+      const window=hwnd&&windows.find(w=>w.hwnd===hwnd)||windows.sort((a,b)=>(b.area||0)-(a.area||0))[0];
       if(window){
         hwnd=window.hwnd;
         await ready();
@@ -61,154 +59,136 @@ async function assemble({name,songs,api,open,ui,ready,sleep,report,created,pause
     }
     throw Error('Abra o aplicativo Spotify no Windows, entre na conta conectada à NOVA e tente novamente.');
   }
+  let ultimaTela=[];
   async function screen(){
     await check();
     const page=await ui.read(hwnd);
     if(Math.abs(page.mouse.x-mouse.x)+Math.abs(page.mouse.y-mouse.y)>12)
       throw pauseError('Você moveu o mouse. Continue quando quiser.');
-    return page.items;
+    return ultimaTela=page.items;
   }
-  // Voltar de uma pausa invalida a leitura anterior, inclusive o ponto de clique.
-  async function locate(label,find,action='click',text='',attempts=12,restart=false){
-    for(;;){
-      try{
-        if(revision()!==epoch){await focus();if(restart)return false}
-        for(let k=0;k<attempts;k++){
-          const items=await screen();
-          const target=find(items);
-          if(target){
-            if(action==='read')return target;
-            await check();
-            const at=await ui.move(hwnd,target,mouse);
-            mouse=at;
-            await check();
-            await ui.click(hwnd,target,at);
-            if(action==='type'){
-              await sleep(140);await check();
-              await ui.type(hwnd,target,at,text);
-            }
-            await sleep(260);
-            return true;
+  // Acha o controle e age. false = não apareceu. Voltar de uma pausa invalida a leitura anterior, inclusive o ponto de clique.
+  const REFAZER=Symbol();
+  async function locate(find,{action='click',text='',tries=8}={}){
+    try{
+      if(revision()!==epoch){await focus();return REFAZER}
+      for(let k=0;k<tries;k++){
+        const target=find(await screen());
+        if(target){
+          if(action==='read')return target;
+          await check();
+          mouse=await ui.move(hwnd,target,mouse);
+          if(action==='move')return true;
+          await check();
+          await ui.click(hwnd,target,mouse);
+          if(action==='type'){
+            await sleep(140);await check();
+            await ui.type(hwnd,target,mouse,text);
           }
-          await sleep(330);
+          await sleep(260);
+          return true;
         }
-        if(!label)return false;
-        throw pauseError('Não encontrei '+label+'. Deixe a playlist aberta e o controle visível no Spotify.');
-      }catch(e){
-        if(!e.pause && !/janela|mouse|alvo|campo|Spotify fora|elemento|cursor/i.test(e.message))throw e;
-        if(epoch===revision())await paused(e.message);
-        await focus();
-        if(restart)return false;
+        if(k<tries-1)await sleep(330);
       }
+      return false;
+    }catch(e){
+      if(!e.pause && !/janela|mouse|alvo|campo|Spotify fora|elemento|cursor/i.test(e.message))throw e;
+      if(epoch===revision())await paused(e.message);
+      await focus();
+      return REFAZER;
     }
   }
-  async function poll(read,ok,message,tries=8){
-    for(let i=0;i<tries;i++){
-      const value=await read();
-      if(ok(value))return value;
-      await sleep(600+i*100);
-    }
-    throw Error(message);
-  }
-  report('opening',0,'Abrindo o Spotify no Windows');
-  await ready();await open();await focus();
-  const me=await get('/me');
-  if(!me?.id)throw Error('Não consegui identificar a conta conectada.');
-  const recent=async()=> (await get('/me/playlists?limit=50')).items||[];
-  const before=new Set((await recent()).map(p=>p?.id));
-  report('creating',0,'Criando uma playlist pelo aplicativo');
-  const create=/^(?:criar|criar nova|create|create new)(?: uma| a)?(?: nova| new)?(?: playlist)?(?: ou pasta| or folder)?$/;
-  const createButton=items=>named(items,create)||named(items,/^(criar|create)$/)||
-    named(items,/^(criar|create) (uma |a )?(nova |new )?playlist (ou|or) (uma |a )?(nova |new )?(pasta|folder)$/);
-  const initial=await locate('o botão Criar',createButton,'read');
-  await locate('o botão Criar',createButton);
-  const menu=items=>named(items.filter(e=>!(e.nome===initial.nome&&Math.abs(cx(e)-cx(initial))<5&&Math.abs(cy(e)-cy(initial))<5)),/^(?:playlist|criar (?:uma )?(?:nova )?playlist|create (?:a )?(?:new )?playlist)(?: (?:crie|monte|adicione|criar|build|create|make|add) .*)?$/);
-  await locate('',menu,'click','',4);
-  const fresh=await poll(recent,rows=>rows.some(p=>p&&!before.has(p.id)&&p.owner?.id===me.id),
-    'Não identifiquei a nova playlist na conta conectada. Confira o Spotify antes de tentar de novo.');
-  const target=one(fresh.filter(p=>p&&!before.has(p.id)&&p.owner?.id===me.id));
-  if(!target||!/^[a-zA-Z0-9]{22}$/.test(target.id)||!target.name||!/^((minha|my) (nova |new )?playlist|playlist|nova playlist|new playlist)( (?:n[oº]? )?\d+)?$/.test(clean(target.name)))
-    throw Error('Não consegui distinguir a nova playlist. Confira a lista vazia no Spotify.');
-  const base='/playlists/'+target.id,url='https://open.spotify.com/playlist/'+target.id;
-  created(url,target.id);
-  const details=async()=>{
-    const p=await get(base+'?fields=id,name,public,owner(id)');
-    if(p?.id!==target.id||p.owner?.id!==me.id)throw Error('O proprietário da playlist mudou.');
-    return p;
-  };
-  const read=async(offset=0)=> {
-    const r=await get(base+'/items?limit=50&offset='+offset);
+  const read=async(offset=0)=>{
+    const r=await api('GET',base+'/items?limit=50&offset='+offset);
     if(!Array.isArray(r.items))throw Error('Não consegui conferir as faixas no Spotify.');
-    return {...r,ids:r.items.map(x=>{const t=x?.item||x?.track;return t?.linked_from?.id||t?.id})};
+    return {...r,list:r.items.map(x=>x?.item||x?.track||{})};
   };
-  if((await read()).ids.length)throw Error('A playlist não está vazia. Nenhuma música será adicionada.');
-  await ready();await open(url);await sleep(650);
-  const emptyName=target.name;
-  if((await details()).public!==false){
-    report('privacy',0,'Tornando a playlist vazia privada');
-    await locate('o menu da playlist',items=>heading(items,emptyName)&&more(items,emptyName));
-    const privateAction=items=>named(items,/^(tornar (?:a )?(?:playlist )?(?:privada|particular)|deixar privada|make private|make playlist private)$/);
-    await locate('a opção Tornar privada',privateAction);
-    await locate('',items=>named(items,/^(?:tornar privada|tornar particular|make private)$/,e=>e.tipo==='Button'),'click','',3);
-    await poll(details,p=>p.public===false,'Não consegui confirmar que a playlist está privada. Deixei a lista vazia.');
+  // A versão que entrou pode ter outro código (o Spotify troca por região): vale o mesmo título e artista.
+  const igual=(t,s)=>t.id===s.id||t.linked_from?.id===s.id||same(t.name,s.name)&&(t.artists||[]).some(a=>same(a.name,s.artist.split(', ')[0]));
+  // true = a música i entrou; false = ainda não. Qualquer outra diferença para tudo.
+  async function entrou(i,tries){
+    const offset=Math.floor(i/50)*50;
+    for(let k=0;k<tries;k++){
+      const {list}=await read(offset),n=i-offset;
+      if(list.length>n+1||list.slice(0,n).some((t,q)=>!igual(t,songs[offset+q]))||list[n]&&!igual(list[n],songs[i]))
+        throw Error('A seleção no Spotify mudou. Confira a playlist antes de continuar.');
+      if(list[n]){if(list[n].id)songs[i].id=list[n].id;return true}
+      if(k<tries-1)await sleep(500+k*100);
+    }
+    return false;
   }
-  report('naming',0,'Escrevendo o nome da playlist');
-  const titleField=items=>named(items,/^(?:nome|nome da playlist|titulo|name|playlist name|title|add a name|adicione um nome|adicionar um nome)$/,edit)||
-    one(items.filter(e=>edit(e)&&(e.valor===emptyName||e.valor===name)));
-  await locate('o título da nova playlist',items=>named(items,/^(?:editar detalhes|edit details|editar nome da playlist|edit playlist name)$/)||heading(items,emptyName));
-  await locate('o campo de nome da playlist',titleField,'type',name);
-  await locate('o botão Salvar',items=>titleField(items)?.valor===name&&named(items,/^(salvar|save)$/));
-  await poll(details,p=>p.public===false&&p.name===name,'O Spotify não confirmou o nome e a privacidade da playlist.');
-  resumePlaylist=url;
-  const field=items=>named(items,localSearch,edit);
-  const scroll=async()=>{
-    if(!ui.end)return;
-    await check();
-    await ui.end(hwnd,mouse);
-    await sleep(380);
-  };
-  for(let i=0;i<songs.length;i++){
-    const song=songs[i];
-    if(epoch!==revision())await focus();
-    report('finding',i,'Pesquisando “'+song.name+'”');
-    if(!await locate('',field,'read','',2)){
-      const reveal=items=>named(items,/^(?:encontrar mais|buscar mais|find more|adicionar musicas|add songs|adicionar a esta playlist|add to this playlist)$/);
-      if(!await locate('',reveal,'click','',2)){
-        if(await locate('',items=>heading(items,name),'read','',1)){
-          try{await scroll()}catch(e){await paused(e.message);await focus()}
-          await locate('',reveal,'click','',2);
-        }
+  async function rolar(quanto){
+    try{await check();await ui.wheel(hwnd,mouse,quanto)}
+    catch(e){
+      if(!e.pause&&!/janela|mouse/i.test(e.message))throw e;
+      if(epoch===revision())await paused(e.message);
+      await focus();return REFAZER;
+    }
+    await sleep(280);
+  }
+  // A busca fica embaixo das músicas: rola a página com a rodinha do mouse até ela aparecer.
+  async function acharBusca(){
+    for(let k=0;k<14;k++){
+      let r=await locate(field,{action:'read',tries:k?1:3});if(r)return r;
+      r=await locate(reveal,{tries:1});if(r===REFAZER)return r;if(r)continue;
+      if(!ui.wheel)return false;
+      if(!k){r=await locate(items=>heading(items,name),{action:'move',tries:1});if(r===REFAZER)return r}
+      if(await rolar(-720)===REFAZER)return REFAZER;
+    }
+    return false;
+  }
+  async function peloMouse(i){
+    const song=songs[i],artist=song.artist.split(', ')[0];
+    for(const query of [song.name+' '+artist,song.name]){
+      report('finding',i,'Pesquisando “'+song.name+'”');
+      const f=await acharBusca();if(f===REFAZER)return f;
+      if(!f)return 'a busca de músicas da playlist';
+      const texto=query.replace(/\s+/g,' ').trim().slice(0,95);
+      let r=await locate(field,{action:'type',text:texto});if(r===REFAZER)return r;
+      if(!r)return 'a busca de músicas da playlist';
+      report('adding',i,'Localizando “'+song.name+'” de '+song.artist);
+      r=await locate(items=>{const c=field(items);return c&&same(c.valor,texto)?matchRow(items,song,c):null},{tries:7});
+      if(r)return r;
+      if(ui.wheel){   // o resultado pode estar logo abaixo do que aparece
+        if(await rolar(-360)===REFAZER)return REFAZER;
+        r=await locate(items=>matchRow(items,song,field(items)||{ret:{x:0,y:-1e5,w:0,h:0}}),{tries:4});
+        if(r)return r;
       }
     }
-    const query=(song.name+' '+song.artist.split(', ')[0]).replace(/\s+/g,' ').trim().slice(0,95);
-    await locate('a busca de músicas dentro da playlist',field,'type',query);
-    report('adding',i,'Localizando “'+song.name+'” de '+song.artist);
-    const clicked=await locate('Adicionar ao lado de “'+song.name+'”',items=>{
-      const f=field(items);
-      if(!f||!same(f.valor,query))return null;
-      return matchRow(items,song,f);
-    },'click','',12,true);
-    // Depois de uma pausa anterior ao clique, a página e a pesquisa são refeitas.
-    if(!clicked){i--;continue}
-    // Leitura de uma página por vez, sem clicar novamente por atraso da API.
-    report('checking',i,'Conferindo “'+song.name+'” no Spotify');
-    const offset=Math.floor(i/50)*50;
-    await poll(()=>read(offset),r=>{
-      if(r.ids.length>i-offset+1||r.ids.some((id,k)=>id!==songs[offset+k]?.id))
-        throw Error('A seleção no Spotify mudou. Confira a playlist antes de continuar.');
-      return r.ids[i-offset]===song.id;
-    },'O Spotify não confirmou a inclusão. Confira a lista antes de repetir o pedido.');
-    report('added',i+1,'Adicionada · '+song.name);
+    return 'o botão Adicionar ao lado de “'+song.name+'”';
   }
-  report('verifying',songs.length,'Conferindo nome, privacidade e ordem das faixas');
-  const final=await details();
-  const ids=[];
+  report('opening',0,'Abrindo a playlist no Spotify');
+  await ready();await open();await focus();
+  await open(url);await sleep(900);await focus();reopen=true;
+  if((await read()).list.length)throw Error('A playlist não está vazia. Nenhuma música será adicionada.');
+  let pelaConexao=0;
+  for(let i=0;i<songs.length;i++){
+    if(epoch!==revision())await focus();
+    let r=semTela>=2?'':await peloMouse(i);
+    if(r===REFAZER){i--;continue}      // a página e a pesquisa são refeitas, nada foi clicado
+    if(r===true){
+      semTela=0;report('checking',i,'Conferindo “'+songs[i].name+'” no Spotify');
+      if(await entrou(i,8)){report('added',i+1,'Adicionada · '+songs[i].name);continue}
+      r='a confirmação da música';
+    }else if(r){semTela+=/busca/.test(r)?1:.4;falhou(r,ultimaTela.filter(e=>button(e)||edit(e)).slice(0,45).map(e=>e.tipo+': '+String(e.nome).slice(0,60)))}
+    // Não apareceu na tela: confere que não entrou e manda só esta pela conexão.
+    await ready();
+    if(!await entrou(i,1)){
+      report('adding',i,'Adicionando “'+songs[i].name+'” pela conexão');
+      await api('POST',base+'/items',{uris:['spotify:track:'+songs[i].id]});
+      if(!await entrou(i,6))throw Error('O Spotify não confirmou a inclusão. Confira a lista antes de repetir o pedido.');
+      pelaConexao++;
+    }
+    report('added',i+1,'Adicionada · '+songs[i].name);
+  }
+  report('verifying',songs.length,'Conferindo as músicas e a ordem');
+  const list=[];
   for(let offset=0;offset<songs.length;offset+=50){
-    const r=await read(offset);ids.push(...r.ids);
+    const r=await read(offset);list.push(...r.list);
     if(r.next&&offset+50>=songs.length)throw Error('Há outras faixas na playlist. Confira no Spotify.');
   }
-  if(final.public!==false||final.name!==name||ids.length!==songs.length||songs.some((s,i)=>ids[i]!==s.id))
+  if(list.length!==songs.length||songs.some((s,i)=>!igual(list[i],s)))
     throw Error('A playlist mudou durante a montagem. Confira no Spotify.');
-  return url;
+  return {url,pelaConexao};
 }
 module.exports={assemble,matchRow};

@@ -2,21 +2,36 @@
 
 Abra **Menu → Trabalho → Operador** no aplicativo para Windows. Também dá para escrever ou falar o pedido. Os botões Spotify, Planilha e Computador preenchem exemplos que você pode editar.
 
-## Playlist privada
+## Playlist
 
-> NOVA, crie uma playlist com 20 músicas de rock dos anos 2000 sem versões ao vivo.
+> Monta uma playlist de rock internacional.
+> Monta uma playlist com as músicas do Chitãozinho e Xororó.
+> Monta uma playlist do show Entre Tempos.
+> Cria uma playlist para treinar com 30 músicas, sem ao vivo.
 
-Para pedir faixas específicas, escreva **Playlist:** e cole um título por linha. Acrescente o artista com um travessão ou cole o link de uma faixa do Spotify. A NOVA busca no catálogo e exibe as correspondências na ordem do pedido. Confira as versões e os artistas, veja as faixas ausentes, desmarque as que quiser e edite o nome. O botão **Criar playlist privada** autoriza a criação de uma nova lista de até 100 faixas.
+A NOVA entende artista (mesmo com o nome falado errado), estilo, show, turnê, álbum, filme e momento, e mostra o que entendeu antes de montar.
 
-Na revisão, escolha **Visual**, **Ao vivo** ou **Rápido** antes de autorizar.
+- **Nacional e internacional**: o país de cada artista é conferido no MusicBrainz, um cadastro público de música (grátis, recebe só o nome do artista).
+- **Show e turnê**: ela procura na internet quem toca e o repertório. Só vale o que está escrito na página. Se a turnê ainda não estreou, usa os sucessos dos artistas e avisa.
+- **Estilo e momento**: a IA sugere e cada música é procurada no Spotify. Título e artista têm de bater. O que ficou de fora aparece numa lista.
+- **Na dúvida ela pergunta.** Se entendeu errado, escreva em "Não era isso?" e ela refaz.
 
-- **Visual** usa o mouse e o teclado do Windows. Diga “NOVA, crie uma playlist de rock com 5 músicas e quero acompanhar” para pré-selecionar esse modo. Deixe o Spotify instalado, maximizado e conectado à mesma conta da NOVA. A lista vazia pode começar pública conforme as configurações do Spotify. A NOVA verifica se está privada antes de digitar o nome e pesquisar as músicas na própria playlist. A API consulta o catálogo e confere as inclusões. Nenhuma música é tocada pela automação.
-- **Ao vivo** mantém o mouse livre, abre o Spotify e envia uma música por vez pela API. O painel fica visível e o contador recomeça do zero após a aprovação.
-- **Rápido** salva a seleção em lote pela API sem precisar abrir o aplicativo.
+Com a seleção completa, a montagem começa sozinha em 14 segundos. Qualquer clique, tecla ou rolagem na janela do Operador segura a contagem (Ctrl + Alt + P também), e aí você pode desmarcar músicas e mudar o nome.
 
-Durante a montagem visual, mova o mouse ou pressione **Ctrl + Alt + P** para pausar. Se os controles não estiverem visíveis, a NOVA pode pedir ajuda. Deixe a playlist correta aberta e clique em **Continuar**. A interface pode variar conforme a versão do Spotify. Se a API não confirmar o resultado, confira a playlist antes de repetir. **Parar** preserva a lista e as faixas já enviadas.
+- **Com o mouse** (padrão): a playlist já nasce privada, a NOVA abre ela no Spotify, digita cada música na busca da própria playlist e clica em Adicionar. Deixe o Spotify instalado, maximizado e na mesma conta da NOVA. Se um controle não aparecer na tela, só aquela música vai pela conexão, depois de conferir que ela não entrou.
+- **Ao vivo**: adiciona uma música por vez, com o mouse livre.
+- **Rápido**: salva todas de uma vez, sem abrir o Spotify.
 
-Em **Configurar → Spotify**, conecte a conta novamente para liberar a permissão de criar playlists privadas. A API requer um aplicativo Spotify autorizado para sua conta. Se perder a conexão durante a gravação, confira o Spotify antes de repetir. A lista pode já existir, inclusive vazia.
+Para escolher as músicas uma a uma, escreva **Playlist:** e cole um título por linha, com o artista depois de um travessão, ou o link da música.
+
+Mover o mouse ou apertar **Ctrl + Alt + P** pausa; **Continuar** refaz a busca da música em que parou. **Parar** mantém a playlist e as músicas já adicionadas. Em **Configurar → Spotify**, conecte a conta para liberar a criação de playlists.
+
+## Agenda
+
+> Organiza a minha semana.
+> Organiza minha agenda: 2 horas para estudar e terça às 9h dentista.
+
+Ela junta tarefas, prazos em aberto e o que você escreveu, e encaixa nos horários livres: dentro do expediente, com o almoço livre, antes do prazo e sem bater com o que já está marcado. É uma proposta: nada é gravado antes de **Colocar na agenda**, e **Desfazer** tira só o que ela marcou. Compromissos que já existem não são movidos nem apagados.
 
 ## Planilha ao vivo
 
