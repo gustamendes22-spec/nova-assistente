@@ -55,3 +55,11 @@ test('Aprender · grava cliques e textos reais numa janela do Windows e repete c
   await wait(900);t.diagnostic('ajudas: '+ajudas.join(' | '));
   assert.deepEqual(salvos[1],['João Reis','(11) 90000-0000','2'],ajudas.join(' | '));assert.equal(ajudas.length,1);
 });
+test('Ícones · o Windows abre o cavalo em todos os arquivos, e a bandeja aceita os dois',{skip:process.platform!=='win32'||typeof electron!=='string'||!fs.existsSync(electron),timeout:60000},async t=>{
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'nova-icones-')),saida=path.join(dir,'r.json'),pacote=path.join(dir,'app.asar');t.after(()=>{try{fs.rmSync(dir,{recursive:true,force:true})}catch{}});
+  await (await import('@electron/asar')).createPackage(path.join(__dirname,'../assets'),pacote);   // no programa instalado eles ficam dentro do pacote
+  const env={...process.env,NOVA_SAIDA:saida,NOVA_ICONES:pacote};delete env.ELECTRON_RUN_AS_NODE;
+  await new Promise(ok=>spawn(electron,[path.join(__dirname,'apoio','icones.js')],{env,stdio:'ignore'}).on('exit',ok).on('error',ok));
+  const r=JSON.parse(fs.readFileSync(saida,'utf8'));t.diagnostic(JSON.stringify(r));
+  assert.ok(!r.erro,r.erro);assert.ok(r.bandeja);for(const n of ['icon.ico','icon.png','bandeja.ico','bandeja-clara.ico'])assert.ok(r[n]>=16,n);
+});

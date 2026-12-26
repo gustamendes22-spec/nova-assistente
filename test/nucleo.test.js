@@ -3675,6 +3675,23 @@ test('agenda (tela): "marcar" entende a frase sem IA e, para mudar uma repetiç�
   assert.deepEqual([o.data, o.desde, o.dias_semana, o.repetir_ate, o.avisar_min], ['2026-12-09', '2026-12-07', [1, 3], '2027-02-01', [60]]);
 });
 
+test('ícones: o cavalo em todos os tamanhos que o Windows pede, e nada mais aponta para o círculo antigo', () => {
+  const zlib = require('zlib'), R = f => path.join(__dirname, '..', f);
+  // lê o .ico e devolve, por tamanho, a média de cor dos pontos visíveis
+  const ico = f => { const b = fs.readFileSync(R(f)), n = b.readUInt16LE(4), r = {}; for (let i = 0; i < n; i++) { const e = 6 + 16 * i, w = b[e] || 256, d = b.subarray(b.readUInt32LE(e + 12), b.readUInt32LE(e + 12) + b.readUInt32LE(e + 8)); assert.equal(d.readUInt32BE(16), w); assert.equal(d.readUInt32BE(20), w); r[w] = cor(d); } return r; };
+  function cor(d) {
+    let p = 8; const z = []; while (p < d.length) { const t = d.readUInt32BE(p); if (d.toString('latin1', p + 4, p + 8) === 'IDAT') z.push(d.subarray(p + 8, p + 8 + t)); p += 12 + t; }
+    const w = d.readUInt32BE(16), raw = zlib.inflateSync(Buffer.concat(z)), px = Buffer.alloc(w * w * 4);
+    for (let y = 0; y < w; y++) { const f = raw[y * (w * 4 + 1)]; for (let x = 0; x < w * 4; x++) { const a = x > 3 ? px[y * w * 4 + x - 4] : 0, b = y ? px[(y - 1) * w * 4 + x] : 0, c = x > 3 && y ? px[(y - 1) * w * 4 + x - 4] : 0, q = a + b - c, pa = Math.abs(q - a), pb = Math.abs(q - b), pc = Math.abs(q - c); px[y * w * 4 + x] = raw[y * (w * 4 + 1) + 1 + x] + [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][f]; } }
+    let n = 0, s = [0, 0, 0]; for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 200) { n++; for (const k of [0, 1, 2]) s[k] += px[i + k]; } return { cor: s.map(v => Math.round(v / n)), cheio: n / (w * w), canto: px[3] };
+  }
+  for (const [f, tamanhos] of [['assets/icon.ico', [16, 24, 32, 48, 256]], ['public/nova.ico', [16, 32, 48]], ['assets/bandeja.ico', [16, 20, 24, 32]], ['assets/bandeja-clara.ico', [16, 20, 24, 32]]]) {
+    const r = ico(f); for (const z of tamanhos) { assert.ok(r[z], f + ' tem ' + z); const [a, b, c] = r[z].cor; assert.ok(Math.max(a, b, c) - Math.min(a, b, c) <= 2, f + ' ' + z + ': só preto e branco'); assert.equal(r[z].canto, 0, 'sem quadrado em volta'); assert.ok(r[z].cheio > .2 && r[z].cheio < .7, f + ' ' + z + ' ' + r[z].cheio); }
+  }
+  assert.ok(ico('assets/bandeja.ico')[16].cor[0] > 240 && ico('assets/bandeja-clara.ico')[16].cor[0] < 15, 'branco na barra escura, preto na clara');
+  assert.ok(fs.readFileSync(R('public/index.html'), 'utf8').includes('<link rel="icon" href="nova.ico"'));
+});
+
 test('groq: modelos desligados (llama 3.x) fora de todos os módulos; qwen com raciocínio escondido', async () => {
   const gm = require('../src/groq-modelos');
   assert.deepEqual(gm.LISTA, ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b']);

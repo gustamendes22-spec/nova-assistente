@@ -1,6 +1,6 @@
 // Processo principal da NOVA: fica na bandeja do Windows, liga o servidor local
 // e abre a interface no Edge (ou Chrome) em modo aplicativo.
-const { app, Tray, Menu, nativeImage, shell, dialog, globalShortcut, BrowserWindow, Notification } = require('electron');
+const { app, Tray, Menu, nativeImage, shell, dialog, globalShortcut, BrowserWindow, Notification, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -9,6 +9,14 @@ const tools = require('./tools');
 
 const PORT = 47811; // fixo: as configurações da interface ficam salvas por endereço
 const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
+// ao lado do relógio: cavalo branco na barra escura, preto na barra clara (um .ico com vários tamanhos: o Windows escolhe o nítido)
+function iconeBandeja() {
+  try {
+    const i = process.platform === 'win32' && nativeImage.createFromPath(path.join(__dirname, '..', 'assets', nativeTheme.shouldUseDarkColorsForSystemIntegratedUI === false ? 'bandeja-clara.ico' : 'bandeja.ico'));
+    if (i && !i.isEmpty()) return i;
+  } catch (_) {}
+  return nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });   // reserva: sem ícone a NOVA não pode deixar de abrir
+}
 let hudMain = false;
 let hudCursorT = null, hudCapt = false;
 let hudAplicado = 0;
@@ -580,7 +588,8 @@ app.whenReady().then(async () => {
   }
   log('iniciada em ' + srv.url);
 
-  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+  tray = new Tray(iconeBandeja());
+  nativeTheme.on('updated', () => { try { tray.setImage(iconeBandeja()); } catch (_) {} });
   tray.setToolTip('NOVA — Ctrl+Alt+N abre · Ctrl+Alt+Espaço fala · Ctrl+Alt+H mostra/esconde o entalhe');
   tray.on('click', openUI);
   buildMenu();
