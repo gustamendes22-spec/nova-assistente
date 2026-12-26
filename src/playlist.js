@@ -53,7 +53,7 @@ function score(t,q){
   if(rest && !(' '+artist+' ').includes(' '+rest+' '))return -1;
   return (rest?10:0)+(query===norm(t.name)?3:0)-(alternate.test(t.name)||live.test(t.name)?2:0);
 }
-async function search(plan,{api,step,check}){
+async function search(plan,{api,step,check,searching=()=>{}}){
   const songs=[],missing=[],seen=new Set();
   const add=t=>{
     if(!t || plan.noLive && live.test(t.name+' '+t.album) || plan.range && (!t.year || t.year<plan.range[0] || t.year>plan.range[1]))return false;
@@ -68,6 +68,7 @@ async function search(plan,{api,step,check}){
   if(plan.list.length){
     for(const entry of plan.list){
       await check();
+      searching(entry);
       const id=entry.match(/^(?:spotify:track:|https:\/\/open\.spotify\.com\/(?:intl-\w+\/)?track\/)([a-zA-Z0-9]{22})(?:\?.*)?$/)?.[1];
       let pick;
       if(id) {
@@ -83,6 +84,7 @@ async function search(plan,{api,step,check}){
     const q='genre:"'+plan.genre+'"'+(plan.range?' year:'+(plan.range[0]===plan.range[1]?plan.range[0]:plan.range.join('-')):'');
     for(let page=0;page<20 && songs.length<plan.count;page++){
       await check();
+      searching(plan.genre,page+1);
       const {results,more}=await find(q,page*10);
       for(const t of results){if(!alternate.test(t.name))add(t);if(songs.length>=plan.count)break}
       step(songs,missing);
@@ -92,7 +94,8 @@ async function search(plan,{api,step,check}){
   return {songs,missing};
 }
 // Nunca repetir um POST ao perder a resposta. Após uma falha, só ler e reconciliar.
-async function save(draft,api,check){
+async function save(draft,api,check,{live=false,opened=()=>{},progress=()=>{}}={}){
+  // Uma escrita por faixa só no modo acompanhado. Uma leitura final verifica a ordem.
   if(!draft.songs.length || draft.songs.length>100 || !draft.name.trim())throw Error('Confira o nome e as faixas.');
   const ids=draft.songs.map(t=>t.id);
   if(!draft.id){
@@ -103,10 +106,13 @@ async function save(draft,api,check){
     if(!/^[a-zA-Z0-9]{22}$/.test(p.id))throw Error('Resposta sem ID. Confira suas playlists no Spotify antes de repetir.');
     draft.id=p.id;
   }
+  const url='https://open.spotify.com/playlist/'+draft.id;
+  await opened(url);
   const path='/playlists/'+draft.id+'/items';
   const read=async()=>{
     const found=[];
     for(let offset=0;offset<150;offset+=50){
+      await check();
       const p=await api('GET',path+'?limit=50&offset='+offset);
       if(!Array.isArray(p.items))throw Error('Não consegui verificar o conteúdo da playlist.');
       found.push(...p.items.map(x=>{const t=x?.item||x?.track;return t?.linked_from?.id||t?.id}));
@@ -114,14 +120,32 @@ async function save(draft,api,check){
     }
     throw Error('A playlist foi modificada no Spotify. Confira no aplicativo.');
   };
-  const before=await read();
-  if(!before.length){
-    await check();
-    try{await api('POST',path,{uris:ids.map(id=>'spotify:track:'+id)})}
-    catch(err){if(err.code)throw err}
+  function matches(found,count){
+    return found.length===count && found.every((id,i)=>id===ids[i]);
   }
-  const after=before.length?before:await read();
-  if(after.length!==ids.length || after.some((id,i)=>id!==ids[i]))throw Error('O Spotify não confirmou todas as faixas na ordem pedida. Confira a playlist antes de continuar.');
-  return 'https://open.spotify.com/playlist/'+draft.id;
+  const before=await read();
+  if(before.length && !matches(before,ids.length))throw Error('A playlist já tem outras faixas. Confira no Spotify.');
+  if(!before.length){
+    const size=live?1:ids.length;
+    for(let i=0;i<ids.length;i+=size){
+      await check();
+      await progress('adding',i);
+      await check();
+      const uris=ids.slice(i,i+size).map(id=>'spotify:track:'+id);
+      try{await api('POST',path,{uris})}
+      catch(err){
+        if(err.code)throw err;
+        // Uma resposta perdida pode significar que a faixa já está lá.
+        await progress('checking',i);
+        if(!matches(await read(),i+size))throw Error('O Spotify não confirmou a gravação. Confira a lista antes de repetir.');
+      }
+      await progress('added',i+size);
+    }
+  }
+  await progress('verifying',ids.length);
+  if(!matches(before.length?before:await read(),ids.length))
+    throw Error('O Spotify não confirmou todas as faixas na ordem pedida. Confira a playlist antes de continuar.');
+  await check();
+  return url;
 }
 module.exports={parse,search,save,score};

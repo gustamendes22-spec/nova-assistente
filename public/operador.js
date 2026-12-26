@@ -9,7 +9,7 @@ function button(label,fn,primary=false,parent=$('actions')){
   b.onclick=async()=>{b.disabled=true;$('error').textContent='';
     try{await fn();await refresh()}catch(e){$('error').textContent=e.message}finally{b.disabled=false}};
 }
-let current='',last='',composition=false,seq=0,previous;
+let current='',last='',composition=false,seq=0,previous,previousState,footerKey;
 const examples={
   'Spotify':'Crie uma playlist com 20 músicas de rock dos anos 2000 sem versões ao vivo',
   'Planilha':'Planilha de orçamento\nProduto;Quantidade;Preço unitário\nMemória;2;149,90\nSSD;1;295,00',
@@ -25,18 +25,49 @@ $('compose').onsubmit=async e=>{
     composition=false;last='';await refresh();
   }catch(e){$('error').textContent=e.message}
 };
+function showLive(j,box){
+  const song=j.songs[j.done];
+  if(song){
+    const next=el('div','',box,'now');
+    el('small',j.paused?'Em pausa':j.stage==='adding'?'Enviando ao Spotify':j.stage==='checking'?'Verificando':'Próxima faixa',next);
+    el('strong',song.name,next);el('span',song.artist,next);
+  }
+  if(j.done){
+    el('h2','Adicionadas recentemente',box);
+    for(let i=j.done-1;i>=0;i--){
+      const s=j.songs[i],row=el('div','',box,'song added');
+      el('small',String(i+1).padStart(2,'0'),row);
+      const info=el('span',s.name,row);
+      el('small',s.artist,info);el('b','✓',row);
+    }
+  }
+}
 function showSongs(j,review){
   const box=$('view');
+  if(j.live && j.state==='rodando')return showLive(j,box);
   if(review){
     const name=el('label','Nome da playlist privada',box);
     const field=el('input','',name);field.type='text';field.value=j.name;field.maxLength=100;field.id='title';
+    const live=el('label','',box,'watch');
+    const toggle=el('input','',live);toggle.type='checkbox';toggle.id='live';toggle.checked=true;
+    const label=el('span','Acompanhar ao vivo',live);
+    el('small','Abre o Spotify e adiciona uma faixa por vez. Desmarque para salvar tudo de uma vez.',label);
   }
   if(j.missing?.length){
     const det=el('details','',box);
     el('summary','Não incluídas ou repetidas · '+j.missing.length,det);
     el('p',j.missing.join('\n'),det);
   }
-  for(const s of j.songs||[]){
+  let songs=j.songs||[];
+  if(j.saving && (j.state==='cancelada'||j.state==='erro')){
+    el('h2','Envios aceitos antes da interrupção',box);
+    songs=songs.slice(0,j.done);
+  }
+  if(j.state==='rodando'&&!j.saving){
+    el('h2','Últimas encontradas',box);
+    songs=songs.slice().reverse();
+  }
+  for(const s of songs){
     const row=el('label','',box,'song');
     if(review){
       const c=el('input','',row);c.type='checkbox';c.checked=true;c.value=s.id;
@@ -70,24 +101,37 @@ function draw(j){
   const input=!j.id||composition;
   $('job').hidden=input;$('compose').hidden=!input;
   if(input){$('engine').textContent='';$('actions').replaceChildren();return}
-  const key=[j.id,j.state,j.done,j.paused,j.msg,j.task?.status,j.task?.etapa,j.task?.acoes,j.saving].join('|');
+  const key=[j.id,j.state,j.done,j.paused,j.msg,j.task?.status,j.task?.etapa,j.task?.acoes,j.saving,j.stage,j.url,j.notice].join('|');
   if(last===key)return;
+  if(j.kind==='spotify' && j.state!==previousState){
+    document.querySelector('main').scrollTop=0;
+    previousState=j.state;
+  }
   last=key;
   const act=(cmd,args)=>send(cmd,{id:j.id,...args});
   const box=$('view'),done=['fim','erro','cancelada'].includes(j.state);
   const answer=$('answer')?.value||'';
-  box.replaceChildren();$('actions').replaceChildren();
+  // Mantenha o botão pressionável enquanto uma nova faixa chega.
+  const footer=j.live && !done ? [j.id,!!j.paused,!!j.url].join('|') : '';
+  const keepFooter=footer && footerKey===footer && $('actions').childElementCount;
+  footerKey=footer;
+  box.replaceChildren();
+  if(!keepFooter)$('actions').replaceChildren();
   $('engine').textContent=j.engine||'';
   $('kind').textContent={spotify:'Spotify',pc:'Computador',planilha:'Planilha ao vivo'}[j.kind];
   $('original').textContent=j.text;
   $('name').textContent=j.name||({pc:'Controle do computador',spotify:'Montar playlist',planilha:'Montar planilha'})[j.kind];
   $('state').textContent=({autorizar:'Revisão',conectar:'Conectar sua conta',erro:'Interrompida',fim:'Concluída',cancelada:'Cancelada',revisar:'Revisar seleção'})[j.state]||(j.paused?'Pausada':'Em andamento');
+  if(j.kind==='spotify' && j.state==='rodando' && !j.paused){
+    $('state').textContent=j.saving?(j.stage==='verifying'?'Conferindo':j.live?'Montando ao vivo':'Salvando'):'Procurando faixas';
+  }
   $('amount').textContent=j.total?j.done+' / '+j.total:'';
-  $('msg').textContent=j.msg;
+  $('msg').textContent=j.live&&j.paused&&j.state==='rodando'?'Montagem pausada. Continue quando quiser.':j.msg;
+  $('meter').classList.toggle('stream',j.live&&j.state==='rodando');
   const meter=document.querySelector('progress');
   meter.max=Math.max(1,j.total||0);
   if(done||j.total)meter.value=j.state==='fim'?meter.max:j.done;else meter.removeAttribute('value');
-  $('hint').textContent='';
+  if(!keepFooter)$('hint').textContent='';
   if(j.state==='autorizar'){
     $('original').parentNode.open=true;
     el('p','Vou controlar janelas, mouse e teclado. O modelo configurado recebe o pedido, nomes das janelas e elementos visíveis. Se necessário, o Gemini pode receber uma imagem da janela. Feche dados privados antes de iniciar.',box);
@@ -99,9 +143,10 @@ function draw(j){
     button('Já conectei',()=>act('retry'));
   }
   if(j.kind==='spotify'&&j.songs){
+    if(j.notice)el('p',j.notice,box);
     showSongs(j,j.state==='revisar');
     if(j.state==='revisar'){
-      button('Criar playlist privada',()=>act('save',{name:$('title').value,selected:Array.from(document.querySelectorAll('.song :checked'),n=>n.value)}),true);
+      button('Criar playlist privada',()=>act('save',{live:$('live').checked,name:$('title').value,selected:Array.from(document.querySelectorAll('.song :checked'),n=>n.value)}),true);
     }
   }
   if(j.table)showTable(j);
@@ -121,12 +166,16 @@ function draw(j){
     if(j.state!=='fim')button('Editar pedido',()=>{composition=true;$('pedido').value=j.text});
     return;
   }
-  if(j.saving)return;
+  if(keepFooter||j.saving&&!j.live)return;
   if(j.state==='rodando'){
     button(j.paused?'Continuar':'Pausar',()=>act(j.paused?'resume':'pause',{answer:$('answer')?.value}),true);
     $('hint').textContent='Ctrl + Alt + P pausa a tarefa. Fechar a janela também pausa.';
   }
-  button('Cancelar',()=>act('cancel'));
+  if(j.live){
+    if(j.url)button('Ver no Spotify',()=>act('open'));
+    $('hint').textContent='Ctrl + Alt + P para pausar. Parar mantém a playlist e as faixas já enviadas.';
+  }
+  button(j.live?'Parar':'Cancelar',()=>act('cancel'));
 }
 async function refresh(){
   const ticket=++seq;

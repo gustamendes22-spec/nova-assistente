@@ -97,7 +97,7 @@ async function api(method, path, body, retry = true) {
   if (r.status === 204 || r.status === 202) return {};
   const txt = await r.text(); let j = {}; try { j = txt ? JSON.parse(txt) : {}; } catch (_) {}
   if (!r.ok) {
-    if (r.status === 429) throw Object.assign(Error('Limite do Spotify. Aguarde '+(Number(r.headers.get('retry-after'))||30)+' segundos.'),{code:429});
+    if (r.status === 429) throw Object.assign(Error('Limite do Spotify. Aguarde '+(Number(r.headers.get('retry-after'))||30)+' segundos.'),{code:429,retryAfter:Number(r.headers.get('retry-after'))||30});
     const reason = j.error?.reason || '';
     const msg = j.error?.message || ('HTTP ' + r.status);
     throw Object.assign(new Error(reason === 'PREMIUM_REQUIRED' ? 'Dar play pela NOVA exige Spotify Premium.' : reason === 'NO_ACTIVE_DEVICE' ? 'Nenhum Spotify aberto.' : 'Spotify: ' + msg), { code: reason || r.status });

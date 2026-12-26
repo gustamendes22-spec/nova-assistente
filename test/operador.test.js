@@ -173,3 +173,72 @@ test('Spotify · quantidades ditadas e seleção de títulos por voz',()=>{
   assert.deepEqual(p.parse('Cria uma playlist com as músicas Azul e Mar').list,['Azul','Mar']);
   assert.deepEqual(p.parse('Playlist:\nAzul e Mar\nOutra faixa').list,['Azul e Mar','Outra faixa']);
 });
+
+function liveSpotify({sleep=empty,post,open=empty}={}){
+  const items=[],calls=[],pins=[];
+  let session=1;
+  const spotify={session:()=>session,TOOLS:{
+    spotify_status:()=>({pode_criar:true}),
+    spotify_abrir:async({url})=>{calls.push('open');assert.equal(url,'https://open.spotify.com/playlist/'+id(77));await open()}
+  },api:async(method,path,body)=>{
+    if(path.startsWith('/search'))return {tracks:{items:[track(1,'Areia'),track(2,'Ponte'),track(3,'Lago')]}};
+    if(path==='/me/playlists'){calls.push('create');assert.equal(body.public,false);return {id:id(77)}}
+    if(method==='GET')return {items:items.map(id=>({item:{id}}))};
+    const batch=body.uris.map(uri=>uri.split(':')[2]);
+    calls.push(batch);
+    if(post)return post(items,batch);
+    items.push(...batch);return {snapshot_id:'teste'};
+  }};
+  const o=create({spotify,wait:sleep,pin:v=>pins.push(v),locked:()=>false});
+  async function start(live=true){
+    await o.request({pedido:'Playlist de rock com 3 músicas'});
+    await until(()=>o.status().state==='revisar');
+    assert.deepEqual(calls,[]);
+    const data={id:o.status().id,live,selected:[id(1),id(3)],name:'Ao vivo'};
+    await o.handle('save',data);return data;
+  }
+  return {o,calls,items,pins,start,swap:()=>session++};
+}
+test('Playlist ao vivo · abre antes do primeiro envio, aceita pausa, mantém a ordem revisada',async()=>{
+  let next;
+  const {o,start,items,calls,pins}=liveSpotify({sleep:ms=>ms===950?new Promise(r=>{next=r}):null});
+  const data=await start();
+  await until(()=>next);
+  assert.deepEqual(calls,['create','open',[id(1)]]);
+  assert.deepEqual(pins,[true]);assert.equal(o.status().total,2);assert.equal(o.status().done,1);
+  assert.deepEqual(o.status().songs.map(s=>s.id),[id(1),id(3)]);
+  assert.ok(o.pause());next();await wait(180);
+  assert.equal(o.status().paused,true);assert.equal(items.length,1);
+  await o.handle('resume',data);await until(()=>o.status().state==='fim');
+  assert.deepEqual(items,[id(1),id(3)]);assert.deepEqual(pins,[true,false]);assert.equal(o.status().done,2);
+});
+test('Playlist ao vivo · parar mantém a playlist acessível e interrompe os próximos envios',async()=>{
+  let next;
+  const {o,start,items,calls}=liveSpotify({sleep:ms=>ms===950?new Promise(r=>{next=r}):null});
+  const data=await start();await until(()=>next);
+  await o.handle('cancel',data);next();await wait(60);
+  assert.equal(o.status().state,'cancelada');assert.deepEqual(items,[id(1)]);
+  await o.handle('open',data);assert.equal(calls.at(-1),'open');
+});
+test('Playlist ao vivo · erro ao abrir não interrompe e resposta perdida não duplica faixa',async()=>{
+  const {o,start,items}=liveSpotify({open:()=>{throw Error('Sem aplicativo')},post:(rows,batch)=>{
+    rows.push(...batch);throw Error('Conexão perdida');
+  }});
+  await start();await until(()=>o.status().state==='fim');
+  assert.match(o.status().notice,/aplicativo/);assert.deepEqual(items,[id(1),id(3)]);
+});
+test('Playlist ao vivo · rejeição por limite aguarda, mudança de conta impede prosseguir',async()=>{
+  const delays=[];
+  const {o,start,items,swap}=liveSpotify({post:(rows,batch)=>{
+    if(!delays.includes(3000))throw Object.assign(Error('Limite'),{code:429,retryAfter:3});
+    rows.push(...batch);
+  },sleep:ms=>{delays.push(ms);if(ms===950)swap()}});
+  await start();await until(()=>o.status().state==='erro');
+  assert.match(o.status().msg,/conta mudou/);
+  assert.deepEqual(items,[id(1)]);assert.deepEqual(delays,[1000,3000,950]);
+});
+test('Playlist rápida · um único envio sem abrir ou fixar o painel',async()=>{
+  const {o,start,calls,pins}=liveSpotify();
+  await start(false);await until(()=>o.status().state==='fim');
+  assert.deepEqual(calls,['create',[id(1),id(3)]]);assert.deepEqual(pins,[]);
+});

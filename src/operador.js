@@ -25,7 +25,7 @@ function create(d,show=()=>{}){
     if(!job)return {state:'inicio'};
     const {state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine}=job;
     return {state,kind,text,msg,id,done,total,songs,missing,name,table,file,url,partial,paused,engine,
-      saving:!!job.saving, task:kind==='pc' && job.taskId===d.auto.resumoTarefa()?.id && job.taskId ? d.auto.resumoTarefa():null};
+      saving:!!job.saving,live:!!job.live,stage:job.stage,notice:job.notice, task:kind==='pc' && job.taskId===d.auto.resumoTarefa()?.id && job.taskId ? d.auto.resumoTarefa():null};
   }
   function guard(j){
     if(j!==job||j.abort.signal.aborted)throw Error('Tarefa cancelada.');
@@ -52,13 +52,67 @@ function create(d,show=()=>{}){
     }
     const session=d.spotify.session();
     j.name=plan.name;j.total=plan.count;j.engine='Spotify';j.msg='Buscando faixas no catálogo';
-    const r=await playlist.search(plan,{api:d.spotify.api,check:()=>check(j),step:(songs,missing)=>{
+    j.stage='searching';
+    const r=await playlist.search(plan,{api:d.spotify.api,check:()=>check(j),
+      searching:(q,page)=>{j.msg=page?'Pesquisando '+q+' · página '+page:'Procurando “'+q+'”'},
+      step:(songs,missing)=>{
       j.songs=songs;j.missing=missing;j.done=songs.length;
     }});
     await check(j);
     if(!r.songs.length)throw Error('Não encontrei faixas compatíveis. Tente outro gênero ou uma faixa por linha no formato título — artista.');
     if(session!==d.spotify.session())throw Error('A conta mudou. Repita a pesquisa.');
-    j.auth=session;j.state='revisar';j.msg=j.done<j.total?'Seleção parcial. Revise as faixas encontradas.':'Confira a seleção antes de criar a playlist privada.';
+    j.stage='review';j.auth=session;j.state='revisar';j.msg=j.done<j.total?'Seleção parcial. Revise as faixas encontradas.':'Confira a seleção antes de criar a playlist privada.';
+  }
+  async function saveMusic(j){
+    const auth=await d.spotify.TOOLS.spotify_status();
+    if(!auth.pode_criar)throw Error('Reconecte a conta do Spotify.');
+    async function ready(){
+      await check(j);
+      if(d.spotify.session()!==j.auth)throw Error('A conta mudou. Repita a pesquisa.');
+    }
+    const sleep=ms=>(d.wait||wait)(ms,undefined,{signal:j.abort.signal});
+    async function api(...args){
+      await ready();
+      try{return await d.spotify.api(...args)}
+      catch(e){
+        // Só um 429 explícito autoriza repetir o pedido rejeitado.
+        guard(j);
+        if(!j.live||e.code!==429||!(e.retryAfter>0 && e.retryAfter<=120))throw e;
+        const msg=j.msg;
+        j.msg='Limite do Spotify. Retomando em '+Math.ceil(e.retryAfter)+' s.';
+        await sleep(e.retryAfter*1000);
+        await ready();
+        j.msg=msg;
+        return d.spotify.api(...args);
+      }
+    }
+    j.url=await playlist.save(j.draft,api,ready,{
+      live:j.live,
+      opened:async url=>{
+        j.url=url;
+        await ready();
+        if(!j.live)return;
+        j.stage='opening';j.msg='Abrindo a playlist privada no Spotify';
+        d.pin?.(true);
+        try{await d.spotify.TOOLS.spotify_abrir({url})}
+        catch{guard(j);j.notice='Não consegui abrir o aplicativo. Acompanhe a montagem aqui.'}
+        await sleep(1000);
+      },
+      progress:async(stage,n)=>{
+        guard(j);
+        j.stage=stage;j.done=n;
+        if(stage==='verifying')j.msg='Conferindo as faixas e a ordem no Spotify';
+        else if(stage==='checking')j.msg='Conferindo se o Spotify recebeu a faixa';
+        else if(!j.live)j.msg='Salvando a seleção no Spotify';
+        else if(stage==='adding')j.msg='Adicionando “'+j.songs[n].name+'”';
+        else{
+          j.msg='Adicionada · '+j.songs[n-1].name;
+          if(n<j.total)await sleep(950);
+        }
+      }
+    });
+    guard(j);
+    j.state='fim';j.msg='Playlist privada criada e conferida.';
   }
   async function research(j){
     const req=j.text.replace(/\b(?:e\s+)?(?:(?:salv\w*|coloqu\w*|coloc\w*|mont\w*|cri\w*|ger\w*)\s+)?(?:(?:em|numa?|no)\s+)?(?:uma?\s+)?(?:planilha|excel|xlsx)\b(?: (?:no |do |de )?excel)?(?: ao vivo)?/ig,' ').trim();
@@ -130,9 +184,9 @@ function create(d,show=()=>{}){
   async function control(action,arg={}){
     const j=job;
     if(!j||arg.id!==j.id)throw Error('O pedido mudou. Atualize o painel.');
+    if(action==='open'&&j.url&&!d.locked())return d.spotify.TOOLS.spotify_abrir({url:j.url});
     guard(j);
     if(action==='open' && j.file)return d.open(j.file);
-    if(action==='open' && j.url)return d.spotify.TOOLS.spotify_abrir({url:j.url});
     if(!active(j))return;
     if(action==='connect' && j.state==='conectar')return d.spotify.TOOLS.spotify_conectar();
     if(action==='retry' && j.state==='conectar')return run(j,()=>prepareMusic(j));
@@ -140,18 +194,14 @@ function create(d,show=()=>{}){
       const songs=j.songs.filter(t=>arg.selected?.includes(t.id));
       const name=String(arg.name||'').trim().slice(0,100);
       if(!name||!songs.length)throw Error('Dê um nome e selecione pelo menos uma faixa.');
-      j.name=name;j.draft={songs,name};j.msg='Criando e conferindo no Spotify';j.saving=true;
+      Object.assign(j,{name,songs,draft:{songs,name},done:0,total:songs.length,missing:[],
+        saving:true,live:arg.live===true,stage:'creating',msg:'Criando a playlist privada'});
       return run(j,async()=>{
-        const auth=await d.spotify.TOOLS.spotify_status();
-        if(!auth.pode_criar||d.spotify.session()!==j.auth)throw Error('A conta mudou. Repita a pesquisa.');
-        j.url=await playlist.save(j.draft,d.spotify.api,async()=>{
-          await check(j);
-          if(d.spotify.session()!==j.auth)throw Error('A conta mudou durante a criação.');
-        });
-        j.songs=songs;j.done=j.total=songs.length;j.state='fim';j.msg='Playlist privada criada e conferida.';
+        try{await saveMusic(j)}
+        finally{if(j===job && j.live)d.pin?.(false)}
       });
     }
-    if(j.saving)return;
+    if(j.saving&&!j.live)return;
     if(!['pause','resume','cancel'].includes(action))return;
     if(j.kind==='pc' && j.taskId===d.auto.resumoTarefa()?.id && j.taskId){
       const fn={cancel:'tarefa_cancelar',pause:'tarefa_pausar',resume:'tarefa_continuar'}[action];
@@ -161,6 +211,10 @@ function create(d,show=()=>{}){
     }
     if(action==='cancel'){
       j.abort.abort();j.state='cancelada';j.msg='Cancelada. O que já foi feito pode continuar no aplicativo.';
+      if(j.live){
+        d.pin?.(false);
+        j.msg='Montagem interrompida. As faixas já enviadas podem permanecer no Spotify.';
+      }
       if(j.search)await d.research.pesquisa_lista_cancelar({id:j.search});
       return;
     }
@@ -199,7 +253,7 @@ function create(d,show=()=>{}){
     return control(action,arg);
   }
   return {handle,request,status,pause:()=>{
-    if(job?.state!=='rodando'||job.saving||job.paused)return false;
+    if(job?.state!=='rodando'||(job.saving&&!job.live)||job.paused)return false;
     control('pause',{id:job.id}).catch(()=>{});return true;
   }};
 }
@@ -217,9 +271,13 @@ function init({BrowserWindow,ipcMain,screen}){
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     win.webContents.on('will-navigate',e=>e.preventDefault());
     win.on('closed',()=>{win=null;instance.pause()});
+    const task=instance.status();
+    if(task.live&&task.state==='rodando')win.setAlwaysOnTop(true);
     win.loadFile(file);
   }
-  instance=create(deps(),show);
+  instance=create({...deps(),pin:enabled=>{
+    if(win&&!win.isDestroyed())win.setAlwaysOnTop(enabled);
+  }},show);
   ipcMain.handle('operador',async(e,action,arg)=>{
     if(!win||e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw Error('Janela inválida.');
     return instance.handle(action,arg);
