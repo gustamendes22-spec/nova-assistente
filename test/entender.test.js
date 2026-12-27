@@ -64,6 +64,10 @@ test('WhatsApp: acha, confere a conversa e só escreve; na dúvida pergunta e n�
   s = tela(N); s.e.fugiu = true; await assert.rejects(com(s, { contato: 'Vó', texto: 'x' }), /saiu da frente/);
   s = tela(N); assert.equal((await com(s, { contato: 'avó', texto: 'oi' })).nome, 'Vó ❤️', 'fala "avó", está salvo "Vó"'); assert.deepEqual(s.e.digitou.slice(0, 2).map(x => x[1]), ['avó', 'vó']);
   s = tela(['Vó', 'Vô']); assert.equal((await com(s, { contato: 'Vô', texto: 'oi' })).nome, 'Vô');
+  // do jeito do WhatsApp do Windows: célula com o nome dentro da linha inteira, e a prévia da mensagem ao lado
+  const linha = (n, m, y) => [{ tipo: 'DataItem', nome: `${n} ${m} 12:07`, valor: '', ret: { x: 20, y, w: 300, h: 64 } }, { tipo: 'DataItem', nome: n, valor: '', ret: { x: 70, y: y + 8, w: 120, h: 20 } }, { tipo: 'DataItem', nome: m, valor: '', ret: { x: 70, y: y + 34, w: 120, h: 20 } }];
+  const L0 = { janela: { ret: { x: 0, y: 0, w: 1000, h: 700 } }, rotulos: [], itens: [{ tipo: 'Edit', nome: 'Pesquisar ou começar uma nova conversa', valor: '', ret: { x: 20, y: 60, w: 300, h: 36 } }, ...linha('Vania Mae', 'Que bom', 120), ...linha('Marina Alves', 'oi', 190), ...linha('Marina Souza', 'Vania saiu', 260)] }, quem = c => Z._t.achados(L0, c).map(x => x.nome);
+  assert.deepEqual(quem('Vania Mae'), ['Vania Mae']); assert.deepEqual(quem('mãe'), ['Vania Mae']); assert.deepEqual(quem('Marina'), ['Marina Alves', 'Marina Souza']);
   // tela que não dá para ler: deixa o texto copiado e guarda um retrato SEM nomes nem mensagens
   s = tela(N); const l0 = s.ui.ler, fotos = []; s.ui.ler = async () => ({ ...(await l0()), itens: [{ tipo: 'Button', nome: 'Segredo da Marina', valor: '', ret: { x: 1, y: 1, w: 9, h: 9 } }], paginas: 0 }); Z._t.dep.gravar = d => fotos.push(d);
   await assert.rejects(com(s, { contato: 'Vó', texto: 'x' }), /texto copiado/); assert.equal(fotos[0].motivo, 'sem busca'); assert.doesNotMatch(JSON.stringify(fotos), /Marina|Segredo|domingo/); delete Z._t.dep.gravar;

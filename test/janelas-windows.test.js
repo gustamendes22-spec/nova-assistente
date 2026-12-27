@@ -64,22 +64,28 @@ async function cenasWhats(t,abre){
   await assert.rejects(faz('Marina','oi'),e=>/Marina Alves, Marina Souza/.test(e.curto)||assert.fail(e.message));
   await assert.rejects(faz('Pedro','novo'),e=>/rascunho/.test(e.curto)||assert.fail(e.message));
   await assert.rejects(faz('Fulano','oi'),e=>/Não achei “Fulano”/.test(e.curto)||assert.fail(e.message));
-  await wait(500);const l=await visao.whatsUI.ler();t.diagnostic('whatsapp: '+passos.join(' | ')+' · páginas '+l.paginas);assert.equal(visto.enviou,0,'nada pode ser enviado');assert.equal(visto.texto.trim(),'Já estou indo');
+  await wait(500);const l=await visao.whatsUI.ler();t.diagnostic('whatsapp: '+passos.join(' | ')+' · páginas '+l.paginas+' · busca '+JSON.stringify(l.itens.find(i=>i.tipo==='Edit')?.ret)+' janela '+JSON.stringify(l.janela.ret));assert.equal(visto.enviou,0,'nada pode ser enviado');assert.equal(visto.texto.trim(),'Já estou indo');
 }
 test('WhatsApp · acha a pessoa, confere a conversa e escreve com o mouse, sem nunca enviar',{skip:process.platform!=='win32'||typeof electron!=='string'||!fs.existsSync(electron),timeout:240000},t=>
   cenasWhats(t,ver=>abrirJanela(t,'WhatsAppTeste',porta=>({NOVA_PAGINA:'whatsapp-falso.html',NOVA_FALSO:'porta='+porta}),ver)));
-test('WhatsApp · o mesmo num programa com navegador por dentro (WebView2), como o de verdade',{skip:process.platform!=='win32',timeout:300000},t=>cenasWhats(t,async ver=>{
-  const visao=require('../src/visao'),dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'nova-webview-'));let app;
-  const srv=http.createServer((q,r)=>{if(q.url.startsWith('/pagina')){r.setHeader('content-type','text/html; charset=utf-8');return r.end(fs.readFileSync(path.join(__dirname,'apoio','whatsapp-falso.html')))}ver(new URL(q.url,'http://x').searchParams);r.end()});t.after(async()=>{visao.parar();app?.kill();srv.close();srv.closeAllConnections?.();await wait(1500);try{fs.rmSync(dir,{recursive:true,force:true})}catch{}});
-  await new Promise(ok=>srv.listen(0,'127.0.0.1',ok));
-  const feito=await new Promise(ok=>{let s='';const p=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'apoio','janela-webview.ps1'),'-Pasta',dir],{env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^PSModulePath$/i.test(k)))});p.stdout.on('data',d=>s+=d);p.stderr.on('data',d=>s+=d);p.on('close',()=>ok(s))});
-  if(!/PRONTO/.test(feito)){t.diagnostic('SEM WEBVIEW2: '+feito.slice(-600));t.skip('não montou o programa de teste');return false}
-  const porta=srv.address().port,url=`http://127.0.0.1:${porta}/pagina?porta=${porta}`;
-  app=spawn(path.join(dir,'WhatsAppWeb.exe'),[],{cwd:dir,env:{...process.env,NOVA_URL:url,WEBVIEW2_USER_DATA_FOLDER:path.join(dir,'dados')},stdio:'ignore'});app.on('error',()=>{});
-  let j;for(let i=0;i<60&&!j;i++){await wait(500);j=(await visao.janelas().catch(()=>[])).find(w=>w.programa==='WhatsAppWeb')}
-  if(!j){t.diagnostic('SEM WEBVIEW2: a janela não abriu');t.skip('não abriu');return false}await wait(4000);
+// programa de teste com o navegador por dentro: monta, abre e coloca na frente
+async function abrirWeb(t,ver,{comando,exe,programa}){
+  const visao=require('../src/visao'),dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'nova-web-')),apoio=path.join(__dirname,'apoio');let app;
+  const srv=http.createServer((q,r)=>{if(q.url.startsWith('/pagina')){r.setHeader('content-type','text/html; charset=utf-8');return r.end(fs.readFileSync(path.join(apoio,'whatsapp-falso.html')))}ver(new URL(q.url,'http://x').searchParams);r.end()});
+  t.after(async()=>{visao.parar();app?.kill();srv.close();srv.closeAllConnections?.();await wait(1500);try{fs.rmSync(dir,{recursive:true,force:true})}catch{}});await new Promise(ok=>srv.listen(0,'127.0.0.1',ok));
+  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^PSModulePath$/i.test(k))),[cmd,...args]=comando(dir,apoio);
+  const [cod,feito]=await new Promise(ok=>{let s='';const p=spawn(cmd,args,{env});p.stdout.on('data',d=>s+=d);p.stderr.on('data',d=>s+=d);p.on('error',e=>ok([1,e.message]));p.on('close',c=>ok([c,s]))});
+  const pula=m=>{t.diagnostic('SEM PROGRAMA DE TESTE: '+m);t.skip('não montou o programa de teste');return false};
+  if(cod||!fs.existsSync(exe(dir)))return pula(cod+' '+(feito.split('\n').filter(l=>/error/i.test(l)).slice(0,4).join(' ')||feito.slice(-500)));
+  const porta=srv.address().port;app=spawn(exe(dir),[],{cwd:path.dirname(exe(dir)),env:{...env,NOVA_URL:`http://127.0.0.1:${porta}/pagina?porta=${porta}`,WEBVIEW2_USER_DATA_FOLDER:path.join(dir,'dados')},stdio:'ignore'});app.on('error',()=>{});
+  let j;for(let i=0;i<60&&!j;i++){await wait(500);j=(await visao.janelas().catch(()=>[])).find(w=>w.programa===programa)}
+  if(!j)return pula('a janela não abriu, saída '+app.exitCode);await wait(4000);
   try{await visao.focar(j);return true}catch(x){t.diagnostic('SEM ÁREA DE TRABALHO: '+x.message);t.skip(x.message);return false}
-}));
+}
+test('WhatsApp · o mesmo num programa com navegador por dentro (WebView2)',{skip:process.platform!=='win32',timeout:300000},t=>cenasWhats(t,ver=>abrirWeb(t,ver,{programa:'WhatsAppWeb',exe:d=>path.join(d,'WhatsAppWeb.exe'),
+  comando:(d,a)=>['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(a,'janela-webview.ps1'),'-Pasta',d]})));
+test('WhatsApp · o mesmo com o navegador numa janela solta (WinUI), como o WhatsApp do Windows',{skip:process.platform!=='win32',timeout:600000},t=>cenasWhats(t,ver=>abrirWeb(t,ver,{programa:'WhatsAppWinUI',exe:d=>path.join(d,'pronto','WhatsAppWinUI.exe'),
+  comando:(d,a)=>{fs.cpSync(path.join(a,'winui'),path.join(d,'p'),{recursive:true});return ['dotnet','build',path.join(d,'p','WhatsAppWinUI.csproj'),'-c','Release','-p:Platform=x64','-o',path.join(d,'pronto'),'-v','m','--nologo']}})));
 test('Ícones · o Windows abre o cavalo em todos os arquivos, e a bandeja aceita os dois',{skip:process.platform!=='win32'||typeof electron!=='string'||!fs.existsSync(electron),timeout:60000},async t=>{
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'nova-icones-')),saida=path.join(dir,'r.json'),pacote=path.join(dir,'app.asar');t.after(()=>{try{fs.rmSync(dir,{recursive:true,force:true})}catch{}});
   await (await import('@electron/asar')).createPackage(path.join(__dirname,'../assets'),pacote);   // no programa instalado eles ficam dentro do pacote

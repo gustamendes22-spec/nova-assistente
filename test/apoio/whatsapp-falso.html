@@ -2,13 +2,13 @@
 <!-- Imitação do WhatsApp do Windows, só para os testes do mouse: a lista à esquerda (o nome da linha é um texto), a conversa à direita, e a caixa de mensagem que ENVIA no Enter. -->
 <style>*{box-sizing:border-box}body{margin:0;font:15px system-ui;height:100vh;display:grid;grid-template-columns:360px 1fr;background:#fff}aside{border-right:1px solid #ccc;padding:12px;overflow:auto}
 #q,#msg{border:1px solid #aaa;border-radius:18px;padding:9px 14px;min-height:40px;outline-offset:2px}.lin{height:64px;display:flex;flex-direction:column;justify-content:center;padding:0 12px;cursor:pointer}main{display:grid;grid-template-rows:60px 1fr 64px}header{padding:18px}footer{display:flex;gap:8px;padding:10px}#msg{flex:1}</style>
-<aside><div id="q" contenteditable="true" role="textbox" aria-label="Pesquisar ou começar uma nova conversa"></div><div id="lista"></div></aside>
+<aside><div id="q" contenteditable="true" role="textbox" aria-label="Pesquisar ou começar uma nova conversa"></div><div id="lista" role="grid" aria-label="Lista de conversas"></div></aside>
 <main id="m" hidden><header><span id="nome"></span></header><section><p>Bom dia</p><p>Vó Maria mandou um áudio</p></section>
 <footer><button>Anexar</button><div id="msg" contenteditable="true" role="textbox" aria-label="Digite uma mensagem"></div><button id="env" aria-label="Enviar">➤</button></footer></main>
 <script>
 const P=new URLSearchParams(location.search),avisa=o=>{new Image().src='http://127.0.0.1:'+P.get('porta')+'/?'+new URLSearchParams({...o,z:Math.random()})};
 const G=[['Oficina do Zé','ok'],['Família','A Vó vem domingo?'],['Marina Alves','oi'],['Marina Souza','oi'],['Vó ❤️','Deus te abençoe'],['Pedro','valeu']];
-function pinta(){const v=q.textContent.trim().toLowerCase();lista.replaceChildren(...G.filter(g=>!v||(g[0]+' '+g[1]).toLowerCase().includes(v)).map(g=>{const d=document.createElement('div');d.className='lin';d.setAttribute('role','listitem');for(const t of g){const s=document.createElement('span');s.textContent=t;d.append(s)}d.onclick=()=>{m.hidden=false;nome.textContent=g[0];msg.textContent=g[0]==='Pedro'?'rascunho antigo':'';avisa({abriu:g[0]});msg.focus()};return d}))}
+function pinta(){const v=q.textContent.trim().toLowerCase();lista.replaceChildren(...G.filter(g=>!v||(g[0]+' '+g[1]).toLowerCase().includes(v)).map(g=>{const d=document.createElement('div');d.className='lin';d.setAttribute('role','row');for(const t of [...g,'12:07']){const s=document.createElement('div');s.setAttribute('role','gridcell');s.textContent=t;d.append(s)}d.onclick=()=>{m.hidden=false;nome.textContent=g[0];msg.textContent=g[0]==='Pedro'?'rascunho antigo':'';avisa({abriu:g[0]});msg.focus()};return d}))}
 let e;q.oninput=()=>{clearTimeout(e);e=setTimeout(pinta,350)};pinta();msg.oninput=()=>avisa({texto:msg.innerText});
 msg.onkeydown=k=>{if(k.key==='Enter')avisa({enviou:1})};env.onclick=()=>avisa({enviou:1});
 </script></html>

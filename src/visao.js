@@ -109,7 +109,7 @@ async function ler({ max = 140 } = {}) {
 async function lerDestaque(textos) {
   const j = await chamar('alvo_frente');
   if (proibida(j)) throw Error('Destaques indisponíveis para esta janela.');
-  const e = await chamar('elementos_destaque', { hwnd: j.hwnd, max: 200, ...(textos ? { textos, web: true } : {}) }, 20000);
+  const e = await chamar('elementos_destaque', { hwnd: j.hwnd, max: textos ? 600 : 200, ...(textos ? { textos, web: true } : {}) }, 20000);
   if (!e.janela || String((await chamar('alvo_frente')).hwnd) !== String(j.hwnd))
     throw Error('A janela da frente mudou. Tente de novo.');
   return { janela: { ...j, ret:e.janela }, itens:arr(e.itens), rotulos:arr(e.rotulos), paginas:e.paginas||0 };
@@ -271,7 +271,7 @@ const ehWhats = j => /whats ?app/i.test(j.programa) || /^(?:\(\d+\) )?whatsapp(?
 const whatsUI = {
   ehWhats,
   janelas, focar,
-  async ler() { const l = await lerDestaque(320); return { ...l, itens: l.itens.map(x => ({ ...x, nome: String(x.nome || ''), valor: x.senha ? '' : String(x.valor || '') })) }; },
+  async ler() { const l = await lerDestaque(500); return { ...l, itens: l.itens.map(x => ({ ...x, nome: String(x.nome || ''), valor: x.senha ? '' : String(x.valor || '') })) }; },
   async firme(l) { const j = await chamar('alvo_frente'); if (String(j.hwnd) !== String(l.janela.hwnd) || !ehWhats(j)) throw Error('O WhatsApp saiu da frente. Parei sem escrever.'); },
   async clicar(l, e) { await this.firme(l); if (/enviar|send|ligar|chamada|call/i.test(e.nome) && e.tipo === 'Button') throw Error('Esse botão é com você.'); await chamar('clicar', { hwnd: l.janela.hwnd, d: { tipo: e.tipo, nome: e.nome, aid: e.aid || '', ret: e.ret }, modo: 'simples' }); ultimo = null; },
   async escrever(l, e, texto, { limpar } = {}) { await this.firme(l); await chamar('digitar', { hwnd: l.janela.hwnd, d: { tipo: e.tipo, nome: e.nome, aid: e.aid || '', ret: e.ret }, b64: Buffer.from(String(texto), 'utf8').toString('base64'), enter: false, ...(limpar ? { colar: true } : { inserir: true }) }); ultimo = null; },

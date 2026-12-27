@@ -66,8 +66,12 @@ function aberta(l, contato) {
 }
 function achados(l, contato) {
   const { J, busca } = partes(l); if (!busca) return []; const lim = busca.ret.x + busca.ret.w - 10, C = [];
-  for (const e of l.rotulos) if (cy(e) > cy(busca) + 12 && e.ret.x < lim && cx(e) < J.x + J.w * .62 && e.nome.length <= 60) { const n = nota(e.nome, contato); if (n) C.push({ e: { ...e, tipo: 'Text' }, nome: e.nome, n }); }
-  if (!C.length) for (const e of l.itens) if (/^(?:ListItem|DataItem|Button)$/.test(e.tipo) && cy(e) > cy(busca) + 12 && e.ret.x < lim && e.ret.h > 34) { const nome = e.nome.split(/\s(?:\d{1,2}:\d{2}|ontem\b|hoje\b|\d{1,2}\/\d{1,2})/i)[0].trim(), n = nota(nome, contato); if (n >= 2) C.push({ e, nome, n }); }   // linha sem texto separado: "Vó 12:07 Que bom"
+  // cada linha da lista vem como texto, como célula ("Vó") ou inteira ("Vó 12:07 Que bom"), conforme a versão do WhatsApp
+  const nomeDe = t => String(t).split(/\s(?:\d{1,2}:\d{2}|ontem\b|hoje\b|\d{1,2}\/\d{1,2})/i)[0].trim(), T = [...l.rotulos.map(e => ({ ...e, tipo: 'Text' })), ...l.itens.filter(e => /^(?:ListItem|DataItem|Button|TreeItem|Hyperlink)$/.test(e.tipo))];
+  for (const e of T) { if (cy(e) <= cy(busca) + 12 || e.ret.x >= lim || cx(e) >= J.x + J.w * .62 || e.ret.h < 10 || e.ret.h > 140) continue; const nome = nomeDe(e.nome), n = nome.length <= 60 ? nota(nome, contato) : 0; if (n) C.push({ e, nome, n }); }
+  // a linha inteira e a célula do nome são a mesma pessoa: fica a de nome mais curto
+  const cabe = (g, p) => p.ret.x >= g.ret.x - 2 && p.ret.y >= g.ret.y - 2 && p.ret.x + p.ret.w <= g.ret.x + g.ret.w + 2 && p.ret.y + p.ret.h <= g.ret.y + g.ret.h + 2;
+  for (const g of [...C]) if (C.some(p => p !== g && p.nome.length < g.nome.length && limpo(g.nome).startsWith(limpo(p.nome)) && cabe(g.e, p.e))) C.splice(C.indexOf(g), 1);
   const top = Math.max(0, ...C.map(x => x.n)), vistos = new Map();
   for (const x of C.filter(x => x.n === top).sort((a, b) => cy(a.e) - cy(b.e))) { const k = String(x.nome).normalize('NFC').toLowerCase().trim(); if (!vistos.has(k)) vistos.set(k, x); }
   const L = [...vistos.values()], acento = L.filter(x => String(x.nome).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim() === String(contato).normalize('NFC').toLowerCase().trim()); return acento.length === 1 ? acento : L;   // "Vó" e "Vô"
