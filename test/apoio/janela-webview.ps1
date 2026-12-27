@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
 $zip=Join-Path $Pasta 'w.zip'
 Invoke-WebRequest -UseBasicParsing 'https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2792.45' -OutFile $zip
-Expand-Archive $zip (Join-Path $Pasta 'w') -Force
+Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip,(Join-Path $Pasta 'w'))
 foreach($n in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll'){ $f=Get-ChildItem (Join-Path $Pasta 'w') -Recurse -Filter $n | Where-Object { $_.FullName -match '\\lib\\net4' } | Select-Object -First 1; Copy-Item $f.FullName (Join-Path $Pasta $n) }
 $f=Get-ChildItem (Join-Path $Pasta 'w') -Recurse -Filter 'WebView2Loader.dll' | Where-Object { $_.FullName -match 'win-x64' } | Select-Object -First 1; Copy-Item $f.FullName (Join-Path $Pasta 'WebView2Loader.dll')
 $cs=@"

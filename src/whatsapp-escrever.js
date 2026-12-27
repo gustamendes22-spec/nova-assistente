@@ -55,8 +55,8 @@ function partes(l) {
 }
 // 3 = é esse nome; 2 = começa com ele ("Marina" → "Marina Silva"); 1 = tem ele no meio; 0 = não é
 // "avó" e "vó", "mãe" e "mamãe": ele fala de um jeito e salva de outro
-const IGUAIS = [['avo', 'vo', 'vovo'], ['mae', 'mamae'], ['pai', 'papai']];
-const jeitos = c => [c, ...(IGUAIS.find(g => g.includes(limpo(c))) || []).filter(x => x !== limpo(c))];
+const IGUAIS = [['avó', 'vó', 'vovó'], ['avô', 'vô', 'vovô'], ['mãe', 'mamãe'], ['pai', 'papai']];
+const jeitos = c => [c, ...(IGUAIS.find(g => g.includes(String(c).normalize('NFC').toLowerCase().trim())) || IGUAIS.find(g => g.some(x => limpo(x) === limpo(c))) || []).filter(x => x !== String(c).normalize('NFC').toLowerCase().trim())];
 function nota(nome, contato) { const a = limpo(nome), b = limpo(contato); return !a || !b ? 0 : a === b ? 3 : a.startsWith(b + ' ') ? 2 : (' ' + a + ' ').includes(' ' + b + ' ') ? 1 : 0; }
 // o nome na conversa aberta: na caixa ("Digite uma mensagem para Vó") ou no alto, do lado direito
 function aberta(l, contato) {
@@ -65,7 +65,7 @@ function aberta(l, contato) {
   return [...l.rotulos, ...l.itens.filter(e => /^(?:Button|ListItem|DataItem|Hyperlink)$/.test(e.tipo))].some(e => e.ret.y < J.y + Math.max(130, J.h * .2) && cx(e) > x0 && (limpo(e.nome) === c || limpo(e.nome).startsWith(c + ' ')));
 }
 function achados(l, contato) {
-  const { J, busca } = partes(l); if (!busca) return []; const lim = busca.ret.x + busca.ret.w + 60, C = [];
+  const { J, busca } = partes(l); if (!busca) return []; const lim = busca.ret.x + busca.ret.w - 10, C = [];
   for (const e of l.rotulos) if (cy(e) > cy(busca) + 12 && e.ret.x < lim && cx(e) < J.x + J.w * .62 && e.nome.length <= 60) { const n = nota(e.nome, contato); if (n) C.push({ e: { ...e, tipo: 'Text' }, nome: e.nome, n }); }
   if (!C.length) for (const e of l.itens) if (/^(?:ListItem|DataItem|Button)$/.test(e.tipo) && cy(e) > cy(busca) + 12 && e.ret.x < lim && e.ret.h > 34) { const nome = e.nome.split(/\s(?:\d{1,2}:\d{2}|ontem\b|hoje\b|\d{1,2}\/\d{1,2})/i)[0].trim(), n = nota(nome, contato); if (n >= 2) C.push({ e, nome, n }); }   // linha sem texto separado: "Vó 12:07 Que bom"
   const top = Math.max(0, ...C.map(x => x.n)), vistos = new Map();

@@ -72,7 +72,7 @@ test('WhatsApp · o mesmo num programa com navegador por dentro (WebView2), como
   const visao=require('../src/visao'),dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'nova-webview-'));let app;
   const srv=http.createServer((q,r)=>{ver(new URL(q.url,'http://x').searchParams);r.end()});t.after(async()=>{visao.parar();app?.kill();srv.close();srv.closeAllConnections?.();await wait(1500);try{fs.rmSync(dir,{recursive:true,force:true})}catch{}});
   await new Promise(ok=>srv.listen(0,'127.0.0.1',ok));
-  const feito=await new Promise(ok=>{let s='';const p=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'apoio','janela-webview.ps1'),'-Pasta',dir]);p.stdout.on('data',d=>s+=d);p.stderr.on('data',d=>s+=d);p.on('close',()=>ok(s))});
+  const feito=await new Promise(ok=>{let s='';const p=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'apoio','janela-webview.ps1'),'-Pasta',dir],{env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^PSModulePath$/i.test(k)))});p.stdout.on('data',d=>s+=d);p.stderr.on('data',d=>s+=d);p.on('close',()=>ok(s))});
   if(!/PRONTO/.test(feito)){t.diagnostic('SEM WEBVIEW2: '+feito.slice(-600));t.skip('não montou o programa de teste');return false}
   const url=require('node:url').pathToFileURL(path.join(__dirname,'apoio','whatsapp-falso.html'));url.search='porta='+srv.address().port;
   app=spawn(path.join(dir,'WhatsAppWeb.exe'),[],{cwd:dir,env:{...process.env,NOVA_URL:url.href,WEBVIEW2_USER_DATA_FOLDER:path.join(dir,'dados')},stdio:'ignore'});app.on('error',()=>{});

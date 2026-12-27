@@ -47,7 +47,7 @@ function tela(contatos, op = {}) {
     ler: async () => { const L = contatos.filter(n => !e.busca || Z._t.limpo(n).includes(Z._t.limpo(e.busca)));
       return { janela: { hwnd: 1, titulo: e.fugiu ? 'Word' : 'WhatsApp', programa: e.fugiu ? 'WINWORD' : 'WhatsApp.Root', ret: r(0, 0, 1000, 700) },
         itens: [{ tipo: 'Edit', nome: 'Pesquisar ou começar uma nova conversa', valor: e.busca, ret: r(20, 60, 300, 36) }, ...(e.conversa ? [{ tipo: 'Edit', nome: 'Digite uma mensagem', valor: e.caixa || (e.conversa === 'Pedro' ? 'rascunho' : ''), ret: r(400, 650, 480, 36) }] : [])],
-        rotulos: [...L.map((n, i) => ({ nome: n, ret: r(70, 120 + i * 70, 120, 20) })), ...(e.conversa ? [{ nome: e.conversa, ret: r(420, 20, 120, 20) }] : []), { nome: 'A Vó vem domingo?', ret: r(420, 300, 160, 20) }] }; },
+        rotulos: [...L.map((n, i) => ({ nome: n, ret: r(70, 120 + i * 70, 120, 20) })), ...(e.conversa ? [{ nome: e.conversa, ret: r(420, 20, 120, 20) }] : []), { nome: 'A Vó vem domingo?', ret: r(420, 300, 160, 20) }, { nome: 'Vó Maria mandou um áudio', ret: r(335, 340, 160, 20) }] }; },
     clicar: async (l, x) => { e.clicou.push(x.nome); if (!op.naoAbre) e.conversa = x.nome; }, escrever: async (l, x, t, o) => { e.digitou.push([x.nome.slice(0, 9), t, !!(o && o.limpar)]); if (o && o.limpar) e.busca = t; else e.caixa = t; } };
   return { ui, e };
 }
@@ -62,7 +62,7 @@ test('WhatsApp: acha, confere a conversa e só escreve; na dúvida pergunta e n�
   s = tela(N); await assert.rejects(com(s, { contato: 'Pedro', texto: 'x' }), /rascunho/); assert.equal(s.e.caixa, '');
   s = tela(N, { naoAbre: true }); await assert.rejects(com(s, { contato: 'Vó', texto: 'x' }), /não tive certeza/); assert.equal(s.e.caixa, '');
   s = tela(N); s.e.fugiu = true; await assert.rejects(com(s, { contato: 'Vó', texto: 'x' }), /saiu da frente/);
-  s = tela(N); assert.equal((await com(s, { contato: 'avó', texto: 'oi' })).nome, 'Vó ❤️', 'fala "avó", está salvo "Vó"'); assert.deepEqual(s.e.digitou.slice(0, 2).map(x => x[1]), ['avó', 'vo']);
+  s = tela(N); assert.equal((await com(s, { contato: 'avó', texto: 'oi' })).nome, 'Vó ❤️', 'fala "avó", está salvo "Vó"'); assert.deepEqual(s.e.digitou.slice(0, 2).map(x => x[1]), ['avó', 'vó']);
   s = tela(['Vó', 'Vô']); assert.equal((await com(s, { contato: 'Vô', texto: 'oi' })).nome, 'Vô');
   // tela que não dá para ler: deixa o texto copiado e guarda um retrato SEM nomes nem mensagens
   s = tela(N); const l0 = s.ui.ler, fotos = []; s.ui.ler = async () => ({ ...(await l0()), itens: [{ tipo: 'Button', nome: 'Segredo da Marina', valor: '', ret: { x: 1, y: 1, w: 9, h: 9 } }], paginas: 0 }); Z._t.dep.gravar = d => fotos.push(d);

@@ -140,7 +140,7 @@ function Elementos($h, $max, $marcar = $false, $maxTxt = 80, $soWeb = $false) {
 function Achar($h, $d) {
   $tipo = $CLICAVEIS | Where-Object { ($_.ProgrammaticName -replace '^ControlType\.', '') -eq $d.tipo } | Select-Object -First 1
   if (-not $tipo) { return $null }
-  $melhor = $null; $dist = 1e9
+  $melhor = $null; $dist = 1e9; $jan = Ret (Raiz $h)
   foreach ($volta in 0, 1) {
   if ($melhor) { break }
   $raizes = if ($volta) { Web $h } else { ,(Raiz $h) }
@@ -149,7 +149,7 @@ function Achar($h, $d) {
     $c = $e.Current
     if ($d.nome -and (($c.Name -replace '\s+', ' ').Trim() -ne $d.nome)) { continue }
     if (-not $d.nome -and $d.aid -and $c.AutomationId -ne $d.aid) { continue }
-    $b = Ret $e; if (-not $b) { continue }
+    $b = Ret $e; if (-not $b -or ($volta -and -not (Dentro $b $jan))) { continue }   # fora da parte visível não serve: quem rola até lá é o Procurar
     $dd = [Math]::Abs(($b.x + $b.w / 2) - ($d.ret.x + $d.ret.w / 2)) + [Math]::Abs(($b.y + $b.h / 2) - ($d.ret.y + $d.ret.h / 2))
     if ($dd -lt $dist) { $dist = $dd; $melhor = $e }
   }
