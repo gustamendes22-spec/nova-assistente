@@ -105,14 +105,14 @@ De 7 a 18 peças, nos grupos quem (quem usa), telas, regras e dados (o que guard
 {"resumo":"o que o sistema faz, em 2 frases","recado":"para ele: como você pensou, em até 70 palavras","pecas":[${PECA}]}
 
 === O PEDIDO ===
-${N().descricaoPedido(p)}`;
+${N().descricaoPedido(p)}${p.tipo === 'mudanca' ? '\n\n' + N().memoria(p) : ''}`;
 const promptSegunda = (p, quem) => `${COMUM}
 O ${quem} montou a planta abaixo. Você é a SEGUNDA OPINIÃO: procure o que faltou, o que vai dar errado no dia a dia e discorde quando tiver motivo. Não repita as perguntas que já existem e não invente problema para parecer útil: se estiver bom, devolva listas vazias.
 {"recado":"para ele, em até 70 palavras: o que você mudaria ou por que está bom","pecas":[peças que faltaram, no formato ${PECA}],"perguntas":[{"peca":"id","t":"…","o":[{"t":"…","d":"…"},{"t":"…","d":"…"}]}],"debates":[{"t":"a pergunta em que vocês discordam","a":"como o ${quem} fez","a_porque":"até 18 palavras","b":"como você faria","b_porque":"até 18 palavras"}]}
 No máximo 3 peças, 4 perguntas e 2 debates. ${Q}
 
 === O PEDIDO ===
-${N().descricaoPedido(p)}
+${N().descricaoPedido(p)}${p.tipo === 'mudanca' ? '\n\n' + N().memoria(p) : ''}
 
 ${texto(p)}
 PERGUNTAS QUE JÁ EXISTEM
@@ -140,7 +140,7 @@ Se ele DECIDIU ou PEDIU uma mudança (não se só perguntou ou pensou alto), apl
 {"resposta":"…","mudar":{"pecas":[${PECA}],"tirar":[],"responder":[{"id":"id da pergunta","livre":"o que ele decidiu"}],"perguntas":[{"peca":"id","t":"…","o":[{"t":"…","d":"…"},{"t":"…","d":"…"}]}]}}
 
 === O PEDIDO ===
-${N().descricaoPedido(p)}
+${N().descricaoPedido(p)}${p.tipo === 'mudanca' ? '\n\n' + N().memoria(p) : ''}
 
 ${texto(p)}
 PERGUNTAS EM ABERTO
