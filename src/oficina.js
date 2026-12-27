@@ -26,9 +26,9 @@ const git = (dir, args, t) => D().git(dir, args, t);
 /* ---------- motores ---------- */
 const PADRAO_MOTORES = [
   { id: 'fable', nome: 'Fable 5.2', agente: 'claude', modelo: 'claude-fable-5-2', gasto: 4, sobre: 'O mais forte do Claude, se a sua conta tiver.' },
-  { id: 'opus', nome: 'Opus', agente: 'claude', modelo: 'opus', gasto: 3, sobre: 'O Opus mais novo da sua conta. Bom para desenhar e construir.' },
-  { id: 'sonnet', nome: 'Sonnet', agente: 'claude', modelo: 'sonnet', gasto: 2, sobre: 'Equilibrado. Gasta menos do limite.' },
-  { id: 'haiku', nome: 'Haiku', agente: 'claude', modelo: 'haiku', gasto: 1, sobre: 'Leve e rápido, para mudança pequena.' },
+  { id: 'opus', nome: 'Opus 5.6', agente: 'claude', modelo: 'claude-opus-5-6', apelido: 'opus', gasto: 3, sobre: 'Forte. Bom para planejar, desenhar e conferir.' },
+  { id: 'sonnet', nome: 'Sonnet 5.6', agente: 'claude', modelo: 'claude-sonnet-5-6', apelido: 'sonnet', gasto: 2, sobre: 'Equilibrado. Gasta menos do limite.' },
+  { id: 'haiku', nome: 'Haiku 5.5', agente: 'claude', modelo: 'claude-haiku-5-5', apelido: 'haiku', gasto: 1, sobre: 'Leve e rápido, para mudança pequena.' },
   { id: 'astra', nome: 'Astra 6.3', agente: 'codex', modelo: 'gpt-6.3-astra', gasto: 4, sobre: 'O mais forte do Codex. Bom para conferir.' },
   { id: 'sol', nome: 'Sol 6.2', agente: 'codex', modelo: 'gpt-6.2-sol', gasto: 3, sobre: 'Forte no código e na revisão.' },
   { id: 'terra', nome: 'Terra 6.1', agente: 'codex', modelo: 'gpt-6.1-terra', gasto: 2, sobre: 'Rápido, bom para telas.' },
@@ -42,9 +42,16 @@ const PRESETS = { eqp: { nome: 'Fortes planejam', motores: { d1: { m: 'opus', e:
   eco: { nome: 'Econômico', motores: jogo('sonnet', null, 'sonnet', 'luna', 'medium') }, equ: { nome: 'Equilibrado', motores: jogo('opus', 'sol', 'opus', 'sol', 'medium') },
   cap: { nome: 'Caprichado', motores: jogo('opus', 'astra', 'opus', 'astra', 'high', 'xhigh') } };
 const cfg = () => tools.getConfig() || {};
+const nomeVersao = m => { const x = String(m).match(/^claude-([a-z]+)-(\d+(?:-\d{1,2})?)$/); return x ? x[1][0].toUpperCase() + x[1].slice(1) + ' ' + x[2].replace('-', '.') : String(m); };   // claude-opus-5-6 → Opus 5.6
 function motores() {
   const c = cfg(), recus = new Set([...(c.codexModelosRecusados || []), ...(c.oficinaRecusados || [])]);
-  return [...PADRAO_MOTORES, ...(Array.isArray(c.oficinaMotores) ? c.oficinaMotores : [])].map(m => ({ ...m, recusado: recus.has(m.modelo) }));
+  const extras = (Array.isArray(c.oficinaMotores) ? c.oficinaMotores : []).filter(m => !PADRAO_MOTORES.some(x => x.modelo === m.modelo)), V = c.claudeVersoes || {};
+  return [...PADRAO_MOTORES, ...extras].map(m => {
+    // a conta não aceitou a versão pelo nome: usa o apelido, que é a mais nova que ela oferece, e mostra qual foi
+    if (m.apelido && recus.has(m.modelo) && !recus.has(m.apelido)) { const v = V[m.apelido]; m = { ...m, nome: v ? nomeVersao(v.m) : m.nome.split(' ')[0] + ' mais novo', modelo: m.apelido, pedido: m.modelo, sobre: `A sua conta não aceitou o ${m.nome}. Uso o mais novo que ela oferece.` }; }
+    const v = m.agente === 'claude' ? V[m.modelo] : null, outro = v && v.m !== m.modelo && m.modelo !== m.apelido;
+    return { ...m, recusado: recus.has(m.modelo), visto: v ? { nome: nomeVersao(v.m), dia: v.d, outro: !!outro } : null };
+  });
 }
 const motor = id => { const m = motores().find(x => x.id === id); if (!m) throw new Error('Esse motor não está na lista.'); return m; };
 const nomeMotor = id => { const m = motores().find(x => x.id === id); return m ? m.nome : id || 'motor'; };
@@ -344,7 +351,7 @@ async function oficina_desenhar({ id, respostas, comentarios, texto, base, motor
   await gerar(p, { motores: [p.motores.d1, p.motores.d2].filter(Boolean), pedido: livre || undefined });
   return { desenhando: true };
 }
-const idDoModelo = (agente, modelo) => (motores().find(m => m.agente === agente && m.modelo === modelo) || {}).id;
+const idDoModelo = (agente, modelo) => (motores().find(m => m.agente === agente && [m.modelo, m.apelido, m.pedido].includes(modelo)) || {}).id;
 function quemFez(p, v) { const mid = idDoModelo(v.agente, v.pedido_modelo); const q = [p.motores.d1, p.motores.d2].find(x => x && x.m === mid); return q || (mid ? { m: mid, e: p.motores.d1.e } : p.motores.d1); }
 async function oficina_prototipo({ id, n, estado } = {}) {
   achar(ler(), id); const r = await dep.P().TOOLS.prototipo_ver({ chave: chaveP(id), n, estado: ['antes', 'depois'].includes(estado) ? estado : undefined });
@@ -408,7 +415,10 @@ ${ajuste}`;
 async function pedirTexto(q, prompt, { titulo, tipo, minutos = 20, pasta, imagens, leitura }, reg) {
   const r = paraRodar(q), AT = dep.AT(), op = { modelo: r.modelo, esforco: r.esforco, titulo, tipo, minutos, pasta, imagens, leitura };
   try { return await (r.agente === 'codex' ? AT.rodarCodexTexto(dep.codex(), prompt, op, reg) : AT.rodarClaudeTexto(dep.claude(), prompt, op, reg)); }
-  catch (e) { recusou(q.m, e.message); throw e; }
+  catch (e) {
+    recusou(q.m, e.message); const de = paraRodar(q); if (de.modelo === r.modelo) throw e;   // a versão pelo nome não valeu nesta conta: tenta uma vez a mais nova que ela tem
+    return AT.rodarClaudeTexto(dep.claude(), prompt, { ...op, modelo: de.modelo }, reg);
+  }
 }
 function vestir(e, c, r, todos) {   // coloca os motores escolhidos numa etapa, no formato que o sistema-etapas usa
   const a = paraRodar(c), b = paraRodar(r);
@@ -471,6 +481,11 @@ async function oficina_motores_salvar({ id, motores: ms, etapa, papel, motor: q 
 }
 // etapa na fila, ou parada (limite, erro, pausa): dá para trocar o motor antes de continuar
 const naoComecou = (s, n) => ['aguardando', undefined, 'travada', 'interrompida', 'cancelada'].includes(((s.obra && s.obra.etapas[n]) || {}).status) && !(SE().estaRodando(s.id) && ((s.obra && s.obra.etapas[n]) || {}).status);
+// "Conferir versões": uma pergunta mínima para cada modelo do Claude; o próprio Claude Code diz qual versão respondeu
+async function oficina_versoes() {
+  const L = []; for (const id of ['fable', 'opus', 'sonnet', 'haiku']) { try { await oficina_motor_testar({ id }); L.push({ id, ok: true }); } catch (e) { if (/limite de uso|n[ãa]o est[áa] logado|N[ãa]o encontrei/i.test(e.message)) throw e; L.push({ id, ok: false }); } }
+  return { conferidos: L, motores: motores() };
+}
 // motor novo (ou recusado antes): faz uma pergunta mínima na conta dele e guarda o resultado
 async function oficina_motor_testar({ id, agente, modelo, nome } = {}) {
   let m = id ? motor(id) : null;
@@ -485,6 +500,7 @@ async function oficina_motor_testar({ id, agente, modelo, nome } = {}) {
     if (m.agente === 'codex') { const X = dep.codex(), r = await X.execCodex({ dir: require('os').tmpdir(), sandbox: 'read-only', modelo: m.modelo, modeloFixo: true, revalidarModelo: true, esforco: 'low', prompt: 'Responda só: ok', tipo: 'teste', titulo: 'Testando ' + m.nome, minutos: 3 }); if (!r.ok) throw new Error(r.erro); }
     else await dep.AT().rodarClaudeTexto(dep.claude(), 'Responda só: ok', { modelo: m.modelo, esforco: 'low', titulo: 'Testando ' + m.nome, tipo: 'teste', minutos: 3 });
   } catch (e) { if (/limite de uso|n[ãa]o est[áa] logado|N[ãa]o encontrei/i.test(e.message)) throw e; c.oficinaRecusados = [...new Set([...(c.oficinaRecusados || []), m.modelo])]; if (id) tools.saveConfig(); throw new Error(`A sua conta não aceitou o ${m.nome}. ${e.message}`.slice(0, 300)); }
+  if (id && m.pedido) { const p0 = m.pedido; c.oficinaRecusados = (c.oficinaRecusados || []).filter(x => x !== p0); tools.saveConfig(); return oficina_motor_testar({ id }); }   // vale a pena tentar de novo a versão pelo nome
   tira(); if (m.extra && !id) c.oficinaMotores = [...(c.oficinaMotores || []), m].slice(-12);
   tools.saveConfig(); return { ok: true, motor: m };
 }
@@ -822,6 +838,6 @@ async function oficina_projeto({ nome } = {}) {
 }
 const oficina_procurar_projetos = async () => { await D().TOOLS.projeto_descobrir({ github: true, logos: false }); return { projetos: await listarProjetos() }; };
 
-const TOOLS = { oficina_anexo_ver, oficina_anexar, oficina_anexo_mudar, oficina_inicio, oficina_ver, oficina_criar, oficina_desenhar, oficina_prototipo, oficina_aprovar_prototipo, oficina_plano_refazer, oficina_motores_salvar, oficina_motor_testar, oficina_gh, oficina_config, oficina_comecar, oficina_continuar, oficina_pausar,
+const TOOLS = { oficina_anexo_ver, oficina_anexar, oficina_anexo_mudar, oficina_inicio, oficina_ver, oficina_criar, oficina_desenhar, oficina_prototipo, oficina_aprovar_prototipo, oficina_plano_refazer, oficina_motores_salvar, oficina_motor_testar, oficina_versoes, oficina_gh, oficina_config, oficina_comecar, oficina_continuar, oficina_pausar,
   oficina_testar, oficina_corrigir, oficina_aprovar_etapa, oficina_previa_abrir, oficina_previa_estado, oficina_previa_fechar, oficina_previa_navegador, oficina_entrega, oficina_arquivo, oficina_enviar, oficina_github_ligar, oficina_publicar, oficina_guardar, oficina_descartar, oficina_msg, oficina_projeto, oficina_procurar_projetos, ...PL.TOOLS };
 module.exports = { TOOLS, esperando, _int: { ler, achar, mudar, dizer, TRAB, ocupado, preparar, planejar, descricaoPedido, anexosDe, chaveP, P: () => dep.P(), desenhar: a => oficina_desenhar(a), htmlVersao: (id, n) => fs.readFileSync(dep.P().arqVersao(chaveP(id), n), 'utf8'), equipe, motor, motores, nomeMotor, pedirTexto, listarProjetos, acharProjeto, regDe, chaveProj, emObra, criarCorrecao, anexarArquivos, andamento, jsonDe, limpoTxt, D, avisar, dentroDaNova: x => dep.dentroDaNova(x) }, parar: Previa.fecharTudo, _t: { setDep: o => { dep = { ...dep, ...o }; }, textoAnexos, embutir, abrirZip, publicaSozinho, tituloDe, comPonte, promptPlano, motores, limparMotores, situacao, TRAB, ouvirDeNovo: () => { ouvindo = false; }, esperar: async id => { for (;;) { if (!TRAB.has(id) && !TRAB.has('msg:' + id) && !achar(ler(), id).desenhando) return; await new Promise(r => setTimeout(r, 15)); } } } };

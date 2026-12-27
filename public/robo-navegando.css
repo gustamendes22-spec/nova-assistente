@@ -8,7 +8,7 @@ body.big:not(.compacto) .btns { display:grid; grid-template-columns:1fr 1fr; }
 body.big:not(.compacto) .btns .lin2, #bRecolher { grid-column:span 2; }
 body.big.compacto #pill { width:min(648px, 100vw); height:178px; border-radius:0 0 20px 20px;
   background:radial-gradient(ellipse at 5% 0%, color-mix(in srgb,var(--c) 10%, transparent), transparent 60%),var(--fundo); }
-body.big.compacto.abrindo #pill,body.big.compacto.saindo #pill {clip-path:inset(0 31% 81% 31% round 0 0 17px 17px)}
+body.big.compacto.abrindo #pill,body.big.compacto.saindo #pill {clip-path:inset(0 28.7% 81% 28.7% round 0 0 17px 17px)}
 body.big.compacto #panel { padding:18px 20px; justify-content:center; }
 body.big.compacto #panel > :not(.top),body.big.compacto .lin2,body.big.compacto #bRecolher { display:none!important; }
 body.big.compacto .top { gap:16px; }

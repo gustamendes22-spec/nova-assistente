@@ -124,3 +124,7 @@ main{display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:mi
 
 /* o bloco branco: só o que espera uma decisão dele */
 .branca{--cream:#000;--text:#262626;--dim:#555;--gold:#000;--line:#00000030;--ok:#000;--err:#a3200f;--alto:#eee;background:#fff;color:#262626;padding:20px 22px;color-scheme:light}.branca .btn{border-color:#00000073;color:#000}.branca .btn:not(:disabled):hover{border-color:#000;background:#0000000f}.branca .btn.vez{background:#000;border-color:#000;color:#fff}.branca .btn.vez:not(:disabled):hover{background:#333;color:#fff}.branca input,.branca textarea{background:#fff;color:#000;border-color:#00000073}.branca ::placeholder{color:#6b6b6b}.branca :focus-visible{outline-color:#000}.branca .chk .b button:hover{border-color:#000}
+/* microfone nas caixas de texto (oficina-mic.js) */
+.micb{position:absolute;z-index:2;width:38px;height:38px;padding:0;border:0;border-radius:9px;background:none;color:inherit;opacity:.72;cursor:pointer;display:grid;place-items:center}.micb[hidden]{display:none}.micb canvas{width:26px;height:26px;pointer-events:none}.micb:hover,.micb:focus-visible,.micb[aria-pressed=true]{opacity:1;background:color-mix(in srgb,currentColor 14%,transparent)}
+textarea.tem-mic,input.tem-mic{padding-right:46px!important}
+.versao{display:block;font-size:12.5px;color:var(--dim)}.mots .cabm{grid-column:1/-1}

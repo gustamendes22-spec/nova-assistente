@@ -15,11 +15,11 @@ const MODELO = 'whisper-large-v3-turbo';
 const pad = n => String(n).padStart(2, '0');
 const hms = s => { s = Math.round(s || 0); return (s >= 3600 ? Math.floor(s / 3600) + 'h' : '') + pad(Math.floor(s % 3600 / 60)) + 'min' + pad(s % 60) + 's'; };
 
-let whisper = async (buf, nome, mime) => {
+let whisper = async (buf, nome, mime, dica) => {   // dica: nomes próprios que costumam aparecer (opcional)
   const k = chave('groq'); if (!k) throw new Error('Para transcrever preciso da chave grátis do Groq (Configurar → Groq).');
   const fd = new FormData();
   fd.append('file', new Blob([buf], { type: mime || 'application/octet-stream' }), nome);
-  fd.append('model', MODELO); fd.append('language', 'pt'); fd.append('response_format', 'verbose_json'); fd.append('temperature', '0');
+  fd.append('model', MODELO); fd.append('language', 'pt'); fd.append('response_format', 'verbose_json'); fd.append('temperature', '0'); if (dica) fd.append('prompt', String(dica).slice(0, 800));
   let r;
   try { r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + k }, body: fd, signal: AbortSignal.timeout(300000) }); }
   catch (e) { throw new Error('Sem conexão com o Groq para transcrever (' + (e.name === 'TimeoutError' ? 'demorou demais' : e.message) + ').'); }
@@ -109,4 +109,4 @@ async function audio_criar_itens({ tarefas = [], lembretes = [] } = {}) {
 }
 async function audio_status() { return { sessoes: [...sessoes.entries()].map(([id, s]) => ({ sessao: id, nome: s.nome, partes: s.partes.length, total: s.total })) }; }
 
-module.exports = { TOOLS: { audio_transcrever, audio_resumir, audio_criar_itens, audio_status }, transcrever: (buf, nome, mime) => whisper(buf, nome, mime), _t: { whisperReal: whisper, setWhisper: f => { whisper = f; }, sessoes } };
+module.exports = { TOOLS: { audio_transcrever, audio_resumir, audio_criar_itens, audio_status }, transcrever: (buf, nome, mime, dica) => whisper(buf, nome, mime, dica), _t: { whisperReal: whisper, setWhisper: f => { whisper = f; }, sessoes } };

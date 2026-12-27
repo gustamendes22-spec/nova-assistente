@@ -44,13 +44,14 @@ const lembrete = { tool: 'criar_lembrete', args: { texto: 'pagar o aluguel', dat
 async function comIAs(seq, texto) {
   const guarda = { fetch: global.fetch, chave: cofre.chave, run: tools.runTool, agora: Date.now }, feitas = [], vistos = [];
   comIAs.t = (comIAs.t || guarda.agora()) + 10 * 60e3; Date.now = () => comIAs.t;   // cada caso começa com todas as IAs livres
+  const motor0 = tools.getConfig().roboMotor; tools.getConfig().roboMotor = 'rapido';   // aqui o assunto é a IA grátis
   cofre.chave = n => n === 'groq' ? 'gsk_x' : n === 'gemini' ? 'AIza_x' : '';
   tools.runTool = async (n, a) => { if (n === 'memoria_listar') return { memorias: [] }; feitas.push([n, a]); return { ok: true, id: String(feitas.length) }; };
   global.fetch = async (u, o) => { const g = /generativelanguage/.test(u), x = seq.shift() || { s: 429 }; vistos.push(o.body);
     const j = x.tool ? (g ? { candidates: [{ content: { parts: [{ functionCall: { name: x.tool, args: x.args } }] } }] } : { choices: [{ message: { tool_calls: [{ id: 'c1', function: { name: x.tool, arguments: JSON.stringify(x.args) } }] } }] })
       : x.txt ? (g ? { candidates: [{ content: { parts: [{ text: x.txt }] } }] } : { choices: [{ message: { content: x.txt } }] }) : { error: {} };
     return { ok: !!(x.tool || x.txt), status: x.s || 200, headers: { get: () => null }, json: async () => j, text: async () => JSON.stringify(j) }; };
-  try { return { r: await robo.TOOLS.robo_perguntar({ texto }), feitas, vistos }; } finally { global.fetch = guarda.fetch; cofre.chave = guarda.chave; tools.runTool = guarda.run; Date.now = guarda.agora; }
+  try { return { r: await robo.TOOLS.robo_perguntar({ texto }), feitas, vistos }; } finally { tools.getConfig().roboMotor = motor0; global.fetch = guarda.fetch; cofre.chave = guarda.chave; tools.runTool = guarda.run; Date.now = guarda.agora; }
 }
 test('Robô · o limite da IA estoura depois da ação: a próxima vê o que já foi feito e não repete', async () => {
   let x = await comIAs([lembrete, { s: 429 }, lembrete, { txt: 'Pronto.' }], 'me lembra amanhã às 9 de pagar o aluguel');

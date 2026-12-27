@@ -4765,8 +4765,8 @@ test('robô, pedidos grandes: executa, segue depois de uma falha, a Luna planeja
     assert.deepEqual(modelos, ['gpt-6-luna', 'gpt-6.1-terra']); assert.equal((await M.TOOLS.pedido_estado()).uso.hoje, 2);
     // diz o endereço: guarda e abre
     r = M.tentar('gsmcelulares.com.br'); await T.atual().promessa; assert.match(r.resposta, /Guardei/); assert.equal(c.robo.atalhos[0].nome, 'Meu site');
-    // no limite do dia não chama o Codex: vai para a IA grátis
-    c.roboLunaPorDia = 2; modelos.length = 0; d.iaJSON = async () => ({ titulo: 'T', fala: '**Oi**. Tudo bem.', comparacao: null, secoes: [{ titulo: 'a', texto: 'b' }] });
+    // no limite do dia não chama o Codex: pergunta e, com o sim dele, vai para a IA grátis
+    d.perguntar = async () => true; delete c.roboGratisDia; c.roboLunaPorDia = 2; modelos.length = 0; d.iaJSON = async () => ({ titulo: 'T', fala: '**Oi**. Tudo bem.', comparacao: null, secoes: [{ titulo: 'a', texto: 'b' }] });
     M.tentar('qual a diferença entre SSD e NVMe?'); await T.atual().promessa; assert.deepEqual(modelos, []); assert.equal(T.atual().cartao.fala, 'Oi. Tudo bem.'); assert.equal(T.atual().cartao.modelo, 'IA grátis');
     // rápido nunca usa o Codex; cancelar para na hora
     c.roboLunaPorDia = 60; await M.TOOLS.pedido_config({ motor: 'rapido' }); M.tentar('o que é um relé'); await T.atual().promessa; assert.deepEqual(modelos, []);
@@ -4775,7 +4775,7 @@ test('robô, pedidos grandes: executa, segue depois de uma falha, a Luna planeja
     assert.deepEqual(T.atual().passos.map(p => p.estado), ['cancelado', 'cancelado']); assert.deepEqual(feitos, []);
     // de longe (Telegram) não mexe na tela
     robo._t.setRemoto(true); assert.match((await robo.TOOLS.robo_executar({ nome: 'fazer_passos', args: { pedido: 'abre o gmail' } })).erro, /de longe/);
-  } finally { robo._t.setRemoto(false); Object.assign(d, orig); delete d.pausa; T.zerar(); c.robo = guardado.robo; for (const [k, v] of [['roboMotor', guardado.motor], ['roboLunaUso', guardado.uso], ['roboLunaPorDia', guardado.lim]]) v === undefined ? delete c[k] : c[k] = v; }
+  } finally { robo._t.setRemoto(false); Object.assign(d, orig); delete d.pausa; T.zerar(); c.robo = guardado.robo; delete c.roboGratisDia; for (const [k, v] of [['roboMotor', guardado.motor], ['roboLunaUso', guardado.uso], ['roboLunaPorDia', guardado.lim]]) v === undefined ? delete c[k] : c[k] = v; }
 });
 
 test('robô ao vivo: age no meio da frase, corrige "não, o Spotify", espera o que pode crescer e nunca repete a mesma ação', async () => {

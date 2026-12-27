@@ -4,7 +4,7 @@
 //  • CÓDIGO: separa a frase, reconhece os passos comuns e executa tudo (na hora, sem IA);
 //  • LUNA (Codex, conta do ChatGPT): planeja o que o código não reconheceu (uma vez só) e escreve as explicações;
 //  • TERRA: só quando a Luna devolve algo inválido ou quando ele pede "capricha" / "pensa melhor";
-//  • GROQ/GEMINI grátis: reserva, e o motor do modo "rápido".
+//  • GROQ/GEMINI grátis: só se ele disser "sim" quando o Codex não puder (podeGratis), e o motor do modo "rápido".
 // "pesquisa X" (sem dizer onde) = pesquisa em várias fontes, à vista: src/robo-pesquisa.js. "pesquisa X no Google/YouTube…" só abre a busca.
 // Nada aqui ganha permissão nova: cada passo passa por robo_executar (lista de ferramentas do robô, bloqueio e "Sim" na tela).
 const tools = require('./tools');
@@ -19,6 +19,7 @@ const dep = {   // trocáveis nos testes
   fetch: (...a) => fetch(...a),
   central: () => require('./ai-activity'),
   pesquisa: () => require('./robo-pesquisa'),
+  perguntar: t => perguntarEle(t),
 };
 
 /* ---------- 1. separar a frase em pedidos ---------- */
@@ -190,22 +191,34 @@ const MOTORES = ['rapido', 'equilibrado', 'caprichado'];
 const motor = () => MOTORES.includes(cfg().roboMotor) ? cfg().roboMotor : 'equilibrado';
 const dia = () => new Date().toLocaleDateString('sv');
 const usoLuna = () => { const u = cfg().roboLunaUso; return u && u.d === dia() ? u.n : 0; };
-const limite = () => Number.isFinite(+cfg().roboLunaPorDia) && cfg().roboLunaPorDia !== null && +cfg().roboLunaPorDia >= 0 ? +cfg().roboLunaPorDia : 60;
+const limite = () => Number.isFinite(+cfg().roboLunaPorDia) && cfg().roboLunaPorDia !== null && +cfg().roboLunaPorDia >= 0 ? +cfg().roboLunaPorDia : 150;
 function contar() { cfg().roboLunaUso = { d: dia(), n: usoLuna() + 1 }; try { tools.saveConfig(); } catch (_) {} }
 const jsonDe = t => { t = String(t || ''); const a = t.indexOf('{'), b = t.lastIndexOf('}'); try { return a >= 0 && b > a ? JSON.parse(t.slice(a, b + 1)) : null; } catch (_) { return null; } };
 const NOMES_IA = { 'gpt-6-luna': 'Luna', 'gpt-6.1-terra': 'Terra' };
+/* Quem faz as tarefas é o Codex. Se ele não puder (limite do dia, limite da conta, sem login), a NOVA PERGUNTA antes de usar a IA grátis;
+   o "sim" vale para o resto do dia. No modo "rápido" ele já escolheu a grátis, então não pergunta. */
+async function perguntarEle(texto) { const C = require('./confirmar'); for (let i = 0; i < 60 && C.estado(); i++) await espera(1000); return C.estado() ? false : C.pedir(texto, { segundos: 60 }); }
+let perguntando = null;
+async function podeGratis(motivo) {
+  if (cfg().roboGratisDia === dia()) return true;
+  perguntando ||= Promise.resolve(dep.perguntar(`${motivo} Posso usar a IA grátis hoje quando isso acontecer?`)).finally(() => { perguntando = null; });
+  if (!await perguntando) return false; cfg().roboGratisDia = dia(); try { tools.saveConfig(); } catch (_) {} return true;
+}
 async function pensar({ sistema, prompt, valida, titulo, capricha, signal, aoMotor = () => {}, gratis }) {   // gratis: a reserva própria de quem chama (já validada)
   const parar = () => { if (signal?.aborted) throw Object.assign(new Error('Cancelado.'), { cancelada: true }); };
+  let porque = '';
   if (motor() !== 'rapido' || capricha) {
     for (const modelo of capricha ? ['gpt-6.1-terra', 'gpt-6-luna'] : ['gpt-6-luna', 'gpt-6.1-terra']) {
-      parar(); if (usoLuna() >= limite()) break;
+      parar(); if (usoLuna() >= limite()) { porque = `O Codex já fez ${usoLuna()} tarefas hoje, que é o limite que você deixou.`; break; }
       aoMotor(NOMES_IA[modelo]);
       let r; try { r = await dep.codex({ pergunta: titulo, titulo: 'Robô · ' + titulo, prompt: sistema + '\n\n' + prompt, modelo, signal }); } catch (e) { r = { ok: false, aviso: e.message }; }
       parar();
-      if (r?.ok) { contar(); const d = valida(jsonDe(r.texto)); if (d) return { dados: d, modelo: NOMES_IA[modelo] }; continue; }   // veio torto: a Terra tenta uma vez
+      if (r?.ok) { contar(); const d = valida(jsonDe(r.texto)); if (d) return { dados: d, modelo: NOMES_IA[modelo] }; porque = 'O Codex respondeu fora do formato.'; continue; }   // veio torto: a Terra tenta uma vez
+      porque = r?.motivo === 'limite' ? 'O limite da sua conta do Codex acabou.' : r?.motivo === 'ocupado' ? 'O Codex está ocupado construindo um sistema.' : r?.motivo === 'indisponivel' ? 'O Codex não está pronto neste PC.' : r?.motivo === 'desligado' ? 'O Codex está desligado nas pesquisas.' : 'O Codex não respondeu.';
       if (r?.motivo !== 'modelo') break;   // limite, sem login, ocupado: direto para a reserva grátis
     }
   }
+  parar(); if (motor() !== 'rapido') { aoMotor('Esperando você'); if (!await podeGratis(porque || 'O Codex não respondeu.')) { parar(); throw new Error(`${porque || 'O Codex não respondeu.'} Não fiz.`); } }
   parar(); aoMotor(gratis ? 'IA grátis' : 'Groq');
   const d = gratis ? await gratis() : valida(await dep.iaJSON(sistema, prompt)); parar();
   if (!d) throw new Error('A resposta veio incompleta. Tente de novo.');
@@ -491,6 +504,7 @@ function vozDoAoVivo(n) {
 const resumo = () => P && { id: P.id, pedido: P.pedido, inicio: P.inicio, fim: P.fim || 0, cancelado: !!P.cancelado, planejando: !!P.planejando, motor: P.motor || '', pergunta: P.pergunta || '', cartao: P.cartao || null,
   passos: P.passos.map(x => ({ texto: x.texto, estado: x.estado, detalhe: x.detalhe || '', acao: x.acao })) };
 async function pedido_estado() { return { pedido: resumo(), motor: motor(), uso: { hoje: usoLuna(), limite: limite() } }; }
+const usaCodex = () => motor() !== 'rapido';
 async function pedido_cancelar() { if (vivo()) P.abort.abort(); return { ok: true }; }
 async function pedido_config({ motor: m, por_dia } = {}) {
   if (m != null) { if (!MOTORES.includes(m)) throw new Error('Use rapido, equilibrado ou caprichado.'); cfg().roboMotor = m; }
@@ -516,4 +530,4 @@ async function pesquisar_fundo({ assunto } = {}) {
   return { comecou: true, pedido: j.id, instrucao: 'A pesquisa começou e aparece na tela; no fim, um cartão abre com o resumo e é lido por ele mesmo. Não pesquise de outro jeito nem responda de cabeça: fique em silêncio ou diga só "Vou pesquisar".' };
 }
 const TOOLS = { pedido_falando, pedido_estado, pedido_cancelar, pedido_config, fazer_passos, explicar, pesquisar_fundo };
-module.exports = { TOOLS, pensar, tentar, antesDaFerramenta, vozLive: () => cfg().roboLiveVoz === 'sempre' ? 'sempre' : 'cartao', emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, _t: { soAssunto, separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, corrigir, zerar: () => { P = F = null; siteFalta = 0; } } };
+module.exports = { TOOLS, usaCodex, pensar, tentar, antesDaFerramenta, vozLive: () => cfg().roboLiveVoz === 'sempre' ? 'sempre' : 'cartao', emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, _t: { soAssunto, separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, corrigir, zerar: () => { P = F = null; siteFalta = 0; } } };

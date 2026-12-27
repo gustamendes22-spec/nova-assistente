@@ -32,6 +32,7 @@ function registrar(nome, args, ok, erro, ctx) {
   if (nome === "vitrine_gsm_gerar") args = { modelo: args?.modelo, quantidade: args?.fotos?.length };
   if (nome === 'comunicacoes_salvar_analise') args = { analisadas: args?.analises?.length, falharam: args?.falhou?.length, motivo: args?.motivo };   // o resumo das mensagens não vai para o registro
   if (nome === 'mensagens_decidir') args = { como: args?.como, caixa: args?.caixa, mensagens: args?.ids?.length };   // o texto da resposta não vai para o registro
+  if (nome === 'voz_transcrever') args = { audio_kb: Math.round(String(args?.b64 || '').length * .75 / 1024) };   // o áudio não vai para o registro
   if (nome === 'oficina_criar') args = { tipo: args?.tipo, projeto: args?.projeto, texto: args?.texto };
   if (nome === 'oficina_chat_anexar') args = { projeto: args?.projeto, nome: args?.nome };
   if (nome === 'oficina_anexar') args = { id: args?.id, nome: args?.nome, uso: args?.uso };

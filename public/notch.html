@@ -12,9 +12,9 @@
 <style>
   :root { --c:rgb(var(--c56-214-255)); --bg:rgb(var(--c5-8-12)); --line:rgba(var(--c56-214-255),.22); --muted:#8aa3b5; }
   html,body { margin:0; height:100%; background:transparent; overflow:hidden; font-family:'Segoe UI',system-ui,sans-serif; color:rgb(var(--c232-246-255)); user-select:none; }
-  /* pílula compacta 240×34. Abrir/fechar NÃO anima largura/altura (isso redesenhava a janela transparente inteira a cada
+  /* pílula compacta 276×34. Abrir/fechar NÃO anima largura/altura (isso redesenhava a janela transparente inteira a cada
      quadro = travada); a pílula troca de tamanho de uma vez e o painel entra só com opacidade/escala, feito pela placa de vídeo */
-  #pill { position:absolute; left:50%; top:0; transform:translateX(-50%); width:240px; height:34px; background:var(--bg); border:1px solid var(--line); border-top:none;
+  #pill { position:absolute; left:50%; top:0; transform:translateX(-50%); width:276px; height:34px; background:var(--bg); border:1px solid var(--line); border-top:none;
     border-radius:0 0 17px 17px; display:flex; align-items:center; gap:7px; padding:0 12px 0 6px; box-sizing:border-box; box-shadow:0 3px 10px rgba(0,0,0,.4); overflow:hidden; cursor:default; }
   #pill.arrastando { cursor:grabbing; }
   /* recolhido (navegador na frente): só uma alcinha fina no topo */
@@ -29,10 +29,18 @@
     /* abrir/fechar liso: a janela já está do tamanho final (transparente) e o painel "cresce" a partir da pílula
        recortando a área visível (clip-path), sem redimensionar a janela quadro a quadro */
     clip-path:inset(0 0 0 0 round 0 0 30px 30px); transition:clip-path .36s cubic-bezier(.22,.9,.24,1); will-change:clip-path; }
-  body.big.abrindo #pill, body.big.saindo #pill { clip-path:inset(0 355px 538px 355px round 0 0 17px 17px); }
+  body.big.abrindo #pill, body.big.saindo #pill { clip-path:inset(0 337px 538px 337px round 0 0 17px 17px); }
   body.big.abrindo #pill { transition:none; }
   body.big.saindo #pill { transition:clip-path .24s cubic-bezier(.4,0,.7,.2); }
   body.big #pill > .small { display:none; }
+  .mic { flex:none; display:grid; place-items:center; padding:0; border:0; background:none; color:inherit; cursor:pointer; }
+  #pill .mic canvas { width:24px!important; height:24px!important; display:block; pointer-events:none; }
+  #micPill { width:32px; height:30px; margin:0 -3px 0 -4px; border-radius:9px; opacity:.86; }
+  #micPill:hover, #micPill[aria-pressed=true] { opacity:1; }
+  #micPill:hover { background:color-mix(in srgb, currentColor 13%, transparent); }
+  body.falando #pill { border-color:currentColor; }
+  body.falando:not(.big) #pillName { display:none; }
+  .ask #micAsk { width:36px; border-radius:9px; border:1px solid var(--line); }
   #panel { display:none; width:100%; height:100%; padding:14px 16px 16px; box-sizing:border-box; }
   body.big #panel { display:flex; flex-direction:column; gap:10px; animation:entra .32s .09s cubic-bezier(.2,.8,.2,1) both; transform-origin:50% 0; }
   body.big.abrindo #panel { animation:none; opacity:0; }
@@ -164,12 +172,12 @@
 <div id="pill">
   <canvas id="mini" width="52" height="52" class="small"></canvas>
   <div id="pillTxt" class="small"><b id="pillName">NOVA</b><span id="pillSt">Pronta</span></div>
-  <span id="pillAtivo" class="small" title=""></span><div id="pillTime" class="small">--:--</div>
+  <span id="pillAtivo" class="small" title=""></span><button type="button" id="micPill" class="small mic" aria-label="Falar um pedido" title="Falar um pedido" aria-pressed="false"><canvas width="48" height="48"></canvas></button><div id="pillTime" class="small">--:--</div>
   <div id="panel">
     <div class="top">
       <canvas id="face" width="184" height="184"></canvas>
       <div class="who"><div class="nm" id="nm">N.O.V.A</div><div class="st" id="st">Pronta</div><div class="cap" id="cap"></div>
-        <div class="ask" id="askBox"><input id="pergunta" placeholder="Peça várias coisas de uma vez, ou pergunte algo…" maxlength="1500" aria-label="Pedido"><button id="enviarPedido" class="main" aria-label="Enviar pedido">↑</button></div>
+        <div class="ask" id="askBox"><input id="pergunta" placeholder="Peça várias coisas de uma vez, ou pergunte algo…" maxlength="1500" aria-label="Pedido"><button type="button" id="micAsk" class="mic" aria-label="Falar um pedido" title="Falar um pedido"><canvas width="48" height="48"></canvas></button><button id="enviarPedido" class="main" aria-label="Enviar pedido">↑</button></div>
         <div id="exemplos"><button data-pedido="Entra no YouTube, coloca Racionais e depois abre o meu site">Vários passos</button><button data-pedido="Qual a diferença entre SSD e NVMe?">Explicar</button><button data-pedido="Pesquisa se vale a pena trocar o SSD por um NVMe">Pesquisar</button><button data-pedido="Liste 5 oficinas em São Roque com telefone">Lista</button><button data-pedido="Monte um PC gamer de até R$ 5.000">Montar PC</button>
           <select id="ritmoLista" aria-label="Ritmo das listas" title="Rápido usa abas em paralelo. Acompanhar mostra cada busca."><option value="rapido">Rápido</option><option value="acompanhar">Acompanhar</option></select></div>
         <div class="ask" id="trava" style="display:none"><input id="senhaRobo" type="password" placeholder="🔒 Senha da NOVA para desbloquear (Enter)" maxlength="200" autocomplete="off"><button id="bRosto" title="O desbloqueio pelo rosto usa a câmera na NOVA completa">🙂 Rosto</button></div></div>
@@ -231,7 +239,7 @@
       <ol id="pdPassos" aria-live="polite"></ol>
       <article id="pdCartao" aria-live="polite"></article>
     </div>
-    <footer><input id="pdTexto" maxlength="1500" placeholder="Outro pedido…" aria-label="Outro pedido">
+    <footer><input id="pdTexto" maxlength="1500" placeholder="Outro pedido…" aria-label="Outro pedido"><button type="button" id="pdMic" class="mic" aria-label="Falar outro pedido" title="Falar outro pedido"><canvas width="48" height="48"></canvas></button>
       <select id="pdQual" aria-label="Motor do robô" title="Rápido: só código e IA grátis. Equilibrado: a Luna planeja e explica. Caprichado: a Terra explica."><option value="rapido">Rápido</option><option value="equilibrado">Equilibrado</option><option value="caprichado">Caprichado</option></select></footer>
   </section>
 </div>
@@ -271,9 +279,18 @@ document.body.addEventListener('mouseenter', () => {
   if (navModo || pedModo || document.body.classList.contains('navEscondido')) return;
   clearTimeout(leaveT); clearTimeout(fechandoT);
   if (big) { document.body.classList.remove('saindo'); return; }
-  enterT = setTimeout(async () => {
+  if (segura || window.__micRobo?.ativo) return;   // em cima do microfone, ou falando: a pílula fica como está
+  enterT = setTimeout(() => {
     if (arrastando) return;
     if (recolhido) { recolher(false); return; }          // 1º: a alcinha vira pílula
+    abrirPainel();
+  }, recolhido ? 350 : 300);
+});
+let segura = false;
+window.__segurarPainel = on => { segura = on; clearTimeout(enterT); if (!on && document.body.matches(':hover')) document.body.dispatchEvent(new Event('mouseenter')); };
+// aberto pela resposta falada (sem o mouse em cima): fecha sozinho
+window.__abrirPainel = async ms => { if (big || navModo || pedModo) return; if (recolhido) recolher(false); await abrirPainel(); const f = () => { if (!big) return; if (document.body.matches(':hover')) return; document.body.dispatchEvent(new Event('mouseleave')); }; setTimeout(f, ms); };
+async function abrirPainel() {
     big = true;
     const compacto = modoRoboAgora() && !window.ROBO?.confirmacao && !window.ROBO?.alarme && !window.ROBO?.zonaPergunta;
     document.body.classList.toggle('compacto', compacto);
@@ -287,8 +304,7 @@ document.body.addEventListener('mouseenter', () => {
       document.body.classList.remove('abrindo');         // …e cresce suave até o tamanho todo
       setTimeout(() => { if (big && !document.body.classList.contains('compacto')) refreshBig(); }, 380); // busca os dados depois da animação (não engasga)
     }));
-  }, recolhido ? 350 : 300);
-});
+}
 document.body.addEventListener('mouseleave', () => {
   if (navModo || pedModo) return;
   clearTimeout(enterT); clearTimeout(leaveT);
@@ -332,6 +348,7 @@ $('pill').addEventListener('dblclick', () => { if (!big && !navModo) sys('entalh
 let waking = 0;
 window.roboSys = sys;
 const modoRoboAgora = () => !S.cerebro_ativo && (!window.ROBO || window.ROBO.modoRobo !== false);
+window.roboCerebroAtivo = () => !!S.cerebro_ativo; window.roboCerebroBloqueado = () => !!(S.cerebro_ativo && S.bloqueada);
 window.__roboLive = () => { if (modoRoboAgora()) RoboLive.alternar(); else sys('ui_comando', { cmd: 'ouvir' }); };
 $('bTalk').onclick = () => {
   if (modoRoboAgora()) return RoboLive.alternar();
@@ -366,14 +383,15 @@ async function pollState() {
   const busca = on && (S.pesquisas || []).length ? '🔎 Pesquisando: ' + S.pesquisas[0] : '';
   const stRobo = LV.on ? ({ ouvindo: '⚡ Ao vivo · pode falar', falando: '⚡ Ao vivo · falando', pensando: '⚡ Ao vivo · fazendo…', espera: '⚡ Live em espera · Falar abre a escuta' }[LV.estado] || '⚡ Ligando o ao vivo…')
     : RB && RB.bloqueada ? '🔒 Bloqueada · passe o mouse e digite a senha' : window.__roboPensando ? 'Pensando…' : 'Pronta para ouvir';
-  txt('vozTxt', LV.on ? (LV.estado === 'espera' ? 'Ouvir' : 'Desligar') : 'Falar');
+  txt('vozTxt', LV.on ? (LV.estado === 'espera' ? 'Ouvir' : 'Desligar') : robo ? 'Ao vivo' : 'Falar');
   const capRobo = RB && RB.bloqueada && !LV.on ? (window.__roboResposta || 'A NOVA começa bloqueada quando o PC liga. Digite a senha abaixo (ou use o rosto, que abre a NOVA completa).') : LV.on ? (LV.estado === 'ouvindo' && LV.ouvido ? LV.ouvido : (LV.legenda || '')) : (window.__roboResposta || 'O que vamos fazer?');
   const st = robo ? stRobo : on ? (S.bloqueada ? '🔒 Bloqueada · diga “Nova” ou clique em Falar' : S.micErro ? '🎙 Microfone bloqueado · abra a NOVA e libere o microfone' : (S.rotulo === 'Aperte Espaço para falar' ? 'Ctrl+Alt+Espaço para falar' : (S.rotulo || ST[S.state] || 'Pronta')))
     : acordando ? 'Ligando a NOVA…' : 'Desligada · clique em Falar';
   const cap = robo ? capRobo : on ? (S.state === 'listening' ? (S.ouvido || '') : (S.legenda || '')) : acordando ? 'Já vou te ouvir, só um instante.' : 'Clique em Falar ou aperte Ctrl+Alt+Espaço para falar com ela.';
   txt('st', st + (busca && st.length < 40 ? ' · ' + busca : '')); txt('cap', cap);
   const TF = RB && RB.tarefa, STF = TF && TF.etapas[Math.min(TF.etapa, TF.etapas.length - 1)];
-  txt('pillSt', RB && RB.confirmacao ? '❓ ' + RB.confirmacao.texto
+  txt('pillSt', window.__micRobo?.texto && (window.__micRobo.ativo || !(RB && RB.confirmacao)) ? window.__micRobo.texto
+    : RB && RB.confirmacao ? '❓ ' + RB.confirmacao.texto
     : RB && RB.zonaPergunta && !(LV && LV.on) ? '🚗 ' + RB.zonaPergunta.texto
     : RB && RB.extras && RB.extras.foco && !on ? (window.__focoTxt || '🍅 Foco')
     : TF && TF.status === 'executando' ? `🤖 ${Math.min(TF.etapa + 1, TF.etapas.length)}/${TF.etapas.length} · ${STF ? STF.texto : ''}`
@@ -575,5 +593,7 @@ window.__novaMelhorVoz = function (lista) {
 <script src="robo-painel.js"></script>
 <script src="robo-navegando.js"></script>
 <script src="robo-pedido.js"></script>
+<script src="nova-mic.js"></script>
+<script src="robo-mic.js"></script>
 </body>
 </html>

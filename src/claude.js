@@ -70,7 +70,8 @@ function fonteApi(ev) {
 const MSG_API = f => `Parei o Claude Code: ele ia usar uma CHAVE DE API (${f}), que é cobrada à parte. A NOVA só usa a sua assinatura. Tire a chave do Claude Code (apiKeyHelper ou "env" no arquivo .claude\\settings.json) e entre de novo pela conta com "claude /login".`;
 const MODELOS = ['sonnet', 'opus', 'haiku'];
 // apelidos (opus/sonnet/haiku) ou o nome completo de um modelo Claude (ex.: claude-haiku-5-5)
-function modelo(m) { m = String(m || cfg().claudeModelo || '').toLowerCase(); return MODELOS.includes(m) || /^claude-[a-z0-9][a-z0-9.\-]{2,40}$/.test(m) ? m : ''; }
+const APELIDO = { 'claude-opus-5-6': 'opus', 'claude-sonnet-5-6': 'sonnet', 'claude-haiku-5-5': 'haiku' };   // a conta não aceitou a versão pelo nome: pede a mais nova que ela tiver
+function modelo(m) { m = String(m || cfg().claudeModelo || '').toLowerCase(); if (APELIDO[m] && (cfg().oficinaRecusados || []).includes(m)) m = APELIDO[m]; return MODELOS.includes(m) || /^claude-[a-z0-9][a-z0-9.\-]{2,40}$/.test(m) ? m : ''; }
 function spawnClaude(exe, args, opts) {
   const useShell = IS_WIN && /\.cmd$/i.test(exe);
   const spawnArgs = useShell ? args.map(a => a === '' ? '""' : /[\s(),*"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a) : args;
@@ -196,7 +197,17 @@ async function claude_programar({ pasta, tarefa, continuar = false, criar_pasta 
 
 // eventos do stream-json → o que o Claude está fazendo agora (para o painel ao vivo)
 const ROTULO = { Read: 'lendo', Edit: 'editando', MultiEdit: 'editando', Write: 'criando', Bash: 'rodando', Grep: 'procurando', Glob: 'procurando arquivos', LS: 'listando', TodoWrite: 'planejando', WebSearch: 'pesquisando', WebFetch: 'lendo página', Task: 'delegando' };
+// o Claude Code diz, no começo de cada conversa, qual versão respondeu de verdade (o apelido "opus" pode ser qualquer uma)
+function anotarVersao(pedido, ev) {
+  if (ev && ev.type === 'result' && ev.is_error && APELIDO[pedido] && /issue with the selected model|model.{0,60}(?:not (?:found|exist|supported|available)|may not exist)|not_found_error/i.test(String(ev.result || ''))) {
+    const c = cfg(); c.oficinaRecusados = [...new Set([...(c.oficinaRecusados || []), pedido])].slice(-20); try { tools.saveConfig(); } catch (_) {} return;
+  }
+  if (!pedido || !ev || ev.type !== 'system' || ev.subtype !== 'init' || !/^claude-[\w.-]{3,60}/.test(String(ev.model || ''))) return;
+  const real = String(ev.model).replace(/\[.*$/, '').replace(/-20\d{6}$/, ''), c = cfg(), v = c.claudeVersoes && typeof c.claudeVersoes === 'object' ? c.claudeVersoes : {}, dia = new Date().toLocaleDateString('sv');
+  if (v[pedido] && v[pedido].m === real && v[pedido].d === dia) return; c.claudeVersoes = { ...v, [pedido]: { m: real, d: dia } }; try { tools.saveConfig(); } catch (_) {}
+}
 function andamento(job, ev) {
+  anotarVersao(job.modelo, ev);
   const api = fonteApi(ev);
   if (api && !job.apiBloqueada) { job.apiBloqueada = api; job.ultimaAcao = 'parado: chave de API'; try { if (job.child) kill(job.child); } catch (_) {} return; }
   if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {

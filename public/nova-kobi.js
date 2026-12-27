@@ -479,6 +479,7 @@
         else if (!window.novaLiveWake?.('') && state !== 'listening') startListening();
         continue;
       }
+      if (c.cmd === 'mic_ocupado') { window.__micOcupado = Date.now() + (c.dados && c.dados.on ? 95e3 : 2500); continue; }   // ele está falando no botão do robô: não ouvir "Nova…" junto
       if (c.cmd === 'ouvir') { if (window.Live && Live.on) continue; if (cfg.ouvirSempre === false && window.novaApertarFalar) window.novaApertarFalar(); else if (state !== 'listening') startListening(); }
       else if (c.cmd === 'parar') { speechSynthesis.cancel(); setState('idle'); }
       else if (c.cmd === 'agua') { const a = beber(1); addMsg(`💧 Água: ${a.n} de ${cfg.aguaMeta} copos hoje.`, 'sys'); }

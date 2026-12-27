@@ -789,6 +789,7 @@ if (!SR){
 }
 
 function handleHeard(text, alts){
+  if (Date.now() < (window.__micOcupado || 0)) return;   // ele está falando no microfone do robô ou do modo trabalho
   heardEl.innerHTML = '“<em>' + escapeHtml(text) + '</em>”';
   if (continuous && !oneShot){
     // ativação tolerante (nova-wake.js): aceita "logo", "novo"… no começo da frase e olha as outras interpretações

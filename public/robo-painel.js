@@ -33,7 +33,7 @@
     $('confirmaBar').classList.toggle('on', !!c); document.body.classList.toggle('pergunta', !!c);
     if (!c) return;
     if (big && document.body.classList.contains('compacto')) $('bPainel').click();
-    $('cfTxt').textContent = `❓ ${c.texto}${c.segundos ? ` (${c.segundos} s)` : ''}`;
+    $('cfTxt').textContent = `❓ ${c.texto}${c.clique ? ' (só clicando)' : ''}${c.segundos ? ` (${c.segundos} s)` : ''}`;
     if (c.id !== confVista) { confVista = c.id; try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 740; g.gain.value = .15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + .18); setTimeout(() => a.close(), 400); } catch (_) {} }
   }
   const responder = sim => { const c = R.confirmacao; if (!c) return; R.confirmacao = null; desenharConfirmacao(); sys('robo_confirmar', { id: c.id, sim }).finally(roboEstado); };
@@ -93,11 +93,16 @@
     if (e.key === 'Escape') { e.target.value = ''; e.target.blur(); return; }
     if (e.key !== 'Enter' || e.isComposing || window.__roboPensando) return;
     const t = e.target.value.trim(); if (!t) return;
-    e.target.value = ''; window.__roboPensando = true; window.__roboResposta = '“' + t + '”';
-    try { const r = await sys('robo_perguntar', { texto: t }); window.__roboResposta = r.resposta; if (r.lista) window.__navRobo?.atualizar(); if (r.pedido) window.__pedRobo?.ver(r.pedido, true); }
-    catch (err) { window.__roboResposta = 'Não consegui: ' + err.message; }
-    window.__roboPensando = false; roboEstado(); loadTasks && loadTasks();
+    e.target.value = ''; pedirRobo(t);
   });
+  // escrito ou falado (robo-mic.js), o caminho é este
+  async function pedirRobo(t) {
+    let r = null; window.__roboPensando = true; window.__roboResposta = '“' + t + '”';
+    try { r = await sys('robo_perguntar', { texto: t }); window.__roboResposta = r.resposta; if (r.lista) window.__navRobo?.atualizar(); if (r.pedido) window.__pedRobo?.ver(r.pedido, true); }
+    catch (err) { r = { erro: window.__roboResposta = 'Não consegui: ' + err.message }; }
+    window.__roboPensando = false; roboEstado(); loadTasks && loadTasks(); return r;
+  }
+  window.__pedirRobo = pedirRobo;
 
   /* ---------- atalhos favoritos ---------- */
   function desenharAtalhos() {

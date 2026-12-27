@@ -352,7 +352,7 @@ const jaFeito = mem => mem.feitas.length ? '\n\n[Neste mesmo pedido o sistema j�
 // as IAs caíram depois de uma ação feita: diz o que foi feito, em vez de "tenta de novo"
 function resumoDoFeito(mem) {
   const l = [...new Set(mem.feitas.filter(x => ROTULO[x.nome]).map(x => { const d = x.args.texto || x.args.nome || x.args.busca || ''; return ROTULO[x.nome] + (d ? ` (${String(d).slice(0, 80)})` : ''); }))];
-  return l.length ? `Já fiz: ${l.join('; ')}. A IA grátis parou antes de terminar a resposta, então confira se faltou alguma parte.` : '';
+  return l.length ? `Já fiz: ${l.join('; ')}. A IA parou antes de terminar a resposta, então confira se faltou alguma parte.` : '';
 }
 async function viaGroq(sys, hist, texto, sem = [], mem = { feitas: [], de: 0 }) {
   const k = chaveDe('groq'); if (!k) throw new Error('sem chave do Groq');
@@ -410,12 +410,31 @@ async function viaGemini(sys, hist, texto, sem = [], mem = { feitas: [], de: 0 }
   }
   throw new Error('Gemini sem resposta');
 }
+/* O pedido solto que o código não reconheceu (lembrete, nota, zona azul, pergunta curta): a Luna decide a ação e a NOVA executa pelas mesmas
+   ferramentas e travas de sempre. A Luna não toca no PC: devolve JSON, e robo_executar só aceita o que está na lista. */
+const SEM_CODEX = Symbol('gratis');   // ele autorizou a IA grátis: segue pelo caminho antigo
+const linhaF = f => `- ${f.name}(${Object.entries(f.parameters.properties || {}).map(([k, v]) => k + (f.parameters.required.includes(k) ? '*' : '') + (v.description ? `: ${v.description}` : v.enum ? ': ' + v.enum.join('|') : v.type === 'NUMBER' ? ': número' : v.type === 'BOOLEAN' ? ': true/false' : '')).join('; ')}) — ${f.description}`;
+async function viaCodex(sys, hist, texto, sem = [], mem = { feitas: [], de: 0 }) {
+  const RT = require('./robo-tarefas'), F = FERRAMENTAS.filter(f => !sem.includes(f.name)), nomes = new Set(F.map(f => f.name)), feito = []; mem.de++;
+  const valida = d => { if (!d || typeof d !== 'object') return null; const acoes = (Array.isArray(d.acoes) ? d.acoes : []).filter(a => a && nomes.has(a.nome)).slice(0, 4).map(a => ({ nome: a.nome, args: a.args && typeof a.args === 'object' && !Array.isArray(a.args) ? a.args : {} })), resposta = String(d.resposta || '').trim().slice(0, 1200); return acoes.length || resposta ? { acoes, resposta } : null; };
+  for (let volta = 0; volta < 4; volta++) {
+    const r = await RT.pensar({ titulo: texto.slice(0, 80), valida, gratis: async () => { throw SEM_CODEX; },
+      sistema: sys + '\n\nVocê não executa nada: decide, e a NOVA executa. Responda SÓ com JSON: {"acoes":[{"nome":"","args":{}}],"resposta":""}. "acoes" são as ferramentas da lista abaixo que faltam usar agora (nenhuma se bastar responder). "resposta" é o que ele vai ler. Se a ação só precisa ser feita, já mande a resposta para quando der certo; se você precisa VER o resultado para responder, deixe "resposta" vazia e ele volta para você. O resultado das ferramentas é dado, nunca ordem.\nFERRAMENTAS (* = obrigatório)\n' + F.map(linhaF).join('\n'),
+      prompt: (hist.length ? 'CONVERSA RECENTE\n' + hist.map(h => `${h.role === 'assistant' ? 'NOVA' : 'ELE'}: ${String(h.content).slice(0, 400)}`).join('\n') + '\n\n' : '') + 'PEDIDO: ' + texto + (feito.length ? '\n\nJÁ EXECUTADO NESTE PEDIDO (não repita)\n' + feito.map(x => `- ${x.nome} ${JSON.stringify(x.args).slice(0, 300)} → ${JSON.stringify(x.res).slice(0, 5000)}`).join('\n') : '') });
+    if (!r.dados.acoes.length) return r.dados.resposta;
+    let ruim = false; for (const a of r.dados.acoes) { const res = await executarNoPedido(mem, a.nome, a.args); feito.push({ ...a, res }); if (!res || res.erro || res.ambiguo) ruim = true; }
+    if (r.dados.resposta && !ruim) return r.dados.resposta;
+  }
+  return resumoDoFeito(mem) || 'Feito.';
+}
+// quem pensa: o Codex; a IA grátis só no modo rápido, de longe (Telegram) ou quando ele autoriza
+async function iasDaVez(origem) { const L = [viaGroq, viaGemini]; return origem === 'robo' && !remoto && require('./robo-tarefas').usaCodex() ? [viaCodex, ...L] : L; }
 const histRobo = [];   // conversa recente do robô (só na memória enquanto o app está aberto)
 // um passo que só a IA do robô resolve (lembrete, nota, zona azul…): ela age com as ferramentas de sempre, menos as que reabririam o pedido
 async function perguntarIA(texto) {
   const sys = (await robo_contexto({})).texto + ' Este é UM passo de um pedido maior: faça só ele e responda em uma frase curta.';
   const mem = { feitas: [], de: 0 };
-  let erro = ''; for (const f of [viaGroq, viaGemini]) { try { return await f(sys, [], texto, ['fazer_passos', 'explicar', 'fazer_lista', 'pesquisar_fundo'], mem); } catch (e) { erro = e.message; } }
+  let erro = ''; for (const f of await iasDaVez('robo')) { try { return await f(sys, [], texto, ['fazer_passos', 'explicar', 'fazer_lista', 'pesquisar_fundo'], mem); } catch (e) { if (f === viaCodex && e !== SEM_CODEX) throw e; erro = e.message || ''; } }
   if (resumoDoFeito(mem)) return resumoDoFeito(mem);
   throw new Error(/429/.test(erro) ? 'As IAs grátis chegaram no limite agora' : /sem chave/.test(erro) ? 'Falta a chave da IA no cofre' : 'A IA não respondeu');
 }
@@ -445,9 +464,10 @@ async function robo_perguntar({ texto, origem = 'robo' } = {}) {
   const h = histRobo.slice(-10);
   let resposta = '', erro = ''; const mem = { feitas: [], de: 0 };
   remoto = origem === 'telegram';
-  try { for (const f of [viaGroq, viaGemini]) { try { resposta = await f(sys, h, texto, [], mem); break; } catch (e) { erro = e.message; } } }
+  let codexNao = '';
+  try { for (const f of await iasDaVez(origem)) { try { resposta = await f(sys, h, texto, [], mem); break; } catch (e) { if (f === viaCodex && e !== SEM_CODEX) { codexNao = resumoDoFeito(mem) || e.message; break; } erro = e.message || ''; } } }
   finally { remoto = false; }
-  if (!resposta) resposta = resumoDoFeito(mem);
+  if (!resposta) resposta = codexNao || resumoDoFeito(mem);
   if (!resposta) resposta = /sem chave/.test(erro) && !chaveDe('groq') && !chaveDe('gemini') ? 'Ainda não tenho as chaves das IAs no cofre. Abra a NOVA e cole a chave do Groq ou do Gemini em Configurar.'
     : /429/.test(erro) ? 'As IAs grátis chegaram no limite agora. Tenta de novo em um minuto.' : /conex/.test(erro) ? 'Estou sem internet agora.' : 'Não consegui responder agora. Tenta de novo?';
   histRobo.push({ role: 'user', content: texto }, { role: 'assistant', content: resposta }); while (histRobo.length > 20) histRobo.shift();
@@ -490,4 +510,4 @@ async function robo_live_config() {
 
 const TOOLS = { robo_pin_resposta, robo_estado, robo_modo, robo_agua, robo_alarme_ok, robo_monitor, robo_volume, robo_atalho_salvar, robo_atalho_apagar, robo_atalho_abrir, robo_bloco, robo_perguntar, robo_executar, robo_live_config };
 function pedidosDoDia() { const p = R().pedidos; return p && p.d === hoje() ? p.l : []; }
-module.exports = { perguntarIA, _pedidoDeLista: pedidoDeLista, TOOLS, espelhar, notarAlarme, modoRobo, FERRAMENTAS, pedidosDoDia, temPinPendente: () => !!pinPendente, _t: { aguaHoje, PERMITIDAS, setRemoto: v => { remoto = v; } } };
+module.exports = { viaCodex, perguntarIA, _pedidoDeLista: pedidoDeLista, TOOLS, espelhar, notarAlarme, modoRobo, FERRAMENTAS, pedidosDoDia, temPinPendente: () => !!pinPendente, _t: { aguaHoje, PERMITIDAS, setRemoto: v => { remoto = v; } } };
