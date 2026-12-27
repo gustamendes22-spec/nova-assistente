@@ -13,7 +13,7 @@ const N = () => O()._int;
 const ARQ = 'oficina-chat';
 const GERAL = 'geral';
 const ler = () => { const d = B.ler(ARQ, { conversas: {} }); d.conversas ||= {}; return d; };
-const chave = p => p ? 'p:' + N().chaveProj(p) : GERAL;
+const chave = p => p ? 'p:' + N().chaveProj(String(p).replace(/^k:/, '')) : GERAL;   // p = a chave do sistema na lista (ou o nome)
 const pastaDe = k => path.join(B.base(), 'oficina-chat-anexos', k.replace(/[^\w-]+/g, '_'));
 const conversa = (d, k) => { const c = d.conversas[k] ||= { msgs: [] }; return c; };
 function por(k, m) { const d = ler(), c = conversa(d, k), x = { id: B.novoId(), t: Date.now(), ...m }; c.msgs.push(x); if (c.msgs.length > 300) c.msgs.splice(0, c.msgs.length - 300); B.gravar(ARQ, d); return x; }
@@ -69,9 +69,9 @@ GUSTAVO AGORA: ${m.texto}`;
 
 /* ---------- conversar e corrigir ---------- */
 async function projetoPronto(nome) {   // o sistema precisa estar neste PC para ser lido
-  const pj = (await N().listarProjetos()).find(x => N().chaveProj(x.nome) === N().chaveProj(nome)); if (!pj) throw new Error('Não achei esse sistema.');
-  if (pj.pasta && fs.existsSync(pj.pasta)) return { nome: pj.nome, pasta: pj.pasta, repo: pj.repo };
-  const r = await N().D().TOOLS.projeto_abrir_trabalho({ nome: pj.nome }); return { nome: pj.nome, pasta: r.pasta, repo: pj.repo };
+  const pj = await N().acharProjeto(nome), o = { nome: pj.nome, chave: pj.chave, repo: pj.repo, gh: pj.gh };
+  if (pj.pasta && fs.existsSync(pj.pasta)) return { ...o, pasta: pj.pasta };
+  const r = await N().D().TOOLS.projeto_abrir_trabalho({ nome: pj.nome, chave: N().regDe(pj) }); return { ...o, pasta: r.pasta };
 }
 async function oficina_chat_enviar({ projeto, texto, anexos, quem = 'd1', modo = 'conversa' } = {}) {
   const k = chave(projeto); if (ocupada(k)) throw new Error('Espere a resposta anterior.');

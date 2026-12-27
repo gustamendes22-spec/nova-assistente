@@ -57,9 +57,9 @@ function descricaoSistema(id) {
   return { titulo: p.nome || s.nome || 'Sistema', texto: [l('Sistema', p.nome || s.nome), l('Ideia', s.ideia), l('Resumo', p.resumo), l('Para quem', p.publico), l('Problema', p.problema),
     l('Primeira versão precisa ter', p.funcionalidades_v1), l('Telas', p.telas), l('Dados que guarda', p.dados)].filter(Boolean).join('\n') };
 }
-function montarPrompt({ descricao, pedido, anterior, mudanca }) {
+function montarPrompt({ descricao, pedido, anterior, mudanca, outra }) {
   const partes = [mudanca ? REGRAS_MUDANCA : REGRAS, '', mudanca ? '=== A MUDANÇA PEDIDA ===' : '=== O SISTEMA ===', String(descricao || '').slice(0, 20000)];
-  if (anterior) partes.push('', `=== PROTÓTIPO ATUAL (v${anterior.n}) ===`, anterior.html.slice(0, 160000), '', '=== O QUE O GUSTAVO PEDIU AGORA ===',
+  if (anterior) partes.push('', `=== PROTÓTIPO ATUAL (v${anterior.n}) ===`, anterior.html.slice(0, 160000), '', ...(outra ? [`=== OUTRA VERSÃO (v${outra.n}), de onde ele quer aproveitar partes ===`, outra.html.slice(0, 120000), ''] : []), '=== O QUE O GUSTAVO PEDIU AGORA ===',
     String(pedido || 'Melhore o que achar necessário.').slice(0, 6000), '', 'Faça a NOVA VERSÃO completa do protótipo aplicando esses pedidos e mantendo o que ele não pediu para mudar.');
   else if (pedido) partes.push('', '=== PEDIDOS DO GUSTAVO ===', String(pedido).slice(0, 6000));
   return partes.join('\n');
@@ -92,7 +92,7 @@ const rodarClaude = (prompt, { modelo, esforco, titulo, pasta, leitura }, reg) =
 const rodarCodex = (prompt, { modelo, esforco, titulo, pasta, imagens }, reg) => AT.rodarCodexTexto(dep.codex(), prompt,
   { modelo, esforco, titulo: 'Protótipo: ' + titulo, tipo: 'prototipo', minutos: 25, pasta, imagens }, reg);
 
-async function prototipo_gerar({ chave, sistema_id, descricao, titulo, agente = 'claude', modelo_claude, modelo_codex, esforco, base, pedido, motores, imagens, leitura, mudanca } = {}) {
+async function prototipo_gerar({ chave, sistema_id, descricao, titulo, agente = 'claude', modelo_claude, modelo_codex, esforco, base, pedido, motores, imagens, leitura, mudanca, outro } = {}) {
   chave = chaveOk(chave);
   // motores (Oficina): [{ agente, modelo, esforco }], até dois; sem eles, vale o jeito de sempre
   const quem = Array.isArray(motores) && motores.length ? motores.slice(0, 2).map(m => ({ agente: m.agente === 'codex' ? 'codex' : 'claude', modelo: m.modelo, esforco: m.esforco || esforco }))
@@ -104,9 +104,10 @@ async function prototipo_gerar({ chave, sistema_id, descricao, titulo, agente = 
   if (!desc.texto.trim()) throw new Error('Descreva o que o protótipo deve mostrar.');
   const d = ler(), it = d.itens[chave] ||= { titulo: desc.titulo, versoes: [], aprovada: null };
   it.titulo = desc.titulo; B.gravar(ARQ, d);
-  let anterior = null;
+  let anterior = null, outra = null;
   if (base) { const v = it.versoes.find(x => x.n === +base); if (!v) throw new Error('Essa versão não existe.'); anterior = { n: v.n, html: fs.readFileSync(arqVersao(chave, v.n), 'utf8') }; }
-  const prompt = montarPrompt({ descricao: desc.texto, pedido, anterior, mudanca: !!mudanca });
+  if (anterior && outro && +outro !== anterior.n && it.versoes.some(x => x.n === +outro)) outra = { n: +outro, html: fs.readFileSync(arqVersao(chave, +outro), 'utf8') };
+  const prompt = montarPrompt({ descricao: desc.texto, pedido, anterior, mudanca: !!mudanca, outra });
   const extra = chave.startsWith('ofi:') ? { pasta: mudanca && mudanca.pasta ? require('./tools').checkAllowed(mudanca.pasta) : undefined, imagens: (imagens || []).slice(0, 8), leitura } : {};
   const estado = { lados: {} }; GERANDO.set(chave, estado);
   const A = dep.atividade();
@@ -180,6 +181,6 @@ function copiarParaProjeto(dirProjeto, arquivo) {
 
 module.exports = {
   TOOLS: { prototipo_gerar, prototipo_listar, prototipo_ver, prototipo_cancelar, prototipo_aprovar },
-  copiarParaProjeto, arqVersao,
+  copiarParaProjeto, arqVersao, versoes: c => (ler().itens[chaveOk(c)] || {}).versoes || [],
   _t: { setDep: o => { dep = { ...dep, ...o }; }, extrairHtml, paraTela, montarPrompt, semTela, GERANDO, esperar: async c => { for (;;) { const g = GERANDO.get(c); if (!g || !Object.values(g.lados).some(l => l.status === 'rodando')) return; await new Promise(r => setTimeout(r, 20)); } } },
 };

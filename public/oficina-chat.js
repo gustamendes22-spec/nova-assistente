@@ -5,7 +5,7 @@
 const O = window.novaOficina, { api, esc, I, pinta, ag, avisar, falha, comoUrl } = O, $ = (s, e = document) => e.querySelector(s), el = $('#chat');
 const C = { on: false, proj: null, d: null, an: [], quem: 'd1', modo: 'corrigir', img: new Map(), cont: null, n: 0 };
 const rasc = {}; let relogio = 0;
-const nomes = () => (O.dados() ? O.dados().projetos : []).map(p => p.nome);
+const projetos = () => O.dados() ? O.dados().projetos : [], achaP = k => projetos().find(p => p.chave === k);   // C.proj é a chave do sistema, não o nome (que pode repetir)
 
 /* ---------- desenho ---------- */
 function marca() {
@@ -32,7 +32,7 @@ function cartao(m) {
 const msg = m => m.pedido ? (m.texto ? `<div class="n">${esc(m.texto)}</div>` : '') + cartao(m) : m.de === 'voce' ? `<div class="eu">${(m.anexos || []).map(foto).join('')}${esc(m.texto)}</div>` : m.de === 'nova' ? `<div class="n">${esc(m.texto)}</div>` : `<div>${ag(m.de)}<p>${esc(m.texto)}</p></div>`;
 function pintar() {
   if (!C.on) return; marca(); const d = C.d, D = O.dados(); if (!D) return;
-  pinta($('#chP'), `<option value="">Nenhum sistema</option>${nomes().map(n => `<option ${C.proj === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}`); $('#chP').value = C.proj || '';
+  pinta($('#chP'), `<option value="">Nenhum sistema</option>${projetos().map(p => `<option value="${esc(p.chave)}" ${C.proj === p.chave ? 'selected' : ''}>${esc(O.rotulo(p))}</option>`).join('')}`); $('#chP').value = C.proj || '';
   const q = d ? d.quem : [D.padrao.d1.m], L = [['d1', O.nm(q[0])], ...(q[1] ? [['d2', O.nm(q[1])], ['dois', 'Os dois']] : [])]; if (!L.some(x => x[0] === C.quem)) C.quem = 'd1';
   pinta($('#chQ'), L.map(x => `<option value="${x[0]}">${esc(x[1])} ${x[0] === 'dois' ? 'respondem' : 'responde'}</option>`).join('')); $('#chQ').value = C.quem;
   const M = $('#cms'), fim = M.scrollHeight - M.scrollTop - M.clientHeight < 80;
@@ -50,8 +50,8 @@ function laco() { clearTimeout(relogio); if (!C.on) return; const vivo = C.d && 
 function trocar(p) { const t = $('#chT'); if (t) rasc[C.proj || ''] = t.value; C.proj = p || null; C.d = null; C.an = []; C.cont = null; if (C.proj) C.modo = 'corrigir'; pintar(); if (t) t.value = rasc[C.proj || ''] || ''; const M = $('#cms'); if (M) M.__visto = 0; return puxar().catch(falha).then(laco); }
 function abrir(proj) {
   if (C.on && !proj) return fechar();
-  const s = O.tela(), aqui = proj || (s.tela === 'proj' ? s.proj : s.tela === 'ped' && s.v && s.v.projeto ? s.v.projeto.nome : C.proj); C.on = true; el.hidden = false; marca();
-  trocar(nomes().includes(aqui) ? aqui : null); $('#chT').focus();
+  const s = O.tela(), aqui = proj || (s.tela === 'proj' ? s.proj : s.tela === 'ped' && s.v && s.v.projeto ? (O.dados().pedidos.find(p => p.id === s.v.id) || {}).chave : C.proj); C.on = true; el.hidden = false; marca();
+  trocar(achaP(aqui) ? aqui : null); $('#chT').focus();
 }
 function fechar() { C.on = false; el.hidden = true; clearTimeout(relogio); }
 

@@ -11,6 +11,7 @@ const path = require('path');
 const tools = require('./tools');
 const B = require('./pessoal-base');
 const Previa = require('./oficina-previa');
+const PL = require('./oficina-planta');   // a planta: o que se decide antes de construir
 
 let dep = {
   SN: () => require('./sistema-novo'), SE: () => require('./sistema-etapas'), P: () => require('./prototipo'), dev: () => require('./dev'), pub: () => require('./chat-publicar'),
@@ -100,11 +101,35 @@ function ouvirEtapas() {   // quando uma etapa para (pronta para teste ou travad
 
 /* ---------- projetos ---------- */
 const repoDe = url => (String(url || '').match(/github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i) || [])[1] || '';
-async function listarProjetos() {
-  const l = (await D().TOOLS.projeto_listar()).projetos || [], d = ler();
-  return l.filter(x => x.pasta || x.url).map(x => ({ nome: x.nome, pasta: x.existe ? x.pasta : null, url: x.url || '', repo: repoDe(x.url), descricao: String(x.descricao || '').slice(0, 160), logo: x.logo || '', gh: d.gh[chaveProj(x.nome)] || 'pc', no_pc: !!x.existe }));
+// o endereço do GitHub que está na própria pasta (lido do .git/config, sem rodar o Git); guardado enquanto o arquivo não muda
+const REMOTO = new Map();
+function repoDaPasta(dir) {
+  try { const f = path.join(dir, '.git', 'config'), t = fs.statSync(f).mtimeMs, c = REMOTO.get(f); if (c && c.t === t) return c.r; const m = fs.readFileSync(f, 'utf8').match(/\[remote "origin"\][^[]*?\burl\s*=\s*(\S+)/), r = repoDe(m && m[1]); REMOTO.set(f, { t, r }); return r; } catch (_) { return ''; }
 }
+const mesmaPasta = (a, b) => !!a && !!b && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+/* Cada sistema tem uma chave própria ("k:…", a entrada dele na lista): o nome não serve para identificar, porque pode repetir.
+   Mesma pasta ou mesmo repositório = o mesmo sistema, e aparece uma vez só. Só o nome igual não basta: ficam os dois. */
+async function listarProjetos() {
+  const l = (await D().TOOLS.projeto_listar()).projetos || [], d = ler(), out = [];
+  for (const x of l.filter(x => x.pasta || x.url)) {
+    const pasta = x.existe ? x.pasta : null, repo = repoDe(x.url) || (pasta ? repoDaPasta(pasta) : ''), y = { chave: 'k:' + (x.chave || String(x.nome).toLowerCase()), nome: x.nome, pasta, url: x.url || (repo ? 'https://github.com/' + repo : ''), repo, descricao: String(x.descricao || '').slice(0, 160), logo: x.logo || '', no_pc: !!pasta };
+    const i = out.findIndex(o => mesmaPasta(o.pasta, pasta) || (repo && o.repo.toLowerCase() === repo.toLowerCase() && !(o.pasta && pasta))); if (i < 0) { out.push(y); continue; }
+    const o = out[i], fica = o.pasta || !pasta ? o : y, sai = fica === o ? y : o; out[i] = { ...fica, repo: fica.repo || sai.repo, url: fica.url || sai.url, descricao: fica.descricao || sai.descricao, logo: fica.logo || sai.logo, tambem: [...(fica.tambem || []), ...(sai.tambem || []), sai.chave] };
+  }
+  const vezes = n => out.filter(o => chaveProj(o.nome) === chaveProj(n)).length;
+  return out.map(o => ({ ...o, repetido: vezes(o.nome) > 1, gh: [o.chave, ...(o.tambem || [])].map(k => d.gh[k]).find(Boolean) || (vezes(o.nome) === 1 && d.gh[chaveProj(o.nome)]) || 'pc' }));
+}
+// pela chave é exato; pelo nome, só se houver um com esse nome (nunca escolhe um dos dois no palpite)
+function escolher(L, ref) {
+  ref = String(ref || ''); const c = L.find(x => x.chave === ref || (x.tambem || []).includes(ref)); if (c) return c;
+  const n = L.filter(x => chaveProj(x.nome) === chaveProj(ref)); if (n.length > 1) throw new Error(`Há ${n.length} sistemas chamados “${n[0].nome}”. Escolha pela lista do modo trabalho, que mostra a pasta de cada um.`);
+  return n[0] || null;
+}
+const acharProjeto = async ref => { const pj = escolher(await listarProjetos(), ref); if (!pj) throw new Error('Não achei esse sistema.'); return pj; };
+// é o mesmo sistema? (pedidos antigos só têm o nome e a pasta)
+const mesmoProjeto = (a, b) => !!a && !!b && (a.pasta && b.pasta ? mesmaPasta(a.pasta, b.pasta) : a.chave && b.chave ? a.chave === b.chave || (a.tambem || []).includes(b.chave) : chaveProj(a.nome) === chaveProj(b.nome));
 const chaveProj = n => B.norm(n);
+const regDe = pj => pj && pj.chave ? pj.chave.slice(2) : undefined;   // a entrada na lista de projetos (src/dev.js)
 const branchPrincipal = async dir => {
   const h = await git(dir, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
   const cands = [h.code === 0 ? h.out.trim().replace(/^origin\//, '') : '', 'main', 'master'].filter(Boolean);
@@ -235,14 +260,15 @@ async function levarAnexos(p) {
   const d = SN().ler(), s = d.sistemas.find(x => x.id === p.sistema_id); if (!s) return;
   s.anexos = L.length ? { texto: textoAnexos(p, ANX), imagens: imagensDe(p).map(f => ANX + '/' + path.basename(f)) } : null; SN().gravar(d);
 }
-function descricaoDe(p) {
+function descricaoPedido(p) {
   const r = PERGUNTAS.filter(q => p.respostas && p.respostas[q.id]).map(q => `- ${q.texto} ${p.respostas[q.id]}`);
-  return [p.tipo === 'novo' ? `Pedido do Gustavo: ${p.texto}` : p.texto, textoAnexos(p, pastaAnx(p.id), true), r.length ? 'Respostas dele:\n' + r.join('\n') : p.tipo === 'novo' ? 'Ele não respondeu às perguntas: escolha o mais simples (roda no PC dele, sem senha) e siga.' : ''].filter(Boolean).join('\n\n');
+  return [p.tipo === 'novo' ? `Pedido do Gustavo: ${p.texto}` : p.texto, textoAnexos(p, pastaAnx(p.id), true), r.length ? 'Respostas dele:\n' + r.join('\n') : p.tipo === 'novo' && !p.planta ? 'Ele não respondeu às perguntas: escolha o mais simples (roda no PC dele, sem senha) e siga.' : ''].filter(Boolean).join('\n\n');
 }
+const descricaoDe = (p, desenho) => [descricaoPedido(p), PL.texto(p), desenho && p.planta && p.planta.pecas.length ? PL.contrato(p) : ''].filter(Boolean).join('\n\n');
 const anexosDe = p => (p.anexos || []).length ? { imagens: imagensDe(p), leitura: pastaAnx(p.id) } : {};
-async function gerar(p, { motores: ms, base, pedido }) {
+async function gerar(p, { motores: ms, base, pedido, outro }) {
   const P = dep.P();
-  await P.TOOLS.prototipo_gerar({ chave: chaveP(p.id), titulo: p.titulo, descricao: descricaoDe(p), motores: ms.map(paraRodar), base, pedido, ...anexosDe(p), mudanca: p.tipo === 'mudanca' ? { pasta: p.projeto.pasta } : null });
+  await P.TOOLS.prototipo_gerar({ chave: chaveP(p.id), titulo: p.titulo, descricao: descricaoDe(p, true), motores: ms.map(paraRodar), base, pedido, outro, ...anexosDe(p), mudanca: p.tipo === 'mudanca' ? { pasta: p.projeto.pasta } : null });
   mudar(p.id, x => { x.desenhando = { motores: ms.map(m => m.m), inicio: Date.now() }; x.erro = null; });
   (async () => {   // espera terminar, sem travar a tela
     let g; for (;;) { await new Promise(r => setTimeout(r, dep.espera || 700)); g = (await P.TOOLS.prototipo_listar({ chave: chaveP(p.id) })).gerando; if (!g || !Object.values(g).some(l => l.status === 'rodando')) break; }
@@ -251,9 +277,9 @@ async function gerar(p, { motores: ms, base, pedido }) {
     mudar(p.id, x => {
       titulo = x.titulo; x.desenhando = null;
       lados.forEach((l, i) => { const m = ms[i] && ms[i].m; if (l.status === 'pronto') { dizer(x, m, base ? `Versão ${l.n} pronta, com o que você pediu.` : 'Minha versão está pronta para você clicar.'); if (l.aviso) dizer(x, 'nova', l.aviso); } else if (l.status === 'erro') { dizer(x, 'nova', `${nomeMotor(m)} não conseguiu desenhar: ${l.erro}`); recusou(m, l.erro); } });
-      x.erro = ok.length || !ruins.length ? null : ruins.map(r => r.erro).join(' ');
+      x.erro = ok.length || !ruins.length ? null : ruins.map(r => r.erro).join(' '); PL.depoisDoDesenho(x, ok, base, P.versoes(chaveP(p.id)).length);
     });
-    if (ok.length) avisar(`Sua vez: veja o protótipo de “${titulo}”.`); else if (ruins.length) avisar(`Não consegui desenhar “${titulo}”. Veja o motivo no modo trabalho.`);
+    if (ok.length) avisar(`Sua vez: veja ${p.planta ? 'as telas' : 'o protótipo'} de “${titulo}”.`); else if (ruins.length) avisar(`Não consegui desenhar “${titulo}”. Veja o motivo no modo trabalho.`);
   })().catch(e => { try { mudar(p.id, x => { x.desenhando = null; x.erro = e.message; }); } catch (_) {} });
 }
 // a conta não aceitou o motor: marca na lista (dá para testar de novo depois)
@@ -264,29 +290,30 @@ function recusou(id, erro) {
 }
 
 /* ---------- pedidos ---------- */
-async function oficina_criar({ texto, tipo = 'novo', projeto, motores: ms, esperar } = {}) {
+async function oficina_criar({ texto, tipo = 'novo', projeto, motores: ms, esperar, planta } = {}) {   // planta = começa pela planta (o que a tela nova usa)
   texto = limpoTxt(texto, 8000); if (!texto) throw new Error('Escreva o que você quer. Pode ser do seu jeito.');
   tipo = tipo === 'mudanca' ? 'mudanca' : 'novo';
   const d = ler(), id = B.novoId();
   const m = limparMotores(ms || equipe(d));
   let pj = null;
-  if (tipo === 'mudanca') { pj = (await listarProjetos()).find(x => chaveProj(x.nome) === chaveProj(projeto)); if (!pj) throw new Error('Escolha em qual sistema é a mudança.'); if (pj.pasta && dep.dentroDaNova(pj.pasta)) throw new Error('Essa é a pasta em que a NOVA está rodando. Para mudar a NOVA, use a cópia do repositório em Documentos\\Projetos.'); }
-  const p = { id, tipo, texto, titulo: tituloDe(texto), criado: new Date().toISOString(), fase: tipo === 'novo' ? 0 : 1, motores: m, projeto: pj ? { nome: pj.nome, pasta: pj.pasta, repo: pj.repo } : null, gh: pj ? pj.gh : 'pc', anexos: [], respostas: {}, msgs: [] };
+  if (tipo === 'mudanca') { pj = escolher(await listarProjetos(), projeto); if (!pj) throw new Error('Escolha em qual sistema é a mudança.'); if (pj.pasta && dep.dentroDaNova(pj.pasta)) throw new Error('Essa é a pasta em que a NOVA está rodando. Para mudar a NOVA, use a cópia do repositório em Documentos\\Projetos.'); }
+  const p = { id, tipo, texto, titulo: tituloDe(texto), criado: new Date().toISOString(), fase: tipo === 'novo' ? 0 : 1, motores: m, projeto: pj ? { nome: pj.nome, chave: pj.chave, pasta: pj.pasta, repo: pj.repo } : null, gh: pj ? pj.gh : 'pc', anexos: [], respostas: {}, msgs: [], ...(planta ? { planta: PL.nova() } : {}) };
   dizer(p, 'voce', texto);
   d.pedidos.unshift(p); gravar(d);
+  if (planta) { if (!esperar) await PL.TOOLS.oficina_planta_montar({ id }); return { id }; }
   if (tipo === 'mudanca' && !esperar) preparar(id);   // esperar = ainda vêm anexos; depois a tela chama oficina_desenhar
   return { id };
 }
 // mudança: garante a cópia do projeto no PC, atualizada, e então pede o desenho (tudo em segundo plano)
-function preparar(id) {
+function preparar(id, planta) {
   const t = { que: 'Abrindo o projeto', inicio: Date.now() }; TRAB.set(id, t);
   (async () => {
     const p0 = achar(ler(), id);
-    const r = await D().TOOLS.projeto_abrir_trabalho({ nome: p0.projeto.nome });
+    const r = await D().TOOLS.projeto_abrir_trabalho({ nome: p0.projeto.nome, chave: regDe(p0.projeto) });
     if (!await D().gitRoot(r.pasta)) throw new Error('Esse projeto não usa Git. Sem ele, a NOVA não consegue guardar um ponto de retorno antes de mexer.');
     if (r.url && !r.baixou && !(await soltos(r.pasta)).length && !emObra(r.pasta)) await D().TOOLS.projeto_atualizar({ pasta: r.pasta }).catch(() => null);
     const p = mudar(id, x => { x.projeto = { ...x.projeto, pasta: r.pasta, repo: repoDe(r.url) || x.projeto.repo }; x.preparado = true; });
-    TRAB.delete(id);
+    TRAB.delete(id); if (planta) { mudar(id, x => { x.planta ||= PL.nova(); x.erro = null; }); return PL.montar(id); }
     await gerar(p, { motores: [p.motores.d1, p.motores.d2].filter(Boolean) });
   })().catch(e => { TRAB.delete(id); mudar(id, x => { x.erro = e.message; x.desenhando = null; }); });
 }
@@ -294,7 +321,7 @@ const emObra = (pasta, menos) => ler().pedidos.find(x => x.id !== menos && x.com
 const ocupado = p => { if (TRAB.has(p.id) || desenhandoAgora(p)) throw new Error('Espere terminar o que já está sendo feito, ou cancele.'); };
 const desenhandoAgora = p => { const g = dep.P()._t.GERANDO.get(chaveP(p.id)); return !!g && Object.values(g.lados).some(l => l.status === 'rodando'); };
 
-async function oficina_desenhar({ id, respostas, comentarios, texto, base, motor: um } = {}) {
+async function oficina_desenhar({ id, respostas, comentarios, texto, base, motor: um, junto } = {}) {   // junto = outra versão, para misturar com a base
   let p = achar(ler(), id); ocupado(p);
   if (p.comecou) throw new Error('A construção já começou: peça a mudança na conversa ou no teste.');
   if (respostas && typeof respostas === 'object') p = mudar(id, x => { for (const q of PERGUNTAS) if (q.opcoes.includes(respostas[q.id])) x.respostas[q.id] = respostas[q.id]; });
@@ -312,7 +339,7 @@ async function oficina_desenhar({ id, respostas, comentarios, texto, base, motor
     const pedido = [...coment.map(c => `${c.n}. ${c.onde ? `[${c.onde}] ` : ''}${c.t}`), livre].filter(Boolean).join('\n');
     mudar(id, x => dizer(x, 'voce', [...coment.map(c => `${c.n}. ${c.t}`), livre].filter(Boolean).join('\n')));
     // quem fez aquela versão é quem ajusta
-    const q = quemFez(p, v); await gerar(p, { motores: [q], base: v.n, pedido }); return { desenhando: true };
+    const q = quemFez(p, v); await gerar(p, { motores: [q], base: v.n, pedido, outro: +junto || undefined }); return { desenhando: true };
   }
   await gerar(p, { motores: [p.motores.d1, p.motores.d2].filter(Boolean), pedido: livre || undefined });
   return { desenhando: true };
@@ -331,9 +358,10 @@ function desc(e){var a=e.closest('button,a,input,select,textarea,td,th,label,h1,
 function manda(m){parent.postMessage(Object.assign({nova:1},m),'*')}
 function alt(){manda({tipo:'altura',h:Math.min(6000,Math.max(document.documentElement.scrollHeight,document.body?document.body.scrollHeight:0))})}addEventListener('load',function(){setTimeout(alt,120)});
 function pos(){var o={};for(var k in P){var r=P[k].e.getBoundingClientRect();o[k]=[r.left+r.width*P[k].x,r.top+r.height*P[k].y,P[k].e.isConnected&&r.width>0]}manda({tipo:'pins',pos:o})}
-addEventListener('message',function(v){var d=v.data||{};if(d.nova!==1||v.source!==parent)return;if(d.tipo==='ponto'){var e=document.elementFromPoint(d.x,d.y)||document.body,r=e.getBoundingClientRect();P[d.id]={e:e,x:r.width?(d.x-r.left)/r.width:.5,y:r.height?(d.y-r.top)/r.height:.5};manda({tipo:'alvo',id:d.id,onde:desc(e)});pos()}if(d.tipo==='tira'){delete P[d.id]}});
+addEventListener('message',function(v){var d=v.data||{};if(d.nova!==1||v.source!==parent)return;if(d.tipo==='ponto'){var sy=scrollY;if(d.pg){scrollTo(0,d.y-innerHeight/2);d.y-=scrollY}var e=document.elementFromPoint(d.x,d.y)||document.body,r=e.getBoundingClientRect();P[d.id]={e:e,x:r.width?(d.x-r.left)/r.width:.5,y:r.height?(d.y-r.top)/r.height:.5};manda({tipo:'alvo',id:d.id,onde:desc(e),y:d.y+scrollY});if(d.pg)scrollTo(0,sy);pos()}if(d.tipo==='tira'){delete P[d.id]}});
 var q=0;function dep(){if(!q&&Object.keys(P).length)q=requestAnimationFrame(function(){q=0;pos()})}addEventListener('scroll',dep,true);addEventListener('resize',dep);addEventListener('click',function(){setTimeout(dep,60)},true)})();</script>`;
-const comPonte = h => /<\/body>/i.test(h) ? h.replace(/<\/body>(?![\s\S]*<\/body>)/i, PONTE + '</body>') : h + PONTE;
+const PONTE2 = require('./oficina-ponte');   // telas, partes e simulação
+const comPonte = h => /<\/body>/i.test(h) ? h.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => PONTE + PONTE2 + '</body>') : h + PONTE + PONTE2;
 
 /* ---------- plano ---------- */
 const jsonDe = t => { const m = String(t || '').replace(/```(?:json)?/gi, '').match(/\{[\s\S]*\}/); if (!m) throw new Error('sem JSON'); return JSON.parse(m[0]); };
@@ -372,7 +400,8 @@ function vestir(e, c, r, todos) {   // coloca os motores escolhidos numa etapa, 
 }
 // o protótipo que vai para o projeto: as imagens anexadas apontam para a cópia que fica lá
 function prototipoDoProjeto(p, base) {
-  const f = dep.P().arqVersao(chaveP(p.id), p.aprovada), h = fs.readFileSync(f, 'utf8'); if (!/anexo:[\w.-]/i.test(h)) return f;
+  const f = dep.P().arqVersao(chaveP(p.id), p.aprovada), partes = p.planta && p.planta.layout && p.planta.layout.n === p.aprovada ? p.planta.layout.partes : {}, tem = Object.keys(partes || {}).length > 0; let h = fs.readFileSync(f, 'utf8'); if (!tem && !/anexo:[\w.-]/i.test(h)) return f;
+  if (tem) h = h.replace(/<\/body>(?![\s\S]*<\/body>)/i, `<script>addEventListener('load',function(){var p=window.novaProto,o=${JSON.stringify(partes)};if(p&&p.parte)for(var k in o)try{p.parte(k,o[k])}catch(e){}})</script></body>`);   // abre já com as partes que ele escolheu em “Montar o meu”
   const g = f.replace(/\.html$/, '.projeto.html'); fs.writeFileSync(g, h.replace(/anexo:([\w.-]+)/gi, base + '/$1')); return g;
 }
 function planejar(id, { pedido } = {}) {
@@ -389,6 +418,7 @@ function planejar(id, { pedido } = {}) {
     const d = SN().ler(); let s = p.sistema_id && d.sistemas.find(x => x.id === p.sistema_id);
     if (!s) { s = { id: 'S' + Date.now().toString(36) + id.slice(0, 2), criado: new Date().toISOString(), ideia: p.texto.slice(0, 3000), conversa: [], etapas_feitas: [], pasta: null, oficina: id }; d.sistemas.unshift(s); SN().podar(d); }
     s.nome = plano.nome || p.titulo; s.plano = plano; s.pronto = true; s.atualizado = new Date().toISOString();
+    s.combinado = PL.texto(p) || null;
     s.prototipo = { n: p.aprovada, arquivo: prototipoDoProjeto(p, '../' + ANX), agente: null };
     SN().gravar(d);
     TRAB.delete(id);
@@ -444,9 +474,9 @@ async function oficina_motor_testar({ id, agente, modelo, nome } = {}) {
 }
 async function oficina_gh({ id, projeto, nivel } = {}) {
   if (!GH.includes(nivel)) throw new Error('Permissão inválida.');
-  const d = ler(); let nome = projeto;
-  if (id) { const p = achar(d, id); p.gh = nivel; nome = p.projeto && p.projeto.nome; }
-  if (nome) { d.gh[chaveProj(nome)] = nivel; for (const p of d.pedidos) if (!p.fim && p.projeto && chaveProj(p.projeto.nome) === chaveProj(nome)) p.gh = nivel; }
+  const L = await listarProjetos(), d = ler(); let pj = projeto ? escolher(L, projeto) : null;
+  if (id) { const p = achar(d, id); p.gh = nivel; pj = p.projeto && (L.find(x => mesmoProjeto(x, p.projeto)) || p.projeto); }
+  if (pj) { d.gh[pj.chave || chaveProj(pj.nome)] = nivel; for (const p of d.pedidos) if (!p.fim && mesmoProjeto(pj, p.projeto)) p.gh = nivel; }
   gravar(d); return { gh: nivel };
 }
 async function oficina_config({ avisar: av, limite, reforco: rf } = {}) {
@@ -463,12 +493,12 @@ const obraDe = p => { if (!p.sistema_id) throw new Error('O plano ainda não est
 async function oficina_comecar({ id, nome, salvar_soltos = false } = {}) {
   let p = achar(ler(), id); ocupado(p); const s = obraDe(p), P = dep.P();
   if (p.comecou) throw new Error('Esse pedido já começou.');
-  ouvirEtapas();
+  await PL.antesDeComecar(p); ouvirEtapas();
   if (p.tipo === 'novo') {
     if (nome) { const d = SN().ler(), x = SN().achar(d, s.id); x.nome = limpoTxt(nome, 60) || x.nome; x.plano.nome = x.nome; SN().gravar(d); }
     const r = await SN().TOOLS.sistema_criar({ id: s.id });
     const commit = (await git(r.pasta, ['rev-parse', 'HEAD'])).out.trim();
-    p = mudar(id, (x, d) => { x.projeto = { nome: r.nome, pasta: r.pasta, repo: '' }; x.base = 'main'; x.base_commit = commit; x.comecou = new Date().toISOString(); d.gh[chaveProj(r.nome)] = x.gh; });
+    p = mudar(id, (x, d) => { x.projeto = { nome: r.nome, chave: 'k:' + String(r.nome).toLowerCase(), pasta: r.pasta, repo: '' }; x.base = 'main'; x.base_commit = commit; x.comecou = new Date().toISOString(); d.gh[x.projeto.chave] = x.gh; });
   } else {
     const dir = p.projeto.pasta; if (!dir || !fs.existsSync(dir)) throw new Error('A pasta do projeto não existe mais neste PC.');
     tools.checkAllowed(dir);
@@ -538,8 +568,8 @@ async function oficina_aprovar_etapa({ id, mesmo_assim = false } = {}) {
 /* ---------- prévia ---------- */
 async function pastaPrevia({ id, projeto }) {
   if (id) { const p = achar(ler(), id); if (!p.projeto || !p.projeto.pasta) throw new Error('O projeto ainda não existe neste PC.'); const s = p.sistema_id && SN().ler().sistemas.find(x => x.id === p.sistema_id), a = s && s.obra && etapaAtual(s); return { pasta: p.projeto.pasta, previa: a && a.previa, ocupada: p.sistema_id && SE().estaRodando(p.sistema_id) }; }
-  const pj = (await listarProjetos()).find(x => chaveProj(x.nome) === chaveProj(projeto)); if (!pj) throw new Error('Não achei esse sistema.');
-  const pasta = pj.pasta || (await D().TOOLS.projeto_abrir_trabalho({ nome: pj.nome })).pasta, o = emObra(pasta);
+  const pj = await acharProjeto(projeto);
+  const pasta = pj.pasta || (await D().TOOLS.projeto_abrir_trabalho({ nome: pj.nome, chave: regDe(pj) })).pasta, o = emObra(pasta);
   if (o) throw new Error(`Este sistema está no meio de uma mudança (“${o.titulo}”). Abra por lá para testar.`);
   return { pasta, ocupada: false };
 }
@@ -671,7 +701,7 @@ async function oficina_descartar({ id, confirmado = false } = {}) {
 async function criarCorrecao({ projeto, texto, titulo, descricao, teste, pronto_quando, resumo, anexos = [] }) {
   if (dep.dentroDaNova(projeto.pasta)) throw new Error('Essa é a pasta em que a NOVA está rodando. Para mudar a NOVA, use a cópia do repositório em Documentos\\Projetos.');
   const d = ler(), id = B.novoId(), m = equipe(d), nomeT = limpoTxt(titulo, 70) || tituloDe(texto);
-  const p = { id, tipo: 'mudanca', correcao: true, texto: limpoTxt(texto, 8000), titulo: nomeT, criado: new Date().toISOString(), fase: 2, motores: m, projeto, gh: d.gh[chaveProj(projeto.nome)] || 'pc', preparado: true, anexos: [], respostas: {}, msgs: [] };
+  const p = { id, tipo: 'mudanca', correcao: true, texto: limpoTxt(texto, 8000), titulo: nomeT, criado: new Date().toISOString(), fase: 2, motores: m, projeto, gh: projeto.gh || 'pc', preparado: true, anexos: [], respostas: {}, msgs: [] };
   dizer(p, 'voce', p.texto); d.pedidos.unshift(p); gravar(d);
   const plano = SN()._t.limparPlano({ titulo: nomeT, resumo: limpoTxt(resumo, 600), etapas: [] }, nomeT);
   plano.etapas = [vestir({ n: 1, tipo: 'funcionalidade', titulo: nomeT, descricao: limpoTxt(descricao, 4000), teste: limpoTxt(teste, 400), pronto_quando: limpoTxt(pronto_quando, 400), portao: true, reforco_em: 1 }, m.c, m.r, m)];   // conserto que não resolveu de primeira já passa para um mais forte
@@ -718,8 +748,12 @@ function situacao(p, s) {
   if (fim) return { fase: 5, vez: false, trab: null, estado: fim };
   const t = TRAB.get(p.id);
   if (!p.comecou) {
-    if (t) return { fase: p.fase, vez: false, trab: t.que, desde: t.inicio, estado: t.que };
+    if (t) return { fase: p.fase, vez: false, trab: t.que, desde: t.inicio, estado: t.que, ...(t.sim ? { simulando: true } : {}) };
     if (desenhandoAgora(p)) { const ns = ((p.desenhando && p.desenhando.motores) || []).map(nomeMotor); const q = ns.length > 1 ? `${ns.join(' e ')} estão desenhando` : `${ns[0] || 'O motor'} está desenhando`; return { fase: 1, vez: false, trab: q, desde: p.desenhando && p.desenhando.inicio, estado: q }; }
+    if (p.planta) {
+      const n = p.planta.pecas.length ? PL.contar(p, dep.P().versoes(chaveP(p.id))) : 0, erro = p.erro || (p.desenhando ? 'A NOVA foi fechada no meio do desenho. Peça de novo.' : !p.planta.pecas.length ? 'A planta não foi terminada. Peça de novo.' : p.fase === 2 && !p.sistema_id && !n ? 'As etapas não foram terminadas. Peça de novo.' : null);
+      return { fase: p.fase, vez: true, trab: null, erro, faltam: n, estado: erro ? 'Precisa de você' : n ? n > 1 ? `Faltam ${n} decisões` : 'Falta 1 decisão' : p.sistema_id ? 'Pode começar' : 'Tudo decidido' };
+    }
     const interrompido = p.desenhando ? 'A NOVA foi fechada no meio do desenho. Peça de novo.' : null;
     const erro = p.erro || interrompido || (p.fase === 2 && !p.sistema_id ? 'O plano não foi terminado. Peça de novo.' : null);
     return { fase: p.fase, vez: true, trab: null, erro, estado: erro ? 'Precisa de você' : ['Responder as perguntas', 'Aprovar o protótipo', 'Aprovar o plano'][p.fase] };
@@ -743,9 +777,9 @@ async function conferirPublicacao() {
 // para a tela inicial: os pedidos parados em você (só o arquivo daqui; sem Git nem rede)
 function esperando() { const ss = SN().ler().sistemas; return ler().pedidos.filter(p => !p.fim).map(p => ({ id: p.id, titulo: p.titulo, ...situacao(p, ss.find(s => s.id === p.sistema_id)) })).filter(p => p.vez); }
 async function oficina_inicio() {
-  await conferirPublicacao(); const d = ler(), ss = SN().ler().sistemas;
-  return { pedidos: d.pedidos.map(p => ({ id: p.id, titulo: p.titulo, nome: nomeDe(p), tipo: p.tipo, projeto: p.projeto ? p.projeto.nome : null, fim: p.fim || null, fim_em: p.fim_em || null, versao: p.versao || null, criado: p.criado, ...situacao(p, ss.find(s => s.id === p.sistema_id)) })),
-    projetos: await listarProjetos(), motores: motores(), presets: PRESETS, padrao: equipe(d), config: await oficina_config() };
+  await conferirPublicacao(); const pjs = await listarProjetos(), d = ler(), ss = SN().ler().sistemas;
+  return { pedidos: d.pedidos.map(p => ({ id: p.id, titulo: p.titulo, nome: nomeDe(p), tipo: p.tipo, projeto: p.projeto ? p.projeto.nome : null, chave: pjs.reduce((a, x) => a || (mesmoProjeto(x, p.projeto) ? x.chave : null), null), comecou: !!p.comecou, correcao: !!p.correcao, fim: p.fim || null, fim_em: p.fim_em || null, versao: p.versao || null, criado: p.criado, ...situacao(p, ss.find(s => s.id === p.sistema_id)) })),
+    projetos: pjs, motores: motores(), presets: PRESETS, padrao: equipe(d), config: await oficina_config() };
 }
 async function oficina_ver({ id } = {}) {
   await conferirPublicacao(); const p = achar(ler(), id), s = p.sistema_id ? SN().ler().sistemas.find(x => x.id === p.sistema_id) : null, sit = situacao(p, s);
@@ -760,12 +794,12 @@ async function oficina_ver({ id } = {}) {
   }
   const msgT = TRAB.get('msg:' + id);
   return { id, titulo: p.titulo, texto: p.texto, tipo: p.tipo, nome: nomeDe(p), projeto: p.projeto, ...sit, fim: p.fim || null, versao: p.versao || null, motores: p.motores, gh: p.gh, perguntas: PERGUNTAS, respostas: p.respostas || {}, anexos: p.anexos || [],
-    correcao: !!p.correcao, prototipos: versoes, aprovada: p.aprovada || null, comecou: !!p.comecou, msgs: (p.msgs || []).slice(-60), respondendo: msgT ? msgT.que : null,
+    correcao: !!p.correcao, planta: await PL.paraTela(p, pr.versoes), prototipos: versoes, aprovada: p.aprovada || null, comecou: !!p.comecou, msgs: (p.msgs || []).slice(-60), respondendo: msgT ? msgT.que : null, respondendoPeca: msgT ? msgT.peca || null : null,
     plano: s ? { nome: s.nome, resumo: s.plano.resumo, tecnologias: s.plano.tecnologias, riscos: s.plano.riscos, etapas: s.plano.etapas.map(x => { const o = (s.obra && s.obra.etapas[x.n]) || {}; return { n: x.n, titulo: x.titulo, descricao: x.descricao, teste: x.teste, motor: x.motor, motor_revisao: x.motor_revisao, status: o.status || 'aguardando', trocou: o.trocou || null }; }) } : null,
     etapa: e ? { n: e.n, titulo: e.titulo, teste: e.teste, status: e.status || 'aguardando', roteiro: e.roteiro || [], testes: e.testes || null, revisao: e.revisao ? { aprovado: e.revisao.aprovado, itens: e.revisao.itens || [] } : null, discordancia: !!e.discordancia, falta_programa: e.falta_programa || null, construida: e.status === 'travada' && !!e.testes && !e.falta_programa } : null, feed };
 }
 async function oficina_projeto({ nome } = {}) {
-  const pj = (await listarProjetos()).find(x => chaveProj(x.nome) === chaveProj(nome)); if (!pj) throw new Error('Não achei esse sistema.');
+  const pj = await acharProjeto(nome);
   let historico = [], base = null;
   if (pj.pasta && await D().gitRoot(pj.pasta)) { base = await branchPrincipal(pj.pasta); const l = await git(pj.pasta, ['log', '--first-parent', '-n', '12', '--format=%h%x09%cI%x09%s', base]); if (l.code === 0) historico = l.out.split('\n').filter(Boolean).map(x => { const [c, t, ...m] = x.split('\t'); return { commit: c, quando: t, texto: m.join(' ').slice(0, 160) }; }); }
   return { ...pj, base, historico, publica_sozinho: pj.pasta ? publicaSozinho(pj.pasta) : null, repo: pj.repo };
@@ -773,5 +807,5 @@ async function oficina_projeto({ nome } = {}) {
 const oficina_procurar_projetos = async () => { await D().TOOLS.projeto_descobrir({ github: true, logos: false }); return { projetos: await listarProjetos() }; };
 
 const TOOLS = { oficina_anexo_ver, oficina_anexar, oficina_anexo_mudar, oficina_inicio, oficina_ver, oficina_criar, oficina_desenhar, oficina_prototipo, oficina_aprovar_prototipo, oficina_plano_refazer, oficina_motores_salvar, oficina_motor_testar, oficina_gh, oficina_config, oficina_comecar, oficina_continuar, oficina_pausar,
-  oficina_testar, oficina_corrigir, oficina_aprovar_etapa, oficina_previa_abrir, oficina_previa_estado, oficina_previa_fechar, oficina_previa_navegador, oficina_entrega, oficina_arquivo, oficina_enviar, oficina_github_ligar, oficina_publicar, oficina_guardar, oficina_descartar, oficina_msg, oficina_projeto, oficina_procurar_projetos };
-module.exports = { TOOLS, esperando, _int: { ler, equipe, motor, motores, nomeMotor, pedirTexto, listarProjetos, chaveProj, emObra, criarCorrecao, anexarArquivos, andamento, jsonDe, limpoTxt, D, avisar, dentroDaNova: x => dep.dentroDaNova(x) }, parar: Previa.fecharTudo, _t: { setDep: o => { dep = { ...dep, ...o }; }, textoAnexos, embutir, abrirZip, publicaSozinho, tituloDe, comPonte, promptPlano, motores, limparMotores, situacao, TRAB, ouvirDeNovo: () => { ouvindo = false; }, esperar: async id => { for (;;) { if (!TRAB.has(id) && !TRAB.has('msg:' + id) && !achar(ler(), id).desenhando) return; await new Promise(r => setTimeout(r, 15)); } } } };
+  oficina_testar, oficina_corrigir, oficina_aprovar_etapa, oficina_previa_abrir, oficina_previa_estado, oficina_previa_fechar, oficina_previa_navegador, oficina_entrega, oficina_arquivo, oficina_enviar, oficina_github_ligar, oficina_publicar, oficina_guardar, oficina_descartar, oficina_msg, oficina_projeto, oficina_procurar_projetos, ...PL.TOOLS };
+module.exports = { TOOLS, esperando, _int: { ler, achar, mudar, dizer, TRAB, ocupado, preparar, planejar, descricaoPedido, anexosDe, chaveP, P: () => dep.P(), desenhar: a => oficina_desenhar(a), htmlVersao: (id, n) => fs.readFileSync(dep.P().arqVersao(chaveP(id), n), 'utf8'), equipe, motor, motores, nomeMotor, pedirTexto, listarProjetos, acharProjeto, regDe, chaveProj, emObra, criarCorrecao, anexarArquivos, andamento, jsonDe, limpoTxt, D, avisar, dentroDaNova: x => dep.dentroDaNova(x) }, parar: Previa.fecharTudo, _t: { setDep: o => { dep = { ...dep, ...o }; }, textoAnexos, embutir, abrirZip, publicaSozinho, tituloDe, comPonte, promptPlano, motores, limparMotores, situacao, TRAB, ouvirDeNovo: () => { ouvindo = false; }, esperar: async id => { for (;;) { if (!TRAB.has(id) && !TRAB.has('msg:' + id) && !achar(ler(), id).desenhando) return; await new Promise(r => setTimeout(r, 15)); } } } };

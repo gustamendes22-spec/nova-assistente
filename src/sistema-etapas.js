@@ -128,7 +128,7 @@ function pedidoRevisao(s, e, extra = '') {
   return `Você é o REVISOR da etapa ${e.n} ("${e.titulo}", tipo ${e.tipo}) deste projeto, construída por outro agente (${nomeAgente(e.constroi)}). Não altere nada.
 ${s.mudanca ? contextoMudanca(s, e) + '\nLeia as mudanças da etapa' : 'Leia o PLANO.md, o PROJETO.md e as mudanças da etapa'}: rode git diff ${(s.obra && s.obra.principal) || 'main'}...HEAD e git log ${(s.obra && s.obra.principal) || 'main'}..HEAD.
 Confira: a etapa cumpre o que foi pedido${e.pronto_quando ? ' ("' + e.pronto_quando + '")' : ''}; segurança (permissões, separação dos dados por empresa se houver, entradas do usuário, segredos no código); testes cobrindo o que foi feito; o roteiro ${arqRoteiro(s, e)} existe e bate com o que foi feito${s.mudanca ? '; nada do que já funcionava foi quebrado e não há mudança fora do pedido' : ''}.
-${e.tipo === 'lancamento' ? 'No lançamento: confira que os textos e o roteiro de demonstração só mostram funções aprovadas, sem depoimentos, avaliações ou números inventados.\n' : ''}${extra}
+${s.combinado ? `Compare também com o que foi combinado, item por item (só o que cabe nesta etapa):\n${s.combinado}\n` : ''}${e.tipo === 'lancamento' ? 'No lançamento: confira que os textos e o roteiro de demonstração só mostram funções aprovadas, sem depoimentos, avaliações ou números inventados.\n' : ''}${extra}
 Responda EXATAMENTE neste formato:
 === REVISÃO ===
 CONCLUSÃO: APROVADO ou CORRIGIR
@@ -157,6 +157,7 @@ function roteiroDe(s, e) {
 /* ---------- conduzir uma etapa (em segundo plano) ---------- */
 async function construirComTroca(id, e, s, tarefa, rotulo) {
   // anexos do pedido (Oficina): o que são vai no texto; as imagens também vão direto para o Codex
+  if (s.combinado) tarefa += '\n\n' + s.combinado + '\nConstrua exatamente o que está combinado acima, só na parte desta etapa. O que está em FORA DESTA VERSÃO não é para fazer.';   // a planta decidida na Oficina
   if (s.anexos) tarefa += '\n\n' + s.anexos.texto;
   const imagens = s.anexos ? (s.anexos.imagens || []).map(n => path.join(s.pasta, n)).filter(f => fs.existsSync(f)) : undefined;
   let agente = e.constroi, modelo = e.modelo;

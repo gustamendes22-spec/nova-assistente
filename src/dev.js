@@ -296,7 +296,7 @@ async function git_publicar({ pasta, mensagem, previa = false, autorizacao }) {
 async function projeto_listar() {
   const reg = readReg();
   // cadastrados (fixos) primeiro, depois os usados mais recentemente
-  return { projetos: Object.values(reg).filter(x => !x.oculto).sort((a, b) => (!!b.fixo - !!a.fixo) || (b.usado || b.atualizado || '').localeCompare(a.usado || a.atualizado || '')).map(x => ({ ...x, existe: !!x.pasta && fs.existsSync(x.pasta) })) };
+  return { projetos: Object.entries(reg).map(([chave, x]) => ({ ...x, chave })).filter(x => !x.oculto).sort((a, b) => (!!b.fixo - !!a.fixo) || (b.usado || b.atualizado || '').localeCompare(a.usado || a.atualizado || '')).map(x => ({ ...x, existe: !!x.pasta && fs.existsSync(x.pasta) })) };
 }
 /* ---------------- modo trabalho: lista de repositórios cadastrados ---------------- */
 async function remoteDe(dir) { const o = await git(dir, ['remote', 'get-url', 'origin']); return o.code === 0 ? o.out.trim().replace(/^(https?:\/\/)[^@/]+@/, '$1') : ''; }
@@ -429,9 +429,9 @@ async function projeto_remover({ nome } = {}) {
   return { removido: it.nome, aviso: 'Só tirei da lista; nenhum arquivo foi apagado.' };
 }
 // escolhe o projeto para trabalhar: garante a cópia no PC (baixa se precisar) e devolve um resumo do estado
-async function projeto_abrir_trabalho({ nome } = {}) {
-  const reg = readReg(), k = String(nome || '').toLowerCase().trim();
-  const key = reg[k] ? k : Object.keys(reg).find(x => x.includes(k) || (reg[x].url || '').toLowerCase().includes(k));
+async function projeto_abrir_trabalho({ nome, chave } = {}) {   // chave = a entrada exata da lista (dois sistemas podem ter o mesmo nome)
+  const reg = readReg(), k = String(chave && reg[chave] ? chave : nome || '').toLowerCase().trim();
+  const key = chave && reg[chave] ? chave : reg[k] ? k : Object.keys(reg).find(x => x.includes(k) || (reg[x].url || '').toLowerCase().includes(k));
   if (!k || !key) throw new Error('Não achei esse projeto na lista. Diga "vamos trabalhar" para ver a lista.');
   let it = reg[key], baixou = false;
   if (!it.pasta || !fs.existsSync(it.pasta)) {

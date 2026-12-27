@@ -204,6 +204,7 @@ function planoMd(s) {
   const nomeA = a => a === 'codex' ? 'Codex' : 'Claude Code';
   if (p.etapas.length) { L.push('## Etapas de construção', ''); p.etapas.forEach((e, i) => L.push(`### Etapa ${i + 1} — ${e.titulo}`, '', e.descricao || '', ...(e.pronto_quando ? ['', `**Pronto quando:** ${e.pronto_quando}`] : []), ...(e.constroi ? ['', `_Constrói: ${nomeA(e.constroi)} (${e.modelo}) · revisa: ${nomeA(e.revisa)} (${e.modelo_revisao})${e.portao ? ' · portão: o usuário aprova' : ''}_`] : []), '')); }
   sec('Riscos', p.riscos);
+  if (s.combinado) L.push('## O que foi combinado, peça por peça', '', '```', s.combinado.replace(/```/g, ''), '```', '');
   if (s.prototipo) L.push('## Protótipo aprovado', '', `O visual aprovado está em \`prototipo/index.html\` (versão ${s.prototipo.n}). As telas devem seguir ele.`, '');
   L.push('---', `Planejado pela NOVA em ${new Date().toLocaleDateString('pt-BR')}.`, '');
   return L.join('\n');
