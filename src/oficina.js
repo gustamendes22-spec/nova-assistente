@@ -267,7 +267,7 @@ function descricaoPedido(p) {
 const descricaoDe = (p, desenho) => [descricaoPedido(p), PL.texto(p), desenho && p.planta && p.planta.pecas.length ? PL.contrato(p) : ''].filter(Boolean).join('\n\n');
 const anexosDe = p => (p.anexos || []).length ? { imagens: imagensDe(p), leitura: pastaAnx(p.id) } : {};
 async function gerar(p, { motores: ms, base, pedido, outro }) {
-  const P = dep.P();
+  const P = dep.P(), retrato = PL.retrato(p);   // com quais decisões este desenho foi feito
   await P.TOOLS.prototipo_gerar({ chave: chaveP(p.id), titulo: p.titulo, descricao: descricaoDe(p, true), motores: ms.map(paraRodar), base, pedido, outro, ...anexosDe(p), mudanca: p.tipo === 'mudanca' ? { pasta: p.projeto.pasta } : null });
   mudar(p.id, x => { x.desenhando = { motores: ms.map(m => m.m), inicio: Date.now() }; x.erro = null; });
   (async () => {   // espera terminar, sem travar a tela
@@ -277,7 +277,7 @@ async function gerar(p, { motores: ms, base, pedido, outro }) {
     mudar(p.id, x => {
       titulo = x.titulo; x.desenhando = null;
       lados.forEach((l, i) => { const m = ms[i] && ms[i].m; if (l.status === 'pronto') { dizer(x, m, base ? `Versão ${l.n} pronta, com o que você pediu.` : 'Minha versão está pronta para você clicar.'); if (l.aviso) dizer(x, 'nova', l.aviso); } else if (l.status === 'erro') { dizer(x, 'nova', `${nomeMotor(m)} não conseguiu desenhar: ${l.erro}`); recusou(m, l.erro); } });
-      x.erro = ok.length || !ruins.length ? null : ruins.map(r => r.erro).join(' '); PL.depoisDoDesenho(x, ok, base, P.versoes(chaveP(p.id)).length);
+      x.erro = ok.length || !ruins.length ? null : [...new Set(ruins.map(r => r.erro))].join(' '); PL.depoisDoDesenho(x, ok, base, P.versoes(chaveP(p.id)).length, retrato);
     });
     if (ok.length) avisar(`Sua vez: veja ${p.planta ? 'as telas' : 'o protótipo'} de “${titulo}”.`); else if (ruins.length) avisar(`Não consegui desenhar “${titulo}”. Veja o motivo no modo trabalho.`);
   })().catch(e => { try { mudar(p.id, x => { x.desenhando = null; x.erro = e.message; }); } catch (_) {} });
@@ -364,7 +364,23 @@ const PONTE2 = require('./oficina-ponte');   // telas, partes e simulação
 const comPonte = h => /<\/body>/i.test(h) ? h.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => PONTE + PONTE2 + '</body>') : h + PONTE + PONTE2;
 
 /* ---------- plano ---------- */
-const jsonDe = t => { const m = String(t || '').replace(/```(?:json)?/gi, '').match(/\{[\s\S]*\}/); if (!m) throw new Error('sem JSON'); return JSON.parse(m[0]); };
+/* o JSON que a IA devolve vem com conversa em volta, comentário ou vírgula sobrando: tira isso (sem mexer no que está entre aspas)
+   e fica com o maior objeto que abre. Só desiste se nenhum abrir. */
+function limparJson(t) {
+  let o = '', asp = false; for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (asp) { o += c; if (c === '\\') o += t[++i] ?? ''; else if (c === '"') asp = false; continue; }
+    if (c === '"') { asp = true; o += c; } else if (c === '/' && t[i + 1] === '/') { while (i < t.length && t[i] !== '\n') i++; o += '\n'; } else if (c === '/' && t[i + 1] === '*') { const f = t.indexOf('*/', i + 2); i = f < 0 ? t.length : f + 1; } else if ((c === '}' || c === ']') && /,\s*$/.test(o)) o = o.replace(/,\s*$/, '') + c; else o += c; }
+  return o;
+}
+function jsonDe(t) {
+  t = String(t || ''); const tenta = x => { for (const y of [x, limparJson(x)]) try { const j = JSON.parse(y); if (j && typeof j === 'object' && !Array.isArray(j)) return j; } catch (_) {} return null; };
+  for (const m of [...t.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map(m => m[1].trim()).sort((a, b) => b.length - a.length)) { const j = m[0] === '{' && tenta(m); if (j) return j; }
+  for (let i = t.indexOf('{'), n = 0; i >= 0 && n < 40; i = t.indexOf('{', i + 1), n++) {   // de cada "{" até a "}" que fecha
+    let p = 0, asp = false, f = -1; for (let k = i; k < t.length; k++) { const c = t[k]; if (asp) { if (c === '\\') k++; else if (c === '"') asp = false; } else if (c === '"') asp = true; else if (c === '{') p++; else if (c === '}' && --p === 0) { f = k; break; } }
+    if (f < 0) continue; const j = tenta(t.slice(i, f + 1)); if (j && Object.keys(j).length) return j; if (!j && f - i < 60) i = f;
+  }
+  const m = t.match(/\{[\s\S]*\}/), j = m && tenta(m[0]); if (j) return j; throw new Error('sem JSON');
+}
 const ETAPA_JSON = '{"titulo":"nome curto","descricao":"o que construir, em detalhe","teste":"o que o Gustavo vai conseguir testar na tela, começando com um verbo (ex.: cadastrar um cliente e achar pela busca)","pronto_quando":"como saber que terminou"}';
 function promptPlano(p, html, atual, pedido) {
   const corpo = String(html || '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<svg[\s\S]*?<\/svg>/gi, '').slice(0, 70000);
@@ -761,7 +777,7 @@ function situacao(p, s) {
   const e = s && etapaAtual(s), n = s ? s.plano.etapas.length : 0;
   if (!e) return { fase: 5, vez: !p.publicando, trab: p.publicando ? 'Publicando' : null, estado: p.publicando ? 'Publicando' : 'Decidir a entrega', erro: p.erro };
   if (e.status === 'teste_manual') return { fase: 4, vez: true, trab: null, estado: n > 1 ? `Testar a etapa ${e.n} de ${n}` : 'Testar a mudança' };
-  if (RODANDO.includes(e.status) && SE().estaRodando(p.sistema_id)) return { fase: 3, vez: false, trab: FAZENDO[e.status](e), estado: FAZENDO[e.status](e) };
+  if (RODANDO.includes(e.status) && SE().estaRodando(p.sistema_id)) return { fase: 3, vez: false, trab: FAZENDO[e.status](e), desde: ((e.log || []).at(-1) || {}).t || null, estado: FAZENDO[e.status](e) };
   return { fase: 3, vez: true, trab: null, parado: e.status || 'aguardando', erro: p.erro || e.motivo || (['cancelada', 'interrompida'].includes(e.status) || RODANDO.includes(e.status) ? 'O trabalho foi interrompido. O que já foi feito está guardado.' : null), estado: ['cancelada', 'interrompida'].includes(e.status) || RODANDO.includes(e.status) ? 'Pausado' : 'Precisa de você' };
 }
 const nomeDe = p => p.projeto ? p.projeto.nome : p.nome || 'Sistema novo';
@@ -794,7 +810,7 @@ async function oficina_ver({ id } = {}) {
   }
   const msgT = TRAB.get('msg:' + id);
   return { id, titulo: p.titulo, texto: p.texto, tipo: p.tipo, nome: nomeDe(p), projeto: p.projeto, ...sit, fim: p.fim || null, versao: p.versao || null, motores: p.motores, gh: p.gh, perguntas: PERGUNTAS, respostas: p.respostas || {}, anexos: p.anexos || [],
-    correcao: !!p.correcao, planta: await PL.paraTela(p, pr.versoes), prototipos: versoes, aprovada: p.aprovada || null, comecou: !!p.comecou, msgs: (p.msgs || []).slice(-60), respondendo: msgT ? msgT.que : null, respondendoPeca: msgT ? msgT.peca || null : null,
+    correcao: !!p.correcao, planta: await PL.paraTela(p, pr.versoes), prototipos: versoes, aprovada: p.aprovada || null, comecou: !!p.comecou, msgs: (p.msgs || []).slice(-60), respondendo: msgT ? msgT.que : null, respondendoPeca: msgT ? msgT.peca || null : null, respondendoDesde: msgT ? msgT.inicio : null,
     plano: s ? { nome: s.nome, resumo: s.plano.resumo, tecnologias: s.plano.tecnologias, riscos: s.plano.riscos, etapas: s.plano.etapas.map(x => { const o = (s.obra && s.obra.etapas[x.n]) || {}; return { n: x.n, titulo: x.titulo, descricao: x.descricao, teste: x.teste, motor: x.motor, motor_revisao: x.motor_revisao, status: o.status || 'aguardando', trocou: o.trocou || null }; }) } : null,
     etapa: e ? { n: e.n, titulo: e.titulo, teste: e.teste, status: e.status || 'aguardando', roteiro: e.roteiro || [], testes: e.testes || null, revisao: e.revisao ? { aprovado: e.revisao.aprovado, itens: e.revisao.itens || [] } : null, discordancia: !!e.discordancia, falta_programa: e.falta_programa || null, construida: e.status === 'travada' && !!e.testes && !e.falta_programa } : null, feed };
 }

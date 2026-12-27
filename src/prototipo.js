@@ -76,7 +76,9 @@ function extrairHtml(t) {
 // o que vai para a tela: sem internet (CSP) e com um localStorage de mentira (a moldura isolada não tem o de verdade)
 const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'">`;
 const SHIM = `<script>(function(){function m(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}
-['localStorage','sessionStorage'].forEach(function(n){try{window[n].length}catch(e){try{Object.defineProperty(window,n,{value:m(),configurable:true})}catch(_){}}});})();</script>`;
+['localStorage','sessionStorage'].forEach(function(n){try{window[n].length}catch(e){try{Object.defineProperty(window,n,{value:m(),configurable:true})}catch(_){}}});})();
+/* na moldura, um link "#tela" abriria a página da NOVA no lugar do protótipo (tela branca). Aqui ele só muda o #, como num site; os outros links não saem do lugar */
+addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href],area[href]');if(!a)return;var h=a.getAttribute('href')||'';if(/^\\s*javascript:/i.test(h))return;var quis=e.defaultPrevented;e.preventDefault();e.preventDefault=function(){quis=true};if(h.charAt(0)==='#'&&h.length>1)setTimeout(function(){if(!quis&&location.hash!==h)location.hash=h},0)},true);</script>`;
 const ESTADO = { antes: '<style>[data-novo]{display:none!important}</style>', depois: '<style>[data-antigo]{display:none!important}</style>' };
 function paraTela(html, estado) {
   const cab = CSP + SHIM + (ESTADO[estado] || '');

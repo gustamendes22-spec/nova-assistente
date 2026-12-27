@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const B = require('./pessoal-base');
 const N = () => require('./oficina')._int;
 
+const grupoDe = g => { g = B.norm(g); return /quem|usuari|pessoa/.test(g) ? 'quem' : /tela/.test(g) ? 'telas' : /regra/.test(g) ? 'regras' : /dado|guarda/.test(g) ? 'dados' : null; };
 const GRUPOS = { quem: 'Quem usa', telas: 'Telas', regras: 'Regras', dados: 'O que guarda' };
 const SITUACAO = ['novo', 'muda', 'fica'];
 const t = (v, n) => String(v == null ? '' : typeof v === 'object' ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
@@ -17,8 +18,8 @@ const lista = v => Array.isArray(v) ? v : [];
 /* ---------- limpar o que a IA devolve ---------- */
 const opcoes = L => lista(L).map(o => typeof o === 'string' ? { t: t(o, 140), d: '' } : { t: t(o && o.t, 140), d: t(o && o.d, 160), ...(o && o.quem ? { quem: t(o.quem, 30) } : {}) }).filter(o => o.t).slice(0, 4);
 function limparPeca(x) {
-  if (!x || typeof x !== 'object') return null; const nome = t(x.nome, 60), id = id_(x.id || nome); if (!nome || !id || !GRUPOS[x.g]) return null;
-  return { id, g: x.g, nome, sobre: t(x.sobre, 90), detalhes: lista(x.detalhes).map(d => t(d, 180)).filter(Boolean).slice(0, 8), liga: lista(x.liga).map(id_).filter(Boolean).slice(0, 12), situacao: SITUACAO.includes(x.situacao) ? x.situacao : 'novo' };
+  if (!x || typeof x !== 'object') return null; const nome = t(x.nome, 60), id = id_(x.id || nome), g = grupoDe(x.g || x.grupo); if (!nome || !id || !g) return null;
+  return { id, g, nome, sobre: t(x.sobre, 90), detalhes: lista(x.detalhes).map(d => t(d, 180)).filter(Boolean).slice(0, 8), liga: lista(x.liga).map(id_).filter(Boolean).slice(0, 12), situacao: SITUACAO.includes(x.situacao) ? x.situacao : 'novo' };
 }
 const mesma = (a, b) => B.norm(a).replace(/[^a-z0-9]+/g, '') === B.norm(b).replace(/[^a-z0-9]+/g, '');
 // uma decisão: pergunta da planta, discordância entre os dois (debate) ou furo achado na simulação
@@ -33,20 +34,33 @@ function porPlanta(j, antes) {
   const pl = antes || nova(), vistos = new Set(); pl.pecas = lista(j.pecas).map(limparPeca).filter(p => p && !vistos.has(p.id) && vistos.add(p.id)).slice(0, 40);
   if (pl.pecas.length < 3 || !pl.pecas.some(p => p.g === 'telas')) throw new Error('A planta veio incompleta. Peça de novo.');
   pl.resumo = t(j.resumo, 500); pl.perguntas = pl.perguntas.filter(q => q.r != null || q.livre || q.tipo === 'furo');   // o que ele já decidiu continua valendo
-  juntarPerguntas(pl, lista(j.pecas).map(p => p && p.pergunta ? { ...p.pergunta, peca: p.id || p.nome } : null).filter(Boolean), 'pergunta'); juntarPerguntas(pl, j.perguntas, 'pergunta'); acertarLigacoes(pl); return pl;
+  juntarPerguntas(pl, lista(j.pecas).flatMap(p => p && p.pergunta ? [].concat(p.pergunta).map(q => ({ ...q, peca: p.id || p.nome })) : []), 'pergunta'); juntarPerguntas(pl, j.perguntas, 'pergunta'); acertarLigacoes(pl); return pl;
 }
 
 /* ---------- o que falta decidir (a trava) ---------- */
 const resolvida = q => q.r != null || !!q.livre || q.depois;
 const resposta = q => q.livre || (q.r != null ? (q.o[q.r] || {}).t : q.depois ? (q.o[0] || {}).t : '');
 const telasDe = pl => pl.pecas.filter(p => p.g === 'telas' && p.situacao !== 'fica');
+/* Cada desenho guarda o retrato da planta com que foi feito. Se ele decidir ou mudar algo depois, as telas ficam para trás:
+   ele atualiza com um botão ou diz que já servem assim. Tela que entrou depois não existe no desenho e não pode ser aprovada. */
+const jeito = p => B.norm([p.nome, p.sobre, p.situacao, ...p.detalhes].join('|'));
+const retrato = p => p.planta && p.planta.pecas.length ? { dec: Object.fromEntries(p.planta.perguntas.filter(q => resolvida(q) && !q.depois).map(q => [q.id, resposta(q)])), pecas: Object.fromEntries(p.planta.pecas.map(x => [x.id, jeito(x)])) } : null;
+function mudou(pl) {
+  const r = pl.layout && (pl.desenhos || {})[pl.layout.n]; if (!r) return []; const L = [];
+  for (const x of pl.pecas) if (!(x.id in r.pecas)) L.push({ t: `Entrou ${GRUPOS[x.g] === 'Telas' ? 'a tela ' : ''}${x.nome}: ${[x.sobre, ...x.detalhes].filter(Boolean).join('. ')}`, tela: x.g === 'telas' && x.situacao !== 'fica' ? x.id : null }); else if (r.pecas[x.id] !== jeito(x)) L.push({ t: `Mudou ${x.nome}: ${[x.sobre, ...x.detalhes].filter(Boolean).join('. ')}` });
+  for (const k of Object.keys(r.pecas)) if (!pl.pecas.some(x => x.id === k)) L.push({ t: 'Saiu: ' + k });
+  for (const q of pl.perguntas) if (resolvida(q) && !q.depois && r.dec[q.id] !== resposta(q)) L.push({ t: `${q.t} ${resposta(q)}` }); else if (q.depois && r.dec[q.id]) L.push({ t: `Ficou para depois: ${q.t}` });
+  return L;
+}
+const semDesenho = pl => mudou(pl).map(m => m.tela).filter(Boolean);
 function itens(p, versoes) {
   const pl = p.planta, L = pl.perguntas.map(q => ({ tipo: 'pergunta', id: q.id, n: q.t, f: resolvida(q), r: resposta(q), depois: q.depois, pode_depois: true, origem: q.tipo, peca: q.peca }));
   if (!pl.pecas.length) return L;
   const v = pl.layout && versoes.find(x => x.n === pl.layout.n);
   L.push({ tipo: 'layout', id: 'layout', n: p.tipo === 'novo' ? 'Layout escolhido' : 'Como vai ficar', f: !!v, r: v ? `versão ${v.n}` : '' });
+  if (v && !v.sem_tela && mudou(pl).length) L.push({ tipo: 'desenho', id: 'desenho', n: 'Telas de acordo com as últimas decisões', f: false, r: '' });
   if (!(v && v.sem_tela)) {
-    for (const x of telasDe(pl)) L.push({ tipo: 'tela', id: x.id, n: 'Tela aprovada: ' + x.nome, f: !!v && !!pl.telas_ok[x.id], r: '' });
+    const fora = semDesenho(pl); for (const x of telasDe(pl)) L.push({ tipo: 'tela', id: x.id, n: 'Tela aprovada: ' + x.nome, f: !!v && !!pl.telas_ok[x.id] && !fora.includes(x.id), r: '' });
     if (p.tipo === 'novo') for (const [k, n] of [['vazio', 'Como fica sem nada cadastrado'], ['erro', 'Como fica quando dá erro']]) L.push({ tipo: 'estado', id: k, n, f: !!pl.estados_ok[k], r: '', depois: pl.estados_ok[k] === 'depois', pode_depois: true });
   }
   for (const c of pl.comentarios) L.push({ tipo: 'comentario', id: c.id, n: 'Comentário: ' + c.t, f: !!c.ok, r: '' });
@@ -108,7 +122,8 @@ const promptSimular = (p, html) => `${COMUM}
 Simule UM DIA DE USO no protótipo abaixo para achar FUROS no que foi combinado, antes de construir. De 5 a 8 situações reais, da mais comum à mais chata: o dia normal, a mesma coisa cadastrada duas vezes, um engano que precisa ser desfeito, algo que não saiu como planejado, um dia cheio, falta de conexão, nome escrito errado.
 A NOVA executa os passos no protótipo, na frente dele. Use só botões, campos e textos que EXISTEM no HTML abaixo, com o nome exato. De 2 a 8 passos por situação; cada situação começa com os dados do começo.
 "furo" só quando a planta e as decisões não dizem o que fazer nessa situação, com as opções para ele decidir; senão null.
-{"situacoes":[{"nome":"até 6 palavras","oque":"o que está acontecendo, 1 frase","passos":[${PASSOS}],"resultado":"o que se percebe, 1 frase","furo":null}]}   // furo: {"t":"pergunta","o":[{"t":"sugestão","d":"…"},{"t":"…","d":"…"}]}
+{"situacoes":[{"nome":"até 6 palavras","oque":"o que está acontecendo, 1 frase","passos":[${PASSOS}],"resultado":"o que se percebe, 1 frase","furo":null}]}
+Formato do furo, quando houver: {"t":"pergunta","o":[{"t":"sugestão","d":"…"},{"t":"…","d":"…"}]}
 
 === O PEDIDO ===
 ${p.texto}
@@ -138,7 +153,7 @@ GUSTAVO AGORA: ${msg}`;
 
 /* ---------- ações ---------- */
 const naPlanta = p => { if (!p.planta) throw new Error('Este pedido ainda não tem planta.'); if (p.comecou || p.fim) throw new Error('A construção já começou: a planta não muda mais. Use o Chat ou o teste para pedir mudanças.'); return p.planta; };
-const mexer = (id, f) => N().mudar(id, x => { naPlanta(x); f(x.planta, x); });
+const mexer = (id, f) => N().mudar(id, x => { naPlanta(x); f(x.planta, x); x.erro = null; });
 const pedir = (q, prompt, p, titulo, tipo, minutos, reg) => N().pedirTexto(q, prompt, { titulo: titulo + ': ' + p.titulo, tipo, minutos, pasta: p.tipo === 'mudanca' ? p.projeto.pasta : undefined, ...N().anexosDe(p) }, reg);
 
 // monta (ou refaz) a planta, em segundo plano: d1 monta, d2 dá a segunda opinião. Se o segundo falhar, a planta vale do mesmo jeito.
@@ -153,7 +168,7 @@ function montar(id) {
       try {
         const k = N().jsonDe((await pedir(q, promptSegunda(p, nm(p.motores.d1.m)), p, 'Segunda opinião', 'planejar', 20, reg2)).texto);
         mudar(id, x => { const pl = x.planta; for (const y of lista(k.pecas).map(limparPeca).filter(Boolean).slice(0, 4)) if (!pl.pecas.some(z => z.id === y.id)) pl.pecas.push(y);
-          juntarPerguntas(pl, [...lista(k.perguntas), ...lista(k.pecas).filter(y => y && y.pergunta).map(y => ({ ...y.pergunta, peca: y.id }))].slice(0, 6), 'pergunta');
+          juntarPerguntas(pl, [...lista(k.perguntas), ...lista(k.pecas).flatMap(y => y && y.pergunta ? [].concat(y.pergunta).map(q => ({ ...q, peca: y.id })) : [])].slice(0, 6), 'pergunta');
           juntarPerguntas(pl, lista(k.debates).slice(0, 2).map(b => b && { t: b.t, o: [{ t: b.a, d: b.a_porque, quem: x.motores.d1.m }, { t: b.b, d: b.b_porque, quem: q.m }] }), 'debate'); acertarLigacoes(pl); if (k.recado) dizer(x, q.m, t(k.recado, 900)); });
       } catch (e) { if (e.message === 'Cancelado.') throw e; mudar(id, x => dizer(x, 'nova', `${nm(q.m)} não deu a segunda opinião: ${e.message}`)); }
     }
@@ -176,9 +191,10 @@ async function oficina_planta_layout({ id, n, partes } = {}) {
   const P = {}; for (const [k, o] of Object.entries(partes && typeof partes === 'object' ? partes : {}).slice(0, 8)) if (/^[\w-]{1,40}$/.test(k) && /^[\w-]{1,40}$/.test(String(o))) P[k] = String(o);
   mexer(id, pl => { if (!pl.layout || pl.layout.n !== v.n || JSON.stringify(pl.layout.partes) !== JSON.stringify(P)) { pl.telas_ok = {}; if (!pl.layout || pl.layout.n !== v.n) { pl.estados_ok = {}; pl.sims = []; } } pl.layout = { n: v.n, partes: P }; }); return { layout: v.n };
 }
-async function oficina_planta_aprovar({ id, tela, estado, todas, desfazer, depois } = {}) {
+async function oficina_planta_aprovar({ id, tela, estado, todas, menos, desfazer, depois } = {}) {   // menos = telas que o desenho não mostrou
   mexer(id, pl => { if (!pl.layout) throw new Error('Escolha o layout primeiro.');
-    if (todas) for (const x of telasDe(pl)) pl.telas_ok[x.id] = true; else if (tela) { if (!telasDe(pl).some(x => x.id === tela)) throw new Error('Essa tela não existe.'); if (desfazer) delete pl.telas_ok[tela]; else pl.telas_ok[tela] = true; }
+    const fora = [...semDesenho(pl), ...lista(menos)];
+    if (todas) { for (const x of telasDe(pl)) if (!fora.includes(x.id)) pl.telas_ok[x.id] = true; } else if (tela) { if (fora.includes(tela) && !desfazer) throw new Error('Esta tela ainda não foi desenhada. Atualize as telas primeiro.'); if (!telasDe(pl).some(x => x.id === tela)) throw new Error('Essa tela não existe.'); if (desfazer) delete pl.telas_ok[tela]; else pl.telas_ok[tela] = true; }
     else if (['vazio', 'erro'].includes(estado)) { if (desfazer) delete pl.estados_ok[estado]; else pl.estados_ok[estado] = depois ? 'depois' : true; } else throw new Error('Escolha o que aprovar.'); }); return { ok: true };
 }
 async function oficina_planta_comentar({ id, texto: tx, tela, onde, x, y, cel, estado, fechar } = {}) {
@@ -189,13 +205,20 @@ async function oficina_planta_comentar({ id, texto: tx, tela, onde, x, y, cel, e
 }
 // manda todos os comentários abertos para quem fez aquela versão
 async function oficina_planta_ajustar({ id } = {}) {
-  const p = N().achar(N().ler(), id), pl = naPlanta(p), L = pl.comentarios.filter(c => !c.ok); if (!L.length) throw new Error('Nenhum comentário em aberto.'); if (!pl.layout) throw new Error('Escolha o layout primeiro.');
+  const p = N().achar(N().ler(), id), pl = naPlanta(p), L = pl.comentarios.filter(c => !c.ok); if (!L.length) throw new Error('Nenhum comentário em aberto.'); if (!pl.layout) throw new Error('Escolha o layout primeiro.'); if (mudou(pl).length) return oficina_planta_atualizar({ id });   // o plano também mudou: vai tudo numa vez só
   const nome = k => (pl.pecas.find(x => x.id === k) || {}).nome; return N().desenhar({ id, base: pl.layout.n, comentarios: L.map(c => ({ t: c.t, onde: [nome(c.tela) && 'tela ' + nome(c.tela), c.estado !== 'cheio' && (c.estado === 'erro' ? 'quando dá erro' : 'sem nada cadastrado'), c.onde].filter(Boolean).join(', ') })) });
 }
+// "Atualizar as telas": manda para quem desenhou só o que mudou desde aquele desenho (e os comentários abertos, que iriam depois)
+async function oficina_planta_atualizar({ id, faltam } = {}) {
+  const p = N().achar(N().ler(), id), pl = naPlanta(p); if (!pl.layout) throw new Error('Escolha o layout primeiro.'); const M = mudou(pl), F = telasDe(pl).filter(x => lista(faltam).includes(x.id) && !M.some(m => m.tela === x.id)), C = pl.comentarios.filter(c => !c.ok); if (!M.length && !F.length) throw new Error('As telas já estão de acordo com o plano.');
+  const L = [...M.map(m => m.t), ...F.map(x => `Falta a tela ${x.nome} (id ${x.id}): ${x.detalhes.join('. ')}`)], r = await N().desenhar({ id, base: pl.layout.n, texto: ('Atualize as telas com o que foi decidido depois deste desenho, mantendo o resto igual:\n- ' + L.join('\n- ')).slice(0, 3900), comentarios: C.map(c => ({ t: c.t, onde: c.onde })) });
+  N().mudar(id, x => { x.planta.atualizando = pl.layout.n; }); return r;
+}
+async function oficina_planta_servem({ id } = {}) { mexer(id, (pl, x) => { if (semDesenho(pl).length) throw new Error('Há tela nova que ainda não foi desenhada. Atualize as telas.'); if (pl.layout) (pl.desenhos ||= {})[pl.layout.n] = retrato(x); }); return { ok: true }; }
 // chamado pela Oficina quando um desenho termina: a versão ajustada toma o lugar da anterior e os comentários atendidos se fecham
-function depoisDoDesenho(x, prontas, base, total) {
-  const pl = x.planta; if (!pl || !prontas.length) return;
-  if (base && pl.layout && pl.layout.n === base) { for (const c of pl.comentarios) if (!c.ok && c.n === base) { c.ok = true; c.feito = prontas[0].n; if (c.tela) delete pl.telas_ok[c.tela]; } pl.layout = { ...pl.layout, n: prontas[0].n }; pl.sims = []; pl.estados_ok = {}; }
+function depoisDoDesenho(x, prontas, base, total, ret) {
+  const pl = x.planta; if (!pl) return; const tudo = pl.atualizando === base; pl.atualizando = null; if (!prontas.length) return; if (ret) for (const v of prontas) (pl.desenhos ||= {})[v.n] = ret;
+  if (base && pl.layout && pl.layout.n === base) { for (const c of pl.comentarios) if (!c.ok && c.n === base) { c.ok = true; c.feito = prontas[0].n; if (c.tela) delete pl.telas_ok[c.tela]; } pl.layout = { ...pl.layout, n: prontas[0].n }; if (tudo && base) pl.telas_ok = {}; pl.sims = []; pl.estados_ok = {}; }
   else if (!pl.layout && !base && total === 1) pl.layout = { n: prontas[0].n, partes: {} };   // só um desenho: não há o que comparar
 }
 
@@ -229,7 +252,7 @@ async function oficina_planta_conversar({ id, texto: tx, peca, para = 'd1' } = {
   const { TRAB, achar, ler, mudar, dizer, nomeMotor } = N(); tx = N().limpoTxt(tx, 3000); if (!tx) throw new Error('Escreva a mensagem.'); const k = 'msg:' + id, p = achar(ler(), id); naPlanta(p); if (TRAB.has(k)) throw new Error('Espere a resposta anterior.'); if (TRAB.has(id)) throw new Error('Espere terminar o que já está sendo feito.');
   if (peca && !p.planta.pecas.some(x => x.id === peca)) throw new Error('Essa peça não existe mais.');
   const fala = (x, de, s) => { if (!peca) return dizer(x, de, s); const L = x.planta.conv[peca] ||= []; L.push({ de, texto: String(s).slice(0, 3000), t: Date.now() }); if (L.length > 60) L.splice(0, L.length - 60); };
-  const m = p.motores, qs = para === 'dois' && m.d2 ? [m.d1, m.d2] : [para === 'd2' && m.d2 ? m.d2 : m.d1], reg = { que: qs.map(q => nomeMotor(q.m)).join(' e ') + (qs.length > 1 ? ' estão respondendo' : ' está respondendo'), inicio: Date.now(), peca: peca || null }; mudar(id, x => fala(x, 'voce', tx)); TRAB.set(k, reg);
+  const m = p.motores, qs = para === 'dois' && m.d2 ? [m.d1, m.d2] : [para === 'd2' && m.d2 ? m.d2 : m.d1], reg = { que: qs.map(q => nomeMotor(q.m)).join(' e ') + (qs.length > 1 ? ' estão respondendo' : ' está respondendo'), inicio: Date.now(), peca: peca || null }; mudar(id, x => { x.erro = null; fala(x, 'voce', tx); }); TRAB.set(k, reg);
   (async () => {
     await Promise.all(qs.map(async (q, i) => {
       try {
@@ -251,9 +274,9 @@ async function oficina_planta_plano({ id, pedido } = {}) {
 }
 async function antesDeComecar(p) { if (!p.planta) return; await conferirTrava(p); if (p.planta.assinou !== assinatura(p)) throw new Error('Você mudou decisões depois que as etapas foram feitas. Refaça as etapas antes de começar.'); }
 // o que a tela mostra
-async function paraTela(p, versoes) { if (!p.planta) return null; const { antes, ...pl } = p.planta; return { ...pl, grupos: GRUPOS, itens: itens(p, versoes), pode_desfazer: !!antes, velho: !!p.sistema_id && pl.assinou !== assinatura(p) }; }
+async function paraTela(p, versoes) { if (!p.planta) return null; const { antes, desenhos, ...pl } = p.planta; return { ...pl, mudou: mudou(pl.layout ? p.planta : pl), sem_desenho: semDesenho(p.planta), grupos: GRUPOS, itens: itens(p, versoes), pode_desfazer: !!antes, velho: !!p.sistema_id && pl.assinou !== assinatura(p) }; }
 // "Faltam N": a contagem sem abrir arquivos (as versões vêm do índice dos protótipos)
 const contar = (p, versoes) => faltas(p, versoes).length;
 
-const TOOLS = { oficina_planta_montar, oficina_planta_responder, oficina_planta_sugestoes, oficina_planta_layout, oficina_planta_aprovar, oficina_planta_comentar, oficina_planta_ajustar, oficina_planta_simular, oficina_planta_sim_visto, oficina_planta_conversar, oficina_planta_desfazer, oficina_planta_plano };
-module.exports = { TOOLS, nova, montar, texto, contrato, contar, paraTela, depoisDoDesenho, antesDeComecar, _t: { porPlanta, itens, faltas, aplicar, limparPeca, assinatura, limparPasso } };
+const TOOLS = { oficina_planta_montar, oficina_planta_responder, oficina_planta_sugestoes, oficina_planta_layout, oficina_planta_aprovar, oficina_planta_comentar, oficina_planta_ajustar, oficina_planta_atualizar, oficina_planta_servem, oficina_planta_simular, oficina_planta_sim_visto, oficina_planta_conversar, oficina_planta_desfazer, oficina_planta_plano };
+module.exports = { TOOLS, retrato, nova, montar, texto, contrato, contar, paraTela, depoisDoDesenho, antesDeComecar, _t: { porPlanta, itens, faltas, aplicar, limparPeca, assinatura, limparPasso } };
