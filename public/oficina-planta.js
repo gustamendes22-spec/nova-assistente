@@ -15,7 +15,7 @@ const nAtual = () => (pl().layout && versao(pl().layout.n) ? pl().layout.n : (fo
 const nomeV = n => { const v = versao(n), i = info(n); return v ? `${i && i.layout && i.layout.nome ? i.layout.nome + ', ' : ''}${nm(v.motor)} v${n}` : 'versão ' + n; };
 const estN = n => V().tipo === 'mudanca' && !(versao(n) || {}).sem_tela ? 'depois' : '', travado = () => V().comecou || V().fim;
 const seg = (a, L, v, rot) => `<div class="seg" role="group" aria-label="${rot}">${L.map(x => `<button data-p="${a}" data-v="${esc(x[0])}" aria-pressed="${String(x[0]) === String(v)}">${esc(x[1])}</button>`).join('')}</div>`;
-const erro = () => V().erro && !V().trab ? `<div class="erro">${esc(V().erro)}</div>` : '';
+const erro = () => V().erro && !V().trab ? `<div class="erro">${window.__oficina.msgErro(V().erro)}</div>` : '';
 
 /* ---------- molduras ---------- */
 function quadros() {

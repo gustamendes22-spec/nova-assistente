@@ -46,6 +46,11 @@ test('pedido solto: a Luna decide, a NOVA executa pela lista de sempre, e a IA g
   delete c.roboGratisDia; pediu.length = 0; await robo.TOOLS.robo_perguntar({ texto: 'me conta uma curiosidade', origem: 'telegram' }); assert.equal(pediu.length, 0); assert.equal(perg.length, 3);
 });
 
+test('login do Claude Code vencido: explica em português, sem instrução para a IA, e o teste de versões não culpa o modelo', async t => {
+  const C = require('../src/claude'), O = require('../src/oficina'), m = C._t.erroAmigavel('Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN');
+  assert.match(m, /login do Claude Code neste PC venceu/); assert.doesNotMatch(m, /claude_login|Ofereça|limite de uso/); assert.match(C._t.erroAmigavel('Not logged in · Please run /login'), /não está logado/); assert.match(C._t.erroAmigavel("You've hit your usage limit"), /limite de uso/);
+  const r = c.oficinaRecusados; t.after(() => { O._t.setDep({ AT: () => require('../src/agente-texto') }); c.oficinaRecusados = r; }); c.oficinaRecusados = []; O._t.setDep({ AT: () => ({ rodarClaudeTexto: async () => { throw new Error(m); } }) }); await assert.rejects(O.TOOLS.oficina_versoes(), /venceu/); assert.deepEqual(c.oficinaRecusados, []);
+});
 test('versão real do Claude: vem do Claude Code, aparece com nome e, se a conta não aceitar, usa a mais nova que ela tem', async t => {
   const C = require('../src/claude'), O = require('../src/oficina'), g = { v: c.claudeVersoes, r: c.oficinaRecusados }; delete c.claudeVersoes; delete c.oficinaRecusados; t.after(() => { c.claudeVersoes = g.v; c.oficinaRecusados = g.r; });
   const L = () => Object.fromEntries(O._t.motores().map(m => [m.id, m])), chat = C._chat || C._t, ini = m => ({ type: 'system', subtype: 'init', apiKeySource: 'none', model: m }), job = m => ({ modelo: m, passos: [], arquivos: [], conversa: [] });

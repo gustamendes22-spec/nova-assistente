@@ -23,10 +23,10 @@ function cartao(m) {
   if (m.velho) return `<div class="cor">${base.replace(/<ul>[\s\S]*<\/ul>/, '')}<p>Não resolveu. A nova tentativa está abaixo.</p></div>`;
   const ver = t => `<button class="link" data-c="pedido" data-v="${esc(o.id)}">${t}</button>`;
   const fim = m.salvar ? `<p>Este sistema tem ${m.salvar.total} ${m.salvar.total > 1 ? 'arquivos mudados que ainda não foram salvos' : 'arquivo mudado que ainda não foi salvo'} no histórico. Salvo antes, para não misturar?</p><button class="btn vez" data-c="comecar" data-v="${m.id}">Salvar e corrigir</button>`
-    : m.erro && !o.comecou ? `<p class="erro" style="margin:0">${esc(m.erro)}</p><button class="btn" data-c="comecar" data-v="${m.id}">Tentar de novo</button>`
+    : m.erro && !o.comecou ? `<p class="erro" style="margin:0">${window.__oficina.msgErro(m.erro)}</p><button class="btn" data-c="comecar" data-v="${m.id}">Tentar de novo</button>`
     : k === 3 ? `${o.roteiro.length ? `<div class="tst"><p>Teste assim:</p>${o.roteiro.slice(0, 4).map(r => `<p><b>${esc(r.funcao)}</b> ${esc(r.como)}</p>`).join('')}</div>` : ''}<div class="r2"><button class="btn vez" data-c="ok" data-v="${m.id}">Resolveu</button><button class="btn" data-c="nao" data-v="${m.id}">Continua</button>${ver('Abrir o sistema e testar')}</div>`
     : k === 4 ? `<p>${o.fim ? `Terminado: ${esc(o.estado.toLowerCase())}.` : 'Resolvido no seu PC. Falta decidir se envia ou publica.'}</p>${ver(o.fim ? 'Ver o que mudou' : 'Decidir a entrega')}`
-    : parado ? `<p class="erro" style="margin:0">${esc(o.erro || 'A correção parou.')}</p>${ver('Resolver')}` : `<p>${esc(o.trab || o.estado)}</p>`;
+    : parado ? `<p class="erro" style="margin:0">${window.__oficina.msgErro(o.erro || 'A correção parou.')}</p>${ver('Resolver')}` : `<p>${esc(o.trab || o.estado)}</p>`;
   return `<div class="cor">${base}${fim}</div>`;
 }
 const msg = m => m.pedido ? (m.texto ? `<div class="n">${esc(m.texto)}</div>` : '') + cartao(m) : m.de === 'voce' ? `<div class="eu">${(m.anexos || []).map(foto).join('')}${esc(m.texto)}</div>` : m.de === 'nova' ? `<div class="n">${esc(m.texto)}</div>` : `<div>${ag(m.de)}<p>${esc(m.texto)}</p></div>`;

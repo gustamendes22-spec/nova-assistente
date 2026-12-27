@@ -483,7 +483,7 @@ async function oficina_motores_salvar({ id, motores: ms, etapa, papel, motor: q 
 const naoComecou = (s, n) => ['aguardando', undefined, 'travada', 'interrompida', 'cancelada'].includes(((s.obra && s.obra.etapas[n]) || {}).status) && !(SE().estaRodando(s.id) && ((s.obra && s.obra.etapas[n]) || {}).status);
 // "Conferir versões": uma pergunta mínima para cada modelo do Claude; o próprio Claude Code diz qual versão respondeu
 async function oficina_versoes() {
-  const L = []; for (const id of ['fable', 'opus', 'sonnet', 'haiku']) { try { await oficina_motor_testar({ id }); L.push({ id, ok: true }); } catch (e) { if (/limite de uso|n[ãa]o est[áa] logado|N[ãa]o encontrei/i.test(e.message)) throw e; L.push({ id, ok: false }); } }
+  const L = []; for (const id of ['fable', 'opus', 'sonnet', 'haiku']) { try { await oficina_motor_testar({ id }); L.push({ id, ok: true }); } catch (e) { if (/limite de uso|n[ãa]o est[áa] logado|login do Claude Code|N[ãa]o encontrei/i.test(e.message)) throw e; L.push({ id, ok: false }); } }
   return { conferidos: L, motores: motores() };
 }
 // motor novo (ou recusado antes): faz uma pergunta mínima na conta dele e guarda o resultado
@@ -499,7 +499,7 @@ async function oficina_motor_testar({ id, agente, modelo, nome } = {}) {
   try {
     if (m.agente === 'codex') { const X = dep.codex(), r = await X.execCodex({ dir: require('os').tmpdir(), sandbox: 'read-only', modelo: m.modelo, modeloFixo: true, revalidarModelo: true, esforco: 'low', prompt: 'Responda só: ok', tipo: 'teste', titulo: 'Testando ' + m.nome, minutos: 3 }); if (!r.ok) throw new Error(r.erro); }
     else await dep.AT().rodarClaudeTexto(dep.claude(), 'Responda só: ok', { modelo: m.modelo, esforco: 'low', titulo: 'Testando ' + m.nome, tipo: 'teste', minutos: 3 });
-  } catch (e) { if (/limite de uso|n[ãa]o est[áa] logado|N[ãa]o encontrei/i.test(e.message)) throw e; c.oficinaRecusados = [...new Set([...(c.oficinaRecusados || []), m.modelo])]; if (id) tools.saveConfig(); throw new Error(`A sua conta não aceitou o ${m.nome}. ${e.message}`.slice(0, 300)); }
+  } catch (e) { if (/limite de uso|n[ãa]o est[áa] logado|login do Claude Code|N[ãa]o encontrei/i.test(e.message)) throw e; c.oficinaRecusados = [...new Set([...(c.oficinaRecusados || []), m.modelo])]; if (id) tools.saveConfig(); throw new Error(`A sua conta não aceitou o ${m.nome}. ${e.message}`.slice(0, 300)); }
   if (id && m.pedido) { const p0 = m.pedido; c.oficinaRecusados = (c.oficinaRecusados || []).filter(x => x !== p0); tools.saveConfig(); return oficina_motor_testar({ id }); }   // vale a pena tentar de novo a versão pelo nome
   tira(); if (m.extra && !id) c.oficinaMotores = [...(c.oficinaMotores || []), m].slice(-12);
   tools.saveConfig(); return { ok: true, motor: m };

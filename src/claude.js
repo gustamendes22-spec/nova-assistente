@@ -81,7 +81,9 @@ const NAO_INSTALADO = 'Não encontrei o Claude Code neste computador. Instale pe
 function erroAmigavel(t) {
   t = String(t || '');
   if (/usage limit|limit reached|rate.?limit|weekly limit|5-hour/i.test(t)) return 'Seu limite de uso do Claude acabou por enquanto (ele renova sozinho). Tente mais tarde ou use outra IA.';
-  if (/not logged in|please run \/login|invalid api key|authenticat|unauthorized|\b401\b|oauth token/i.test(t)) return 'O Claude Code deste PC ainda não está logado na sua conta. Ofereça abrir o login com claude_login (abre um terminal; o usuário entra com a conta do Claude). Detalhe: ' + t.slice(0, 160);
+  // o login por linha de comando tem prazo e vence sozinho, mesmo com o aplicativo do Claude aberto e logado
+  if (/reached its time limit|login expired|session expired|token (?:has )?expired|could not be refreshed|cannot be renewed/i.test(t)) return 'O login do Claude Code neste PC venceu: ele tem prazo e precisa ser refeito de vez em quando. O aplicativo e o site do Claude têm um login separado, por isso podem continuar abertos. Entre de novo e repita o pedido.';
+  if (/not logged in|please run \/login|invalid api key|authenticat|unauthorized|\b401\b|oauth token/i.test(t)) return 'O Claude Code deste PC não está logado na sua conta. Entre com a conta do Claude e repita o pedido. Detalhe: ' + t.slice(0, 160);
   return t.slice(0, 300);
 }
 
@@ -449,7 +451,7 @@ async function claude_login() {
   const exe = await findClaude();
   if (!exe) throw new Error(NAO_INSTALADO);
   if (!IS_WIN) throw new Error('Só disponível no Windows.');
-  const c = spawn('cmd.exe', ['/d', '/c', 'start', 'Login do Claude Code - NOVA', 'cmd.exe', '/k', exe, '/login'], { detached: true, stdio: 'ignore', windowsHide: false, env: claudeEnv() });
+  const c = spawn('cmd.exe', ['/d', '/c', 'start', 'Login do Claude Code - NOVA', 'cmd.exe', '/k', exe, 'auth', 'login'], { detached: true, stdio: 'ignore', windowsHide: false, env: claudeEnv() });
   c.unref();
   return { aberto: true, claude: exe, instrucoes: 'Abri um terminal com o Claude Code. Escolha entrar com a conta do Claude (assinatura Pro/Max), autorize no navegador e, quando terminar, pode fechar o terminal e pedir de novo.' };
 }
