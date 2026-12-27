@@ -1,0 +1,100 @@
+/* NOVA — CHAT LIVRE do modo trabalho: abre ao lado de qualquer tela, com prints. Quem coordena é src/oficina-chat.js.
+   O print pode ser marcado antes de enviar; a marca vai desenhada na própria imagem, para o agente ver exatamente o ponto. */
+(() => {
+'use strict';
+const O = window.novaOficina, { api, esc, I, pinta, ag, avisar, falha, comoUrl } = O, $ = (s, e = document) => e.querySelector(s), el = $('#chat');
+const C = { on: false, proj: null, d: null, an: [], quem: 'd1', modo: 'corrigir', img: new Map(), cont: null, n: 0 };
+const rasc = {}; let relogio = 0;
+const nomes = () => (O.dados() ? O.dados().projetos : []).map(p => p.nome);
+
+/* ---------- desenho ---------- */
+function marca() {
+  if ($('header', el)) return;
+  el.innerHTML = `<header><div><h2>Chat livre</h2><button class="link" data-c="fechar">Fechar</button></div><div><select id="chP" aria-label="Sobre qual sistema"></select><select id="chQ" aria-label="Quem responde"></select></div></header><div class="cms" id="cms" aria-live="polite"></div>
+  <form id="chF"><div id="chA"></div><textarea id="chT" aria-label="Mensagem" rows="3"></textarea><div class="r2"><div class="seg" id="chM"></div><button type="button" class="btn" data-c="print" aria-label="Anexar print ou arquivo">${I.clip}Print</button><button class="btn vez" id="chE">Enviar</button></div><input type="file" id="chI" multiple hidden accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.xlsx,.csv,.txt,.log,.json,.html,.css,.js,.ts,.py,.sql"></form>`;
+}
+const foto = (n, i) => { const k = (C.proj || '') + '|' + n; if (C.img.has(k)) { const u = C.img.get(k); return u ? `<button class="im" data-c="ver" data-k="${esc(k)}" aria-label="Ampliar ${esc(n)}"><img src="${u}" alt="Print enviado"></button>` : `<span class="arqm">${esc(n)}</span>`; }
+  C.img.set(k, ''); api('oficina_chat_imagem', { projeto: C.proj, nome: n }).then(r => { C.img.set(k, r.imagem || ''); if (r.imagem) pintar(); }).catch(() => {}); return `<span class="arqm">${esc(n)}</span>`; };
+const PASSOS = ['Causa encontrada', 'Corrigindo', 'Conferindo', 'Seu teste'];
+function cartao(m) {
+  const o = m.obra; if (!o) return '<div class="cor"><p>Essa correção não está mais na lista.</p></div>';
+  const st = o.status, k = o.fim || o.fase === 5 ? 4 : o.fase === 4 ? 3 : st === 'revisando' ? 2 : 1, parado = !o.trab && k < 3, nm = O.nm;
+  const base = `<b>${esc(o.titulo)}</b><ul>${PASSOS.map((p, i) => `<li class="${i < k ? 'f' : i === k ? 'v' : ''}">${p}${i === 1 ? `, com ${esc(nm(o.constroi))}` : i === 2 ? `, com ${esc(nm(o.confere))}` : ''}${i === 1 && st === 'testando' && k === 1 ? ' (rodando os testes)' : ''}</li>`).join('')}</ul>`;
+  if (m.velho) return `<div class="cor">${base.replace(/<ul>[\s\S]*<\/ul>/, '')}<p>Não resolveu. A nova tentativa está abaixo.</p></div>`;
+  const ver = t => `<button class="link" data-c="pedido" data-v="${esc(o.id)}">${t}</button>`;
+  const fim = m.salvar ? `<p>Este sistema tem ${m.salvar.total} ${m.salvar.total > 1 ? 'arquivos mudados que ainda não foram salvos' : 'arquivo mudado que ainda não foi salvo'} no histórico. Salvo antes, para não misturar?</p><button class="btn vez" data-c="comecar" data-v="${m.id}">Salvar e corrigir</button>`
+    : m.erro && !o.comecou ? `<p class="erro" style="margin:0">${esc(m.erro)}</p><button class="btn" data-c="comecar" data-v="${m.id}">Tentar de novo</button>`
+    : k === 3 ? `${o.roteiro.length ? `<div class="tst"><p>Teste assim:</p>${o.roteiro.slice(0, 4).map(r => `<p><b>${esc(r.funcao)}</b> ${esc(r.como)}</p>`).join('')}</div>` : ''}<div class="r2"><button class="btn vez" data-c="ok" data-v="${m.id}">Resolveu</button><button class="btn" data-c="nao" data-v="${m.id}">Continua</button>${ver('Abrir o sistema e testar')}</div>`
+    : k === 4 ? `<p>${o.fim ? `Terminado: ${esc(o.estado.toLowerCase())}.` : 'Resolvido no seu PC. Falta decidir se envia ou publica.'}</p>${ver(o.fim ? 'Ver o que mudou' : 'Decidir a entrega')}`
+    : parado ? `<p class="erro" style="margin:0">${esc(o.erro || 'A correção parou.')}</p>${ver('Resolver')}` : `<p>${esc(o.trab || o.estado)}</p>`;
+  return `<div class="cor">${base}${fim}</div>`;
+}
+const msg = m => m.pedido ? (m.texto ? `<div class="n">${esc(m.texto)}</div>` : '') + cartao(m) : m.de === 'voce' ? `<div class="eu">${(m.anexos || []).map(foto).join('')}${esc(m.texto)}</div>` : m.de === 'nova' ? `<div class="n">${esc(m.texto)}</div>` : `<div>${ag(m.de)}<p>${esc(m.texto)}</p></div>`;
+function pintar() {
+  if (!C.on) return; marca(); const d = C.d, D = O.dados(); if (!D) return;
+  pinta($('#chP'), `<option value="">Nenhum sistema</option>${nomes().map(n => `<option ${C.proj === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}`); $('#chP').value = C.proj || '';
+  const q = d ? d.quem : [D.padrao.d1.m], L = [['d1', O.nm(q[0])], ...(q[1] ? [['d2', O.nm(q[1])], ['dois', 'Os dois']] : [])]; if (!L.some(x => x[0] === C.quem)) C.quem = 'd1';
+  pinta($('#chQ'), L.map(x => `<option value="${x[0]}">${esc(x[1])} ${x[0] === 'dois' ? 'respondem' : 'responde'}</option>`).join('')); $('#chQ').value = C.quem;
+  const M = $('#cms'), fim = M.scrollHeight - M.scrollTop - M.clientHeight < 80;
+  if (pinta(M, !d ? '<p>Abrindo…</p>' : (d.msgs.length ? d.msgs.map(msg).join('') : `<p>${C.proj ? 'Mande um print do erro: cole com Ctrl V, arraste para cá ou use o botão Print. Clique na imagem para marcar onde está o problema.' : 'Escolha o sistema ali em cima para mandar um erro. Sem sistema, dá para conversar sobre qualquer ideia.'}</p><p>Em “Pode corrigir”, um dos mais fortes acha a causa, ${esc(O.nm(d.constroi))} corrige, outro forte confere e você testa. Nada é enviado nem publicado sem você.</p>`) + d.respondendo.map(t => `<div class="digitando">${I.faz}${esc(t)}</div>`).join('') + (d.respondendo.length ? '<button class="link" data-c="parar">Parar</button>' : '')) && (fim || !M.__visto)) { M.scrollTop = M.scrollHeight; M.__visto = 1; }
+  if (!C.proj && C.modo === 'corrigir') C.modo = 'conversa';
+  pinta($('#chM'), [['corrigir', 'Pode corrigir'], ['conversa', 'Só conversar']].map(x => `<button type="button" data-c="modo" data-v="${x[0]}" aria-pressed="${C.modo === x[0]}" ${x[0] === 'corrigir' && !C.proj ? 'disabled title="Escolha o sistema primeiro"' : ''}>${x[1]}</button>`).join(''));
+  pinta($('#chA'), (C.cont ? `<p class="cont">Conte o que ainda está errado, ou mande outro print. <button type="button" class="link" data-c="semCont">Cancelar</button></p>` : '') + (C.an.some(a => a.img) ? '<p>Clique na imagem para marcar o problema.</p>' : '') + (C.an.length ? `<div class="ims">${C.an.map(a => `<div>${a.img ? `<span class="im" data-m="${a.id}"><img src="${a.url}" alt="${esc(a.nome)}">${a.p.map(p => `<i style="left:${p[0]}%;top:${p[1]}%"></i>`).join('')}</span>` : `<span class="arqm">${esc(a.nome)}</span>`}<button type="button" class="link" data-c="tira" data-v="${a.id}">Tirar</button></div>`).join('')}</div>` : ''));
+  $('#chT').placeholder = C.cont ? 'O que continua errado?' : C.modo === 'corrigir' ? 'O que aconteceu?' : 'Pergunte ou conte a sua ideia'; $('#chE').disabled = !!(d && d.respondendo.length) || C.envia;
+}
+
+/* ---------- dados ---------- */
+let puxa = 0;
+async function puxar() { const minha = ++puxa, p = C.proj; const d = await api('oficina_chat_ver', { projeto: p || undefined }); if (minha !== puxa || p !== C.proj) return; C.d = d; pintar(); }
+function laco() { clearTimeout(relogio); if (!C.on) return; const vivo = C.d && (C.d.respondendo.length || C.d.msgs.some(m => m.obra && m.obra.trab)); relogio = setTimeout(async () => { if (!document.hidden) await puxar().catch(() => {}); laco(); }, vivo ? 2500 : 8000); }
+function trocar(p) { const t = $('#chT'); if (t) rasc[C.proj || ''] = t.value; C.proj = p || null; C.d = null; C.an = []; C.cont = null; if (C.proj) C.modo = 'corrigir'; pintar(); if (t) t.value = rasc[C.proj || ''] || ''; const M = $('#cms'); if (M) M.__visto = 0; return puxar().catch(falha).then(laco); }
+function abrir(proj) {
+  if (C.on && !proj) return fechar();
+  const s = O.tela(), aqui = proj || (s.tela === 'proj' ? s.proj : s.tela === 'ped' && s.v && s.v.projeto ? s.v.projeto.nome : C.proj); C.on = true; el.hidden = false; marca();
+  trocar(nomes().includes(aqui) ? aqui : null); $('#chT').focus();
+}
+function fechar() { C.on = false; el.hidden = true; clearTimeout(relogio); }
+
+/* ---------- prints ---------- */
+async function receber(fs) {
+  for (const f of [...fs]) {
+    if (C.an.length >= 6) { avisar('Até 6 arquivos de cada vez.'); break; } if (!f.size || f.size > 30 * 1048576) { avisar(`${f.name} está vazio ou passa de 30 MB.`); continue; }
+    const img = /^image\/(png|jpeg|webp|gif)$/.test(f.type), nome = !f.name || /^image\.\w+$/i.test(f.name) ? `print-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}` : f.name;
+    try { C.an.push({ id: 'p' + (++C.n), nome, img, url: await comoUrl(f), p: [] }); } catch (_) { avisar(`Não consegui ler ${nome}.`); }
+  }
+  pintar();
+}
+// desenha as marcas na própria imagem (e reduz a que é grande demais)
+async function pronta(a) {
+  if (!a.img) return { nome: a.nome, dados: a.url }; const im = new Image(); im.src = a.url; await im.decode(); const w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, 2200 / Math.max(w, h)); if (k === 1 && !a.p.length) return { nome: a.nome, dados: a.url };
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height);
+  const r = Math.max(16, Math.min(c.width, c.height) * .06); for (const [px, py] of a.p) for (const [cor, l] of [['#fff', 7], ['#e02020', 4]]) { x.beginPath(); x.arc(px / 100 * c.width, py / 100 * c.height, r, 0, 7); x.strokeStyle = cor; x.lineWidth = l * Math.max(1, c.width / 1000); x.stroke(); }
+  return { nome: a.nome.replace(/\.[^.]+$/, '') + '.png', dados: c.toDataURL('image/png') };
+}
+async function enviar() {
+  const t = $('#chT').value.trim(); if (C.envia || (!t && !C.an.length)) return $('#chT').focus(); C.envia = true; pintar(); const proj = C.proj || undefined;
+  try {
+    const nomes = []; for (const a of C.an) { a.guardado ||= await (async () => { const p = await pronta(a), r = await api('oficina_chat_anexar', { projeto: proj, nome: p.nome, base64: p.dados }); if (a.img) C.img.set((C.proj || '') + '|' + r.anexo, p.dados); return r.anexo; })(); nomes.push(a.guardado); }
+    if (C.cont) await api('oficina_chat_resultado', { projeto: proj, msg: C.cont, resolveu: false, nota: t, anexos: nomes }); else await api('oficina_chat_enviar', { projeto: proj, texto: t, anexos: nomes, quem: C.quem, modo: C.modo });
+    C.an = []; C.cont = null; $('#chT').value = ''; const M = $('#cms'); M.__visto = 0;
+  } finally { C.envia = false; await puxar().catch(() => {}); pintar(); laco(); }
+}
+const A = {
+  fechar, print() { $('#chI').click(); }, tira(v) { C.an = C.an.filter(a => a.id !== v); pintar(); }, modo(v) { C.modo = v; pintar(); }, semCont() { C.cont = null; pintar(); }, async parar() { await api('oficina_chat_parar', { projeto: C.proj || undefined }); await puxar(); },
+  nao(v) { C.cont = v; pintar(); $('#chT').focus(); }, async ok(v) { await api('oficina_chat_resultado', { projeto: C.proj, msg: v, resolveu: true }); await puxar(); }, async comecar(v) { avisar('Começando a correção…', 20000); await api('oficina_chat_comecar', { projeto: C.proj, msg: v }); $('#aviso').innerHTML = ''; await puxar(); laco(); },
+  pedido(v) { fechar(); return O.ir('ped', { ped: v }); },
+  ver(v, b) { const d = document.createElement('div'); d.className = 'modal amplia'; d.innerHTML = `<img src="${C.img.get(b.dataset.k)}" alt="Print ampliado">`; d.onclick = () => d.remove(); document.body.append(d); },
+};
+el.addEventListener('click', e => {
+  const m = e.target.closest('[data-m]'); if (m) { const a = C.an.find(x => x.id === m.dataset.m), r = m.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 100, y = (e.clientY - r.top) / r.height * 100, i = a.p.findIndex(p => Math.hypot((p[0] - x) * r.width, (p[1] - y) * r.height) < 1800); i < 0 ? a.p.push([x, y]) : a.p.splice(i, 1); a.guardado = null; return pintar(); }
+  const b = e.target.closest('[data-c]'); if (!b || b.disabled) return; b.disabled = true; Promise.resolve().then(() => A[b.dataset.c](b.dataset.v, b)).catch(falha).finally(() => { if (b.isConnected) b.disabled = false; });
+});
+el.addEventListener('submit', e => { e.preventDefault(); e.stopPropagation(); enviar().catch(falha); });
+el.addEventListener('change', e => { e.stopPropagation(); const t = e.target; if (t.id === 'chP') trocar(t.value); if (t.id === 'chQ') C.quem = t.value; if (t.id === 'chI') receber(t.files).finally(() => { t.value = ''; }); });
+el.addEventListener('keydown', e => { if (e.target.id === 'chT' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); enviar().catch(falha); } });
+document.addEventListener('keydown', e => { if (e.key !== 'Escape' || !C.on) return; const a = $('.amplia'); if (a) a.remove(); else if (el.contains(document.activeElement)) fechar(); });
+// com o chat aberto, o que é colado ou solto NELE vai para a conversa (e não para o pedido que está atrás)
+addEventListener('paste', e => { const f = e.clipboardData && e.clipboardData.files; if (!C.on || !f || !f.length || (!el.contains(e.target) && e.target !== document.body)) return; e.preventDefault(); e.stopImmediatePropagation(); receber(f); }, true);
+for (const n of ['dragover', 'dragleave', 'drop']) addEventListener(n, e => { if (!C.on || !el.contains(e.target)) { if (n !== 'dragleave') el.classList.remove('solta'); return; } e.stopImmediatePropagation(); if (n !== 'dragleave') e.preventDefault(); el.classList.toggle('solta', n === 'dragover'); document.body.classList.remove('soltando'); if (n === 'drop') receber(e.dataTransfer.files); }, true);
+window.novaChat = { abrir, fechar, _C: C };
+})();

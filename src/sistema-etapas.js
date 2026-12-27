@@ -198,17 +198,20 @@ async function conduzir(id, n, { corrigir, soTestar } = {}) {
   try {
     // correção pedida ou "Testar de novo": continua a contagem de rodadas (não recomeça do zero)
     const rodadaIni = corrigir || soTestar ? (s.obra.etapas[n].rodada || 0) : 0;
+    // a correção falhou duas vezes (ou ele já pediu a segunda): quem planejou assume, se estiver ligado e houver um mais forte
+    const comReforco = () => !!e.reforco && tools.getConfig().oficinaReforco !== false && (rodada >= MAX_RODADAS || (s.obra.etapas[n].pedidas || 0) >= (e.reforco_em || 2));
     let motivo = corrigir || null, rodada = rodadaIni, revisorAgente = e.revisa, pular = !!soTestar;
     for (;;) {
      if (pular) { pular = false; log(id, n, 'Testando de novo, sem refazer o código.'); } else {
       // 1) construir ou corrigir
-      estado(id, n, motivo ? 'corrigindo' : 'construindo', { rodada });
-      log(id, n, motivo ? `${nomeAgente(e.constroi)} corrigindo (rodada ${rodada}).` : `${nomeAgente(e.constroi)} construindo com ${e.modelo}.`);
-      const r = await construirComTroca(id, e, s, motivo ? tarefaCorrigir(s, e, motivo) : tarefaConstruir(s, e), motivo ? 'correção' : 'construção');
+      const forte = motivo && comReforco(), quem = forte ? { ...e, constroi: e.reforco.agente, modelo: e.reforco.modelo, esforco: e.reforco.esforco } : e;
+      estado(id, n, motivo ? 'corrigindo' : 'construindo', { rodada, reforcou: forte ? e.reforco.motor : null });
+      log(id, n, forte ? `Como a correção já falhou, um dos mais fortes assumiu (${quem.modelo}).` : motivo ? `${nomeAgente(e.constroi)} corrigindo (rodada ${rodada}).` : `${nomeAgente(e.constroi)} construindo com ${e.modelo}.`);
+      const r = await construirComTroca(id, quem, s, motivo ? tarefaCorrigir(s, e, motivo) : tarefaConstruir(s, e), motivo ? 'correção' : 'construção');
       if (ctrl.cancelado) return parar('cancelada', {}, null);
       if (r.aviso_modelo) log(id, n, r.aviso_modelo);
       if (!r.ok) return parar('travada', { motivo: r.erro || 'O agente não terminou.' }, `A etapa ${n} do ${s.nome} parou: ${String(r.erro || '').slice(0, 140)}`);
-      if (r.agente !== e.constroi) revisorAgente = r.agente === 'claude' ? 'codex' : 'claude';
+      if (r.agente !== quem.constroi) revisorAgente = r.agente === 'claude' ? 'codex' : 'claude';
       await commitar(s.pasta, `Etapa ${n}: ${e.titulo}${motivo ? ` (correção ${rodada})` : ''} — feito pelo ${nomeAgente(r.agente)}`);
      }
       // 2) testes automáticos
@@ -326,7 +329,7 @@ async function sistema_etapa_corrigir({ id, n, nota } = {}) {
   if (!motivo) throw new Error('Marque no roteiro o que deu problema (com uma nota) ou escreva o que corrigir.');
   const e = s.plano.etapas[n - 1];
   if (await ramoAtual(s.pasta) !== ramoDe(e)) await g(s.pasta, ['checkout', ramoDe(e)]);
-  estado(id, n, 'corrigindo', { rodada: 1, motivo: null });
+  estado(id, n, 'corrigindo', { rodada: 1, motivo: null, pedidas: (x.pedidas || 0) + 1 });
   conduzir(id, n, { corrigir: motivo });
   return { corrigindo: n, itens: probl.length, aviso: 'Mandei para correção; depois o revisor confere e o roteiro volta só com o que mudou.' };
 }

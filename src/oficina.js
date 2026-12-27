@@ -34,9 +34,11 @@ const PADRAO_MOTORES = [
   { id: 'luna', nome: 'Luna 6', agente: 'codex', modelo: 'gpt-6-luna', gasto: 1, sobre: 'O mais leve. Textos e ajustes pequenos.' },
 ];
 const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const PAPEIS = ['d1', 'd2', 'c', 'r'];   // desenha · desenha outra versão · constrói · confere
-const jogo = (d1, d2, c, r, e, ec = e) => ({ d1: { m: d1, e }, d2: d2 ? { m: d2, e } : null, c: { m: c, e: ec }, r: { m: r, e } });
-const PRESETS = { eco: { nome: 'Econômico', motores: jogo('sonnet', null, 'sonnet', 'luna', 'medium') }, equ: { nome: 'Equilibrado', motores: jogo('opus', 'sol', 'opus', 'sol', 'medium') },
+const PAPEIS = ['d1', 'd2', 'c', 'r', 'c2', 'r2'];   // planeja e desenha · desenha outra versão · constrói · confere · (opcional) constrói as etapas pares · confere essas
+const jogo = (d1, d2, c, r, e, ec = e) => ({ d1: { m: d1, e }, d2: d2 ? { m: d2, e } : null, c: { m: c, e: ec }, r: { m: r, e }, c2: null, r2: null });
+// "eqp" é o padrão: os mais fortes planejam e conferem (cada um o que o da outra empresa construiu); os mais leves escrevem o código
+const PRESETS = { eqp: { nome: 'Fortes planejam', motores: { d1: { m: 'opus', e: 'high' }, d2: { m: 'astra', e: 'high' }, c: { m: 'sonnet', e: 'medium' }, r: { m: 'astra', e: 'high' }, c2: { m: 'sol', e: 'medium' }, r2: { m: 'opus', e: 'high' } } },
+  eco: { nome: 'Econômico', motores: jogo('sonnet', null, 'sonnet', 'luna', 'medium') }, equ: { nome: 'Equilibrado', motores: jogo('opus', 'sol', 'opus', 'sol', 'medium') },
   cap: { nome: 'Caprichado', motores: jogo('opus', 'astra', 'opus', 'astra', 'high', 'xhigh') } };
 const cfg = () => tools.getConfig() || {};
 function motores() {
@@ -49,17 +51,22 @@ function limparMotores(x) {
   const o = {};
   for (const k of PAPEIS) {
     const v = x && x[k];
-    if (!v || !v.m) { if (k === 'd2') { o.d2 = null; continue; } throw new Error('Escolha um motor para cada parte.'); }
+    if (!v || !v.m) { if (['d2', 'c2', 'r2'].includes(k)) { o[k] = null; continue; } throw new Error('Escolha um motor para cada parte.'); }
     o[k] = { m: motor(v.m).id, e: ESFORCOS.includes(v.e) ? v.e : 'medium' };
   }
+  if (!o.c2) o.r2 = null; else o.r2 ||= { ...o.r };
   return o;
 }
+const doPar = (m, n) => n % 2 === 0 && m.c2 ? [m.c2, m.r2 || m.r] : [m.c, m.r];   // quem constrói e quem confere a etapa n
+// quem assume quando a correção já falhou: um dos que planejam, mais forte que quem construiu e que não seja quem confere
+const reforco = (m, c, r) => { const G = id => (motores().find(x => x.id === id) || {}).gasto || 0; return [m.d1, m.d2].filter(q => q && q.m !== c.m && q.m !== r.m && G(q.m) > G(c.m)).sort((a, b) => (motor(b.m).agente === motor(c.m).agente) - (motor(a.m).agente === motor(c.m).agente))[0] || null; };
+const equipe = (d = ler()) => limparMotores(d.padrao || PRESETS.eqp.motores);
 const paraRodar = q => { const m = motor(q.m); return { agente: m.agente, modelo: m.modelo, esforco: q.e }; };
 
 /* ---------- dados (só neste PC) ---------- */
 const ARQ = 'oficina';
 const GH = ['pc', 'ramo', 'principal'];
-function ler() { const d = B.ler(ARQ, { pedidos: [], gh: {}, liberados: {} }); d.pedidos ||= []; d.gh ||= {}; d.liberados ||= {}; return d; }
+function ler() { const d = B.ler(ARQ, { pedidos: [], gh: {}, liberados: {} }); d.pedidos ||= []; d.gh ||= {}; d.liberados ||= {}; if (!d.equipe) { d.equipe = 1; delete d.padrao; } return d; }   // equipe: a divisão "fortes planejam" passou a ser o padrão (3.29)
 const gravar = d => B.gravar(ARQ, d);
 const achar = (d, id) => { const p = d.pedidos.find(x => x.id === id); if (!p) throw new Error('Esse pedido não existe mais.'); return p; };
 function mudar(id, f) { const d = ler(), p = achar(d, id); f(p, d); p.atualizado = new Date().toISOString(); gravar(d); return p; }
@@ -261,7 +268,7 @@ async function oficina_criar({ texto, tipo = 'novo', projeto, motores: ms, esper
   texto = limpoTxt(texto, 8000); if (!texto) throw new Error('Escreva o que você quer. Pode ser do seu jeito.');
   tipo = tipo === 'mudanca' ? 'mudanca' : 'novo';
   const d = ler(), id = B.novoId();
-  const m = limparMotores(ms || d.padrao || PRESETS.equ.motores);
+  const m = limparMotores(ms || equipe(d));
   let pj = null;
   if (tipo === 'mudanca') { pj = (await listarProjetos()).find(x => chaveProj(x.nome) === chaveProj(projeto)); if (!pj) throw new Error('Escolha em qual sistema é a mudança.'); if (pj.pasta && dep.dentroDaNova(pj.pasta)) throw new Error('Essa é a pasta em que a NOVA está rodando. Para mudar a NOVA, use a cópia do repositório em Documentos\\Projetos.'); }
   const p = { id, tipo, texto, titulo: tituloDe(texto), criado: new Date().toISOString(), fase: tipo === 'novo' ? 0 : 1, motores: m, projeto: pj ? { nome: pj.nome, pasta: pj.pasta, repo: pj.repo } : null, gh: pj ? pj.gh : 'pc', anexos: [], respostas: {}, msgs: [] };
@@ -359,9 +366,9 @@ async function pedirTexto(q, prompt, { titulo, tipo, minutos = 20, pasta, imagen
   try { return await (r.agente === 'codex' ? AT.rodarCodexTexto(dep.codex(), prompt, op, reg) : AT.rodarClaudeTexto(dep.claude(), prompt, op, reg)); }
   catch (e) { recusou(q.m, e.message); throw e; }
 }
-function vestir(e, c, r) {   // coloca os motores escolhidos numa etapa, no formato que o sistema-etapas usa
+function vestir(e, c, r, todos) {   // coloca os motores escolhidos numa etapa, no formato que o sistema-etapas usa
   const a = paraRodar(c), b = paraRodar(r);
-  return Object.assign(e, { constroi: a.agente, modelo: a.modelo, esforco: a.esforco, revisa: b.agente, modelo_revisao: b.modelo, esforco_revisao: b.esforco, motor: { ...c }, motor_revisao: { ...r } });
+  return Object.assign(e, { constroi: a.agente, modelo: a.modelo, esforco: a.esforco, revisa: b.agente, modelo_revisao: b.modelo, esforco_revisao: b.esforco, motor: { ...c }, motor_revisao: { ...r }, ...(todos ? { reforco: (q => q ? { ...paraRodar(q), motor: q.m } : null)(reforco(todos, c, r)) } : {}) });
 }
 // o protótipo que vai para o projeto: as imagens anexadas apontam para a cópia que fica lá
 function prototipoDoProjeto(p, base) {
@@ -374,18 +381,18 @@ function planejar(id, { pedido } = {}) {
     const p = achar(ler(), id), P = dep.P(), html = fs.readFileSync(P.arqVersao(chaveP(id), p.aprovada), 'utf8');
     const s0 = p.sistema_id ? SN().ler().sistemas.find(x => x.id === p.sistema_id) : null;
     const atual = pedido && s0 ? { ...s0.plano, etapas: s0.plano.etapas.map(e => ({ titulo: e.titulo, descricao: e.descricao, teste: e.teste, pronto_quando: e.pronto_quando })) } : null;
-    const r = await pedirTexto(p.motores.c, promptPlano(p, html, atual, pedido), { titulo: 'Plano: ' + p.titulo, tipo: 'planejar', pasta: p.tipo === 'mudanca' ? p.projeto.pasta : undefined, ...anexosDe(p) }, reg);
+    const r = await pedirTexto(p.motores.d1, promptPlano(p, html, atual, pedido), { titulo: 'Plano: ' + p.titulo, tipo: 'planejar', pasta: p.tipo === 'mudanca' ? p.projeto.pasta : undefined, ...anexosDe(p) }, reg);
     let j; try { j = jsonDe(r.texto); } catch (_) { throw new Error('O plano veio fora do formato. Peça de novo.'); }
     const et = (Array.isArray(j.etapas) ? j.etapas : []).filter(e => e && e.titulo).slice(0, p.tipo === 'mudanca' ? 5 : 12); if (!et.length) throw new Error('O plano veio sem etapas. Peça de novo.');
     const plano = SN()._t.limparPlano({ ...j, etapas: [] }, j.nome || p.titulo);
-    plano.etapas = et.map((e, i) => vestir({ n: i + 1, tipo: i || p.tipo === 'mudanca' ? 'funcionalidade' : 'fundacao', titulo: limpoTxt(e.titulo, 120), descricao: limpoTxt(e.descricao, 1500), teste: limpoTxt(e.teste, 240), pronto_quando: limpoTxt(e.pronto_quando, 400), portao: true }, p.motores.c, p.motores.r));
+    plano.etapas = et.map((e, i) => vestir({ n: i + 1, tipo: i || p.tipo === 'mudanca' ? 'funcionalidade' : 'fundacao', titulo: limpoTxt(e.titulo, 120), descricao: limpoTxt(e.descricao, 1500), teste: limpoTxt(e.teste, 240), pronto_quando: limpoTxt(e.pronto_quando, 400), portao: true }, ...doPar(p.motores, i + 1), p.motores));
     const d = SN().ler(); let s = p.sistema_id && d.sistemas.find(x => x.id === p.sistema_id);
     if (!s) { s = { id: 'S' + Date.now().toString(36) + id.slice(0, 2), criado: new Date().toISOString(), ideia: p.texto.slice(0, 3000), conversa: [], etapas_feitas: [], pasta: null, oficina: id }; d.sistemas.unshift(s); SN().podar(d); }
     s.nome = plano.nome || p.titulo; s.plano = plano; s.pronto = true; s.atualizado = new Date().toISOString();
     s.prototipo = { n: p.aprovada, arquivo: prototipoDoProjeto(p, '../' + ANX), agente: null };
     SN().gravar(d);
     TRAB.delete(id);
-    mudar(id, x => { x.sistema_id = s.id; x.erro = null; if (j.titulo) x.titulo = limpoTxt(j.titulo, 70) || x.titulo; if (x.tipo === 'novo') x.nome = s.nome; dizer(x, x.motores.c.m, pedido ? 'Refiz o plano com o que você pediu.' : `Dividi em ${et.length > 1 ? et.length + ' etapas' : 'uma etapa só'}. Confira e diga onde podemos trabalhar.`); });
+    mudar(id, x => { x.sistema_id = s.id; x.erro = null; if (j.titulo) x.titulo = limpoTxt(j.titulo, 70) || x.titulo; if (x.tipo === 'novo') x.nome = s.nome; dizer(x, x.motores.d1.m, pedido ? 'Refiz o plano com o que você pediu.' : `Dividi em ${et.length > 1 ? et.length + ' etapas' : 'uma etapa só'}. Confira e diga onde podemos trabalhar.`); });
     avisar(`Sua vez: aprove o plano de “${achar(ler(), id).titulo}”.`);
   })().catch(e => { TRAB.delete(id); try { mudar(id, x => { x.erro = e.message; }); } catch (_) {} });
 }
@@ -408,12 +415,12 @@ async function oficina_motores_salvar({ id, motores: ms, etapa, papel, motor: q 
     const p = achar(ler(), id), d = SN().ler(), s = SN().achar(d, p.sistema_id), e = s.plano.etapas[+etapa - 1]; if (!e) throw new Error('Essa etapa não existe.');
     if (!naoComecou(s, e.n)) throw new Error('Essa etapa já começou: ela termina com o motor que está usando.');
     const novo = { m: motor(q && q.m).id, e: ESFORCOS.includes(q.e) ? q.e : (papel === 'r' ? e.motor_revisao : e.motor).e };
-    vestir(e, papel === 'r' ? e.motor : novo, papel === 'r' ? novo : e.motor_revisao); SN().gravar(d); return { etapa: e.n };
+    vestir(e, papel === 'r' ? e.motor : novo, papel === 'r' ? novo : e.motor_revisao, p.motores); SN().gravar(d); return { etapa: e.n };
   }
   const m = limparMotores(ms);
   if (!id) { const d = ler(); d.padrao = m; gravar(d); return { padrao: m }; }
   const p = mudar(id, x => { x.motores = m; });
-  if (p.sistema_id) { const d = SN().ler(), s = d.sistemas.find(x => x.id === p.sistema_id); if (s) { for (const e of s.plano.etapas) if (naoComecou(s, e.n)) vestir(e, m.c, m.r); SN().gravar(d); } }
+  if (p.sistema_id) { const d = SN().ler(), s = d.sistemas.find(x => x.id === p.sistema_id); if (s) { for (const e of s.plano.etapas) if (naoComecou(s, e.n)) vestir(e, ...doPar(m, e.n), m); SN().gravar(d); } }
   return { motores: m };
 }
 // etapa na fila, ou parada (limite, erro, pausa): dá para trocar o motor antes de continuar
@@ -442,12 +449,13 @@ async function oficina_gh({ id, projeto, nivel } = {}) {
   if (nome) { d.gh[chaveProj(nome)] = nivel; for (const p of d.pedidos) if (!p.fim && p.projeto && chaveProj(p.projeto.nome) === chaveProj(nome)) p.gh = nivel; }
   gravar(d); return { gh: nivel };
 }
-async function oficina_config({ avisar: av, limite } = {}) {
+async function oficina_config({ avisar: av, limite, reforco: rf } = {}) {
   const c = cfg();
   if (av != null) { if (!['tudo', 'robo', 'nada'].includes(av)) throw new Error('Opção inválida.'); c.oficinaAvisar = av; }
   if (limite != null) c.sistemaTrocarPorLimite = limite === 'trocar';
-  if (av != null || limite != null) tools.saveConfig();
-  return { avisar: c.oficinaAvisar || 'tudo', limite: c.sistemaTrocarPorLimite !== false ? 'trocar' : 'parar' };
+  if (rf != null) c.oficinaReforco = rf === 'forte';
+  if (av != null || limite != null || rf != null) tools.saveConfig();
+  return { avisar: c.oficinaAvisar || 'tudo', limite: c.sistemaTrocarPorLimite !== false ? 'trocar' : 'parar', reforco: c.oficinaReforco !== false ? 'forte' : 'mesmo' };
 }
 
 /* ---------- construção ---------- */
@@ -477,7 +485,7 @@ async function oficina_comecar({ id, nome, salvar_soltos = false } = {}) {
     const c = await git(dir, ['checkout', '-b', ramo, base]); if (c.code !== 0) throw new Error('Não consegui criar o ramo da mudança: ' + (c.err || c.out).trim().slice(0, 200));
     await esconderPastaNova(dir);
     fs.mkdirSync(path.join(dir, '.nova', 'roteiros'), { recursive: true });
-    const proto = `.nova/prototipo-${id}.html`; fs.copyFileSync(prototipoDoProjeto(p, 'anexos'), path.join(dir, proto));
+    const proto = p.aprovada ? `.nova/prototipo-${id}.html` : null; if (proto) fs.copyFileSync(prototipoDoProjeto(p, 'anexos'), path.join(dir, proto));
     const d = SN().ler(), x = SN().achar(d, s.id);
     x.pasta = dir; x.nome = p.projeto.nome; x.mudanca = { pedido: p.texto, prototipo: proto }; x.obra = { etapas: {}, principal: ramo };
     x.plano.etapas.forEach(e => { e.ramo = `nova-etapa/${rabo}-${String(e.n).padStart(2, '0')}`; }); SN().gravar(d);
@@ -657,11 +665,32 @@ async function oficina_descartar({ id, confirmado = false } = {}) {
   mudar(id, x => { x.fim = 'descartado'; x.fim_em = new Date().toISOString(); }); return { descartado: true, ramo: p.ramo || null };
 }
 
+/* ---------- correção pedida no chat livre (src/oficina-chat.js) ----------
+   Uma mudança de uma etapa só, sem protótipo: ele já mostrou o problema. O resto é igual: ramo próprio, testes, outro motor confere,
+   ele testa, e a entrega é dele. */
+async function criarCorrecao({ projeto, texto, titulo, descricao, teste, pronto_quando, resumo, anexos = [] }) {
+  if (dep.dentroDaNova(projeto.pasta)) throw new Error('Essa é a pasta em que a NOVA está rodando. Para mudar a NOVA, use a cópia do repositório em Documentos\\Projetos.');
+  const d = ler(), id = B.novoId(), m = equipe(d), nomeT = limpoTxt(titulo, 70) || tituloDe(texto);
+  const p = { id, tipo: 'mudanca', correcao: true, texto: limpoTxt(texto, 8000), titulo: nomeT, criado: new Date().toISOString(), fase: 2, motores: m, projeto, gh: d.gh[chaveProj(projeto.nome)] || 'pc', preparado: true, anexos: [], respostas: {}, msgs: [] };
+  dizer(p, 'voce', p.texto); d.pedidos.unshift(p); gravar(d);
+  const plano = SN()._t.limparPlano({ titulo: nomeT, resumo: limpoTxt(resumo, 600), etapas: [] }, nomeT);
+  plano.etapas = [vestir({ n: 1, tipo: 'funcionalidade', titulo: nomeT, descricao: limpoTxt(descricao, 4000), teste: limpoTxt(teste, 400), pronto_quando: limpoTxt(pronto_quando, 400), portao: true, reforco_em: 1 }, m.c, m.r, m)];   // conserto que não resolveu de primeira já passa para um mais forte
+  const sd = SN().ler(), s = { id: 'S' + Date.now().toString(36) + id.slice(0, 2), criado: new Date().toISOString(), ideia: p.texto.slice(0, 3000), conversa: [], etapas_feitas: [], pasta: null, oficina: id, nome: projeto.nome, plano, pronto: true, atualizado: new Date().toISOString() };
+  sd.sistemas.unshift(s); SN().podar(sd); SN().gravar(sd); mudar(id, x => { x.sistema_id = s.id; });
+  await anexarArquivos(id, anexos); return { id };
+}
+async function anexarArquivos(id, L) { for (const a of L) await oficina_anexar({ id, nome: a.nome, base64: fs.readFileSync(a.arquivo).toString('base64'), uso: 'info' }); }
+// o andamento de um pedido, para o cartão do chat
+function andamento(id) {
+  const p = ler().pedidos.find(x => x.id === id); if (!p) return null; const s = p.sistema_id ? SN().ler().sistemas.find(x => x.id === p.sistema_id) : null, e = s && s.obra && etapaAtual(s), st = situacao(p, s), u = e || (s && s.obra && p.comecou ? { ...s.plano.etapas.at(-1), ...(s.obra.etapas[s.plano.etapas.length] || {}) } : null);
+  return { id, titulo: p.titulo, comecou: !!p.comecou, ...st, fim: p.fim || null, status: e ? e.status || 'aguardando' : p.comecou ? 'aprovada' : 'aguardando', constroi: u ? u.reforcou || (u.motor || {}).m : p.motores.c.m, confere: u ? (u.motor_revisao || {}).m : p.motores.r.m, roteiro: st.fase === 4 && e ? (e.roteiro || []).map(x => ({ funcao: x.funcao, como: x.como })) : [] };
+}
+
 /* ---------- conversa ---------- */
 async function oficina_msg({ id, texto, para } = {}) {
   texto = limpoTxt(texto, 3000); if (!texto) throw new Error('Escreva a mensagem.');
   const p = achar(ler(), id); if (TRAB.has('msg:' + id)) throw new Error('Espere a resposta anterior.');
-  const q = { m: motor(para || p.motores.c.m).id, e: 'medium' }, reg = { que: nomeMotor(q.m) + ' está respondendo', inicio: Date.now() };
+  const q = { m: motor(para || p.motores.d1.m).id, e: 'medium' }, reg = { que: nomeMotor(q.m) + ' está respondendo', inicio: Date.now() };
   mudar(id, x => dizer(x, 'voce', texto)); TRAB.set('msg:' + id, reg);
   (async () => {
     const s = p.sistema_id && SN().ler().sistemas.find(x => x.id === p.sistema_id), a = s && s.obra && etapaAtual(s), livre = p.projeto && p.projeto.pasta && fs.existsSync(p.projeto.pasta) && !(p.sistema_id && SE().estaRodando(p.sistema_id));
@@ -683,7 +712,7 @@ GUSTAVO AGORA: ${texto}`;
 
 /* ---------- o que a tela mostra ---------- */
 const RODANDO = ['construindo', 'testando', 'revisando', 'corrigindo'];
-const FAZENDO = { construindo: e => `${nomeMotor(e.motor && e.motor.m)} construindo a etapa ${e.n}`, testando: e => `Rodando os testes da etapa ${e.n}`, revisando: e => `${nomeMotor(e.motor_revisao && e.motor_revisao.m)} conferindo a etapa ${e.n}`, corrigindo: e => `${nomeMotor(e.motor && e.motor.m)} corrigindo a etapa ${e.n}` };
+const FAZENDO = { construindo: e => `${nomeMotor(e.motor && e.motor.m)} construindo a etapa ${e.n}`, testando: e => `Rodando os testes da etapa ${e.n}`, revisando: e => `${nomeMotor(e.motor_revisao && e.motor_revisao.m)} conferindo a etapa ${e.n}`, corrigindo: e => `${nomeMotor(e.reforcou || (e.motor && e.motor.m))} corrigindo a etapa ${e.n}` };
 function situacao(p, s) {
   const fim = { publicado: 'Publicado', guardado: 'Guardado no PC', enviado: 'No GitHub, para você aceitar', descartado: 'Descartado' }[p.fim];
   if (fim) return { fase: 5, vez: false, trab: null, estado: fim };
@@ -716,7 +745,7 @@ function esperando() { const ss = SN().ler().sistemas; return ler().pedidos.filt
 async function oficina_inicio() {
   await conferirPublicacao(); const d = ler(), ss = SN().ler().sistemas;
   return { pedidos: d.pedidos.map(p => ({ id: p.id, titulo: p.titulo, nome: nomeDe(p), tipo: p.tipo, projeto: p.projeto ? p.projeto.nome : null, fim: p.fim || null, fim_em: p.fim_em || null, versao: p.versao || null, criado: p.criado, ...situacao(p, ss.find(s => s.id === p.sistema_id)) })),
-    projetos: await listarProjetos(), motores: motores(), presets: PRESETS, padrao: d.padrao || PRESETS.equ.motores, config: await oficina_config() };
+    projetos: await listarProjetos(), motores: motores(), presets: PRESETS, padrao: equipe(d), config: await oficina_config() };
 }
 async function oficina_ver({ id } = {}) {
   await conferirPublicacao(); const p = achar(ler(), id), s = p.sistema_id ? SN().ler().sistemas.find(x => x.id === p.sistema_id) : null, sit = situacao(p, s);
@@ -731,7 +760,7 @@ async function oficina_ver({ id } = {}) {
   }
   const msgT = TRAB.get('msg:' + id);
   return { id, titulo: p.titulo, texto: p.texto, tipo: p.tipo, nome: nomeDe(p), projeto: p.projeto, ...sit, fim: p.fim || null, versao: p.versao || null, motores: p.motores, gh: p.gh, perguntas: PERGUNTAS, respostas: p.respostas || {}, anexos: p.anexos || [],
-    prototipos: versoes, aprovada: p.aprovada || null, comecou: !!p.comecou, msgs: (p.msgs || []).slice(-60), respondendo: msgT ? msgT.que : null,
+    correcao: !!p.correcao, prototipos: versoes, aprovada: p.aprovada || null, comecou: !!p.comecou, msgs: (p.msgs || []).slice(-60), respondendo: msgT ? msgT.que : null,
     plano: s ? { nome: s.nome, resumo: s.plano.resumo, tecnologias: s.plano.tecnologias, riscos: s.plano.riscos, etapas: s.plano.etapas.map(x => { const o = (s.obra && s.obra.etapas[x.n]) || {}; return { n: x.n, titulo: x.titulo, descricao: x.descricao, teste: x.teste, motor: x.motor, motor_revisao: x.motor_revisao, status: o.status || 'aguardando', trocou: o.trocou || null }; }) } : null,
     etapa: e ? { n: e.n, titulo: e.titulo, teste: e.teste, status: e.status || 'aguardando', roteiro: e.roteiro || [], testes: e.testes || null, revisao: e.revisao ? { aprovado: e.revisao.aprovado, itens: e.revisao.itens || [] } : null, discordancia: !!e.discordancia, falta_programa: e.falta_programa || null, construida: e.status === 'travada' && !!e.testes && !e.falta_programa } : null, feed };
 }
@@ -745,4 +774,4 @@ const oficina_procurar_projetos = async () => { await D().TOOLS.projeto_descobri
 
 const TOOLS = { oficina_anexo_ver, oficina_anexar, oficina_anexo_mudar, oficina_inicio, oficina_ver, oficina_criar, oficina_desenhar, oficina_prototipo, oficina_aprovar_prototipo, oficina_plano_refazer, oficina_motores_salvar, oficina_motor_testar, oficina_gh, oficina_config, oficina_comecar, oficina_continuar, oficina_pausar,
   oficina_testar, oficina_corrigir, oficina_aprovar_etapa, oficina_previa_abrir, oficina_previa_estado, oficina_previa_fechar, oficina_previa_navegador, oficina_entrega, oficina_arquivo, oficina_enviar, oficina_github_ligar, oficina_publicar, oficina_guardar, oficina_descartar, oficina_msg, oficina_projeto, oficina_procurar_projetos };
-module.exports = { TOOLS, esperando, parar: Previa.fecharTudo, _t: { setDep: o => { dep = { ...dep, ...o }; }, textoAnexos, embutir, abrirZip, publicaSozinho, tituloDe, comPonte, promptPlano, motores, limparMotores, situacao, TRAB, ouvirDeNovo: () => { ouvindo = false; }, esperar: async id => { for (;;) { if (!TRAB.has(id) && !TRAB.has('msg:' + id) && !achar(ler(), id).desenhando) return; await new Promise(r => setTimeout(r, 15)); } } } };
+module.exports = { TOOLS, esperando, _int: { ler, equipe, motor, motores, nomeMotor, pedirTexto, listarProjetos, chaveProj, emObra, criarCorrecao, anexarArquivos, andamento, jsonDe, limpoTxt, D, avisar, dentroDaNova: x => dep.dentroDaNova(x) }, parar: Previa.fecharTudo, _t: { setDep: o => { dep = { ...dep, ...o }; }, textoAnexos, embutir, abrirZip, publicaSozinho, tituloDe, comPonte, promptPlano, motores, limparMotores, situacao, TRAB, ouvirDeNovo: () => { ouvindo = false; }, esperar: async id => { for (;;) { if (!TRAB.has(id) && !TRAB.has('msg:' + id) && !achar(ler(), id).desenhando) return; await new Promise(r => setTimeout(r, 15)); } } } };

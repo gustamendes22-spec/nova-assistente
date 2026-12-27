@@ -179,7 +179,7 @@ test('erros e motores: conta que não aceita um motor, plano fora do formato, co
   await assert.rejects(T.oficina_motor_testar({ agente: 'claude', modelo: 'opus; rm' }), /nome completo/);
   const t = await T.oficina_motor_testar({ agente: 'codex', modelo: 'gpt-7-nova', nome: 'Nova 7' }); assert.equal(t.motor.id, 'gpt-7-nova'); assert.ok((await T.oficina_inicio()).motores.some(m => m.nome === 'Nova 7'));
   await T.oficina_motores_salvar({ motores: M(null, 'gpt-7-nova') }); assert.equal((await T.oficina_inicio()).padrao.c.m, 'gpt-7-nova');
-  assert.deepEqual(await T.oficina_config({ avisar: 'robo', limite: 'parar' }), { avisar: 'robo', limite: 'parar' }); await assert.rejects(T.oficina_config({ avisar: 'x' }), /inválida/);
+  assert.deepEqual(await T.oficina_config({ avisar: 'robo', limite: 'parar', reforco: 'forte' }), { avisar: 'robo', limite: 'parar', reforco: 'forte' }); await assert.rejects(T.oficina_config({ avisar: 'x' }), /inválida/);
   assert.equal(OF._t.tituloDe('coloca um botão! E mais.'), 'Coloca um botão');
 });
 
