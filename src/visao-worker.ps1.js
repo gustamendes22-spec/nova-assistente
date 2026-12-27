@@ -251,16 +251,19 @@ function Focar($m) {
 }
 function Deslizar($h,$x,$y,$frames=12) {
   $a=Cursor
-  $u=$a.x; $v=$a.y
+  $u=$a.x; $v=$a.y; $u0=$u; $v0=$v
   for ($k=1; $k -le $frames; $k++) {
     $c=Cursor
-    if ([Math]::Abs($c.x-$u)+[Math]::Abs($c.y-$v) -gt 24) { throw 'Mouse interrompido pelo usuário.' }
+    # o Windows às vezes demora a aplicar o último passo: parado no passo anterior é atraso, não é ele mexendo
+    for ($z=0; $z -lt 12 -and ([Math]::Abs($c.x-$u)+[Math]::Abs($c.y-$v)) -gt 24 -and ([Math]::Abs($c.x-$u0)+[Math]::Abs($c.y-$v0)) -le 6; $z++) { [void][NV]::SetCursorPos($u,$v); Start-Sleep -Milliseconds 15; $c=Cursor }
+    if ([Math]::Abs($c.x-$u)+[Math]::Abs($c.y-$v) -gt 24) { throw "Mouse interrompido pelo usuário. (esperado $u,$v; estava $($c.x),$($c.y); passo $k)" }
+    $u0=$u; $v0=$v
     $f=(1-[Math]::Cos([Math]::PI*$k/$frames))/2
     $u=[int]($a.x+($x-$a.x)*$f); $v=[int]($a.y+($y-$a.y)*$f)
     [void][NV]::SetCursorPos($u,$v); Start-Sleep -Milliseconds 14
   }
   $pt=New-Object NV+PT
-  [void][NV]::GetCursorPos([ref]$pt)
+  for ($z=0; $z -lt 8; $z++) { [void][NV]::GetCursorPos([ref]$pt); if ([Math]::Abs($pt.X-$x)+[Math]::Abs($pt.Y-$y) -le 3) { break }; if ([Math]::Abs($pt.X-$u0)+[Math]::Abs($pt.Y-$v0) -gt 6) { break }; [void][NV]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 15 }
   # o motivo diz qual das três coisas aconteceu, e com qual programa
   $quem={ param($w) try { [uint32]$q=0; [void][NV]::GetWindowThreadProcessId($w,[ref]$q); (Get-Process -Id $q -ErrorAction Stop).ProcessName } catch { 'outra janela' } }
   if ([Math]::Abs($pt.X-$x)+[Math]::Abs($pt.Y-$y) -gt 3) { throw 'O alvo do clique mudou: o mouse não chegou no lugar.' }

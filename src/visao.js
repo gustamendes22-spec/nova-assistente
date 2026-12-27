@@ -27,7 +27,7 @@ function iniciarWorker() {
       const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!l.startsWith('{')) continue;
       let m; try { m = JSON.parse(l); } catch (_) { continue; }
       const p = fila.get(m.id); if (!p) continue; fila.delete(m.id); clearTimeout(p.t);
-      m.ok ? p.ok(m.r) : p.falha(new Error(m.erro || 'falhou'));
+      m.ok ? p.ok(m.r) : p.falha(Object.assign(new Error(String(m.erro || 'falhou').replace(/ \(esperado .*$/, '')), { detalhe: m.erro }));
     }
   });
   worker.on('exit', () => { worker = null; for (const p of fila.values()) { clearTimeout(p.t); p.falha(new Error('O leitor de tela fechou; tente de novo.')); } fila.clear(); });
