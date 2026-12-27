@@ -6,6 +6,7 @@
     <RootNamespace>Falso</RootNamespace>
     <AssemblyName>WhatsAppWinUI</AssemblyName>
     <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <Platforms>x64</Platforms>
