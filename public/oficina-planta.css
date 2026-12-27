@@ -30,3 +30,13 @@
 .branca.onde h2{font-size:18px}.onde.gh button{border-color:#00000040}.branca .onde [aria-pressed=true]{background:#0000000d;border-color:#000}.branca .onde [data-a^=gh]::before{border-color:#0008}.branca .onde [aria-pressed=true]::before{border-color:#000}
 @media(max-width:1080px){.duas-p{grid-template-columns:minmax(0,1fr) 320px}.tres{gap:30px 26px}}
 @media(max-width:900px){.duas-p{grid-template-columns:minmax(0,1fr);overflow:auto;align-content:start}.duas-p>*{overflow:visible}.fic{border-left:0;border-top:1px solid var(--line)}.fx{grid-template-columns:1fr}.pl{padding:14px 16px}.pl>svg{display:none}.tres,.con,.lado,.mont,.deb{grid-template-columns:minmax(0,1fr)}.deb>div+div{border-left:0;border-top:1px solid #ffffff5c}.pag{padding:22px 16px 50px}.tl{padding:16px}.mo{height:62vh}.nov select{max-width:100%}.nov .r2>.btn.vez{margin-left:0;flex:1}}
+
+/* apagar ao lado de cada pedido, e os repositórios da conta do GitHub */
+.lixo{width:44px;height:44px;display:grid;place-items:center;color:var(--dim);flex:none;align-self:center}.lixo:hover,.lixo:focus-visible{color:#fff;background:#ffffff1a}.lixo svg{width:19px;height:19px}.tres li:has(>.lixo){display:flex;gap:4px}.tres li:has(>.lixo)>.l{flex:1;min-width:0}
+.lista>.cl{padding:0;gap:4px}.cl .linha{display:flex;justify-content:space-between;align-items:center;gap:18px;flex:1;min-width:0;padding:15px 0}
+.gith{margin-top:46px}.gith>div>p,.gitc p{color:var(--dim);max-width:70ch}#gitC>p{margin:8px 0 16px}.gitc{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center;margin:12px 0 10px}.gitc input{flex:0 1 300px;width:auto}.gitc p{margin-right:auto;font-size:14.5px}
+#gitL ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 40px}#gitL li button{display:flex;flex-direction:column;justify-content:flex-start;text-align:left;width:100%;height:100%;padding:13px 0;border-top:1px solid var(--line)}#gitL b{display:block;color:#fff;font-size:16px;font-weight:650;overflow-wrap:anywhere}#gitL i{font-style:normal;font-weight:450;color:var(--dim)}#gitL small{display:block;color:var(--dim);font-size:13.5px;overflow-wrap:anywhere}#gitL li button:hover b{text-decoration:underline;text-underline-offset:4px}#gitL .link{margin-top:10px}#gitE .erro{margin-bottom:12px}
+@media(max-width:1000px){#gitL ul{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 26px}}@media(max-width:620px){#gitL ul{grid-template-columns:minmax(0,1fr)}}
+/* o microfone das caixas é posto por medida: precisa rolar junto com a página */
+.rola,.livre{position:relative}
+@media(max-width:520px){.nov .mbt{flex:1 1 100%}}

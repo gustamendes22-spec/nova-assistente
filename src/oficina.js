@@ -14,6 +14,7 @@ const Previa = require('./oficina-previa');
 const PL = require('./oficina-planta');   // a planta: o que se decide antes de construir
 
 let dep = {
+  lixeira: async p => { const { shell } = require('electron'); if (!shell) throw new Error('só funciona dentro do app'); await shell.trashItem(p); },
   SN: () => require('./sistema-novo'), SE: () => require('./sistema-etapas'), P: () => require('./prototipo'), dev: () => require('./dev'), pub: () => require('./chat-publicar'),
   claude: () => require('./claude')._chat, codex: () => require('./codex')._chat, AT: () => require('./agente-texto'), vivo: () => require('./agentes-vivo'),
   dentroDaNova: d => require('./chat-agentes')._t.dentroDaNova(d),
@@ -727,6 +728,47 @@ async function oficina_descartar({ id, confirmado = false } = {}) {
   mudar(id, x => { x.fim = 'descartado'; x.fim_em = new Date().toISOString(); }); return { descartado: true, ramo: p.ramo || null };
 }
 
+// apagar de vez: o que foi decidido, os desenhos e os anexos vão juntos para a Lixeira, e o pedido some da lista. A pasta do projeto e o GitHub não são tocados.
+const APAGANDO = new Set();
+async function oficina_apagar({ id, confirmado = false } = {}) {
+  const p = achar(ler(), id); if (!confirmado) return { precisa_confirmar: true };
+  if (!p.fim) { if (p.comecou && !(p.projeto && p.projeto.pasta && fs.existsSync(p.projeto.pasta))) mudar(id, x => { x.fim = 'descartado'; x.fim_em = new Date().toISOString(); }); else await oficina_descartar({ id, confirmado: true }); }
+  mudar(id, x => { x.apagar = true; }); await varrer(3000); return { apagado: p.titulo, ramo: p.ramo || null };
+}
+async function varrer(esperar = 0) {   // um agente que ainda está parando não pode gravar num pedido que sumiu: espera ele sair
+  for (const p of ler().pedidos.filter(x => x.apagar && !APAGANDO.has(x.id))) {
+    APAGANDO.add(p.id); const livre = () => !TRAB.has(p.id) && !TRAB.has('msg:' + p.id) && !desenhandoAgora(p), t = Date.now();
+    while (!livre() && Date.now() - t < esperar) await new Promise(r => setTimeout(r, 100)); if (!livre()) { APAGANDO.delete(p.id); continue; }
+    try {
+      const c = path.join(B.base(), 'apagados', `${p.titulo.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 50) || 'Pedido'} ${p.id}`), an = pastaAnx(p.id), pr = path.dirname(dep.P().arqVersao(chaveP(p.id), 1)); fs.mkdirSync(c, { recursive: true });
+      fs.writeFileSync(path.join(c, 'pedido.json'), JSON.stringify(p, null, 1)); let tx = ''; try { tx = PL.texto(p) || ''; } catch (_) {} fs.writeFileSync(path.join(c, 'Planejamento.txt'), `${p.titulo}\n\n${p.texto}\n\n${tx}\n`);
+      for (const [de, nome] of [[an, 'anexos'], [pr, 'telas']]) if (fs.existsSync(de)) fs.cpSync(de, path.join(c, nome), { recursive: true });
+      await dep.lixeira(c); for (const de of [an, pr]) fs.rmSync(de, { recursive: true, force: true });   // já estão na Lixeira
+      const s = p.sistema_id && SN().ler().sistemas.find(x => x.id === p.sistema_id); if (s && !s.pasta) await SN().TOOLS.sistema_apagar({ id: s.id }).catch(() => {});
+      const d = ler(); d.pedidos = d.pedidos.filter(x => x.id !== p.id); gravar(d); APAGANDO.delete(p.id);
+    } catch (e) { mudar(p.id, x => { delete x.apagar; }); APAGANDO.delete(p.id); throw new Error('Não consegui mandar para a Lixeira: ' + e.message); }
+  }
+}
+
+/* ---------- GitHub da conta dele (src/github-conta.js) ---------- */
+const GC = () => require('./github-conta');
+async function oficina_github_repos({ atualizar = false } = {}) {
+  const g = await GC().lista(atualizar); if (!g.ligado) return { ligado: false, repos: [] };
+  const L = await listarProjetos(), de = new Map(L.filter(x => x.repo).map(x => [x.repo.toLowerCase(), x]));
+  return { ligado: true, usuario: g.usuario, em: g.em, erro: g.erro || '', venceu: !!g.venceu, repos: g.repos.map(r => { const x = de.get(r.repo.toLowerCase()); return { ...r, chave: x ? x.chave : null, no_pc: !!(x && x.no_pc) }; }) };
+}
+async function oficina_github_conectar() { await GC().conectar(); return oficina_github_repos(); }
+async function oficina_github_desligar() { GC().desligar(); return { ligado: false }; }
+// escolheu um repositório: ele entra na lista de sistemas. O código só é baixado quando houver o que fazer nele
+async function oficina_github_usar({ repo } = {}) {
+  const r = GC().ler().repos.find(x => x.repo.toLowerCase() === String(repo || '').toLowerCase()); if (!r) throw new Error('Esse repositório não está na sua lista do GitHub.');
+  const meu = L => L.find(x => x.repo.toLowerCase() === r.repo.toLowerCase()); let pj = meu(await listarProjetos()); if (pj) return { chave: pj.chave };
+  if (r.vazio) throw new Error('Esse repositório está vazio. Crie um sistema novo e ligue a ele na entrega.');
+  const nomes = ((await D().TOOLS.projeto_listar()).projetos || []).flatMap(x => [x.chave, String(x.nome).toLowerCase()]), igual = nomes.includes(r.nome.toLowerCase());   // nome repetido não pode cair em cima do outro
+  await D().TOOLS.projeto_cadastrar({ url: 'https://github.com/' + r.repo, nome: igual ? `${r.nome} (${r.dono})` : r.nome, descricao: r.descricao });
+  pj = meu(await listarProjetos()); if (!pj) throw new Error('Não consegui abrir esse repositório.'); const d = ler(); if (!d.gh[pj.chave]) { d.gh[pj.chave] = r.escreve ? 'ramo' : 'pc'; gravar(d); } return { chave: pj.chave };
+}
+
 /* ---------- correção pedida no chat livre (src/oficina-chat.js) ----------
    Uma mudança de uma etapa só, sem protótipo: ele já mostrou o problema. O resto é igual: ramo próprio, testes, outro motor confere,
    ele testa, e a entrega é dele. */
@@ -809,8 +851,8 @@ async function conferirPublicacao() {
 // para a tela inicial: os pedidos parados em você (só o arquivo daqui; sem Git nem rede)
 function esperando() { const ss = SN().ler().sistemas; return ler().pedidos.filter(p => !p.fim).map(p => ({ id: p.id, titulo: p.titulo, ...situacao(p, ss.find(s => s.id === p.sistema_id)) })).filter(p => p.vez); }
 async function oficina_inicio() {
-  await conferirPublicacao(); const pjs = await listarProjetos(), d = ler(), ss = SN().ler().sistemas;
-  return { pedidos: d.pedidos.map(p => ({ id: p.id, titulo: p.titulo, nome: nomeDe(p), tipo: p.tipo, projeto: p.projeto ? p.projeto.nome : null, chave: pjs.reduce((a, x) => a || (mesmoProjeto(x, p.projeto) ? x.chave : null), null), comecou: !!p.comecou, correcao: !!p.correcao, fim: p.fim || null, fim_em: p.fim_em || null, versao: p.versao || null, criado: p.criado, ...situacao(p, ss.find(s => s.id === p.sistema_id)) })),
+  await conferirPublicacao(); await varrer().catch(() => {}); const pjs = await listarProjetos(), d = ler(), ss = SN().ler().sistemas;
+  const g = GC().ler(); return { github: { ligado: !!g.ligado, em: g.em }, pedidos: d.pedidos.filter(p => !p.apagar).map(p => ({ id: p.id, titulo: p.titulo, nome: nomeDe(p), tipo: p.tipo, projeto: p.projeto ? p.projeto.nome : null, chave: pjs.reduce((a, x) => a || (mesmoProjeto(x, p.projeto) ? x.chave : null), null), comecou: !!p.comecou, correcao: !!p.correcao, fim: p.fim || null, fim_em: p.fim_em || null, versao: p.versao || null, criado: p.criado, ...situacao(p, ss.find(s => s.id === p.sistema_id)) })),
     projetos: pjs, motores: motores(), presets: PRESETS, padrao: equipe(d), config: await oficina_config() };
 }
 async function oficina_ver({ id } = {}) {
@@ -834,10 +876,11 @@ async function oficina_projeto({ nome } = {}) {
   const pj = await acharProjeto(nome);
   let historico = [], base = null;
   if (pj.pasta && await D().gitRoot(pj.pasta)) { base = await branchPrincipal(pj.pasta); const l = await git(pj.pasta, ['log', '--first-parent', '-n', '12', '--format=%h%x09%cI%x09%s', base]); if (l.code === 0) historico = l.out.split('\n').filter(Boolean).map(x => { const [c, t, ...m] = x.split('\t'); return { commit: c, quando: t, texto: m.join(' ').slice(0, 160) }; }); }
+  if (!pj.pasta && pj.repo) historico = await GC().historico(pj.repo).catch(() => []);
   return { ...pj, base, historico, publica_sozinho: pj.pasta ? publicaSozinho(pj.pasta) : null, repo: pj.repo };
 }
 const oficina_procurar_projetos = async () => { await D().TOOLS.projeto_descobrir({ github: true, logos: false }); return { projetos: await listarProjetos() }; };
 
 const TOOLS = { oficina_anexo_ver, oficina_anexar, oficina_anexo_mudar, oficina_inicio, oficina_ver, oficina_criar, oficina_desenhar, oficina_prototipo, oficina_aprovar_prototipo, oficina_plano_refazer, oficina_motores_salvar, oficina_motor_testar, oficina_versoes, oficina_gh, oficina_config, oficina_comecar, oficina_continuar, oficina_pausar,
-  oficina_testar, oficina_corrigir, oficina_aprovar_etapa, oficina_previa_abrir, oficina_previa_estado, oficina_previa_fechar, oficina_previa_navegador, oficina_entrega, oficina_arquivo, oficina_enviar, oficina_github_ligar, oficina_publicar, oficina_guardar, oficina_descartar, oficina_msg, oficina_projeto, oficina_procurar_projetos, ...PL.TOOLS };
+  oficina_testar, oficina_corrigir, oficina_aprovar_etapa, oficina_previa_abrir, oficina_previa_estado, oficina_previa_fechar, oficina_previa_navegador, oficina_entrega, oficina_arquivo, oficina_enviar, oficina_github_ligar, oficina_publicar, oficina_guardar, oficina_descartar, oficina_apagar, oficina_github_repos, oficina_github_conectar, oficina_github_desligar, oficina_github_usar, oficina_msg, oficina_projeto, oficina_procurar_projetos, ...PL.TOOLS };
 module.exports = { TOOLS, esperando, _int: { ler, achar, mudar, dizer, TRAB, ocupado, preparar, planejar, descricaoPedido, anexosDe, chaveP, P: () => dep.P(), desenhar: a => oficina_desenhar(a), htmlVersao: (id, n) => fs.readFileSync(dep.P().arqVersao(chaveP(id), n), 'utf8'), equipe, motor, motores, nomeMotor, pedirTexto, listarProjetos, acharProjeto, regDe, chaveProj, emObra, criarCorrecao, anexarArquivos, andamento, jsonDe, limpoTxt, D, avisar, dentroDaNova: x => dep.dentroDaNova(x) }, parar: Previa.fecharTudo, _t: { setDep: o => { dep = { ...dep, ...o }; }, textoAnexos, embutir, abrirZip, publicaSozinho, tituloDe, comPonte, promptPlano, motores, limparMotores, situacao, TRAB, ouvirDeNovo: () => { ouvindo = false; }, esperar: async id => { for (;;) { if (!TRAB.has(id) && !TRAB.has('msg:' + id) && !achar(ler(), id).desenhando) return; await new Promise(r => setTimeout(r, 15)); } } } };

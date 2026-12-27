@@ -106,3 +106,11 @@ test('Tela · tudo o que o layout novo chama existe no servidor, e a ponte só o
   const R = f => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8'), js = R('oficina-planta.js'); for (const f of ['oficina-planta.js', 'oficina-planta.css']) assert.match(R('oficina.html'), new RegExp(f.replace('.', '\\.'))); for (const n of (js + R('oficina.js')).matchAll(/api\('(\w+)'/g)) assert.ok(T[n[1]] || require('../src/claude').TOOLS[n[1]], n[1]);
   const P2 = require('../src/oficina-ponte'); new Function(P2.replace(/^<script>|<\/script>$/g, '')); assert.ok(!/fetch|XMLHttp|eval\(/.test(P2)); const h = P._t.paraTela('<html><head></head><body></body></html>'); assert.match(h, /a\[href\]/); for (const m of h.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(m[1]);
 });
+test('Apagar um pedido: some da lista, vai uma cópia para a Lixeira, e o projeto fica', async () => {
+  const lixo = []; OF._t.setDep({ lixeira: async p => { lixo.push(fs.readdirSync(p).sort()); fs.rmSync(p, { recursive: true }); } }); responde = ia;
+  const { id } = await T.oficina_criar({ texto: 'controle de chaves da loja', motores: time, planta: true, esperar: true }); await T.oficina_anexar({ id, nome: 'logo.png', base64: PNG, uso: 'usar' }); await T.oficina_planta_montar({ id }); await fim(id);
+  assert.equal((await T.oficina_apagar({ id })).precisa_confirmar, true); assert.ok(await v_(id)); await T.oficina_apagar({ id, confirmado: true });
+  assert.ok(!(await T.oficina_inicio()).pedidos.some(p => p.id === id)); await assert.rejects(v_(id), /não existe mais/); assert.deepEqual(lixo, [['Planejamento.txt', 'anexos', 'pedido.json']]); assert.ok(!fs.existsSync(path.join(TMP, 'pessoal', 'oficina-anexos', id)));
+  // no meio do trabalho: para e apaga; se a Lixeira falhar, nada se perde
+  const r = await T.oficina_criar({ texto: 'agenda da bancada', motores: time, planta: true }); await fim(r.id); OF._t.setDep({ lixeira: async () => { throw new Error('cheia'); } }); await assert.rejects(T.oficina_apagar({ id: r.id, confirmado: true }), /Lixeira: cheia/); assert.ok((await T.oficina_inicio()).pedidos.some(p => p.id === r.id));
+});
