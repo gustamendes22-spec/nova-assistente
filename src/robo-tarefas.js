@@ -346,7 +346,7 @@ async function escreverZap(j, p, signal) {
   try {
     require('./extras').notchVez(false);   // o robô fica por cima de tudo e tamparia a conversa
     const r = await dep.zap().escrever({ contato: p.alvo, texto: p.texto_msg }, { signal, aoMudar: t => { p.detalhe = t; } });
-    if (!r.falta) return r.conferido === false ? `Escrevi na conversa com ${r.nome}, mas não consegui conferir o texto. Olhe antes de enviar.` : `Está escrito na conversa com ${r.nome}. Confira e aperte Enter para enviar.`;
+    if (!r.falta) return r.conferido === false ? `Escrevi na conversa com ${r.nome}, mas não consegui conferir o texto. Olhe antes de enviar.` : `Escrito para ${r.nome}. Confira e aperte Enter para enviar.`;
     if (p.soAbrir) return `Conversa com ${r.nome} aberta.`;
     falta = { que: 'texto', contato: p.alvo, t: Date.now() }; j.pergunta = 'mensagem'; return `A conversa com ${r.nome} está aberta. O que eu escrevo?`;
   } catch (e) {

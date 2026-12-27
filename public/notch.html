@@ -41,6 +41,7 @@
   body.falando #pill { border-color:currentColor; }
   body.falando:not(.big) #pillName { display:none; }
   .ask #micAsk { width:36px; border-radius:9px; border:1px solid var(--line); }
+  body.faixa:not(.big) #pill { width:510px; cursor:pointer; }
   #panel { display:none; width:100%; height:100%; padding:14px 16px 16px; box-sizing:border-box; }
   body.big #panel { display:flex; flex-direction:column; gap:10px; animation:entra .32s .09s cubic-bezier(.2,.8,.2,1) both; transform-origin:50% 0; }
   body.big.abrindo #panel { animation:none; opacity:0; }
@@ -274,12 +275,12 @@ function recolher(on) {   // on = alcinha fina
   else { document.body.classList.remove('mini'); tam('small'); }
 }
 // chamado pelo app quando o navegador vai para a frente / sai da frente
-window.__recolher = on => { navegador = !!on; if (navModo || pedModo || document.body.classList.contains('navEscondido')) return; if (on) { if (!big && !document.activeElement.matches('input')) recolher(true); } else if (recolhido) recolher(false); };
+window.__recolher = on => { navegador = !!on; if (navModo || pedModo || window.__pedTxt || document.body.classList.contains('navEscondido')) return; if (on) { if (!big && !document.activeElement.matches('input')) recolher(true); } else if (recolhido) recolher(false); };
 document.body.addEventListener('mouseenter', () => {
   if (navModo || pedModo || document.body.classList.contains('navEscondido')) return;
   clearTimeout(leaveT); clearTimeout(fechandoT);
   if (big) { document.body.classList.remove('saindo'); return; }
-  if (segura || window.__micRobo?.ativo) return;   // em cima do microfone, ou falando: a pílula fica como está
+  if (segura || window.__micRobo?.ativo || window.__pedTxt && !recolhido) return;   // em cima do microfone, falando ou contando os passos (aí o clique mostra os detalhes): a pílula fica como está
   enterT = setTimeout(() => {
     if (arrastando) return;
     if (recolhido) { recolher(false); return; }          // 1º: a alcinha vira pílula
@@ -392,6 +393,7 @@ async function pollState() {
   const TF = RB && RB.tarefa, STF = TF && TF.etapas[Math.min(TF.etapa, TF.etapas.length - 1)];
   txt('pillSt', window.__micRobo?.texto && (window.__micRobo.ativo || !(RB && RB.confirmacao)) ? window.__micRobo.texto
     : RB && RB.confirmacao ? '❓ ' + RB.confirmacao.texto
+    : window.__pedTxt ? window.__pedTxt
     : RB && RB.zonaPergunta && !(LV && LV.on) ? '🚗 ' + RB.zonaPergunta.texto
     : RB && RB.extras && RB.extras.foco && !on ? (window.__focoTxt || '🍅 Foco')
     : TF && TF.status === 'executando' ? `🤖 ${Math.min(TF.etapa + 1, TF.etapas.length)}/${TF.etapas.length} · ${STF ? STF.texto : ''}`

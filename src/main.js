@@ -55,7 +55,7 @@ function configurarPalmas(ligado) {
 }
 /* ---------------- entalhe no topo da tela ---------------- */
 // mini = alcinha recolhida (com o navegador na frente, para não cobrir as abas); small = pílula; big = painel aberto
-const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 286, h: 40 }, comando: { w: 658, h: 186 }, passos: { w: 560, h: 330 }, cartao: { w: 760, h: 560 }, big: { w: 960, h: 580 } };
+const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 286, h: 40 }, faixa: { w: 520, h: 40 }, comando: { w: 658, h: 186 }, passos: { w: 560, h: 330 }, cartao: { w: 760, h: 560 }, big: { w: 960, h: 580 } };
 let notchEstado = 'small';
 function notchBounds(estado) {
   const { screen } = require('electron');
@@ -253,7 +253,7 @@ function notchNavegador(on) {
   if (notchWin && !notchWin.isDestroyed()) notchWin.webContents.executeJavaScript(`window.__recolher && window.__recolher(${on})`, false).catch(() => {});
 }
 // sai da frente enquanto a NOVA mexe num programa que pode estar embaixo dele; não muda a escolha dele de mostrar ou esconder
-function notchVez(on) { if (!notchWin || notchHidden || fsHidden) return; if (on) notchWin.showInactive(); else notchWin.hide(); }
+function notchVez(on) { if (!notchWin || notchHidden || fsHidden) return; if (on) notchWin.showInactive(); else if (!/^(?:small|faixa|mini)$/.test(notchEstado)) notchWin.hide(); }   // a barrinha não atrapalha: só o painel aberto sai
 function notchShow(show) {
   notchHidden = !show;
   const t = tools.getConfig(); t.entalhe = !!show; tools.saveConfig();

@@ -55,15 +55,32 @@ public class NV {
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern bool Process32FirstW(IntPtr s, ref PE e);
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern bool Process32NextW(IntPtr s, ref PE e);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-  // páginas em janelas soltas: só as do navegador embutido (msedgewebview2) que este programa abriu
-  public static IntPtr[] Soltas(IntPtr h) {
-    uint dono; GetWindowThreadProcessId(h, out dono); var pai = new System.Collections.Generic.Dictionary<uint, uint>(); var web = new System.Collections.Generic.HashSet<uint>();
+  static System.Collections.Generic.Dictionary<uint, uint> pais; static System.Collections.Generic.HashSet<uint> navs; static int quando;
+  static void Processos() {
+    if (pais != null && Environment.TickCount - quando >= 0 && Environment.TickCount - quando < 4000) return;
+    var pai = new System.Collections.Generic.Dictionary<uint, uint>(); var web = new System.Collections.Generic.HashSet<uint>();
     IntPtr s = CreateToolhelp32Snapshot(2, 0); var e = new PE(); e.size = (uint)Marshal.SizeOf(typeof(PE));
     for (bool ok = Process32FirstW(s, ref e); ok; ok = Process32NextW(s, ref e)) { pai[e.pid] = e.parent; if (String.Equals(e.exe, "msedgewebview2.exe", StringComparison.OrdinalIgnoreCase)) web.Add(e.pid); }
-    CloseHandle(s); var l = new System.Collections.Generic.List<IntPtr>();
+    CloseHandle(s); pais = pai; navs = web; quando = Environment.TickCount;
+  }
+  // a janela f é do programa da janela h? (ela mesma, uma filha, ou o navegador embutido que ele abriu)
+  public static bool Dele(IntPtr f, IntPtr h) {
+    if (f == IntPtr.Zero) return false; if (f == h || GetAncestor(f, 2) == h) return true;
+    uint p, dono; GetWindowThreadProcessId(f, out p); GetWindowThreadProcessId(h, out dono); Processos(); if (!navs.Contains(p)) return false;
+    for (int i = 0; i < 4 && pais.ContainsKey(p); i++) { p = pais[p]; if (p == dono) return true; } return false;
+  }
+  // o navegador embutido ficou na frente: quem interessa é a janela do programa que o abriu
+  public static IntPtr Dono(IntPtr f) {
+    uint p; GetWindowThreadProcessId(f, out p); Processos(); if (!navs.Contains(p)) return f;
+    for (int i = 0; i < 4 && navs.Contains(p) && pais.ContainsKey(p); i++) p = pais[p];
+    IntPtr a = IntPtr.Zero; EnumWindows(delegate(IntPtr j, IntPtr x) { uint q; GetWindowThreadProcessId(j, out q); var t = new StringBuilder(8); if (q == p && IsWindowVisible(j) && GetWindowText(j, t, 8) > 0) { a = j; return false; } return true; }, IntPtr.Zero);
+    return a == IntPtr.Zero ? f : a;
+  }
+  // páginas em janelas soltas: só as do navegador embutido (msedgewebview2) que este programa abriu
+  public static IntPtr[] Soltas(IntPtr h) {
+    Processos(); var l = new System.Collections.Generic.List<IntPtr>();
     EnumWindows(delegate(IntPtr f, IntPtr x) {
-      uint p; GetWindowThreadProcessId(f, out p); if (!web.Contains(p) || !IsWindowVisible(f)) return true;
-      uint q = p; for (int i = 0; i < 4 && pai.ContainsKey(q); i++) { q = pai[q]; if (q == dono) { foreach (var g in Paginas(f)) if (l.Count < 6) l.Add(g); break; } }
+      if (IsWindowVisible(f) && GetAncestor(f, 2) == f && f != h && Dele(f, h)) foreach (var g in Paginas(f)) if (l.Count < 6) l.Add(g);
       return true; }, IntPtr.Zero);
     return l.ToArray();
   }
@@ -77,7 +94,7 @@ $excl = @(__PIDS__)
 
 function TituloDe($h) { $sb = New-Object System.Text.StringBuilder 512; [void][NV]::GetWindowText($h, $sb, 512); return $sb.ToString() }
 function Alvo($somenteFrente = $false) {
-  $h = [NV]::GetForegroundWindow(); $n = 0
+  $h = [NV]::Dono([NV]::GetForegroundWindow()); $n = 0
   while ($h -ne [IntPtr]::Zero -and $n -lt 400) {
     $n++
     if ([NV]::IsWindowVisible($h) -and -not [NV]::IsIconic($h)) {
@@ -99,7 +116,7 @@ function Frente($h) {
   if ([NV]::GetForegroundWindow() -eq $p) { return }   # já está na frente: o toque no Alt abriria o menu do programa e engoliria as próximas teclas
   [NV]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [NV]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)   # libera o SetForegroundWindow
   [void][NV]::SetForegroundWindow($p); Start-Sleep -Milliseconds 120
-  if ([NV]::GetForegroundWindow() -ne $p) { throw 'Não consegui trazer a janela para a frente.' }
+  if (-not [NV]::Dele([NV]::GetForegroundWindow(), $p)) { throw 'Não consegui trazer a janela para a frente.' }
 }
 function Raiz($h) { $r = $A::FromHandle([IntPtr]$h); if (-not $r) { throw 'A janela fechou.' }; return $r }
 function TipoDe($e) { return ($e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '') }
@@ -244,9 +261,11 @@ function Deslizar($h,$x,$y,$frames=12) {
   }
   $pt=New-Object NV+PT
   [void][NV]::GetCursorPos([ref]$pt)
-  if ([Math]::Abs($pt.X-$x)+[Math]::Abs($pt.Y-$y) -gt 3 -or [NV]::GetForegroundWindow() -ne [IntPtr]$h -or [NV]::GetAncestor([NV]::WindowFromPoint($pt),2) -ne [IntPtr]$h) {
-    throw 'O alvo do clique mudou ou está coberto.'
-  }
+  # o motivo diz qual das três coisas aconteceu, e com qual programa
+  $quem={ param($w) try { [uint32]$q=0; [void][NV]::GetWindowThreadProcessId($w,[ref]$q); (Get-Process -Id $q -ErrorAction Stop).ProcessName } catch { 'outra janela' } }
+  if ([Math]::Abs($pt.X-$x)+[Math]::Abs($pt.Y-$y) -gt 3) { throw 'O alvo do clique mudou: o mouse não chegou no lugar.' }
+  $fr=[NV]::GetForegroundWindow(); if (-not [NV]::Dele($fr,[IntPtr]$h)) { throw "O alvo do clique mudou: outra janela passou na frente ($(& $quem $fr))." }
+  $em=[NV]::WindowFromPoint($pt); if (-not [NV]::Dele($em,[IntPtr]$h)) { throw "O alvo do clique mudou: está coberto por outra janela ($(& $quem $em))." }
 }
 function Clicar($h, $d, $modo) {
   Frente $h
@@ -302,13 +321,13 @@ function Digitar($h, $d, $texto, $enter, $inserir, $colar) {   # colar: há camp
   if (-not $e) { throw 'O campo não está mais na tela.' }
   if ($e.Current.IsPassword) { throw 'Campo de senha: quem digita é você.' }
   $feito = $false
-  try { $e.SetFocus() } catch {}
-  if (-not $inserir -and -not $colar) { try { $vp = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); if (-not $vp.Current.IsReadOnly) { $vp.SetValue($texto); $feito = $true } } catch {} }
+  if (-not $script:pagina) { try { $e.SetFocus() } catch {} }   # no navegador embutido isso põe a janela solta na frente; lá quem foca é o clique
+  if (-not $script:pagina -and -not $inserir -and -not $colar) { try { $vp = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); if (-not $vp.Current.IsReadOnly) { $vp.SetValue($texto); $feito = $true } } catch {} }
   if (-not $feito) {   # campos que não aceitam escrever direto: clica e cola (e devolve o que estava copiado)
     [void](Clicar $h $d 'simples')
     $antes = $null; try { $antes = Get-Clipboard -Raw } catch {}
     Set-Clipboard -Value $texto; Start-Sleep -Milliseconds 60
-    if ([NV]::GetForegroundWindow() -ne [IntPtr]$h) { throw 'A janela mudou durante a digitação.' }
+    if (-not [NV]::Dele([NV]::GetForegroundWindow(),[IntPtr]$h)) { throw 'A janela mudou durante a digitação.' }
     Tecla 0x11 $false; if ($inserir) { Tecla 0x23 $false; Tecla 0x23 $true } else { Tecla 0x41 $false; Tecla 0x41 $true }; Tecla 0x56 $false; Tecla 0x56 $true; Tecla 0x11 $true   # inserir: no fim do documento, sem apagar o que já está escrito
     Start-Sleep -Milliseconds 150
     if ($antes) { try { Set-Clipboard -Value $antes } catch {} }

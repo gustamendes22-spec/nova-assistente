@@ -2,7 +2,7 @@
    Só mostra o que src/robo-tarefas.js está fazendo; quem executa é o servidor. */
 (function () {
   'use strict';
-  let vivoFechado = '', P = null, idAtual = '', fechado = '', tamanho = '', timer = 0, fimT = 0, rosto, lidoDe = '', frases = [], lendo = false, vez = 0, pendente = false;
+  let aberto = '', barraT = 0, vivoFechado = '', P = null, idAtual = '', fechado = '', tamanho = '', timer = 0, fimT = 0, rosto, lidoDe = '', frases = [], lendo = false, vez = 0, pendente = false;
   const bloqueada = () => S.bloqueada || window.ROBO?.bloqueada;
   const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 
@@ -28,7 +28,7 @@
   /* ---------- entrar e sair ---------- */
   async function entrar(estado) {
     if (tamanho === estado && pedModo) return;
-    const novo = !pedModo; tamanho = estado; pedModo = true;
+    const novo = !pedModo; tamanho = estado; pedModo = true; clearTimeout(barraT); window.__pedTxt = ''; tamanhoB = ''; document.body.classList.remove('faixa');
     clearTimeout(enterT); clearTimeout(leaveT); clearTimeout(fechandoT); big = false; recolhido = false;
     await tam(estado); if (!pedModo || tamanho !== estado) return;
     document.body.classList.remove('mini', 'compacto', 'big', 'saindo', 'abrindo');
@@ -42,10 +42,29 @@
   }
   function sair(semTam) {
     clearTimeout(fimT); if (!pedModo) return;
-    parar(); pedModo = false; tamanho = ''; if (P?.aoVivo) vivoFechado = P.aoVivo; else fechado = idAtual;
+    parar(); pedModo = false; tamanho = ''; aberto = ''; if (P?.aoVivo) vivoFechado = P.aoVivo; else fechado = idAtual;
     document.body.classList.remove('pedido', 'cartao'); if (document.activeElement?.closest?.('#pedView')) document.activeElement.blur();
     if (!semTam) { if (navegador) recolher(true); else tam('small'); }
   }
+
+  /* ---------- a barrinha: durante os passos o robô continua do tamanho dele e só conta o que está fazendo; clicar nela mostra os detalhes ---------- */
+  function barra(t, ms) {
+    clearTimeout(barraT); window.__pedTxt = t; const larga = t.length > 22 && !pedModo && !navModo;
+    if (t && recolhido) { recolhido = false; document.body.classList.remove('mini'); }
+    if (!navModo && !pedModo && !big && document.body.classList.contains('faixa') !== larga || t && !big && !pedModo && !navModo && tamanhoB !== (larga ? 'faixa' : 'small')) tam(tamanhoB = larga ? 'faixa' : 'small');
+    document.body.classList.toggle('faixa', larga); if (!window.__micRobo?.texto) txt('pillSt', t || 'Pronta para ouvir'); $('pill').title = t ? t + ' (clique para ver os passos)' : '';
+    if (!t) { tamanhoB = ''; if (navegador && !pedModo && !navModo && !big) recolher(true); } if (ms) barraT = setTimeout(() => barra(''), ms);
+  }
+  let tamanhoB = '';
+  function encolher() { if (!big) return; clearTimeout(enterT); clearTimeout(leaveT); clearTimeout(fechandoT); big = false; document.activeElement?.blur?.(); document.body.classList.remove('big', 'saindo', 'abrindo', 'compacto'); tam(tamanhoB = 'small'); }
+  function contar(r, agoraAcabou) {
+    const L = r.passos, i = L.findIndex(p => p.estado === 'fazendo'), p = L[i], ruim = L.find(x => x.estado === 'falhou'), ult = L[L.length - 1];
+    if (!r.fim) return barra(p ? (L.length > 1 ? `${i + 1} de ${L.length} · ` : '') + (p.detalhe || p.texto) : 'Entendendo o pedido');
+    if (!agoraAcabou) return;
+    const fala = r.pergunta ? ult.detalhe : r.cancelado ? 'Parei' : ruim ? ruim.detalhe || 'Não deu certo: ' + ruim.texto : ult?.acao === 'mensagem' ? ult.detalhe : 'Feito';
+    window.__roboResposta = fala; barra(fala, r.pergunta ? 120000 : ruim ? 15000 : fala.length > 20 ? 8000 : 3000);
+  }
+  $('pill').addEventListener('click', e => { if (arrastou || big || pedModo || navModo || !window.__pedTxt || !idAtual || e.target.closest('button')) return; aberto = idAtual; fechado = ''; atualizar(); });
 
   /* ---------- desenhar ---------- */
   const SINAL = { feito: '✓', falhou: '!' };
@@ -108,6 +127,9 @@
       if (fechado === r.id) { if (acabou) window.__roboResposta = r.passos.some(p => p.estado === 'falhou') ? 'Terminei, mas um passo não deu certo.' : 'Pronto.'; return; }
       if (trocou) { parar(); clearTimeout(fimT); $('pdPassos').dataset.k = $('pdCartao').dataset.k = ''; }
       if (!pedModo && r.cartao?.estado === 'pesquisando') return;   // quem mostra é o painel ao lado do navegador; o cartão abre no fim
+      if (aberto !== r.id && !(r.cartao && r.cartao.estado !== 'pesquisando')) {   // só passos: fica na barrinha
+        if (pedModo) { sair(); fechado = ''; } encolher(); contar(r, acabou || trocou); return;
+      }
       await entrar(P.cartao && P.cartao.estado !== 'pesquisando' ? 'cartao' : 'passos'); desenhar();
       if (r.fim && (acabou || trocou)) agendarSaida();
     } catch (_) { logo = pedModo; }
