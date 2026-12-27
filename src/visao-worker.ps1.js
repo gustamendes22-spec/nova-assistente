@@ -38,6 +38,16 @@ public class NV {
     return SendInput(2,pair,Marshal.SizeOf(typeof(INP)))==2;
   }
   public struct PT { public int X; public int Y; }
+  delegate bool Cada(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Cada f, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint ms, out IntPtr r);
+  public static IntPtr[] Paginas(IntPtr h) {
+    var l = new System.Collections.Generic.List<IntPtr>();
+    EnumChildWindows(h, delegate(IntPtr f, IntPtr x) { var s = new StringBuilder(64); GetClassName(f, s, 64); if (s.ToString() == "Chrome_RenderWidgetHostHWND" && l.Count < 6) l.Add(f); return true; }, IntPtr.Zero);
+    return l.ToArray();
+  }
+  public static void Acorda(IntPtr h) { IntPtr r; SendMessageTimeout(h, 0x3D, IntPtr.Zero, new IntPtr(-25), 2, 400, out r); }
 }
 "@
 [void][NV]::SetProcessDPIAware()   # coordenadas reais da tela (telas com zoom de 125%/150% não desalinham o clique)
@@ -88,36 +98,54 @@ function Cond($tipos) {
   return New-Object System.Windows.Automation.AndCondition($ou, $vis)
 }
 $CLICAVEIS = @($CT::Button, $CT::SplitButton, $CT::Edit, $CT::ComboBox, $CT::CheckBox, $CT::RadioButton, $CT::MenuItem, $CT::TabItem, $CT::ListItem, $CT::Hyperlink, $CT::TreeItem, $CT::DataItem, $CT::Slider, $CT::Spinner, $CT::Document)
-function Elementos($h, $max, $marcar = $false, $maxTxt = 80) {
-  $r = Raiz $h; $out = New-Object System.Collections.ArrayList
-  foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, (Cond $CLICAVEIS))) {
+# Programas feitos por dentro com um navegador (WhatsApp, Teams, Outlook novo): o conteúdo fica numa janela FILHA, de outro processo, e a leitura da janela de fora
+# pode vir vazia. Aqui a leitura entra direto nessas janelas; o primeiro pedido também "acorda" a acessibilidade delas.
+function Web($h) {
+  $l = @()
+  foreach ($f in [NV]::Paginas([IntPtr]$h)) { [NV]::Acorda($f); try { $r = $A::FromHandle($f); if ($r) { $l += $r } } catch {} }
+  return ,$l
+}
+function CondWeb($tipos) { $cs = [System.Windows.Automation.Condition[]]@($tipos | ForEach-Object { New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $_) }); if ($cs.Length -eq 1) { return $cs[0] }; return New-Object System.Windows.Automation.OrCondition -ArgumentList (,$cs) }
+function Dentro($b, $j) { return $b -and ($b.x + $b.w/2) -gt $j.x -and ($b.x + $b.w/2) -lt ($j.x + $j.w) -and ($b.y + $b.h/2) -gt $j.y -and ($b.y + $b.h/2) -lt ($j.y + $j.h) }
+function Coleta($r, $web, $jan, $max, $marcar, $maxTxt, $out, $txt, $rotulos) {
+  $c1 = if ($web) { CondWeb $CLICAVEIS } else { Cond $CLICAVEIS }; $c2 = if ($web) { CondWeb @($CT::Text) } else { Cond @($CT::Text) }
+  foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c1)) {
     if ($out.Count -ge $max) { break }
-    $b = Ret $e; if (-not $b) { continue }
-    $c = $e.Current
-    [void]$out.Add(@{ tipo = (TipoDe $e); nome = ($c.Name -replace '\s+', ' ').Trim(); aid = $c.AutomationId; ativo = $c.IsEnabled; senha = $c.IsPassword; foco = $c.HasKeyboardFocus; valor = (Valor $e); ret = $b })
+    try {
+      $b = Ret $e; if (-not $b -or ($web -and -not (Dentro $b $jan))) { continue }
+      $c = $e.Current
+      [void]$out.Add(@{ tipo = (TipoDe $e); nome = ($c.Name -replace '\s+', ' ').Trim(); aid = $c.AutomationId; ativo = $c.IsEnabled; senha = $c.IsPassword; foco = $c.HasKeyboardFocus; valor = (Valor $e); ret = $b })
+    } catch { if (-not $web) { throw } }
   }
-  $txt = New-Object System.Collections.ArrayList
-  $rotulos = New-Object System.Collections.ArrayList
-  foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, (Cond @($CT::Text)))) {
+  foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c2)) {
     if ($txt.Count -ge $maxTxt) { break }
-    $n = ($e.Current.Name -replace '\s+', ' ').Trim()
-    if (-not $n) { continue }
-    $n = $n.Substring(0, [Math]::Min(160, $n.Length))
-    [void]$txt.Add($n)
-    if ($marcar) {
-      $ret = Ret $e
-      if ($ret) { [void]$rotulos.Add(@{ nome = $n; ret = $ret }) }
-    }
+    try {
+      $n = ($e.Current.Name -replace '\s+', ' ').Trim()
+      if (-not $n) { continue }
+      $n = $n.Substring(0, [Math]::Min(160, $n.Length)); $ret = $null
+      if ($marcar -or $web) { $ret = Ret $e; if ($web -and -not (Dentro $ret $jan)) { continue } }
+      [void]$txt.Add($n)
+      if ($marcar -and $ret) { [void]$rotulos.Add(@{ nome = $n; ret = $ret }) }
+    } catch { if (-not $web) { throw } }
   }
-  return @{ janela = (Ret $r); itens = @($out); textos = @($txt); rotulos = @($rotulos) }
+}
+function Elementos($h, $max, $marcar = $false, $maxTxt = 80, $soWeb = $false) {
+  $r = Raiz $h; $jan = Ret $r; $out = New-Object System.Collections.ArrayList; $txt = New-Object System.Collections.ArrayList; $rotulos = New-Object System.Collections.ArrayList; $paginas = 0
+  if ($soWeb) { foreach ($w in (Web $h)) { $paginas++; Coleta $w $true $jan $max $marcar $maxTxt $out $txt $rotulos } }
+  if ($out.Count -lt 5) { Coleta $r $false $jan $max $marcar $maxTxt $out $txt $rotulos }
+  if (-not $soWeb -and $out.Count -lt 12) { foreach ($w in (Web $h)) { $paginas++; Coleta $w $true $jan $max $marcar $maxTxt $out $txt $rotulos } }
+  return @{ janela = $jan; itens = @($out); textos = @($txt); rotulos = @($rotulos); paginas = $paginas }
 }
 # acha de novo o mesmo elemento (mesmo tipo e nome/id; o mais perto de onde estava)
 function Achar($h, $d) {
-  $r = Raiz $h
   $tipo = $CLICAVEIS | Where-Object { ($_.ProgrammaticName -replace '^ControlType\.', '') -eq $d.tipo } | Select-Object -First 1
   if (-not $tipo) { return $null }
   $melhor = $null; $dist = 1e9
-  foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, (Cond @($tipo)))) {
+  foreach ($volta in 0, 1) {
+  if ($melhor) { break }
+  $raizes = if ($volta) { Web $h } else { ,(Raiz $h) }
+  foreach ($r in $raizes) {
+  foreach ($e in $r.FindAll([System.Windows.Automation.TreeScope]::Descendants, $(if ($volta) { CondWeb @($tipo) } else { Cond @($tipo) }))) {
     $c = $e.Current
     if ($d.nome -and (($c.Name -replace '\s+', ' ').Trim() -ne $d.nome)) { continue }
     if (-not $d.nome -and $d.aid -and $c.AutomationId -ne $d.aid) { continue }
@@ -125,6 +153,7 @@ function Achar($h, $d) {
     $dd = [Math]::Abs(($b.x + $b.w / 2) - ($d.ret.x + $d.ret.w / 2)) + [Math]::Abs(($b.y + $b.h / 2) - ($d.ret.y + $d.ret.h / 2))
     if ($dd -lt $dist) { $dist = $dd; $melhor = $e }
   }
+  } }
   return $melhor
 }
 function Ponto($e, $d) {
@@ -360,7 +389,7 @@ while ($true) {
       'alvo' { Alvo }
       'alvo_frente' { Alvo $true }
       'elementos' { Elementos $m.hwnd $m.max }
-      'elementos_destaque' { Elementos $m.hwnd $m.max $true $(if ($m.textos) { [int]$m.textos } else { 80 }) }
+      'elementos_destaque' { Elementos $m.hwnd $m.max $true $(if ($m.textos) { [int]$m.textos } else { 80 }) ([bool]$m.web) }
       'clicar' { Clicar $m.hwnd $m.d $m.modo }
       'digitar' { Digitar $m.hwnd $m.d ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.b64))) $m.enter $m.inserir $m.colar }
       'procurar' { Procurar $m.hwnd $m.d }

@@ -556,4 +556,4 @@ const TOOLS = { palmas_configurar, palmas_estado, palmas_sensor, palmas_testar, 
   criar_tarefa, listar_tarefas, concluir_tarefa, apagar_tarefa, anotar, listar_notas, apagar_nota, salvar_texto_rapido, copiar_texto_rapido,
   copiar_para_area_de_transferencia, cotacao, noticias, status_pc, fechar_programa, agendar_desligamento, cancelar_desligamento };
 TOOLS.processos_pesados = processos_pesados;
-module.exports = { esperarUI, enfileirar, TOOLS, setHooks, brainAlive, _t: { musicaDeTitulos, setLerProcessos: f => { lerProcessos = f; }, nomeAmigavel, parseBingImages, parseDDG, parseBing, pageText } };
+module.exports = { notchVez: on => { try { hooks.notchVez && hooks.notchVez(!!on); } catch (_) {} }, esperarUI, enfileirar, TOOLS, setHooks, brainAlive, _t: { musicaDeTitulos, setLerProcessos: f => { lerProcessos = f; }, nomeAmigavel, parseBingImages, parseDDG, parseBing, pageText } };

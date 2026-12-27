@@ -109,10 +109,10 @@ async function ler({ max = 140 } = {}) {
 async function lerDestaque(textos) {
   const j = await chamar('alvo_frente');
   if (proibida(j)) throw Error('Destaques indisponíveis para esta janela.');
-  const e = await chamar('elementos_destaque', { hwnd: j.hwnd, max: 200, ...(textos ? { textos } : {}) }, 20000);
+  const e = await chamar('elementos_destaque', { hwnd: j.hwnd, max: 200, ...(textos ? { textos, web: true } : {}) }, 20000);
   if (!e.janela || String((await chamar('alvo_frente')).hwnd) !== String(j.hwnd))
     throw Error('A janela da frente mudou. Tente de novo.');
-  return { janela: { ...j, ret:e.janela }, itens:arr(e.itens), rotulos:arr(e.rotulos) };
+  return { janela: { ...j, ret:e.janela }, itens:arr(e.itens), rotulos:arr(e.rotulos), paginas:e.paginas||0 };
 }
 function resumo(l) {
   return {

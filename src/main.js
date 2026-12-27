@@ -252,6 +252,8 @@ function notchNavegador(on) {
   if (on === notchNav) return; notchNav = on;
   if (notchWin && !notchWin.isDestroyed()) notchWin.webContents.executeJavaScript(`window.__recolher && window.__recolher(${on})`, false).catch(() => {});
 }
+// sai da frente enquanto a NOVA mexe num programa que pode estar embaixo dele; não muda a escolha dele de mostrar ou esconder
+function notchVez(on) { if (!notchWin || notchHidden || fsHidden) return; if (on) notchWin.showInactive(); else notchWin.hide(); }
 function notchShow(show) {
   notchHidden = !show;
   const t = tools.getConfig(); t.entalhe = !!show; tools.saveConfig();
@@ -602,7 +604,7 @@ app.whenReady().then(async () => {
   try { globalShortcut.register('Control+Alt+X', () => { hudFecharAvisos().catch(() => {}); }); } catch (_) {}
   tools.TOOLS.tela_destacar = destaque.destacar;
   tools.TOOLS.tela_limpar_destaque = destaque.limpar;
-  extras.setHooks({ aviso, avisoFechar, avisoLista, foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir, palmas: configurarPalmas });
+  extras.setHooks({ aviso, avisoFechar, avisoLista, foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, notchVez, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir, palmas: configurarPalmas });
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');
   activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));

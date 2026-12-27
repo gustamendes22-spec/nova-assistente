@@ -48,11 +48,15 @@ function pedido(s, ctx = {}) {
 const cx = e => e.ret.x + e.ret.w / 2, cy = e => e.ret.y + e.ret.h / 2, campo = e => /^(?:Edit|ComboBox|Document)$/.test(e.tipo);
 function partes(l) {
   const J = l.janela.ret || { x: 0, y: 0, w: 1e4, h: 1e4 }, campos = l.itens.filter(e => campo(e) && !e.senha && e.ret.h < J.h * .5);
-  const busca = campos.filter(e => /pesquis|procur|busc|search/.test(limpo(e.nome)) && cx(e) < J.x + J.w * .6).sort((a, b) => cy(a) - cy(b))[0] || null;
-  const caixa = campos.filter(e => e !== busca && cy(e) > J.y + J.h * .55 && !/pesquis|procur|busc|search/.test(limpo(e.nome)) && (!busca || cx(e) > cx(busca))).sort((a, b) => cy(b) - cy(a))[0] || null;
+  const ehBusca = e => /pesquis|procur|busc|search/.test(limpo(e.nome)) && !/mensagem|message/.test(limpo(e.nome)), esq = campos.filter(e => cx(e) < J.x + J.w * .6 && cy(e) < J.y + J.h * .45).sort((a, b) => cy(a) - cy(b));
+  const busca = esq.find(ehBusca) || esq[0] || null;   // sem nome conhecido: o campo mais alto da esquerda
+  const caixa = campos.filter(e => e !== busca && cy(e) > J.y + J.h * .55 && !ehBusca(e) && (!busca || cx(e) > cx(busca))).sort((a, b) => cy(b) - cy(a))[0] || null;
   return { J, busca, caixa };
 }
 // 3 = é esse nome; 2 = começa com ele ("Marina" → "Marina Silva"); 1 = tem ele no meio; 0 = não é
+// "avó" e "vó", "mãe" e "mamãe": ele fala de um jeito e salva de outro
+const IGUAIS = [['avo', 'vo', 'vovo'], ['mae', 'mamae'], ['pai', 'papai']];
+const jeitos = c => [c, ...(IGUAIS.find(g => g.includes(limpo(c))) || []).filter(x => x !== limpo(c))];
 function nota(nome, contato) { const a = limpo(nome), b = limpo(contato); return !a || !b ? 0 : a === b ? 3 : a.startsWith(b + ' ') ? 2 : (' ' + a + ' ').includes(' ' + b + ' ') ? 1 : 0; }
 // o nome na conversa aberta: na caixa ("Digite uma mensagem para Vó") ou no alto, do lado direito
 function aberta(l, contato) {
@@ -63,10 +67,19 @@ function aberta(l, contato) {
 function achados(l, contato) {
   const { J, busca } = partes(l); if (!busca) return []; const lim = busca.ret.x + busca.ret.w + 60, C = [];
   for (const e of l.rotulos) if (cy(e) > cy(busca) + 12 && e.ret.x < lim && cx(e) < J.x + J.w * .62 && e.nome.length <= 60) { const n = nota(e.nome, contato); if (n) C.push({ e: { ...e, tipo: 'Text' }, nome: e.nome, n }); }
-  if (!C.length) for (const e of l.itens) if (/^(?:ListItem|DataItem|Button)$/.test(e.tipo) && cy(e) > cy(busca) + 12 && e.ret.x < lim && e.ret.h > 34 && nota(e.nome, contato) >= 2) C.push({ e, nome: contato, n: 3 });
+  if (!C.length) for (const e of l.itens) if (/^(?:ListItem|DataItem|Button)$/.test(e.tipo) && cy(e) > cy(busca) + 12 && e.ret.x < lim && e.ret.h > 34) { const nome = e.nome.split(/\s(?:\d{1,2}:\d{2}|ontem\b|hoje\b|\d{1,2}\/\d{1,2})/i)[0].trim(), n = nota(nome, contato); if (n >= 2) C.push({ e, nome, n }); }   // linha sem texto separado: "Vó 12:07 Que bom"
   const top = Math.max(0, ...C.map(x => x.n)), vistos = new Map();
-  for (const x of C.filter(x => x.n === top).sort((a, b) => cy(a.e) - cy(b.e))) if (!vistos.has(limpo(x.nome))) vistos.set(limpo(x.nome), x);
-  return [...vistos.values()];
+  for (const x of C.filter(x => x.n === top).sort((a, b) => cy(a.e) - cy(b.e))) { const k = String(x.nome).normalize('NFC').toLowerCase().trim(); if (!vistos.has(k)) vistos.set(k, x); }
+  const L = [...vistos.values()], acento = L.filter(x => String(x.nome).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').trim() === String(contato).normalize('NFC').toLowerCase().trim()); return acento.length === 1 ? acento : L;   // "Vó" e "Vô"
+}
+
+const copiar = t => dep.tools().runTool('copiar_para_area_de_transferencia', { texto: t }).catch(() => {});
+// quando não dá certo, guarda COMO a tela se apresenta (tipos, lugares e nomes de campos e botões), sem nenhuma mensagem nem nome de contato
+async function diagnostico(l, motivo) {
+  try {
+    const r = e => [e.ret.x, e.ret.y, e.ret.w, e.ret.h], d = { t: new Date().toISOString(), motivo, programa: l.janela.programa, janela: l.janela.ret, paginas: l.paginas, campos: l.itens.filter(campo).map(e => [e.tipo, e.nome.slice(0, 70), ...r(e)]).slice(0, 12), tipos: l.itens.reduce((o, e) => (o[e.tipo] = (o[e.tipo] || 0) + 1, o), {}), itens: l.itens.slice(0, 60).map(e => [e.tipo, e.nome.length, ...r(e)]), textos: l.rotulos.slice(0, 60).map(e => [e.nome.length, ...r(e)]) };
+    if (dep.gravar) return dep.gravar(d); const p = require('path'), f = require('fs'), dir = require('./audit').dir(); f.mkdirSync(dir, { recursive: true }); f.writeFileSync(p.join(dir, 'whatsapp-tela.json'), JSON.stringify(d));
+  } catch (_) {}
 }
 
 /* ---------- 3. escrever ---------- */
@@ -84,20 +97,25 @@ async function escrever({ contato, texto = '' }, { signal, aoMudar = () => {} } 
   }
   pare(); try { await ui.focar(j); } catch (_) { await dep.espera(500); j = await achar(); if (!j) throw parou('O WhatsApp fechou.'); await ui.focar(j); }   // o título muda quando chega mensagem
   const ler = async () => { pare(); const l = await ui.ler(); if (!ehWhats(l.janela)) throw parou('O WhatsApp saiu da frente. Parei sem escrever.'); return l; };
-  let l; for (let i = 0; i < 25; i++) { l = await ler(); if (partes(l).busca || aberta(l, alvo)) break; if (i === 24) throw parou(l.rotulos.some(e => /qr|celular|conectar|vincular|entrar/.test(limpo(e.nome))) ? 'O WhatsApp está pedindo para conectar o celular. Conecte e peça de novo.' : 'Não achei a busca do WhatsApp na tela.'); await dep.espera(700); }
+  let l; for (let i = 0; i < 12; i++) { l = await ler(); if (partes(l).busca || aberta(l, alvo)) break; if (i === 11) { await diagnostico(l, 'sem busca'); if (texto) await copiar(texto); throw parou(l.rotulos.some(e => /qr|celular|conectar|vincular|entrar/.test(limpo(e.nome))) ? 'O WhatsApp está pedindo para conectar o celular. Conecte e peça de novo.' : texto ? 'Não consegui ler a tela do WhatsApp. Deixei o texto copiado: abra a conversa e cole com Ctrl+V.' : 'Não consegui ler a tela do WhatsApp.'); } await dep.espera(700); }
   let nome = alvo;
   if (!aberta(l, alvo)) {
-    aoMudar('Procurando ' + alvo); await ui.escrever(l, partes(l).busca, alvo, { limpar: true });
-    let L = []; for (let i = 0; i < 8; i++) { await dep.espera(i ? 500 : 900); l = await ler(); const novo = achados(l, alvo); if (novo.length && novo.length === L.length) { L = novo; break; } L = novo; }   // duas leituras iguais: a lista parou de mudar
+    aoMudar('Procurando ' + alvo); let L = [];
+    for (const jeito of jeitos(alvo)) { L = []; await ui.escrever(l, partes(l).busca, jeito, { limpar: true });
+    for (let i = 0; i < 8; i++) { await dep.espera(i ? 500 : 900); l = await ler(); const novo = achados(l, jeito); if (novo.length && novo.length === L.length) { L = novo; break; } L = novo; }   // duas leituras iguais: a lista parou de mudar
+    if (L.length) break; }
+    if (!L.length) await diagnostico(l, 'sem resultado');
     if (!L.length) throw parou(`Não achei “${alvo}” no WhatsApp. Como essa pessoa está salva?`, { pergunta: 'nome' });
     if (L.length > 1) throw parou(`Achei mais de uma pessoa: ${L.slice(0, 5).map(x => x.nome).join(', ')}. Qual delas?`, { pergunta: 'nome' });
     nome = L[0].nome; await ui.clicar(l, L[0].e);
-    for (let i = 0; i < 8; i++) { await dep.espera(500); l = await ler(); if (aberta(l, nome)) break; if (i === 7) throw parou(`Cliquei em ${nome}, mas não tive certeza de que a conversa abriu. Não escrevi nada.`); }
+    for (let i = 0; i < 8; i++) { await dep.espera(500); l = await ler(); if (aberta(l, nome)) break; if (i === 7) await diagnostico(l, 'conversa não confirmada'); if (i === 7) throw parou(`Cliquei em ${nome}, mas não tive certeza de que a conversa abriu. Não escrevi nada.`); }
   }
   if (limpo(nome) !== apelido) { cfg().whatsNomes = Object.fromEntries([...Object.entries(nomes).filter(([k]) => k !== apelido), [apelido, nome]].slice(-60)); try { dep.tools().saveConfig(); } catch (_) {} }
   if (!texto) return { nome, falta: true };
   const cxa = partes(l).caixa, ja = limpo(cxa.valor); if (ja && ja !== limpo(cxa.nome) && !/^(?:digit|escrev|type a|mensagem$|message$)/.test(ja)) throw parou(`Já tem um rascunho na conversa com ${nome}. Não mexi nele.`);
   aoMudar('Escrevendo'); await ui.escrever(l, cxa, texto, {});
-  return { nome, escrito: true };
+  // confere na tela que o texto entrou
+  const ini = limpo(texto).slice(0, 30); for (let i = 0; i < 4; i++) { await dep.espera(350); l = await ler(); const c2 = partes(l).caixa; if (c2 && limpo(c2.valor).includes(ini) || l.rotulos.some(e => cy(e) > cy(cxa) - 90 && limpo(e.nome).includes(ini))) return { nome, escrito: true, conferido: true }; }
+  await diagnostico(l, 'texto não conferido'); return { nome, escrito: true, conferido: false };
 }
 module.exports = { pedido, escrever, ZAP, _t: { dep, partes, achados, aberta, nota, nomeBom, limpo } };

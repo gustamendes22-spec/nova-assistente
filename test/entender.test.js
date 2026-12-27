@@ -46,7 +46,7 @@ function tela(contatos, op = {}) {
   const ui = { ehWhats: require('../src/visao').whatsUI.ehWhats, janelas: async () => e.aberto ? [{ hwnd: 1, titulo: 'WhatsApp', programa: 'WhatsApp.Root' }] : [], focar: async () => {},
     ler: async () => { const L = contatos.filter(n => !e.busca || Z._t.limpo(n).includes(Z._t.limpo(e.busca)));
       return { janela: { hwnd: 1, titulo: e.fugiu ? 'Word' : 'WhatsApp', programa: e.fugiu ? 'WINWORD' : 'WhatsApp.Root', ret: r(0, 0, 1000, 700) },
-        itens: [{ tipo: 'Edit', nome: 'Pesquisar ou começar uma nova conversa', valor: e.busca, ret: r(20, 60, 300, 36) }, ...(e.conversa ? [{ tipo: 'Edit', nome: 'Digite uma mensagem', valor: e.conversa === 'Pedro' ? 'rascunho' : '', ret: r(400, 650, 480, 36) }] : [])],
+        itens: [{ tipo: 'Edit', nome: 'Pesquisar ou começar uma nova conversa', valor: e.busca, ret: r(20, 60, 300, 36) }, ...(e.conversa ? [{ tipo: 'Edit', nome: 'Digite uma mensagem', valor: e.caixa || (e.conversa === 'Pedro' ? 'rascunho' : ''), ret: r(400, 650, 480, 36) }] : [])],
         rotulos: [...L.map((n, i) => ({ nome: n, ret: r(70, 120 + i * 70, 120, 20) })), ...(e.conversa ? [{ nome: e.conversa, ret: r(420, 20, 120, 20) }] : []), { nome: 'A Vó vem domingo?', ret: r(420, 300, 160, 20) }] }; },
     clicar: async (l, x) => { e.clicou.push(x.nome); if (!op.naoAbre) e.conversa = x.nome; }, escrever: async (l, x, t, o) => { e.digitou.push([x.nome.slice(0, 9), t, !!(o && o.limpar)]); if (o && o.limpar) e.busca = t; else e.caixa = t; } };
   return { ui, e };
@@ -54,7 +54,7 @@ function tela(contatos, op = {}) {
 const com = async (s, a) => { const o = { ...Z._t.dep }; Object.assign(Z._t.dep, { ui: () => s.ui, espera: async () => {}, tools: () => ({ getConfig: () => c, saveConfig() {}, runTool: async () => { s.e.aberto = true; return {}; } }) }); try { return await Z.escrever(a); } finally { Object.assign(Z._t.dep, o); } };
 test('WhatsApp: acha, confere a conversa e só escreve; na dúvida pergunta e não toca em rascunho', async t => {
   t.after(() => delete c.whatsNomes); delete c.whatsNomes; const N = ['Família', 'Vó ❤️', 'Marina Alves', 'Marina Souza', 'Pedro', 'Ana Silva'];
-  let s = tela(N, { aberto: false }); assert.deepEqual(await com(s, { contato: 'Vó', texto: 'Já vou' }), { nome: 'Vó ❤️', escrito: true }); assert.deepEqual(s.e.clicou, ['Vó ❤️']); assert.deepEqual(s.e.digitou, [['Pesquisar', 'Vó', true], ['Digite um', 'Já vou', false]]);
+  let s = tela(N, { aberto: false }); assert.deepEqual(await com(s, { contato: 'Vó', texto: 'Já vou' }), { nome: 'Vó ❤️', escrito: true, conferido: true }); assert.deepEqual(s.e.clicou, ['Vó ❤️']); assert.deepEqual(s.e.digitou, [['Pesquisar', 'Vó', true], ['Digite um', 'Já vou', false]]);
   s = tela(N, { conversa: 'Vó ❤️' }); await com(s, { contato: 'Vó', texto: 'oi' }); assert.equal(s.e.clicou.length, 0, 'a conversa já estava aberta');
   s = tela(N); assert.deepEqual(await com(s, { contato: 'Ana' }), { nome: 'Ana Silva', falta: true }); assert.equal(s.e.caixa, '');
   s = tela(N); await assert.rejects(com(s, { contato: 'Marina', texto: 'x' }), e => /Marina Alves, Marina Souza/.test(e.message) && e.pergunta === 'nome'); assert.equal(s.e.clicou.length, 0);
@@ -62,6 +62,11 @@ test('WhatsApp: acha, confere a conversa e só escreve; na dúvida pergunta e n�
   s = tela(N); await assert.rejects(com(s, { contato: 'Pedro', texto: 'x' }), /rascunho/); assert.equal(s.e.caixa, '');
   s = tela(N, { naoAbre: true }); await assert.rejects(com(s, { contato: 'Vó', texto: 'x' }), /não tive certeza/); assert.equal(s.e.caixa, '');
   s = tela(N); s.e.fugiu = true; await assert.rejects(com(s, { contato: 'Vó', texto: 'x' }), /saiu da frente/);
+  s = tela(N); assert.equal((await com(s, { contato: 'avó', texto: 'oi' })).nome, 'Vó ❤️', 'fala "avó", está salvo "Vó"'); assert.deepEqual(s.e.digitou.slice(0, 2).map(x => x[1]), ['avó', 'vo']);
+  s = tela(['Vó', 'Vô']); assert.equal((await com(s, { contato: 'Vô', texto: 'oi' })).nome, 'Vô');
+  // tela que não dá para ler: deixa o texto copiado e guarda um retrato SEM nomes nem mensagens
+  s = tela(N); const l0 = s.ui.ler, fotos = []; s.ui.ler = async () => ({ ...(await l0()), itens: [{ tipo: 'Button', nome: 'Segredo da Marina', valor: '', ret: { x: 1, y: 1, w: 9, h: 9 } }], paginas: 0 }); Z._t.dep.gravar = d => fotos.push(d);
+  await assert.rejects(com(s, { contato: 'Vó', texto: 'x' }), /texto copiado/); assert.equal(fotos[0].motivo, 'sem busca'); assert.doesNotMatch(JSON.stringify(fotos), /Marina|Segredo|domingo/); delete Z._t.dep.gravar;
   const w = require('../src/visao').whatsUI.ehWhats; assert.ok(w({ programa: 'msedge', titulo: '(3) WhatsApp - Pessoal - Edge' })); assert.ok(!w({ programa: 'WINWORD', titulo: 'conversa whatsapp.docx' }));
 });
 test('WhatsApp: faltou o texto ou o nome, ela pergunta, e a próxima fala é a resposta', async t => {

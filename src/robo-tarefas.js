@@ -344,14 +344,15 @@ async function escreverZap(j, p, signal) {
   try { if (require('./security').isLocked()) throw new Error('A NOVA está bloqueada.'); } catch (e) { if (/bloqueada/.test(e.message)) throw e; }
   if (!dep.zapLivre()) throw new Error('Estou no meio de outra tarefa na tela. Peça de novo quando ela acabar.');
   try {
+    require('./extras').notchVez(false);   // o robô fica por cima de tudo e tamparia a conversa
     const r = await dep.zap().escrever({ contato: p.alvo, texto: p.texto_msg }, { signal, aoMudar: t => { p.detalhe = t; } });
-    if (!r.falta) return `Está escrito na conversa com ${r.nome}. Confira e aperte Enter para enviar.`;
+    if (!r.falta) return r.conferido === false ? `Escrevi na conversa com ${r.nome}, mas não consegui conferir o texto. Olhe antes de enviar.` : `Está escrito na conversa com ${r.nome}. Confira e aperte Enter para enviar.`;
     if (p.soAbrir) return `Conversa com ${r.nome} aberta.`;
     falta = { que: 'texto', contato: p.alvo, t: Date.now() }; j.pergunta = 'mensagem'; return `A conversa com ${r.nome} está aberta. O que eu escrevo?`;
   } catch (e) {
     if (e.pergunta === 'nome') { falta = { que: 'nome', contato: p.alvo, texto: p.texto_msg, soAbrir: p.soAbrir, t: Date.now() }; j.pergunta = 'nome'; return e.message; }
     throw e;
-  }
+  } finally { require('./extras').notchVez(true); }
 }
 // a resposta dele à pergunta do WhatsApp. Um pedido novo que o código reconhece passa na frente
 function respostaZap(t, n) {
