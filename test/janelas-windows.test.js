@@ -55,6 +55,16 @@ test('Aprender · grava cliques e textos reais numa janela do Windows e repete c
   await wait(900);t.diagnostic('ajudas: '+ajudas.join(' | '));
   assert.deepEqual(salvos[1],['João Reis','(11) 90000-0000','2'],ajudas.join(' | '));assert.equal(ajudas.length,1);
 });
+test('WhatsApp · acha a pessoa, confere a conversa e escreve com o mouse, sem nunca enviar',{skip:process.platform!=='win32'||typeof electron!=='string'||!fs.existsSync(electron),timeout:240000},async t=>{
+  const Z=require('../src/whatsapp-escrever'),tools=require('../src/tools'),visao=require('../src/visao'),visto={abriu:[],texto:'',enviou:0},salva=tools.saveConfig,cfg=tools.getConfig(),antes=cfg.whatsNomes;tools.saveConfig=()=>{};t.after(()=>{tools.saveConfig=salva;cfg.whatsNomes=antes});
+  if(!await abrirJanela(t,'WhatsAppTeste',porta=>({NOVA_PAGINA:'whatsapp-falso.html',NOVA_FALSO:'porta='+porta}),p=>{if(p.has('abriu'))visto.abriu.push(p.get('abriu'));if(p.has('texto'))visto.texto=p.get('texto');if(p.has('enviou'))visto.enviou++}))return;
+  const passos=[],faz=(contato,texto)=>Z.escrever({contato,texto},{aoMudar:x=>passos.push(x)}).catch(async e=>{let l={};try{l=await visao.whatsUI.ler()}catch(x){l={erro:x.message}}throw Object.assign(Error(e.message+'\n'+JSON.stringify({campos:(l.itens||[]).map(i=>[i.tipo,i.nome,i.valor,i.ret]),textos:(l.rotulos||[]).map(i=>[i.nome,i.ret]),erro:l.erro}).slice(0,5000)),{curto:e.message})});
+  const r=await faz('Vó','Já estou indo');await wait(700);assert.equal(r.escrito,true);assert.deepEqual(visto.abriu,['Vó ❤️']);assert.equal(visto.texto.trim(),'Já estou indo');
+  await assert.rejects(faz('Marina','oi'),e=>/Marina Alves, Marina Souza/.test(e.curto)||assert.fail(e.message));
+  await assert.rejects(faz('Pedro','novo'),e=>/rascunho/.test(e.curto)||assert.fail(e.message));
+  await assert.rejects(faz('Fulano','oi'),e=>/Não achei “Fulano”/.test(e.curto)||assert.fail(e.message));
+  await wait(500);t.diagnostic('whatsapp: '+passos.join(' | '));assert.equal(visto.enviou,0,'nada pode ser enviado');assert.equal(visto.texto.trim(),'Já estou indo');
+});
 test('Ícones · o Windows abre o cavalo em todos os arquivos, e a bandeja aceita os dois',{skip:process.platform!=='win32'||typeof electron!=='string'||!fs.existsSync(electron),timeout:60000},async t=>{
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'nova-icones-')),saida=path.join(dir,'r.json'),pacote=path.join(dir,'app.asar');t.after(()=>{try{fs.rmSync(dir,{recursive:true,force:true})}catch{}});
   await (await import('@electron/asar')).createPackage(path.join(__dirname,'../assets'),pacote);   // no programa instalado eles ficam dentro do pacote

@@ -106,10 +106,10 @@ async function ler({ max = 140 } = {}) {
   ultimo = { janela: { ...j, ret: e.janela }, itens, textos: arr(e.textos), t: Date.now() };
   return ultimo;
 }
-async function lerDestaque() {
+async function lerDestaque(textos) {
   const j = await chamar('alvo_frente');
   if (proibida(j)) throw Error('Destaques indisponíveis para esta janela.');
-  const e = await chamar('elementos_destaque', { hwnd: j.hwnd, max: 200 }, 20000);
+  const e = await chamar('elementos_destaque', { hwnd: j.hwnd, max: 200, ...(textos ? { textos } : {}) }, 20000);
   if (!e.janela || String((await chamar('alvo_frente')).hwnd) !== String(j.hwnd))
     throw Error('A janela da frente mudou. Tente de novo.');
   return { janela: { ...j, ret:e.janela }, itens:arr(e.itens), rotulos:arr(e.rotulos) };
@@ -266,6 +266,16 @@ const spotifyUI={
   type:(hwnd,{n,version},at,text)=>chamar('sp_type',{hwnd,n,version,at,text})
 };
 // Ponte para repetir uma tarefa ensinada: as mesmas travas do resto (banco e senha só olha; o que não se desfaz pede o "sim").
+// WhatsApp (src/whatsapp-escrever.js): só esta janela, sem Enter e sem botão de enviar
+const ehWhats = j => /whats ?app/i.test(j.programa) || /^(?:\(\d+\) )?whatsapp(?: web| business)?(?: [-–—|] .*)?$/i.test(j.titulo);
+const whatsUI = {
+  ehWhats,
+  janelas, focar,
+  async ler() { const l = await lerDestaque(320); return { ...l, itens: l.itens.map(x => ({ ...x, nome: String(x.nome || ''), valor: x.senha ? '' : String(x.valor || '') })) }; },
+  async firme(l) { const j = await chamar('alvo_frente'); if (String(j.hwnd) !== String(l.janela.hwnd) || !ehWhats(j)) throw Error('O WhatsApp saiu da frente. Parei sem escrever.'); },
+  async clicar(l, e) { await this.firme(l); if (/enviar|send|ligar|chamada|call/i.test(e.nome) && e.tipo === 'Button') throw Error('Esse botão é com você.'); await chamar('clicar', { hwnd: l.janela.hwnd, d: { tipo: e.tipo, nome: e.nome, aid: e.aid || '', ret: e.ret }, modo: 'simples' }); ultimo = null; },
+  async escrever(l, e, texto, { limpar } = {}) { await this.firme(l); await chamar('digitar', { hwnd: l.janela.hwnd, d: { tipo: e.tipo, nome: e.nome, aid: e.aid || '', ret: e.ret }, b64: Buffer.from(String(texto), 'utf8').toString('base64'), enter: false, ...(limpar ? { colar: true } : { inserir: true }) }); ultimo = null; },
+};
 const aprenderUI={
   janelas,focar,cursor,
   ler:()=>ler({max:250}),
@@ -294,4 +304,4 @@ const aprenderUI={
     await require('./tools').TOOLS.abrir_programa({nome:j.descricao||j.programa});
   }
 };
-module.exports = { spotifyUI,aprenderUI,janelas,focar,terminal,proibida, _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, lerDestaque, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };
+module.exports = { whatsUI, spotifyUI,aprenderUI,janelas,focar,terminal,proibida, _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, lerDestaque, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };

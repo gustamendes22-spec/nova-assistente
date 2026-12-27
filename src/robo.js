@@ -214,6 +214,7 @@ const FERRAMENTAS = [
   D('controle_lista', 'Controla a pesquisa atual quando o usuário pede. Para saber quantos itens já foram salvos use status.', { acao: { type:'STRING', enum:['pausar','continuar','assumir','cancelar','status'] } }, ['acao']),
   D('montador_abrir', 'Abre a tela Montar PC com as últimas opções lado a lado e o orçamento do cliente ("mostra o PC que você montou", "abre o montar PC"). Para procurar peças, use fazer_lista.'),
   D('fazer_passos', 'USE quando ele pede VÁRIAS coisas seguidas ("entra no YouTube, coloca Racionais e depois abre meu site"), tocar algo no YouTube, ou abrir o site dele. Passe o pedido inteiro, uma vez só.', { pedido: S('o pedido inteiro, na ordem em que ele falou') }, ['pedido']),
+  D('whatsapp_escrever', 'Escreve para alguém no WhatsApp do PC: abre, acha a pessoa e deixa o texto pronto na conversa (NÃO envia; quem aperta Enter é ele). Nunca use tarefa_autonoma para isso.', { contato: S('nome da pessoa ou grupo, como ele falou'), texto: S('a mensagem em primeira pessoa; vazio se ele não disse o que escrever') }, ['contato']),
   D('explicar', 'USE quando ele pede uma explicação ou a diferença entre coisas ("qual a diferença entre SSD e NVMe", "como funciona X"). Abre um texto na tela que é lido em voz alta.', { pergunta: S('a pergunta inteira') }, ['pergunta']),
   D('fazer_lista', 'USE para montar um PC, comparar produtos, buscar várias opções ou fazer uma LISTA de coisas da internet ("faz uma lista das assistências técnicas em São Roque", "lista de RTX 4070 à venda", "atualiza a lista das RTX"). A NOVA monta navegando (aparece aqui no robô) e no fim abre a lista pronta. Passe o pedido inteiro.', { pedido: S('o pedido inteiro, com cidade/quantidade/colunas') }, ['pedido']),
 ];
@@ -260,7 +261,7 @@ async function buscaVisivel(termos) {
   return { resposta: 'Abri a busca por “' + t + '” no navegador da NOVA.' };
 }
 async function comandoDireto(texto) {
-  const t = texto.replace(/^(?:(?:nova|ei|oi|ok|por favor)[, ]+)+/i, '').replace(/[.!?]+$/, '');
+  const t = require('./robo-tarefas').semMeu(texto).replace(/^(?:(?:nova|ei|oi|ok|por favor)[, ]+)+/i, '').replace(/[.!?]+$/, '');
   const acao = nrmL(t).match(/^(pausa|pause|pausar|continua|continue|continuar|retoma|retome|cancele|cancela|cancelar|pare|parar|assumir|status)(?: (?:a |da |o )?(?:lista|pesquisa|navegacao|controle))?$/);
   if (acao) {
     const a = acao[1];
@@ -295,7 +296,7 @@ const PERMITIDAS = new Set(FERRAMENTAS.map(f => f.name));
    • só ler/consultar: livre;  • mexer na tela/tarefas no PC: não pelo robô (ninguém está no PC para confirmar);
    • o resto (lembretes, música, programas, anotações, zona azul…): pede o PIN do Telegram, se ele definiu um. */
 const SO_LEITURA_REMOTO = new Set(['listar_lembretes', 'zona_azul_status', 'musica_atual', 'listar_notas', 'listar_tarefas', 'status_pc', 'noticias', 'cotacao', 'buscar_na_web', 'memoria_buscar', 'tarefa_status', 'objetivos_listar', 'melhorias_ver']);
-const TELA_REMOTO = /^(operador_iniciar$|controle_lista$|fazer_passos$|explicar$|pesquisar_visivel$|pesquisar_fundo$|tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
+const TELA_REMOTO = /^(whatsapp_escrever$|operador_iniciar$|controle_lista$|fazer_passos$|explicar$|pesquisar_visivel$|pesquisar_fundo$|tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
 let remoto = false, pinPendente = null;
 const ROTULO = { fazer_lista: 'montar uma lista', criar_lembrete: 'criar um lembrete', cancelar_lembrete: 'cancelar um lembrete', zona_azul_estacionei: 'ligar a vigia da zona azul', zona_azul_sai: 'desligar a vigia da zona azul', zona_azul_renovar: 'renovar a vigia da zona azul', zona_azul_tiquete: 'marcar o tíquete da zona azul', controlar_midia: 'controlar a música', robo_volume: 'mexer no volume', spotify_tocar: 'tocar no Spotify', abrir_programa: 'abrir um programa no PC', abrir_site: 'abrir um site no PC', robo_atalho_abrir: 'abrir um atalho no PC', anotar: 'fazer uma anotação', criar_tarefa: 'criar uma tarefa', memoria_salvar: 'salvar na memória', robo_agua: 'marcar água', claude_janela: 'abrir o Claude no PC', gpt_janela: 'abrir o ChatGPT no PC', objetivo_marco: 'marcar um objetivo', foco_iniciar: 'ligar o modo foco', foco_parar: 'desligar o modo foco', desfazer_ultima: 'desfazer a última ação', abrir_nova: 'abrir a NOVA completa', tarefa_pausar: 'pausar a tarefa', tarefa_cancelar: 'cancelar a tarefa' };
 async function robo_executar({ nome, args, fala } = {}) {   // fala: veio do ao vivo (para não repetir o que já foi feito no meio da frase)
@@ -332,7 +333,7 @@ async function robo_contexto({ live } = {}) {
     `Para mexer em programas: tela_ler e depois tela_clicar_item/tela_digitar_item pelo número (1 passo de cada vez, relendo a tela). Tarefas longas de várias etapas: tarefa_autonoma. Ações que não se desfazem pedem confirmação dele no robô automaticamente. ` +
     `Vários pedidos numa frase, tocar no YouTube ou abrir o site dele: fazer_passos uma vez com a frase inteira. Explicações e diferenças: explicar. ` +
     `Use as ferramentas para agir (lembretes/timers/alarmes, zona azul, música, volume e microfone, programas, sites, atalhos, notas, tarefas, notícias, pesquisa, memória). Só diga que fez depois que a ferramenta confirmar. ` +
-    `Para montar PC, comparar preços, encontrar várias opções ou criar listas chame fazer_lista uma vez com o pedido inteiro. Pesquisar um assunto, com resumo de várias fontes: pesquisar_fundo. Só abrir a busca: pesquisar_visivel. Pausar, continuar, assumir, cancelar ou consultar a pesquisa usa controle_lista. Abrir aplicativos usa abrir_programa. Coisas que o robô não faz (arquivos, e-mail, WhatsApp, programação): diga que isso é com a NOVA completa e ofereça abrir (abrir_nova). Nunca invente números, horários ou notícias.` };
+    `Para montar PC, comparar preços, encontrar várias opções ou criar listas chame fazer_lista uma vez com o pedido inteiro. Pesquisar um assunto, com resumo de várias fontes: pesquisar_fundo. Só abrir a busca: pesquisar_visivel. Pausar, continuar, assumir, cancelar ou consultar a pesquisa usa controle_lista. Abrir aplicativos usa abrir_programa. Escrever para alguém no WhatsApp: whatsapp_escrever (ele é quem envia). Tocar música ou playlist: spotify_tocar, nunca uma busca no Google. Coisas que o robô não faz (arquivos, e-mail, programação): diga que isso é com a NOVA completa e ofereça abrir (abrir_nova). Nunca invente números, horários ou notícias.` };
 }
 const oai = x => { if (Array.isArray(x)) return x.map(oai); if (!x || typeof x !== 'object') return x; const o = {}; for (const [k, v] of Object.entries(x)) o[k] = k === 'type' && typeof v === 'string' ? v.toLowerCase() : oai(v); return o; };
 const GROQ = require('./groq-modelos').LISTA;

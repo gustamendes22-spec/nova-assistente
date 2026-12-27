@@ -20,6 +20,8 @@ const dep = {   // trocáveis nos testes
   central: () => require('./ai-activity'),
   pesquisa: () => require('./robo-pesquisa'),
   perguntar: t => perguntarEle(t),
+  zap: () => require('./whatsapp-escrever'),
+  zapLivre: () => !require('./autonomia')._t.rodando,
 };
 
 /* ---------- 1. separar a frase em pedidos ---------- */
@@ -36,7 +38,9 @@ const rePara = new RegExp(INI + '(?:para|pra|e)? *$', 'iu');
 const RABO = new RegExp(`(?:[\\s,;.!]+|${INI}(?:e|tamb[ée]m|voc[êe]|para|pra|logo|${FORTE}))+$`, 'iu');
 const ENGOLE = /^(?:me )?(?:lembr|anot|expli|digit|escrev|mand|cri(?:a|e|ar) |diz|diga|conta|conte|fala|fale)/;   // o resto da frase é o conteúdo dele
 const ABRIR = /^(?:abr(?:e|a|ir)|entr(?:a|e|ar)|acess(?:a|e|ar)|va|vai)\b/;
-const limpaInicio = t => String(t || '').trim()
+// "o meu Spotify", "no meu YouTube": o "meu" não muda nada para programa e site conhecidos ("meu site" continua valendo)
+const semMeu = t => String(t || '').replace(/(?<!\p{L})(?:meu|minha) (?=(?:spotify|you ?tube|whats ?app|zap|gmail|google|chrome|edge|instagram|facebook|netflix|mercado livre|excel|word|telegram|discord|chatgpt|calculadora|navegador)(?!\p{L}))/giu, '');
+const limpaInicio = t => semMeu(t).trim()
   .replace(/^(?:(?:ei|oi|ok|ô|o)?\s*nova[, ]+|por favor[, ]+|(?:eu )?(?:quero|queria|gostaria)(?: que (?:voc[êe] )?)? ?|(?:voc[êe] )?(?:pode|consegue|poderia) )+/i, '').trim();
 function separar(texto) {
   const t = limpaInicio(texto), cortes = [];
@@ -72,7 +76,7 @@ const SITES = { youtube: 'https://www.youtube.com', 'you tube': 'https://www.you
   amazon: 'https://www.amazon.com.br', kabum: 'https://www.kabum.com.br', twitch: 'https://www.twitch.tv', tiktok: 'https://www.tiktok.com', 'google maps': 'https://www.google.com/maps', maps: 'https://www.google.com/maps',
   'google drive': 'https://drive.google.com', drive: 'https://drive.google.com', linkedin: 'https://www.linkedin.com', pinterest: 'https://www.pinterest.com', canva: 'https://www.canva.com', wikipedia: 'https://pt.wikipedia.org', aliexpress: 'https://pt.aliexpress.com' };
 // busca dentro do próprio site
-const BUSCA = { youtube: q => 'https://www.youtube.com/results?search_query=' + q, 'mercado livre': q => 'https://lista.mercadolivre.com.br/' + q, olx: q => 'https://www.olx.com.br/brasil?q=' + q, amazon: q => 'https://www.amazon.com.br/s?k=' + q,
+const BUSCA = { gmail: q => 'https://mail.google.com/mail/u/0/#search/' + q, youtube: q => 'https://www.youtube.com/results?search_query=' + q, 'mercado livre': q => 'https://lista.mercadolivre.com.br/' + q, olx: q => 'https://www.olx.com.br/brasil?q=' + q, amazon: q => 'https://www.amazon.com.br/s?k=' + q,
   shopee: q => 'https://shopee.com.br/search?keyword=' + q, kabum: q => 'https://www.kabum.com.br/busca/' + q, github: q => 'https://github.com/search?q=' + q, maps: q => 'https://www.google.com/maps/search/' + q, 'google maps': q => 'https://www.google.com/maps/search/' + q,
   wikipedia: q => 'https://pt.wikipedia.org/w/index.php?search=' + q, aliexpress: q => 'https://pt.aliexpress.com/w/wholesale-' + q + '.html' };
 const APPS = /^(?:calculadora|excel|word|powerpoint|bloco de notas|notepad|spotify|chrome|google chrome|edge|microsoft edge|firefox|discord|teams|paint|explorador de arquivos|vs code|visual studio code|outlook|steam|vscode|zoom|telegram|whatsapp|obs|photoshop|blender)$/;
@@ -99,9 +103,10 @@ function ehExplicacao(s) {
 const PRONOME = /^(?:d?(?:ele|ela|eles|elas)|del[ea]s?|dess[ea]s?(?: (?:artista|cantora?|banda|grupo))?|ess[ea]s?|ali|la|ai)?$/;
 const NAO_MUSICA = /\b(volume|brilho|lembrete|alarme|timer|despertador|tarefa|nota|lista|papel de parede|tela|senha|legenda)\b/;
 function reconhecer(seg, ctx = {}) {
-  const s = String(seg).trim().replace(/[.!]+$/, ''), n = nrm(s).replace(/[?]+$/, ''); let m;
+  const s = semMeu(seg).trim().replace(/[.!]+$/, ''), n = nrm(s).replace(/[?]+$/, ''); let m;
   if (!n) return null;
   if (ehExplicacao(s)) return { acao: 'explicar', alvo: s };
+  if (!ctx.vivo) { const z = dep.zap().pedido(s, { zap: ctx.site === 'whatsapp', contato: ctx.contato }); if (z) return { acao: 'mensagem', alvo: z.contato, texto_msg: z.texto, soAbrir: z.soAbrir }; }
   try { if (dep.robo()._pedidoDeLista(s)) return { acao: 'lista', alvo: s }; } catch (_) {}
   // volume e teclas de mídia
   if ((m = n.match(/^(?:coloca|coloque|colocar|deixa|poe|bota|aumenta|abaixa|diminui|aumentar|abaixar|diminuir)?(?: o)? ?volume(?: do pc)? ?(?:em|para|pra|no|ate)? ?(\d{1,3}) ?(?:%|por cento)?$/)) && +m[1] <= 100) return { acao: 'volume', alvo: 'definir', valor: +m[1] };
@@ -109,25 +114,28 @@ function reconhecer(seg, ctx = {}) {
   if (/^(?:paus\w+|para|pare|parar) (?:a |o )?(?:musica|video|som)$/.test(n)) return { acao: 'midia', alvo: 'tocar_pausar' };
   if (/^(?:proxima(?: musica)?|(?:pula|passa)\w* (?:a |de |essa )?musica)$/.test(n)) return { acao: 'midia', alvo: 'proxima' };
   // tocar
-  if ((m = s.match(/^(to(?:ca|que|car)|colo(?:ca|que|car)|bot(?:a|e|ar)|p(?:õe|oe|onha|ôr)|reproduz(?:a|ir)?|d(?:á|a|ar|ê) (?:um )?play(?: em| na| no)?)\s+(.+)$/iu)) && !NAO_MUSICA.test(nrm(m[2]))) {
+  if (ctx.busca && /^(?:(?:da|de|dar) (?:um )?play|toca|toque|reproduz)(?: (?:nela|nele|ela|ele|isso))?$/.test(n)) return { acao: 'tocar', alvo: ctx.busca, onde: ['youtube', 'spotify'].includes(ctx.site) ? ctx.site : '' };
+  if ((m = s.match(/^(to(?:ca|que|car)|ouvir|escutar|colo(?:ca|que|car)|bot(?:a|e|ar)|p(?:õe|oe|onha|ôr)|reproduz(?:a|ir)?|d(?:á|a|ar|ê) (?:um )?play(?: em| na| no)?)\s+(.+)$/iu)) && !NAO_MUSICA.test(nrm(m[2]))) {
     let q = m[2], onde = '';
     q = q.replace(/[, ]*(?:l[áa] )?(?:no|pelo|do|na) (youtube|you tube|spotify)\b/i, (_, a) => { onde = nrm(a).replace(' ', ''); return ''; });
     const falou = /\b(?:m[úu]sicas?|som|clipe|v[íi]deo|[áa]lbum|playlist)\b/i.test(q);
-    q = q.replace(/\s+(?:para|pra) (?:tocar|ouvir|eu ouvir)$/i, '').replace(/^(?:(?:a|as|o|os|um|uma|umas|uns|alguma|algumas) )?(?:m[úu]sicas?|som|clipe|v[íi]deo)\s*/i, '').replace(/^(?:l[áa]|a[íi])\s+/i, '').trim();
+    q = q.replace(/\s+(?:para|pra) (?:tocar|ouvir|eu ouvir)$/i, '').replace(/^(?:para|pra) (?:tocar|ouvir) /i, '').replace(/^(?:(?:a|as|o|os|um|uma|umas|uns|alguma|algumas) )?(?:m[úu]sicas?|som|clipe|v[íi]deo)\s*/i, '').replace(/^(?:l[áa]|a[íi])\s+/i, '').trim();
     const semDe = q.replace(/^(?:do|da|dos|das|de)\s+/i, '');
     if (PRONOME.test(nrm(q)) || PRONOME.test(nrm(semDe))) q = ctx.busca || ''; else if (falou || semDe !== q) q = semDe; else q = q.replace(/^(?:o|a|os|as) (?=\p{Lu})/u, '');
-    const claro = /^(?:to|reproduz|d)/i.test(m[1]);
+    const claro = /^(?:to|reproduz|d|ouvir|escutar)/i.test(m[1]);
     if (!q || !(claro || falou || onde || ctx.site || ctx.busca)) return null;
     return { acao: 'tocar', alvo: q, onde: onde || (['youtube', 'spotify'].includes(ctx.site) ? ctx.site : '') };
   }
   // pesquisar
+  if (ctx.site === 'gmail' && (m = s.match(/^(?:pesquis(?:a|e|ar)|procur(?:a|e|ar)|bus(?:ca|que|car)|ach(?:a|e|ar))\s+(?:(?:por|o|a|os|as)\s+)?(.+)$/iu))) return { acao: 'pesquisar', alvo: m[1].replace(/^e-?mails? (?:d[aeo]s? |sobre )?/i, '').trim(), onde: 'gmail' };
   if ((m = s.match(/^(?:pesquis(?:a|e|ar)|procur(?:a|e|ar)|bus(?:ca|que|car)|investig(?:a|ue|ar))\s+(.+)$/iu)) && !PESSOAL.test(nrm(m[1]))) {
     let q = m[1], onde = '';
     q = q.replace(/(?:^|\s+)(?:l[áa] )?(?:no|na|pelo) (youtube|you tube|google maps|maps|google|internet|web|spotify|mercado livre|olx|amazon|shopee|kabum|github|wikip[ée]dia|aliexpress)\b/i, (_, a) => { onde = nrm(a).replace('you tube', 'youtube'); return ''; }).trim().replace(/^(?:por(?! ?qu[eê])|sobre|pel[oa]s?)\s+/i, '').trim();
     if (!q) return null;
     if (/^(?:internet|web)$/.test(onde)) onde = '';
     if (!onde && !ctx.site) { if (ctx.vivo) return null; q = soAssunto(q); return !q || RAPIDA.test(nrm(q)) ? null : { acao: 'investigar', alvo: q }; }   // ao vivo, "pesquisa quanto está o dólar" é pergunta: quem responde é a IA
-    return { acao: 'pesquisar', alvo: q, onde: onde || (ctx.site === 'spotify' || Object.hasOwn(BUSCA, ctx.site || '') ? ctx.site : 'google') };
+    if ((onde || ctx.site) === 'spotify') return { acao: 'tocar', alvo: q, onde: 'spotify' };   // não existe "pesquisar no Spotify" fora dele: virava busca no Google
+    return { acao: 'pesquisar', alvo: q, onde: onde || ( Object.hasOwn(BUSCA, ctx.site || '') ? ctx.site : 'google') };
   }
   if (require('../public/pedidos-simples').vitrine(s)) return { acao: 'tela', alvo: 'vitrine' };   // a Vitrine da loja é tela da NOVA, não programa
   // abrir
@@ -145,6 +153,7 @@ const atalhos = () => { const r = cfg().robo; return r && Array.isArray(r.atalho
 const rotulo = p => ({
   site: () => 'Abrir ' + (p.nome ? 'o ' + bonito(p.nome) : (() => { try { return new URL(p.alvo).hostname.replace(/^www\./, ''); } catch (_) { return 'o site'; } })()),
   atalho: () => p.alvo === 'Meu site' ? 'Abrir o seu site' : 'Abrir ' + p.alvo, programa: () => 'Abrir ' + bonito(p.alvo),
+  mensagem: () => p.soAbrir && !p.texto_msg ? `Abrir a conversa com ${p.alvo} no WhatsApp` : `Escrever para ${p.alvo} no WhatsApp`,
   tocar: () => `Tocar ${p.alvo}${p.onde ? ' no ' + bonito(p.onde) : ''}`, pesquisar: () => `Pesquisar ${p.alvo} no ${bonito(p.onde || 'google')}`,
   tela: () => 'Abrir a Vitrine GSM',
   volume: () => p.alvo === 'definir' ? `Volume em ${p.valor}%` : p.alvo === 'mais' ? 'Aumentar o volume' : 'Abaixar o volume', midia: () => ({ proxima: 'Próxima música', anterior: 'Música anterior' }[p.alvo] || 'Tocar ou pausar'),
@@ -155,7 +164,8 @@ function juntar(ps) {
   const out = [];
   for (const p of ps) {
     let a = out[out.length - 1];
-    if (a && p.acao === 'tocar' && a.acao === 'pesquisar' && a.onde === p.onde && nrm(a.alvo) === nrm(p.alvo)) { out.pop(); a = out[out.length - 1]; }
+    if (a && p.acao === 'tocar' && ['pesquisar', 'tocar'].includes(a.acao) && a.onde === p.onde && nrm(a.alvo) === nrm(p.alvo)) { out.pop(); a = out[out.length - 1]; }
+    if (a && p.acao === 'mensagem' && (a.acao === 'programa' && nrm(a.alvo) === 'whatsapp' || a.acao === 'mensagem' && !a.texto_msg && nrm(a.alvo) === nrm(p.alvo))) { out.pop(); a = out[out.length - 1]; if (a && p.acao === 'mensagem' && a.acao === 'programa' && nrm(a.alvo) === 'whatsapp') out.pop(); }   // abrir e procurar já fazem parte de escrever
     if (a && ['tocar', 'pesquisar'].includes(p.acao) && p.onde && (a.acao === 'site' && a.nome === p.onde || a.acao === 'programa' && nrm(a.alvo) === p.onde)) out.pop();
     out.push(p);
   }
@@ -179,7 +189,7 @@ function montar(segs, vivo) {
     let p = reconhecer(segs[i], ctx);
     if (!p) { const v = variosAlvos(segs[i], ctx); if (v) { passos.push(...v.slice(0, -1)); p = v[v.length - 1]; } }
     if (!p) { resto = segs.slice(i).join(', depois '); break; }
-    if (p.acao === 'site') ctx.site = p.nome; else if (p.acao === 'programa') ctx.site = nrm(p.alvo) === 'spotify' ? 'spotify' : ''; else if (p.acao === 'atalho') ctx.site = '';
+    if (p.acao === 'site') ctx.site = p.nome; else if (p.acao === 'programa') ctx.site = ['spotify', 'whatsapp'].includes(nrm(p.alvo)) ? nrm(p.alvo) : ''; else if (p.acao === 'mensagem') { ctx.site = 'whatsapp'; ctx.contato = p.alvo; } else if (p.acao === 'atalho') ctx.site = '';
     if (['tocar', 'pesquisar'].includes(p.acao)) ctx.busca = p.alvo;
     passos.push(p);
   }
@@ -226,7 +236,7 @@ async function pensar({ sistema, prompt, valida, titulo, capricha, signal, aoMot
 }
 const CAPRICHA = /\b(?:capricha|caprichad[oa]|pens[ae] (?:bem|melhor)|com calma|bem detalhad[oa])\b/;
 
-const ACOES_IA = ['site', 'programa', 'atalho', 'tocar', 'pesquisar', 'volume', 'midia', 'explicar', 'investigar', 'lista', 'comando', 'pc'];
+const ACOES_IA = ['site', 'programa', 'atalho', 'tocar', 'pesquisar', 'volume', 'midia', 'explicar', 'investigar', 'lista', 'mensagem', 'comando', 'pc'];
 const PLANO = `Você planeja tarefas para o robô da NOVA, assistente de um PC com Windows. Transforme o pedido em passos na ordem falada, sem inventar nada que não foi pedido e sem juntar coisas diferentes.
 Responda SÓ com JSON: {"passos":[{"acao":"","alvo":"","onde":"","titulo":""}]}. No máximo 10 passos. "titulo" é curto, em português, no infinitivo.
 Ações:
@@ -239,25 +249,42 @@ Ações:
 - volume: alvo = mais, menos ou um número de 0 a 100. midia: alvo = tocar_pausar, proxima ou anterior.
 - explicar: alvo = a pergunta inteira (explicações, diferenças, "como funciona").
 - lista: alvo = o pedido inteiro, para reunir opções, preços ou lugares da internet.
+- mensagem: escrever para alguém no WhatsApp (a NOVA abre, procura a pessoa e deixa escrito; quem envia é ele). onde = o nome da pessoa; alvo = o texto da mensagem em primeira pessoa, como ele mandaria, ou "" se ele não disse o que escrever.
 - comando: alvo = a frase, para lembretes, timers, notas, tarefas do dia, zona azul, notícias, cotação ou memória.
-- pc: alvo = o objetivo completo, para mexer DENTRO de programas (digitar, clicar, salvar).
+- pc: alvo = o objetivo completo, com o NOME DO PROGRAMA e todos os detalhes, para mexer DENTRO de programas (digitar, clicar, salvar). É o último recurso: use as ações acima quando servirem.
+Faça o que ele pediu, no lugar que ele pediu: "toca" é sempre tocar, nunca pesquisar; se ele citou um programa, o passo é nele. Não troque por uma busca no Google nem pelo Bloco de Notas.
+Exemplos: "abre o Spotify e toca uma playlist de rock" → tocar, alvo "playlist de rock", onde spotify (sem abrir antes). "escreve para a Vó no WhatsApp que chego às 8" → mensagem, onde "Vó", alvo "Chego às 8".
 Resolva "dele", "isso", "lá" usando o que já foi feito. Você só planeja: não execute nem responda ao pedido.`;
 function passosValidos(d) {
   if (!d || !Array.isArray(d.passos)) return null;
   const out = [];
   for (const x of d.passos.slice(0, 10)) {
     const acao = nrm(x && x.acao); let alvo = String(x && x.alvo || '').trim().slice(0, 600); const onde = nrm(x && x.onde).replace('you tube', 'youtube'), titulo = String(x && x.titulo || '').trim().slice(0, 110);
-    if (!ACOES_IA.includes(acao) || !alvo) continue;
+    if (!ACOES_IA.includes(acao) || !alvo && acao !== 'mensagem') continue;
     const p = { acao, alvo, titulo };
+    if (acao === 'mensagem') { const q = dep.zap()._t.nomeBom(x && x.onde); if (!q) continue; p.alvo = q; p.texto_msg = alvo; p.titulo = ''; }
+    if (acao === 'pesquisar' && onde === 'spotify') { p.acao = 'tocar'; p.onde = 'spotify'; }
     if (acao === 'site') { const u = urlSegura(alvo); if (!u) continue; p.alvo = u; const k = Object.keys(SITES).find(s => { try { return new URL(SITES[s]).hostname === new URL(u).hostname; } catch (_) { return false; } }); p.nome = k && new URL(u).pathname === '/' ? k : ''; }
     if (acao === 'tocar') p.onde = ['youtube', 'spotify'].includes(onde) ? onde : '';
-    if (acao === 'pesquisar') p.onde = Object.hasOwn(BUSCA, onde) ? onde : 'google';
+    if (p.acao === 'pesquisar') p.onde = Object.hasOwn(BUSCA, onde) ? onde : 'google';
     if (acao === 'volume') { const v = +alvo.replace(/\D/g, ''); if (/\d/.test(alvo) && v <= 100) { p.alvo = 'definir'; p.valor = v; } else p.alvo = /mais|aument/.test(nrm(alvo)) ? 'mais' : 'menos'; }
     if (acao === 'midia' && !['tocar_pausar', 'proxima', 'anterior'].includes(alvo)) continue;
     out.push(p);
   }
   return out.length ? juntar(out) : null;
 }
+
+// o plano da IA faz o que ele pediu? Se trocou a ação ou o programa por outra coisa, não vale: a Terra refaz
+const TOCA = /\b(?:toca|toque|tocar|reproduz\w*|play)\b/, SOM = /\b(?:musicas?|playlist|som|album|spotify|rock|banda|cantora?)\b/;
+function faltouNoPlano(pedido, ps) {
+  const n = nrm(pedido), tem = a => ps.some(p => p.acao === a);
+  if (TOCA.test(n) && !['tocar', 'midia', 'pc'].some(tem)) return 'tocar';
+  if (SOM.test(n) && TOCA.test(n) && ps.some(p => p.acao === 'pesquisar' && p.onde === 'google')) return 'tocar';
+  if (dep.zap().ZAP.test(pedido) && /\b(?:escrev|digit|mand|envi|respond|avis)\w*/.test(n) && !tem('mensagem')) return 'mensagem';
+  if (/bloco de notas|notepad/.test(ps.map(p => nrm(p.alvo)).join(' ')) && !/bloco de notas|notepad|\bbloco\b/.test(n)) return 'programa';
+  return '';
+}
+const planoCerto = pedido => d => { const ps = passosValidos(d); return ps && !faltouNoPlano(pedido, ps) ? ps : null; };
 
 /* ---------- 4. explicação em cartão ---------- */
 const EXPLICA = `Você é a NOVA e explica as coisas para um leigo inteligente, em português do Brasil, direto e correto. Não use markdown nem emojis.
@@ -304,11 +331,36 @@ const vivo = () => !!(P && !P.fim);
 const usar = async (nome, args) => { const r = await dep.robo().TOOLS.robo_executar({ nome, args }); if (r && r.erro) throw new Error(r.erro); return r || {}; };
 async function tocarEm(p, signal) {
   const onde = p.onde || (cfg().spotify && cfg().spotify.refresh ? 'spotify' : 'youtube');
-  if (onde === 'spotify') { const r = await usar('spotify_tocar', { busca: p.alvo }); return r.tocando || r.mensagem || r.resposta || 'No Spotify'; }
+  if (onde === 'spotify') { const r = await usar('spotify_tocar', { busca: p.alvo }); if (!r.tocando && r.precisa_clique) return r.aviso || 'Abri no Spotify, mas falta apertar o play'; return r.tocando || r.mensagem || r.resposta || 'No Spotify'; }
   let v = null; try { v = await acharVideo(p.alvo, signal); } catch (e) { if (signal?.aborted) throw e; }
   if (!v) { await usar('abrir_site', { url: BUSCA.youtube(encodeURIComponent(p.alvo)) }); return 'Abri a busca: escolha o vídeo'; }
   await usar('abrir_site', { url: `https://www.youtube.com/watch?v=${v.id}&list=RD${v.id}` });   // RD = continua com parecidas
   return [v.titulo, v.canal].filter(Boolean).join(' · ').slice(0, 140);
+}
+// a tarefa no PC recebe a frase inteira e o que já foi feito: "digitar a mensagem" sozinho não diz em qual programa
+function comContexto(j, p) { const feitos = j.passos.filter(x => x.estado === 'feito').map(x => x.texto); return (p.alvo + (nrm(p.alvo) === nrm(j.pedido) ? '' : `\n(O pedido inteiro dele: "${j.pedido.slice(0, 260)}"${feitos.length ? `. Já feito: ${feitos.join('; ').slice(0, 160)}: continue no programa que está aberto` : ''})`)).slice(0, 600); }
+let falta = null;   // WhatsApp esperando uma resposta dele: { que: 'texto' | 'nome', contato, texto, t }
+async function escreverZap(j, p, signal) {
+  try { if (require('./security').isLocked()) throw new Error('A NOVA está bloqueada.'); } catch (e) { if (/bloqueada/.test(e.message)) throw e; }
+  if (!dep.zapLivre()) throw new Error('Estou no meio de outra tarefa na tela. Peça de novo quando ela acabar.');
+  try {
+    const r = await dep.zap().escrever({ contato: p.alvo, texto: p.texto_msg }, { signal, aoMudar: t => { p.detalhe = t; } });
+    if (!r.falta) return `Está escrito na conversa com ${r.nome}. Confira e aperte Enter para enviar.`;
+    if (p.soAbrir) return `Conversa com ${r.nome} aberta.`;
+    falta = { que: 'texto', contato: p.alvo, t: Date.now() }; j.pergunta = 'mensagem'; return `A conversa com ${r.nome} está aberta. O que eu escrevo?`;
+  } catch (e) {
+    if (e.pergunta === 'nome') { falta = { que: 'nome', contato: p.alvo, texto: p.texto_msg, soAbrir: p.soAbrir, t: Date.now() }; j.pergunta = 'nome'; return e.message; }
+    throw e;
+  }
+}
+// a resposta dele à pergunta do WhatsApp. Um pedido novo que o código reconhece passa na frente
+function respostaZap(t, n) {
+  if (!falta || Date.now() - falta.t > 10 * 60e3) { falta = null; return null; }
+  const f = falta; if (/^(?:cancela|cancelar|deixa(?: pra la| quieto)?|esquece|nada|para|nao precisa)$/.test(n)) { falta = null; if (P) P.pergunta = ''; return { resposta: 'Certo, deixei como estava.' }; }
+  const e = entender(t); if (e.passos.length && !e.resto) { falta = null; return null; }
+  falta = null;
+  if (f.que === 'nome') { const nome = dep.zap()._t.nomeBom(String(t).replace(/^(?:(?:é|e) )?(?:(?:est[áa]|ta|tá) )?(?:salv[ao] )?(?:como|com o nome(?: de)?|por)?\s*(?:(?:o|a) )?/i, '')) || t.slice(0, 45); const c = cfg(); c.whatsNomes = { ...(c.whatsNomes || {}), [dep.zap()._t.limpo(f.contato)]: nome }; try { tools.saveConfig(); } catch (_) {} return { p: { acao: 'mensagem', alvo: f.contato, texto_msg: f.texto, soAbrir: f.soAbrir } }; }
+  return { p: { acao: 'mensagem', alvo: f.contato, texto_msg: t.replace(/^(?:escreve|escreva|diz|diga|fala|fale|manda|digita)(?: (?:para|pra) (?:ela|ele))?(?: assim| que)?\s*:?\s+/i, '').replace(/^./, x => x.toUpperCase()) } };
 }
 async function fazer(j, p) {
   const signal = j.abort.signal;
@@ -344,9 +396,10 @@ async function fazer(j, p) {
         return `${r.fontes.length} ${r.fontes.length === 1 ? 'fonte lida' : 'fontes lidas'}`;
       } catch (e) { if (j.cartao === c) j.cartao = null; throw e; }
     }
+    case 'mensagem': return escreverZap(j, p, signal);
     case 'comando': { const r = await dep.robo().perguntarIA(p.alvo); if (/^(?:não consegui|as ias|estou sem internet)/i.test(r)) throw new Error(r.slice(0, 160)); return r.slice(0, 200); }
     case 'pc': {
-      const r = await usar('tarefa_autonoma', { objetivo: p.alvo }); if (r.iniciada === false) throw new Error(r.motivo || 'Não deu para começar');
+      const r = await usar('tarefa_autonoma', { objetivo: comContexto(j, p) }); if (r.iniciada === false) throw new Error(r.motivo || 'Não deu para começar');
       for (;;) { await espera(900); if (signal.aborted) { await usar('tarefa_cancelar', {}).catch(() => {}); return ''; }
         const { tarefa: t } = await usar('tarefa_status', {}); if (!t || t.status === 'concluida') return '';
         if (['falhou', 'cancelada'].includes(t.status)) throw new Error(t.motivo || 'A tarefa parou'); }
@@ -360,7 +413,7 @@ const naCentral = f => { try { f(dep.central()); } catch (_) {} };
 function planejar(j, resto) {
   const feitos = j.passos.map(x => x.texto).join('; '), at = atalhos().map(a => a.nome).join(', ');
   return pensar({ sistema: PLANO, prompt: `Pedido completo: ${j.pedido}\n${feitos ? `Já feito: ${feitos}\nPlaneje SÓ o que falta: ${resto}` : `Planeje: ${resto}`}\nAtalhos salvos: ${at || 'nenhum'}`,
-    valida: passosValidos, titulo: j.pedido.slice(0, 80), capricha: CAPRICHA.test(nrm(j.pedido)), signal: j.abort.signal, aoMotor: m => { j.motor = m; } }).catch(erro => ({ erro }));
+    valida: planoCerto(resto), titulo: j.pedido.slice(0, 80), capricha: CAPRICHA.test(nrm(j.pedido)), signal: j.abort.signal, aoMotor: m => { j.motor = m; } }).catch(erro => ({ erro }));
 }
 async function rodar(j) {
   const signal = j.abort.signal;
@@ -401,13 +454,14 @@ function tentar(texto) {
   const v = vozDoAoVivo(n); if (v) return { resposta: v };
   if (vivo() && /^(?:para|pare|parar|cancela|cancele|cancelar|chega|deixa(?: pra la)?)(?: tudo| isso| ai)?$/.test(n)) { P.abort.abort(); return { resposta: 'Parei.', pedido: P.id }; }
   if (vivo() && dep.pesquisa().ativa() && /^(?:para|pare|parar|cancela|cancele|cancelar|chega)(?: (?:a|essa|com a|de))? (?:pesquisa|pesquisar)$/.test(n)) { P.abort.abort(); return { resposta: 'Parei a pesquisa.', pedido: P.id }; }
+  { const r = respostaZap(t, n); if (r && r.resposta) return r; if (r) { const j = comecar(rotulo(r.p), [r.p]); return { resposta: rotulo(r.p) + '.', pedido: j.id }; } }
   if (siteFalta && Date.now() - siteFalta < 10 * 60e3) {   // ele está dizendo qual é o site dele
     const u = (t.match(/(?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?/i) || [])[0];
     if (u && t.length < u.length + 40 && urlSegura(u)) { siteFalta = 0; dep.robo().TOOLS.robo_atalho_salvar({ nome: 'Meu site', alvo: urlSegura(u) }); const j = comecar('Abrir meu site', [{ acao: 'atalho', alvo: 'Meu site' }]); return { resposta: 'Guardei o endereço. Abrindo.', pedido: j.id }; }
   }
   const e = entender(t), p = e.passos[0];
   if (e.partes < 2) {
-    const meu = p && (p.acao === 'explicar' || p.acao === 'investigar' || p.acao === 'tela' || p.acao === 'site' || p.acao === 'atalho' || p.acao === 'tocar' && p.onde === 'youtube' || p.acao === 'pesquisar' && Object.hasOwn(BUSCA, p.onde || ''));
+    const meu = p && (p.acao === 'explicar' || p.acao === 'investigar' || p.acao === 'tela' || p.acao === 'site' || p.acao === 'atalho' || p.acao === 'mensagem' || p.acao === 'tocar' && (p.onde || /\bplaylist\b/.test(nrm(p.alvo))) || p.acao === 'pesquisar' && Object.hasOwn(BUSCA, p.onde || ''));
     if (!meu) return null;
   }
   if (p?.acao === 'investigar' && e.partes < 2) { const o = dep.pesquisa().ocupado(); if (o) return { resposta: o }; }
@@ -475,7 +529,7 @@ async function pedido_falando({ fala, texto, pausa, fim } = {}) {
 }
 // a IA do ao vivo pediu uma ferramenta: se a frase já resolveu, não faz de novo. null = pode executar normalmente
 const SILENCIO = 'Já está feito e aparece na tela. Não repita com outra ferramenta e não fale nada.';
-const EQUIVALE = { abrir_nova: ['tela'], abrir_site: ['site', 'atalho', 'tocar', 'pesquisar'], robo_atalho_abrir: ['atalho', 'site'], abrir_programa: ['programa', 'site'], spotify_tocar: ['tocar'], robo_volume: ['volume'], controlar_midia: ['midia', 'volume', 'tocar'],
+const EQUIVALE = { abrir_nova: ['tela'], abrir_site: ['site', 'atalho', 'tocar', 'pesquisar'], robo_atalho_abrir: ['atalho', 'site'], whatsapp_escrever: ['mensagem'], abrir_programa: ['programa', 'site'], spotify_tocar: ['tocar'], robo_volume: ['volume'], controlar_midia: ['midia', 'volume', 'tocar'],
   pesquisar_visivel: ['pesquisar', 'tocar', 'investigar'], pesquisar_fundo: ['investigar'], buscar_na_web: ['investigar'], fazer_lista: ['lista'], explicar: ['explicar'] };
 function antesDaFerramenta(nome, args, fala) {
   if (!F || F.id !== fala) return null; F.fechada = true;
@@ -529,5 +583,10 @@ async function pesquisar_fundo({ assunto } = {}) {
   const j = comecar(t, [{ acao: 'investigar', alvo: t }]);
   return { comecou: true, pedido: j.id, instrucao: 'A pesquisa começou e aparece na tela; no fim, um cartão abre com o resumo e é lido por ele mesmo. Não pesquise de outro jeito nem responda de cabeça: fique em silêncio ou diga só "Vou pesquisar".' };
 }
-const TOOLS = { pedido_falando, pedido_estado, pedido_cancelar, pedido_config, fazer_passos, explicar, pesquisar_fundo };
-module.exports = { TOOLS, usaCodex, pensar, tentar, antesDaFerramenta, vozLive: () => cfg().roboLiveVoz === 'sempre' ? 'sempre' : 'cartao', emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, _t: { soAssunto, separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, corrigir, zerar: () => { P = F = null; siteFalta = 0; } } };
+async function whatsapp_escrever({ contato, texto = '' } = {}) {
+  const c = dep.zap()._t.nomeBom(contato); if (!c) throw new Error('Para quem é a mensagem?');
+  const j = comecar(`Escrever para ${c} no WhatsApp`, [{ acao: 'mensagem', alvo: c, texto_msg: String(texto || '').trim().slice(0, 3000) }]);
+  return { comecou: true, pedido: j.id, instrucao: 'A NOVA está escrevendo na conversa, à vista. Ela NÃO envia: quem aperta Enter é ele. Diga só isso.' };
+}
+const TOOLS = { whatsapp_escrever, pedido_falando, pedido_estado, pedido_cancelar, pedido_config, fazer_passos, explicar, pesquisar_fundo };
+module.exports = { TOOLS, semMeu, usaCodex, pensar, tentar, antesDaFerramenta, vozLive: () => cfg().roboLiveVoz === 'sempre' ? 'sempre' : 'cartao', emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, _t: { soAssunto, separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, corrigir, zerar: () => { P = F = null; siteFalta = 0; } } };

@@ -126,7 +126,7 @@
     fimT = setTimeout(some, 12000 + texto.length * 75);   // dá tempo de ler
   }
   // com o ao vivo ligado, o rodapé mostra o que ela está ouvindo
-  setInterval(() => { if (!pedModo) return; const v = window.RoboLive?.on; $('pdTexto').placeholder = v ? (RoboLive.ouvido || (RoboLive.estado === 'espera' ? 'Ao vivo em espera' : 'Ouvindo…')) : P?.pergunta ? 'www.seusite.com.br' : 'Outro pedido…'; document.body.classList.toggle('ouvindo', !!v); }, 300);
+  setInterval(() => { if (!pedModo) return; const v = window.RoboLive?.on; $('pdTexto').placeholder = v ? (RoboLive.ouvido || (RoboLive.estado === 'espera' ? 'Ao vivo em espera' : 'Ouvindo…')) : P?.pergunta ? ({ mensagem: 'Escreva ou fale a mensagem', nome: 'O nome que aparece no WhatsApp' }[P.pergunta] || 'www.seusite.com.br') : 'Outro pedido…'; document.body.classList.toggle('ouvindo', !!v); }, 300);
   // chamado pelo painel: um pedido começou (daqui, pelo ao vivo ou pela IA do robô)
   function ver(id, agora, fim) {
     if (agora) fechado = '';
