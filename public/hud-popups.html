@@ -281,26 +281,16 @@
   .rasc .sec2 { margin-top:9px; } .rasc .sec2 h5 { margin:0 0 3px; font-size:10.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--c); opacity:.9; font-weight:700; }
   .rasc .sec2 p { margin:0; } .rasc .sec2 ul { margin:0; padding-left:16px; } .rasc .sec2 li { margin:2px 0; }
   .rasc .sec2 li.novo, .rasc .sec2 p.novo { animation:rascNovo 2.2s ease; } @keyframes rascNovo { 0% { background:rgba(var(--c56-214-255),.45); } 100% { background:transparent; } }
-  /* ---- modo estudo (painel à direita) ---- */
+  /* ---- leitor de documentos ---- */
   .rasc.estudo { left:18px; width:min(440px,32vw); }   /* à esquerda: não cobre o Registro (conversa), que fica à direita */
   .estudo .fm label { display:block; font-size:11.5px; opacity:.8; margin:9px 0 3px; } .estudo .fm input[type=text], .estudo .fm input[type=number], .estudo .fm select { width:100%; box-sizing:border-box; background:rgba(0,0,0,.3); border:1px solid rgba(var(--c110-225-255),.4); border-radius:8px; color:inherit; font:inherit; font-size:12.5px; padding:6px 8px; }
   .estudo .fm .dias { display:flex; gap:6px; flex-wrap:wrap; font-size:12px; } .estudo .fm .dias label { display:flex; gap:3px; align-items:center; margin:0; opacity:1; }
   .estudo .fm .lado { display:flex; gap:8px; } .estudo .fm .lado > div { flex:1; }
-  .estudo .barra { height:7px; border-radius:5px; background:rgba(255,255,255,.08); overflow:hidden; margin:5px 0 2px; } .estudo .barra i { display:block; height:100%; background:var(--c); }
-  .estudo .it { display:flex; align-items:center; gap:8px; padding:7px 9px; margin:4px 0; border-radius:10px; border:1px solid rgba(var(--c110-225-255),.3); cursor:pointer; background:rgba(var(--c3-12-32),.45); }
-  .estudo .it:hover { border-color:var(--c); } .estudo .it.atr { border-color:rgba(255,140,100,.55); } .estudo .it b { flex:1; font-weight:500; }
-  .estudo details { margin:4px 0; } .estudo summary { cursor:pointer; font-size:12.5px; padding:3px 0; } .estudo summary small { opacity:.65; }
-  .estudo .aulas div { display:flex; gap:6px; font-size:12px; padding:2px 0 2px 12px; cursor:pointer; opacity:.85; } .estudo .aulas div:hover { opacity:1; color:var(--c); } .estudo .aulas div.ok { opacity:.55; }
-  .estudo .aulas small { margin-left:auto; opacity:.6; white-space:nowrap; }
   .estudo .md h2, .estudo .md h3 { font-size:14px; margin:12px 0 4px; color:var(--c); } .estudo .md h1 { font-size:16px; margin:4px 0 6px; } .estudo .md p { margin:5px 0; }
   .estudo .md pre { background:rgba(0,0,0,.35); padding:8px; border-radius:8px; overflow:auto; font-size:12px; } .estudo .md code { background:rgba(0,0,0,.3); padding:0 4px; border-radius:4px; }
   .estudo .md a { color:var(--c); cursor:pointer; text-decoration:underline; } .estudo .md ul { padding-left:18px; margin:4px 0; }
   .estudo textarea, .estudo input[type=time] { width:100%; box-sizing:border-box; background:rgba(0,0,0,.3); border:1px solid rgba(var(--c110-225-255),.4); border-radius:8px; color:inherit; font:inherit; font-size:12.5px; padding:6px 8px; }
   .estudo input[type=time] { width:auto; padding:2px 6px; }
-  .estudo .q { margin:10px 0; } .estudo .q b { display:block; margin-bottom:4px; font-weight:500; } .estudo .q label { display:flex; gap:7px; align-items:flex-start; font-size:12.5px; padding:3px 0; cursor:pointer; }
-  .estudo .nota { font-size:34px; font-weight:300; } .estudo .ok { color:#7fe3a0; } .estudo .er { color:#ff9a7a; }
-  .estudo .cartao { border:1px solid rgba(var(--c110-225-255),.45); border-radius:14px; padding:18px 14px; min-height:110px; display:grid; place-items:center; text-align:center; font-size:15px; cursor:pointer; background:rgba(var(--c3-12-32),.55); margin:8px 0; }
-  .estudo .cartao .vs { color:var(--c); margin-top:10px; font-size:14px; } .estudo .cartao small { display:block; opacity:.6; font-size:11px; margin-top:8px; }
   .estudo .pergunta { display:flex; gap:6px; margin-top:8px; } .estudo .pergunta input { flex:1; background:rgba(0,0,0,.3); border:1px solid rgba(var(--c110-225-255),.4); border-radius:8px; color:inherit; font:inherit; font-size:12.5px; padding:6px 8px; }
   .estudo .pq { font-size:12px; opacity:.75; margin:6px 0 2px; }
   .estudo.ocupado .rb2 { opacity:.55; pointer-events:none; } .estudo .cor { font-size:12px; margin:6px 0; padding-left:8px; border-left:2px solid rgba(var(--c110-225-255),.35); }
@@ -737,8 +727,7 @@ function renderIdeias(it) {
   const n = ideiaEl.querySelector('.novo'); if (n) n.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
-// MODO ESTUDO: plano (hoje, atrasados, módulos por nível), aula, prova e resultado. Botões mandam comandos para a NOVA.
-let estEl = null, estUltimo = null, estForm = null, estCartao = { i: 0, virado: false };
+// texto simples com títulos, listas, código e links (resumo e respostas do leitor de documentos)
 function mdLeve(t) {
   const linhas = String(t || '').split('\n'); let out = '', lista = false, cod = false;
   const inl = x => esc(x).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|\s)_([^_]+)_(?=\s|$)/g, '$1<i>$2</i>').replace(/(https?:\/\/[^\s<)]+)/g, '<a data-u="$1">$1</a>');
@@ -752,112 +741,10 @@ function mdLeve(t) {
   }
   return out + (lista ? '</ul>' : '') + (cod ? '</pre>' : '');
 }
-function renderEstudo(it) {
-  if (it.tipo === 'estudo_fechar') { if (estEl) { const e = estEl; estEl = null; e.classList.add('sai'); setTimeout(() => { e.remove(); recheca(); }, 240); } return; }
-  if (docEl) renderDocumento({ tipo: 'documento_fechar' });   // os dois ficam à esquerda: um de cada vez
-  if (!estEl) { estEl = document.createElement('div'); estEl.className = 'card rasc estudo'; document.body.appendChild(estEl); }
-  if (it.cartoes && !(estUltimo && estUltimo.cartoes)) estCartao = { i: 0, virado: false };
-  estUltimo = it;
-  const cmd = (c, d) => call('ui_comando', { cmd: c, dados: d || null }).catch(() => {});
-  const ROT = { aula: '📖', prova_modulo: '📝', prova_nivel: '🏁', revisao: '🔁' };
-  const itemHtml = (i, atr) => `<div class="it ${atr ? 'atr' : ''}" data-tipo="${esc(i.tipo)}" data-ref="${esc(i.ref)}">${ROT[i.tipo] || '•'}<b>${esc(i.rotulo)}</b>${atr ? '<small>atrasado</small>' : ''}</div>`;
-  let titulo = '◈ MODO ESTUDO', nome = it.tema || 'Estudos', sub = '', corpo = '', rodape = '';
-  if (it.form) estForm = { horas: 5, dias: [1, 2, 3, 4, 5], prazo: 8, sabe: '', objetivo: '', ...(estForm || {}), ...Object.fromEntries(Object.entries(it.form).filter(([, v]) => v !== '' && v != null)) };
-  if (it.form) {
-    const f = estForm, DS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
-    titulo = '◈ NOVO ESTUDO'; nome = f.tema || 'O que você quer estudar?'; sub = 'A NOVA pesquisa e monta módulos, provas e o cronograma';
-    corpo = `<div class="fm"><label>O que você quer estudar</label><input type="text" id="fTema" value="${esc(f.tema || '')}" placeholder="ex.: Python, Excel avançado, inglês para viagem">
-      <label>O que você já sabe sobre isso</label><input type="text" id="fSabe" value="${esc(f.sabe || '')}" placeholder="ex.: nada ainda / sei o básico / já uso no trabalho">
-      <label>Objetivo</label><input type="text" id="fObj" value="${esc(f.objetivo || '')}" placeholder="ex.: trabalho, prova, concurso, curiosidade">
-      <div class="lado"><div><label>Horas por semana</label><input type="number" id="fHoras" min="1" max="40" value="${+f.horas || 5}"></div>
-      <div><label>Terminar em</label><select id="fPrazo">${[[2, '2 semanas'], [4, '1 mês'], [8, '2 meses'], [13, '3 meses'], [17, '4 meses'], [26, '6 meses'], [52, '1 ano']].map(([v, t]) => `<option value="${v}" ${+f.prazo === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
-      <label>Dias de estudo</label><div class="dias">${DS.map((d, k) => `<label><input type="checkbox" value="${k}" ${f.dias.includes(k) ? 'checked' : ''}>${d}</label>`).join('')}</div></div>`;
-    rodape = '<span class="pri" data-ac="montar">Montar plano</span><span data-ac="nivelar" title="10 questões do básico ao avançado para descobrir o seu nível">Teste de nivelamento</span>' + (it.slug || (it.estudos || []).length ? '<span data-ac="voltar">← Voltar</span>' : '');
-  }
-  else if (it.cartoes) {
-    const fila = it.cartoes, c = fila[estCartao.i];
-    titulo = '◈ REVISÃO · FLASHCARDS'; nome = it.tema || 'Cartões'; sub = fila.length ? `${Math.min(estCartao.i + 1, fila.length)} de ${fila.length} · clique no cartão para ver a resposta` : '';
-    corpo = !c ? `<div class="vazio2">${fila.length ? '✓ Revisão de hoje feita! Os cartões voltam nos próximos dias, mais espaçados conforme você acerta.' : 'Nenhum cartão para hoje. Eles nascem quando você conclui uma aula (5 por aula).'}</div>`
-      : `<div class="cartao" data-ac="virar"><div><div>${esc(c.frente)}</div>${estCartao.virado ? `<div class="vs">${esc(c.verso)}</div>` : '<small>(clique para ver a resposta)</small>'}</div></div>`;
-    rodape = (c && estCartao.virado ? `<span data-ac="nota" data-n="errei">✗ Errei</span><span data-ac="nota" data-n="dificil">~ Difícil</span><span class="pri" data-ac="nota" data-n="facil">✓ Fácil</span>` : '') + '<span data-ac="voltar">← Plano</span>';
-  }
-  else if (it.aula) {
-    titulo = '◈ AULA'; nome = it.aula.titulo; sub = `${it.aula.modulo} · ${it.aula.nivel}${it.aula.feita ? ' · ✓ feita' : ''}`;
-    corpo = `<div class="md">${mdLeve(it.aula.conteudo)}</div>` + (it.aula.feita ? '' : `<div class="sec2"><h5>Adicionar anotação (opcional)</h5><textarea id="estNotas" rows="3" placeholder="O que você quer lembrar desta aula"></textarea></div>`);
-    rodape = (it.aula.feita ? '' : `<span class="pri" data-ac="concluir" data-id="${esc(it.aula.id)}">✓ Concluí a aula</span>`) + '<span data-ac="voltar">← Plano</span>';
-  } else if (it.prova) {
-    titulo = '◈ PROVA'; nome = it.prova.titulo; sub = `${it.prova.questoes.length} questões · marque e clique em Corrigir`;
-    corpo = it.prova.questoes.map(q => `<div class="q"><b>${q.n}. ${esc(q.pergunta)}</b>${q.opcoes.map((o, k) => `<label><input type="radio" name="q${q.n}" value="${k}"> <span>${'ABCDE'[k]}) ${esc(o)}</span></label>`).join('')}</div>`).join('');
-    rodape = `<span class="pri" data-ac="corrigir" data-id="${esc(it.prova.id)}">Corrigir</span><span data-ac="voltar">← Plano</span>`;
-  } else if (it.resultado) {
-    const r = it.resultado; titulo = '◈ RESULTADO'; nome = r.titulo; sub = `${r.certas} de ${r.total} certas`;
-    corpo = `<div class="nota ${r.nota >= 70 ? 'ok' : 'er'}">${r.nota}%</div>${r.nivelSugerido ? `<p>Seu nível: <b>${esc(r.nivelSugerido)}</b></p>` : ''}` +
-      r.correcao.map(c => `<div class="cor"><span class="${c.ok ? 'ok' : 'er'}">${c.ok ? '✓' : '✗'} ${c.n}.</span> ${c.ok ? '' : `Sua: ${esc(c.sua)} · <b>Certa: ${esc(c.certa)}</b><br>`}<small>${esc(c.explicacao)}</small></div>`).join('') +
-      (r.correcao.some(c => !c.ok) && !r.nivelSugerido ? '<p><small>Os assuntos que você errou voltam para revisão em 2 e 7 dias.</small></p>' : '');
-    rodape = r.nivelSugerido && estForm ? '<span class="pri" data-ac="continuar">Continuar o plano com esse nível</span>' : '<span data-ac="voltar">← Plano</span>';
-  } else if (it.vazio) corpo = '<div class="vazio2">Nenhum estudo ainda. Diga, por exemplo: <b>"quero estudar Excel avançado"</b>. A NOVA pergunta o que você já sabe, o objetivo, o tempo e o prazo, pesquisa e monta módulos, provas e o cronograma.</div>';
-  else if (it.status === 'pesquisando') corpo = `<div class="vazio2">⏳ ${esc(it.etapa || 'Pesquisando o conteúdo')}… Isso leva alguns minutos; eu aviso quando o plano estiver pronto.</div>`;
-  else if (it.status === 'erro') corpo = `<div class="vazio2">⚠ O plano não ficou pronto: ${esc(it.erro)}. Peça para criar de novo.</div>`;
-  else {
-    const pr = it.progresso || { pct: 0, feitas: 0, total: 0, atrasadas: 0 };
-    sub = `${pr.feitas} de ${pr.total} aulas · até ${esc(it.fim)}${pr.atrasadas ? ` · ⚠ ${pr.atrasadas} atrasada(s)` : ' · em dia'}`;
-    corpo = `<div class="barra"><i style="width:${pr.pct}%"></i></div><small>${pr.pct}% concluído</small>` +
-      (it.atrasados.length ? `<div class="sec2"><h5>Atrasados</h5>${it.atrasados.slice(0, 5).map(i => itemHtml(i, true)).join('')}${it.atrasados.length > 5 ? `<small>+${it.atrasados.length - 5}</small>` : ''}</div>` : '') +
-      `<div class="sec2"><h5>Hoje</h5>${it.hoje.length ? it.hoje.map(i => itemHtml(i)).join('') : '<div class="vazio2">Nada marcado para hoje' + (it.proximo ? ` · próximo: ${esc(it.proximo.data)} — ${esc(it.proximo.itens.join(' + '))}` : '') + '.</div>'}</div>` +
-      it.niveis.map(n => `<div class="sec2"><h5>${esc(n.nivel)}${n.prova != null ? ` · prova final ${n.prova}%` : ''}</h5>${n.modulos.map(m => {
-        const f = m.aulas.filter(a => a.feita).length;
-        return `<details ${f < m.aulas.length && f > 0 ? 'open' : ''}><summary>${esc(m.titulo)} <small>${f}/${m.aulas.length}${m.prova != null ? ' · prova ' + m.prova + '%' : ''}</small></summary><div class="aulas">${m.aulas.map(a => `<div class="${a.feita ? 'ok' : ''}" data-aula="${esc(a.id)}">${a.feita ? '✓' : '·'} ${esc(a.titulo)}<small>${a.data ? esc(a.data.slice(8, 10) + '/' + a.data.slice(5, 7)) : ''}</small></div>`).join('')}</div></details>`; }).join('')}</div>`).join('');
-    rodape = (it.cartoesHoje ? `<span class="pri" data-ac="cartoes">🃏 Revisar (${it.cartoesHoje})</span>` : '') + '<span data-ac="pasta">📂 Pasta</span><span data-ac="replanejar" title="Refaz o cronograma a partir de hoje, até o prazo">↻ Replanejar</span>';
-    if (it.documento) sub += ` · 📄 ${esc(it.documento)}`;
-  }
-  if (!it.aula && !it.prova && !it.resultado && !it.form && !it.cartoes) rodape += `<span data-ac="novo">＋ Novo estudo</span>${(it.estudos || []).length > 1 ? `<select id="estTroca">${it.estudos.map(e => `<option value="${esc(e.slug)}" ${e.slug === it.slug ? 'selected' : ''}>${esc(e.tema)}</option>`).join('')}</select>` : ''}<label style="font-size:12px;display:flex;align-items:center;gap:5px">⏰ <input type="time" id="estHora" value="${esc(it.hora || '20:00')}"></label>`;
-  estEl.innerHTML = `${corners}<div class="rh2"><div class="tt"><div class="lbl">${titulo}</div><b>${esc(nome)}</b><small>${sub}</small></div><span class="fechar" title="Esconder">✕</span></div><div class="rb2">${corpo}</div><div class="rf2">${rodape}</div>`;
-  estEl.querySelector('.fechar').addEventListener('click', () => renderEstudo({ tipo: 'estudo_fechar' }));
-  // os botões chamam o estudo direto (o painel se atualiza sozinho); "Novo estudo" passa pela NOVA, que conversa com ele
-  const ir = (tool, args) => { estEl.classList.add('ocupado'); call(tool, args || {}).then(r => { if (r && r.error) aviso('⚠ ' + r.error); }).finally(() => estEl && estEl.classList.remove('ocupado')); };
-  const aviso = t => { const s = estEl && estEl.querySelector('.rh2 small'); if (s) s.textContent = t; };
-  estEl.querySelectorAll('.it').forEach(b => b.addEventListener('click', () => {
-    const t = b.dataset.tipo, r = b.dataset.ref; aviso(t === 'aula' ? 'Preparando a aula…' : t === 'revisao' ? '' : 'Preparando a prova…');
-    if (t === 'aula') ir('estudo_abrir_aula', { id: r }); else if (t === 'prova_modulo') ir('estudo_prova', { tipo: 'modulo', ref: r }); else if (t === 'prova_nivel') ir('estudo_prova', { tipo: 'nivel', ref: r }); else if (t === 'revisao') ir('estudo_revisao_feita', { id: r });
-  }));
-  estEl.querySelectorAll('[data-aula]').forEach(b => b.addEventListener('click', () => { aviso('Preparando a aula…'); ir('estudo_abrir_aula', { id: b.dataset.aula }); }));
-  estEl.querySelectorAll('.md a[data-u]').forEach(a => a.addEventListener('click', () => call('abrir_site', { url: a.dataset.u }).catch(() => {})));
-  estEl.querySelectorAll('[data-ac]').forEach(b => b.addEventListener('click', () => {
-    const ac = b.dataset.ac;
-    if (ac === 'voltar') ir('estudo_painel');
-    else if (ac === 'concluir') ir('estudo_concluir_aula', { id: b.dataset.id, anotacoes: (estEl.querySelector('#estNotas') || {}).value || '' });
-    else if (ac === 'corrigir') { const n = estUltimo.prova.questoes.length, resp = []; for (let q = 1; q <= n; q++) { const m = estEl.querySelector(`input[name=q${q}]:checked`); resp.push(m ? +m.value : -1); } aviso('Corrigindo…'); ir('estudo_corrigir', { prova_id: b.dataset.id, respostas: resp }); }
-    else if (ac === 'cartoes') ir('estudo_cartoes_hoje', {});
-    else if (ac === 'virar') { estCartao.virado = !estCartao.virado; renderEstudo(estUltimo); }
-    else if (ac === 'nota') { const c = estUltimo.cartoes[estCartao.i]; call('estudo_cartao_responder', { id: c.id, nota: b.dataset.n }).catch(() => {}); estCartao = { i: estCartao.i + 1, virado: false }; renderEstudo(estUltimo); }
-    else if (ac === 'pasta') ir('estudo_pasta'); else if (ac === 'replanejar') ir('estudo_replanejar');
-    else if (ac === 'novo') renderEstudo({ ...estUltimo, form: { tema: '' }, aula: null, prova: null, resultado: null });
-    else if (ac === 'montar' || ac === 'nivelar') {
-      lerForm();
-      if (!estForm.tema) { const c = estEl.querySelector('#fTema'); c.focus(); c.placeholder = '⚠ Diga o que quer estudar'; return; }
-      if (ac === 'nivelar') { aviso('Preparando o teste de nivelamento…'); ir('estudo_prova', { tipo: 'nivelamento', tema: estForm.tema }); return; }
-      aviso('Começando a pesquisa…');
-      ir('estudo_criar', { tema: estForm.tema, objetivo: estForm.objetivo, nivel_atual: estForm.sabe || 'não informou', horas_semana: estForm.horas, dias_semana: estForm.dias, prazo_semanas: estForm.prazo });
-      estForm = null;
-    }
-    else if (ac === 'continuar') { estForm.sabe = 'Nivelamento: ' + estUltimo.resultado.nivelSugerido + ` (${estUltimo.resultado.nota}%)`; renderEstudo({ tipo: 'estudo', form: {}, estudos: estUltimo.estudos }); }
-    else cmd('estudo_' + ac);
-  }));
-  function lerForm() {
-    const v = id => (estEl.querySelector(id) || {}).value || '';
-    estForm = { ...(estForm || {}), tema: v('#fTema').trim(), sabe: v('#fSabe').trim(), objetivo: v('#fObj').trim(), horas: +v('#fHoras') || 5, prazo: +v('#fPrazo') || 8,
-      dias: [...estEl.querySelectorAll('.dias input:checked')].map(x => +x.value) };
-    if (!estForm.dias.length) estForm.dias = [1, 2, 3, 4, 5];
-  }
-  estEl.querySelectorAll('.fm input, .fm select').forEach(x => x.addEventListener('change', lerForm));
-  const tr = estEl.querySelector('#estTroca'); if (tr) tr.addEventListener('change', () => ir('estudo_escolher', { slug: tr.value }));
-  const hr = estEl.querySelector('#estHora'); if (hr) hr.addEventListener('change', () => call('estudo_config', { hora: hr.value }).catch(() => {}));
-}
 // LEITOR DE DOCUMENTOS: o documento arrastado, o resumo/resposta e a caixa de pergunta (à esquerda, como o estudo)
 let docEl = null, docUltimo = null, docEstudo = false;
 function renderDocumento(it) {
   if (it.tipo === 'documento_fechar') { if (docEl) { const e = docEl; docEl = null; e.classList.add('sai'); setTimeout(() => { e.remove(); recheca(); }, 240); } return; }
-  if (estEl) renderEstudo({ tipo: 'estudo_fechar' });
   if (!docEl) { docEl = document.createElement('div'); docEl.className = 'card rasc estudo doc'; document.body.appendChild(docEl); docEstudo = false; }
   if (!it.resposta && !it.ocupado && !it.erro && docUltimo && docUltimo.resposta && it.doc && docUltimo.doc && it.doc.nome === docUltimo.doc.nome) it = { ...it, resposta: docUltimo.resposta };
   docUltimo = it;
@@ -886,7 +773,7 @@ function renderDocumento(it) {
     else if (ac === 'resumir') ir('documento_resumir', {});
     else if (ac === 'estudar') { docEstudo = true; renderDocumento(docUltimo); }
     else if (ac === 'estudar_x') { docEstudo = false; renderDocumento(docUltimo); }
-    else if (ac === 'estudar_ok') { const v = id => (docEl.querySelector(id) || {}).value || ''; docEstudo = false; ir('documento_para_estudo', { horas_semana: +v('#dHoras') || 5, prazo_semanas: +v('#dPrazo') || 4, nivel_atual: v('#dSabe') || 'não informou' }); }
+    else if (ac === 'estudar_ok') { const v = id => (docEl.querySelector(id) || {}).value || ''; docEstudo = false; ir('documento_para_estudo', { horas_semana: +v('#dHoras') || 5, prazo_semanas: +v('#dPrazo') || 4, nivel_atual: v('#dSabe') || 'não informou' }); call('ui_comando', { cmd: 'estudo_abrir' }).catch(() => {}); }
     else if (ac === 'fechar_doc') ir('documento_fechar', {});
   }));
 }
@@ -951,7 +838,6 @@ function handle(it) {
   if (it.tipo === 'lista' || it.tipo === 'lista_fechar' || it.tipo === 'lista_aviso') return renderLista(it);
   if (it.tipo === 'rascunho' || it.tipo === 'rascunho_fechar') { if (it.tipo === 'rascunho' && ideiaEl) renderIdeias({ tipo: 'ideias_fechar' }); return renderRascunho(it); }
   if (it.tipo === 'ideias' || it.tipo === 'ideias_fechar') return renderIdeias(it);
-  if (it.tipo === 'estudo' || it.tipo === 'estudo_fechar') return renderEstudo(it);
   if (it.tipo === 'documento' || it.tipo === 'documento_fechar') return renderDocumento(it);
   if (it.tipo === 'relatorio' || it.tipo === 'relatorio_fechar') return renderRelatorio(it);
   if (it.tipo === 'holo3d' || it.tipo === 'holo_ctl') return renderHolo(it);

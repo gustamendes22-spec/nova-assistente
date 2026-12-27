@@ -1,7 +1,7 @@
 /* MODO TRABALHO — microfone nas caixas de texto. A fala vira texto DENTRO da caixa, para ele conferir; nada é enviado.
    O botão entra ao lado do campo sem mexer nas telas (posição absoluta), e volta sozinho quando a tela se redesenha. */
 (function () {
-  const M = window.NovaMic, CAMPOS = 'textarea[id],#msg,#rpl,#etT,#notaC,input[id^="lv-"]'; if (!M || !window.__oficina) return; const { api, avisar, RASC } = window.__oficina;   // #frase (“pode publicar”) fica de fora: essa ele escreve
+  const M = window.NovaMic, CAMPOS = 'textarea[id],#msg,#rpl,#etT,#notaC,input[id^="lv-"]'; const O = window.__oficina || window.__estudo; if (!M || !O) return; const { api, avisar, RASC } = O;   // #frase (“pode publicar”) fica de fora: essa ele escreve
   let grav = null;   // { id, fase, real } — o campo que está ouvindo e o desenho dele
   const cerebro = ms => { try { parent.__micOcupado = Date.now() + ms; } catch (_) {} };
   const lugar = (f, b) => { const s = b.style, alto = f.offsetHeight; s.left = f.offsetLeft + f.offsetWidth - 42 + 'px'; s.top = f.offsetTop + (alto > 60 ? alto - 42 : (alto - 38) / 2) + 'px'; b.hidden = !f.offsetWidth; };
