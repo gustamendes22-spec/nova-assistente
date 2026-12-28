@@ -58,7 +58,7 @@ public class Chamada extends Activity {
         TextView nome = new TextView(this);
         nome.setText("NOVA"); nome.setTextColor(Color.WHITE); nome.setTextSize(40); nome.setTypeface(letra); nome.setGravity(Gravity.CENTER);
         TextView sub = new TextView(this);
-        sub.setText(Avisos.rotulo(origem) + ": está chamando"); sub.setTextColor(0xFFB8B8B8); sub.setTextSize(20); sub.setGravity(Gravity.CENTER); sub.setPadding(0, 24, 0, 0);
+        sub.setText(texto.startsWith("Saiu um aviso da zona azul") ? texto.replaceAll("[A-Z]{3}-?\\d[A-Z0-9]\\d{2}", "carro") : Avisos.rotulo(origem) + ": está chamando"); sub.setTextColor(0xFFB8B8B8); sub.setTextSize(20); sub.setGravity(Gravity.CENTER); sub.setPadding(0, 24, 0, 0);
         raiz.addView(nome); raiz.addView(sub);
 
         LinearLayout espaco = new LinearLayout(this);
