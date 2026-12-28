@@ -191,7 +191,9 @@ if (-not $S.k) {
 if ($SemJanela) { "CODIGO $Codigo"; Laco; exit }   # so para os testes automaticos
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing; [Windows.Forms.Application]::EnableVisualStyles()
-$rs = [runspacefactory]::CreateRunspace(); $rs.Open(); $rs.SessionStateProxy.SetVariable('S', $S); $ps = [powershell]::Create(); $ps.Runspace = $rs; $null = $ps.AddScript($NUCLEO.ToString() + "`nLaco"); $null = $ps.BeginInvoke()
+# sem janela, nada roda: se a janela nao puder ser montada, o programa avisa e fecha
+trap { try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'NOVA-Tecnico-erro.txt'), "$_`n$($_.InvocationInfo.PositionMessage)"); $S.sair = $true; $null = [Windows.Forms.MessageBox]::Show("O programa não abriu: $_", 'NOVA Técnico') } catch {}; exit 1 }
+$ErrorActionPreference = 'Stop'
 $f = New-Object Windows.Forms.Form; $f.Text = 'NOVA Técnico'; $f.ClientSize = New-Object Drawing.Size 430, 330; $f.BackColor = 'White'; $f.ForeColor = 'Black'; $f.FormBorderStyle = 'FixedSingle'; $f.MaximizeBox = $false; $f.StartPosition = 'Manual'; $w = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $f.Location = New-Object Drawing.Point ($w.Right - 460), ($w.Bottom - 380); $f.TopMost = $true; $f.AutoScaleMode = 'Dpi'
 function Rot($y, $h, $tam, $neg) { $l = New-Object Windows.Forms.Label; $l.Location = New-Object Drawing.Point 20, $y; $l.Size = New-Object Drawing.Size 390, $h; $l.Font = New-Object Drawing.Font 'Segoe UI', $tam, $(if ($neg) { 'Bold' } else { 'Regular' }); $f.Controls.Add($l); $l }
 $topo = New-Object Windows.Forms.Label; $topo.Dock = 'Top'; $topo.Height = 44; $topo.BackColor = 'Black'; $topo.ForeColor = 'White'; $topo.Text = '   NOVA Técnico'; $topo.TextAlign = 'MiddleLeft'; $topo.Font = New-Object Drawing.Font 'Segoe UI', 13, 'Bold'; $f.Controls.Add($topo)
@@ -215,7 +217,8 @@ $tm.Add_Tick({
   else { $l1.Text = $(if ($S.estado -eq 'caiu') { 'A conexão caiu. Tentando de novo...' } elseif ($S.dono) { 'Conectado ao computador de ' + $S.dono } else { 'Conectado à NOVA' }); $l3.Location = New-Object Drawing.Point 20, 92; $l3.Size = New-Object Drawing.Size 390, 170; $l3.Text = $(if ($roda) { 'Agora: ' + $S.passo } elseif ($S.texto) { $S.texto } else { 'Esperando. Nada está sendo mudado.' }) }
   if ($S.acabou) { $tm.Stop(); $f.Close() }
 })
-$f.Add_Shown({ $tm.Start() }); $f.Add_FormClosing({ $S.sair = $true; $S.parar = $true }); [Windows.Forms.Application]::Run($f)
+$rs = [runspacefactory]::CreateRunspace(); $rs.Open(); $rs.SessionStateProxy.SetVariable('S', $S); $ps = [powershell]::Create(); $ps.Runspace = $rs; $null = $ps.AddScript($NUCLEO.ToString() + "`nLaco"); $null = $ps.BeginInvoke()
+$f.Add_Shown({ $tm.Start(); $f.Activate() }); $f.Add_FormClosing({ $S.sair = $true; $S.parar = $true }); [Windows.Forms.Application]::Run($f)
 $t0 = Get-Date; while (-not $S.acabou -and ((Get-Date) - $t0).TotalSeconds -lt 8) { Start-Sleep -Milliseconds 100 }
 if ($S.reiniciar) {
   Add-Type -AssemblyName System.Security; $d = Join-Path $env:LOCALAPPDATA 'NOVA-Tecnico'; $null = New-Item -ItemType Directory $d -Force; Copy-Item $AQUI (Join-Path $d 'NOVA-Tecnico.ps1') -Force
