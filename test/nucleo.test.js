@@ -371,7 +371,8 @@ test('e-mail: só leitura, senha criptografada, nunca marca como lido', async ()
   assert.equal(tools.getConfig().gmail, undefined);
 });
 
-test('WhatsApp: lê as notificações do Windows (inclusive as ainda no -wal) e ignora outros apps', async () => {
+test('WhatsApp: lê as notificações do Windows (inclusive as ainda no -wal) e ignora outros apps', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-11-29T12:00:00Z'));   // as notificações gravadas são de 28/11 e só valem 30 dias
   const w = require('../src/whatsapp');
   const F = path.join(__dirname, 'fixtures');
   w._t.setLer({ db: fs.readFileSync(path.join(F, 'wpn.db')), wal: fs.readFileSync(path.join(F, 'wpn.db-wal')) });
