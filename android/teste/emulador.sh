@@ -6,7 +6,7 @@ certo() { if [ "$1" = 0 ]; then echo "PASSOU  $2"; else echo "FALHOU  $2"; FALHA
 conta() { adb logcat -d -s NOVA | grep -c "$1"; }
 espera() { local n0=$1 t=$2 q=$3; for i in $(seq 1 "$t"); do [ "$(conta "$q")" -gt "$n0" ] && return 0; sleep 1; done; return 1; }
 foto() { adb exec-out screencap -p > /tmp/f.png; convert /tmp/f.png -resize 300x -quality 55 /tmp/f.jpg && echo "FOTO $1 $(base64 -w0 /tmp/f.jpg)"; }
-adb root; sleep 4; adb wait-for-device; adb install -r -g android/app/build/outputs/apk/teste/app-teste.apk || exit 1
+adb root; sleep 4; adb wait-for-device; adb install -r -g android/app/build/outputs/apk/imitacao/app-imitacao.apk || exit 1
 adb shell appops set $P USE_FULL_SCREEN_INTENT allow; adb shell dumpsys deviceidle whitelist +$P > /dev/null; adb shell locksettings set-disabled true; adb logcat -c
 D=/data/data/$P/shared_prefs; U=$(adb shell stat -c %U /data/data/$P | tr -d '\r')
 cat > /tmp/zona.xml <<'X'

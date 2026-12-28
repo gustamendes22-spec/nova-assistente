@@ -28,7 +28,7 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
-      - run: node android/gerar-nucleo.js && gradle -p android assembleTeste --no-daemon -q
+      - run: node android/gerar-nucleo.js && gradle -p android assembleImitacao --no-daemon -q
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm

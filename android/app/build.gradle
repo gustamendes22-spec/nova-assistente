@@ -22,7 +22,7 @@ android {
     }
     buildTypes { debug { minifyEnabled false; if (file('../nova.jks').exists()) signingConfig signingConfigs.nova }
         // só para o teste no emulador do GitHub (android/teste/emulador.sh): lê um site falso, nunca é entregue
-        teste { initWith debug; matchingFallbacks = ['debug']; buildConfigField 'String', 'ZONA_PORTAL', '"http://10.0.2.2:8099/efacil/?actusuario/regularizaV2"'; buildConfigField 'String', 'ZONA_DOMINIO', '"10.0.2.2"' } }
+        imitacao { initWith debug; matchingFallbacks = ['debug']; buildConfigField 'String', 'ZONA_PORTAL', '"http://10.0.2.2:8099/efacil/?actusuario/regularizaV2"'; buildConfigField 'String', 'ZONA_DOMINIO', '"10.0.2.2"' } }
 }
 // avisos que ligam com o app fechado (Firebase Cloud Messaging, grátis); a configuração vem do PC, sem google-services.json aqui
 dependencies {
