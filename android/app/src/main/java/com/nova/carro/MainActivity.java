@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(false);
-        web.setBackgroundColor(0xFF050403);
+        web.setBackgroundColor(0xFF000000);
         web.setWebViewClient(new WebViewClient() {
             // links externos não abrem dentro do app
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().startsWith("file:///android_asset/"); }
@@ -218,7 +218,7 @@ public class MainActivity extends Activity {
 
     /** o que a tela pode pedir ao Android */
     private class Ponte {
-        @JavascriptInterface public String versao() { return "0.7.0"; }
+        @JavascriptInterface public String versao() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; } }
 
         /* ---------- avisos pelo Firebase (NovaPush/Push) ---------- */
         @JavascriptInterface public void pushConfigurar(String appId, String apiKey, String projectId, String senderId) {

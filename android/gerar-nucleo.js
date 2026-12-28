@@ -60,3 +60,10 @@ troca("Math.max(0, .55 + .45 * Math.sin(tt * 9.1) * Math.sin(tt * 2.3) + .25 * M
 const nuvem = `/* GERADO por android/gerar-nucleo.js a partir de public/nova-nucleo.js — não edite aqui. */\n` + nv;
 fs.writeFileSync(path.join(saida, 'nuvem.js'), nuvem);
 console.log('nuvem gerada:', nuvem.length, 'bytes');
+
+// ---------- o que é igual ao PC: marca, letras, microfone, leitor da agenda e o texto das aulas ----------
+for (const f of ['cavalo-luz.svg', 'cavalo-luz-pequeno.svg', 'nova-mic.js', 'agenda-frase.js', 'fontes/arreio.woff2', 'fontes/archivo.woff2']) fs.copyFileSync(path.join(raiz, 'public', f), path.join(saida, path.basename(f)));
+const est = fs.readFileSync(path.join(raiz, 'public/estudo.js'), 'utf8'), a0 = est.indexOf('function md(t) {'), a1 = est.indexOf('\n}\n', a0);
+if (a0 < 0 || a1 < 0) throw new Error('não achei o md() no estudo.js');
+fs.writeFileSync(path.join(saida, 'md.js'), "/* GERADO por android/gerar-nucleo.js a partir de public/estudo.js — não edite aqui. */\nconst md = (() => {\nconst esc = s => String(s ?? '').replace(/[&<>\"']/g, c => '&#' + c.charCodeAt(0) + ';');\n" + est.slice(a0, a1 + 3) + 'return md;\n})();\n');
+console.log('marca, letras, microfone, agenda e aulas copiados');

@@ -16,6 +16,7 @@
   const sem = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const novoId = () => { const a = new Uint8Array(9); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : a.forEach((_, i) => { a[i] = Math.random() * 256; }); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); };
+  const I = window.ICO;
   const VAZIO = { compromissos: [], prazos: [], lembretes: [], memoria: [], notas: [], tarefas: [] };
 
   let dados = Object.assign({}, VAZIO, ls.get('pc', {}));
@@ -33,6 +34,8 @@
     return o;
   }
   function otimista(o) {
+    if (o.col === 'compras' && Array.isArray(dados.compras)) { const d = o.dados || {}, L = dados.compras; if (o.op === 'criar') { let l = L.find(x => x.id === d.lista || x.nome === d.lista); if (!l) L.push(l = { id: 'tmp:l' + o.oid, nome: d.lista, itens: [] }); l.itens.push({ id: 'tmp:' + o.oid, nome: d.nome, quantidade: d.quantidade || 1, comprado: false }); } else for (const l of L) { const i = l.itens.find(x => x.id === o.id); if (!i) continue; if (o.op === 'apagar') l.itens = l.itens.filter(x => x !== i); else i.comprado = !d.desfazer; } return; }
+    if (o.col === 'estudo' && dados.estudo) { const e = dados.estudo, d = o.dados || {}; if (o.op === 'cartao') { e.cartoes = e.cartoes.filter(c => c.id !== o.id); return; } for (const m of e.modulos) for (const a of m.aulas) if (a.id === o.id && a.feita !== !d.desfazer) { a.feita = !d.desfazer; e.progresso.feitas += d.desfazer ? -1 : 1; } if (!d.desfazer) for (const k of ['hoje', 'atrasados']) e[k] = e[k].filter(i => i.ref !== o.id); return; }
     const l = dados[o.col]; if (!Array.isArray(l)) return;
     const d = o.dados || {}, it = o.id != null ? l.find(x => x.id === o.id) : null;
     if (o.op === 'criar') {
@@ -146,7 +149,7 @@
   function contexto() {
     const ult = ls.get('pcUltimo', '');
     const quando = ult ? `cópia da NOVA do PC, atualizada em ${new Date(ult).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : 'ainda sem sincronizar com o PC';
-    return `AGENDA (${quando}): ${resumoAgenda(2)}. `;
+    const e = dados.estudo; return `AGENDA (${quando}): ${resumoAgenda(2)}. ` + (e ? `ESTUDO: ${e.tema}, ${e.progresso.feitas} de ${e.progresso.total} aulas. ` : '');
   }
   const TOOLS = [
     { name: 'ver_agenda', description: 'Mostra compromissos e prazos de um período (a agenda é a mesma da NOVA do PC). Use para "o que tenho sexta", "minha semana".', parameters: { type: 'OBJECT', properties: { de: { type: 'STRING', description: 'AAAA-MM-DD (padrão hoje)' }, dias: { type: 'INTEGER', description: 'quantos dias (padrão 1, máx 31)' } } } },
@@ -191,7 +194,7 @@
       case 'ver_notas_tarefas': return { notas: dados.notas.slice(0, 15).map(n => n.texto), tarefas: dados.tarefas.filter(t => !t.feita).map(t => t.texto + (t.data ? ` (${t.data})` : '')) };
       case 'consultar_memoria': { const ps = sem(a.busca).split(' ').filter(w => w.length > 2); const l = D.memoria.filter(m => ps.some(w => sem(m).includes(w))).slice(0, 12); return { encontrados: l }; }
     }
-    return undefined;
+    return window.Sinc && window.Sinc.extras ? window.Sinc.extras(nome, a) : undefined;
   }
 
   // as ferramentas entram na lista da IA (Groq, Gemini e Live)
@@ -213,25 +216,24 @@
     const prox = dados.compromissos.filter(c => !c.cancelado && !c.feito && (c.data > h || (c.data === h && (!c.hora || c.hora >= hhmm)))).sort((a, b) => (a.data + (a.hora || '')).localeCompare(b.data + (b.hora || '')))[0];
     const pz = dados.prazos.find(p => !p.concluido && (p.situacao === 'atrasado' || p.situacao === 'hoje'));
     let t = prox ? `${prox.data === h ? 'Hoje' : prox.data === am ? 'Amanhã' : prox.data.split('-').reverse().slice(0, 2).join('/')}${prox.hora ? ' ' + prox.hora : ''} · ${prox.titulo}` : 'Nada marcado nos próximos dias';
-    if (pz) t += ` · ⏳ ${pz.titulo}`;
+    if (pz) t += ` · prazo: ${pz.titulo}`;
     try { N.widgetTexto(t); } catch (_) {}
   }
 
   /* ---------- tela da Agenda ---------- */
   const tela = document.createElement('div'); tela.id = 'agenda';
-  tela.innerHTML = `<div class="agTopo"><b>AGENDA</b><span id="agStatus"></span><button id="agSync" aria-label="Sincronizar">⟳</button><button id="agFechar" class="forte">Fechar</button></div>
+  tela.innerHTML = `<div class="agTopo"><h1>Agenda</h1><span id="agStatus"></span><button id="agSync" class="so" aria-label="Sincronizar">${I.sinc}</button></div>
     <div class="agAbas" id="agAbas"></div><div id="agCorpo"></div>`;
   document.body.appendChild(tela);
   const ABAS = [['agenda', 'Agenda'], ['prazos', 'Prazos'], ['tarefas', 'Tarefas'], ['notas', 'Notas'], ['lembretes', 'Lembretes'], ['memoria', 'Memória']];
   let aba = 'agenda';
   $('agAbas').innerHTML = ABAS.map(([k, r]) => `<button data-aba="${k}">${r}</button>`).join('');
   $('agAbas').addEventListener('click', e => { const b = e.target.closest('[data-aba]'); if (b) { aba = b.dataset.aba; pintar(); } });
-  $('agFechar').addEventListener('click', () => fechar());
-  if ($('bAgenda')) $('bAgenda').addEventListener('click', () => abrir());
   $('agSync').addEventListener('click', async () => { $('agSync').classList.add('gira'); const r = await agora(); $('agSync').classList.remove('gira'); if (!r.ok) pintar(); });
   const aberta = () => tela.classList.contains('on');
-  function abrir(qual) { if (qual) aba = qual; tela.classList.add('on'); pintar(); if (pareado()) agora().catch(() => {}); }
-  function fechar() { tela.classList.remove('on'); }
+  function abrir(qual) { window.Telas.ir('agenda', qual); }
+  function fechar() { window.Telas.ir('conversa'); }
+  window.Telas.registrar('agenda', { abrir(qual) { if (qual) aba = qual; tela.classList.add('on'); pintar(); if (pareado()) agora().catch(() => {}); }, fechar() { tela.classList.remove('on'); } });
   const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
   const rotDia = d => { const h = hojeTxt(); if (d === h) return 'Hoje'; if (d === maisDias(h, 1)) return 'Amanhã'; if (d === maisDias(h, -1)) return 'Ontem'; const x = new Date(d + 'T12:00'); return `${DIAS[x.getDay()]}, ${pad(x.getDate())}/${pad(x.getMonth() + 1)}`; };
   function status() {
@@ -245,56 +247,67 @@
   const linha = (txt, sub, botoes, cls) => `<div class="agItem ${cls || ''}"><div class="agTxt"><div>${txt}</div>${sub ? `<small>${sub}</small>` : ''}</div>${botoes || ''}</div>`;
   const bt = (ac, id, r) => `<button data-ac="${ac}" data-id="${esc(id)}">${r}</button>`;
   function pintar() {
+    if (window.Sinc && window.Sinc.aoMudar) window.Sinc.aoMudar();
     if (!aberta()) return;
     $('agStatus').innerHTML = status();
     tela.querySelectorAll('[data-aba]').forEach(b => b.classList.toggle('on', b.dataset.aba === aba));
     let h = '';
     if (aba === 'agenda') {
-      h += `<form class="agNovo" data-novo="compromisso"><input name="titulo" placeholder="Novo compromisso" required><input name="data" type="date" value="${hojeTxt()}" required><input name="hora" type="time"><button>+</button></form>`;
-      const de = maisDias(hojeTxt(), -1), l = dados.compromissos.filter(c => c.data >= de && !c.cancelado).sort((a, b) => (a.data + (a.hora || '')).localeCompare(b.data + (b.hora || '')));
+      h += `<form class="agNovo frase" data-novo="frase"><input id="agFrase" name="frase" placeholder="dentista terça às 9h" autocomplete="off" enterkeyhint="done"><button aria-label="Marcar">${I.mais}</button><p id="agEntendi"></p></form>
+        <div class="sem">${[0, 1, 2, 3, 4, 5, 6].map(n => { const d = maisDias(hojeTxt(), n), q = doDia(d).filter(c => !c.feito).length, x = new Date(d + 'T12:00'); return `<button data-pula="${d}" class="${n ? '' : 'on'}"><small>${n ? DIAS[x.getDay()] : 'hoje'}</small><b>${x.getDate()}</b><i>${q ? '<u></u>'.repeat(Math.min(q, 4)) : ''}</i></button>`; }).join('')}</div>`;
+      const de = hojeTxt(), l = dados.compromissos.filter(c => c.data >= de && !c.cancelado).sort((a, b) => (a.data + (a.hora || '')).localeCompare(b.data + (b.hora || '')));
       let ult = '';
       for (const c of l.slice(0, 120)) {
-        if (c.data !== ult) { ult = c.data; h += `<div class="agDia">${rotDia(c.data)}</div>`; }
+        if (c.data !== ult) { ult = c.data; h += `<div class="agDia" id="d${c.data}">${rotDia(c.data)}</div>`; }
         const sub = [c.local, c.origem === 'google' ? 'Google Agenda' : '', c.pendente ? 'esperando o PC' : ''].filter(Boolean).join(' · ');
-        h += linha(`<span class="agHora">${c.hora ? esc(c.hora) : 'dia todo'}</span> ${esc(c.titulo)}`, esc(sub), c.origem === 'google' || String(c.id).startsWith('tmp:') ? '' : bt(c.feito ? 'desfazerComp' : 'feitoComp', c.id + '|' + c.data, c.feito ? '↺' : '✓') + bt('apagarComp', c.id, '🗑'), c.feito ? 'feito' : '');
+        h += linha(`<span class="agHora">${c.hora ? esc(c.hora) : 'dia todo'}</span> ${esc(c.titulo)}`, esc(sub), c.origem === 'google' || String(c.id).startsWith('tmp:') ? '' : bt(c.feito ? 'desfazerComp' : 'feitoComp', c.id + '|' + c.data, c.feito ? 'Desfazer' : I.ok) + bt('apagarComp', c.id, I.lixo), c.feito ? 'feito' : '');
       }
-      if (!l.length) h += `<div class="agVazio">Nada marcado. ${pareado() ? '' : 'Pareie com o PC em ⚙ para ver a agenda de lá.'}</div>`;
+      if (!l.length) h += `<div class="agVazio">Nada marcado. ${pareado() ? '' : 'Pareie com o PC em Ajustes para ver a agenda de lá.'}</div>`;
     } else if (aba === 'prazos') {
-      h += `<form class="agNovo" data-novo="prazo"><input name="titulo" placeholder="Novo prazo" required><input name="data" type="date" required><button>+</button></form>`;
+      h += `<form class="agNovo" data-novo="prazo"><input name="titulo" placeholder="Novo prazo" required><input name="data" type="date" required><button aria-label="Incluir">${I.mais}</button></form>`;
       const ord = { atrasado: 0, hoje: 1, urgente: 2, semana: 3, folga: 4, concluido: 5 };
       const l = dados.prazos.slice().sort((a, b) => (ord[a.concluido ? 'concluido' : a.situacao] - ord[b.concluido ? 'concluido' : b.situacao]) || String(a.data).localeCompare(String(b.data)));
-      for (const p of l) h += linha(esc(p.titulo), `até ${rotDia(p.data)}${p.progresso != null && p.etapas && p.etapas.length ? ` · ${p.progresso}%` : ''}${p.pendente ? ' · esperando o PC' : ''}`, bt(p.concluido ? 'reabrirPrazo' : 'feitoPrazo', p.id, p.concluido ? '↺' : '✓'), 'sit-' + (p.concluido ? 'concluido' : p.situacao));
+      for (const p of l) h += linha(esc(p.titulo), `até ${rotDia(p.data).toLowerCase()}${p.progresso != null && p.etapas && p.etapas.length ? ` · ${p.progresso}%` : ''}${p.pendente ? ' · esperando o PC' : ''}`, bt(p.concluido ? 'reabrirPrazo' : 'feitoPrazo', p.id, p.concluido ? 'Desfazer' : I.ok), 'sit-' + (p.concluido ? 'concluido' : p.situacao));
       if (!l.length) h += '<div class="agVazio">Nenhum prazo.</div>';
     } else if (aba === 'tarefas') {
-      h += `<form class="agNovo" data-novo="tarefa"><input name="texto" placeholder="Nova tarefa" required><button>+</button></form>`;
+      h += `<form class="agNovo" data-novo="tarefa"><input name="texto" placeholder="Nova tarefa" required><button aria-label="Incluir">${I.mais}</button></form>`;
       const l = dados.tarefas.slice().sort((a, b) => (a.feita - b.feita));
-      for (const t of l) h += linha(esc(t.texto), [t.data && rotDia(t.data), t.hora, t.pendente && 'esperando o PC'].filter(Boolean).join(' · '), bt(t.feita ? 'desfazerTarefa' : 'feitaTarefa', t.id, t.feita ? '↺' : '✓') + bt('apagarTarefa', t.id, '🗑'), t.feita ? 'feito' : '');
+      for (const t of l) h += linha(esc(t.texto), [t.data && rotDia(t.data), t.hora, t.pendente && 'esperando o PC'].filter(Boolean).join(' · '), bt(t.feita ? 'desfazerTarefa' : 'feitaTarefa', t.id, t.feita ? 'Desfazer' : I.ok) + bt('apagarTarefa', t.id, I.lixo), t.feita ? 'feito' : '');
       if (!l.length) h += '<div class="agVazio">Nenhuma tarefa.</div>';
     } else if (aba === 'notas') {
-      h += `<form class="agNovo" data-novo="nota"><input name="texto" placeholder="Nova nota" required><button>+</button></form>`;
-      for (const n of dados.notas) h += linha(esc(n.texto), n.quando ? new Date(n.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '', bt('apagarNota', n.id, '🗑'));
+      h += `<form class="agNovo" data-novo="nota"><input name="texto" placeholder="Nova nota" required><button aria-label="Incluir">${I.mais}</button></form>`;
+      for (const n of dados.notas) h += linha(esc(n.texto), n.quando ? new Date(n.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '', bt('apagarNota', n.id, I.lixo));
       if (!dados.notas.length) h += '<div class="agVazio">Nenhuma nota.</div>';
     } else if (aba === 'lembretes') {
       const l = D.lembretes.filter(x => x.quando > Date.now() - 60e3).sort((a, b) => a.quando - b.quando);
       h += '<div class="agVazio" style="text-align:left">Para marcar, fale: "me lembra amanhã às 9 de…". Eles tocam como chamada neste celular.</div>';
-      for (const x of l) h += linha(esc(x.texto), new Date(x.quando).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + (x.pc ? ' · também no PC' : ''), bt('apagarLemb', x.id, '🗑'));
+      for (const x of l) h += linha(esc(x.texto), new Date(x.quando).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + (x.pc ? ' · também no PC' : ''), bt('apagarLemb', x.id, I.lixo));
     } else if (aba === 'memoria') {
-      h += `<form class="agNovo" data-novo="memoria"><input name="texto" placeholder="Algo que a NOVA deve saber" required><button>+</button></form>`;
+      h += `<form class="agNovo" data-novo="memoria"><input name="texto" placeholder="Algo que a NOVA deve saber" required><button aria-label="Incluir">${I.mais}</button></form>`;
       const l = pareado() || ls.get('pcMigrado', false) ? dados.memoria.map(m => ({ t: m.texto, sub: m.categoria })) : D.memoria.map(t => ({ t, sub: 'só neste celular' }));
-      for (const m of l) h += linha(esc(m.t), esc(m.sub || ''), bt('apagarMem', m.t, '🗑'));
+      for (const m of l) h += linha(esc(m.t), esc(m.sub || ''), bt('apagarMem', m.t, I.lixo));
       if (!l.length) h += '<div class="agVazio">Vazia.</div>';
     }
-    $('agCorpo').innerHTML = h;
+    const fr = $('agFrase') && $('agFrase').value, foco = document.activeElement === $('agFrase'); $('agCorpo').innerHTML = h; if (fr && $('agFrase')) { $('agFrase').value = fr; if (foco) $('agFrase').focus(); }
   }
+  // "dentista terça às 9h": o mesmo leitor da agenda do PC, sem IA; mostra o que entendeu antes de marcar
+  function entender(t) {
+    if (!String(t).trim()) return null; const q = agendaFrase(t, hojeTxt()), ruim = q.sem_dia ? 'Esse dia não existe.' : ''; const data = q.data || hojeTxt(), REP = { diario: 'todo dia', semanal: 'toda semana', mensal: 'todo mês' };
+    return { ...q, data, ruim, resumo: [q.prazo ? 'prazo até ' + rotDia(data).toLowerCase() : rotDia(data).toLowerCase(), q.hora ? `às ${q.hora}${q.hora_fim ? ' até ' + q.hora_fim : ''}` : q.prazo ? '' : 'dia todo', REP[q.repetir] || ''].filter(Boolean).join(', ') };
+  }
+  $('agCorpo').addEventListener('input', e => { if (e.target.id !== 'agFrase') return; const q = entender(e.target.value); $('agEntendi').textContent = q ? q.ruim || `${q.titulo || '…'}: ${q.resumo}` : ''; });
+  $('agCorpo').addEventListener('click', e => { const p = e.target.closest('[data-pula]'); if (!p) return; const x = $('d' + p.dataset.pula); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); else aviso(rotDia(p.dataset.pula) + ': nada marcado.'); });
   $('agCorpo').addEventListener('submit', e => {
     e.preventDefault(); const f = e.target, v = n => (f.elements[n] ? f.elements[n].value.trim() : '');
     const tipo = f.dataset.novo; let r;
-    if (tipo === 'compromisso') r = executar('criar_compromisso', { titulo: v('titulo'), data: v('data'), hora: v('hora') });
+    if (tipo === 'frase') { const q = entender(v('frase')); if (!q) return; if (!q.titulo) return aviso('Diga também o que é.'); if (q.ruim) return aviso(q.ruim); f.reset();
+      r = q.prazo ? executar('criar_prazo', { titulo: q.titulo, data: q.data }) : (op('compromissos', 'criar', null, { titulo: q.titulo.slice(0, 160), data: q.data, ...(q.hora ? { hora: q.hora } : { dia_todo: true }), ...(q.hora_fim ? { hora_fim: q.hora_fim } : {}), ...(q.repetir ? { repetir: q.repetir } : {}), ...(q.categoria ? { categoria: q.categoria } : {}) }), { ok: true }); if (r.ok !== false) aviso(`${q.titulo}: ${q.resumo}.`); }
+    else if (tipo === 'compromisso') r = executar('criar_compromisso', { titulo: v('titulo'), data: v('data'), hora: v('hora') });
     else if (tipo === 'prazo') r = executar('criar_prazo', { titulo: v('titulo'), data: v('data') });
     else if (tipo === 'tarefa') r = executar('criar_tarefa', { texto: v('texto') });
     else if (tipo === 'nota') r = executar('anotar', { texto: v('texto') });
     else if (tipo === 'memoria') r = NV.executar('memorizar', { fato: v('texto') }).then(() => pintar());
-    if (r && r.ok === false) alert(r.erro);
+    if (r && r.ok === false) aviso(r.erro);
   });
   $('agCorpo').addEventListener('click', e => {
     const b = e.target.closest('[data-ac]'); if (!b) return; const id = b.dataset.id;
@@ -319,21 +332,21 @@
     const st = $('stSinc'); if (!st) return;
     $('cPcEnd').value = endereco();
     const ep = estadoPush();
-    st.innerHTML = pareado() ? `<span class="ok">✓ pareado com ${esc(ls.get('pcPc', 'o PC'))}</span> · ${status()}` +
-      (ep === 'ok' ? '<br><span class="ok">✓ avisos pelo Firebase ativos (ligam com o app fechado)</span>' : ep && ep !== 'não configurado' ? `<br>Firebase: ${esc(ep)}` : '<br>Avisos pelo Firebase: configure no PC (Configurar → 📱 Celular).') : '<span class="nao">✗ não pareado</span>';
+    st.innerHTML = pareado() ? `<span class="ok">pareado com ${esc(ls.get('pcPc', 'o PC'))}</span> · ${status()}` +
+      (ep === 'ok' ? '<br><span class="ok">avisos pelo Firebase ativos (ligam com o app fechado)</span>' : ep && ep !== 'não configurado' ? `<br>Firebase: ${esc(ep)}` : '<br>Avisos pelo Firebase: configure no PC (Configurar, Celular).') : '<span class="nao">não pareado</span>';
     $('sincDesparear').style.display = pareado() ? '' : 'none';
   }
   if ($('sincParear')) {
     $('sincParear').addEventListener('click', async () => {
       const e = $('cPcEnd').value.trim(), c = $('cPcCod').value.trim();
-      if (!e) return ($('stSinc').innerHTML = '<span class="nao">Digite o endereço que aparece no PC (Configurar → 📱 Celular).</span>');
+      if (!e) return ($('stSinc').innerHTML = '<span class="nao">Digite o endereço que aparece no PC (Configurar, Celular).</span>');
       if (c) { if (!N || !N.sincSalvarCodigo || !N.sincSalvarCodigo(c)) return ($('stSinc').innerHTML = '<span class="nao">Código inválido: são 12 letras/números, como ABCD-EFGH-JK23.</span>'); }
       else if (!(N && N.sincTem && N.sincTem())) return ($('stSinc').innerHTML = '<span class="nao">Digite o código que aparece no PC.</span>');
       $('cPcCod').value = ''; ls.set('pcEndereco', e);
       $('stSinc').textContent = 'Conectando ao PC…';
       const r = await agora();
-      if (r.ok) $('stSinc').innerHTML = `<span class="ok">✓ Pareado com ${esc(r.pc || 'o PC')}!</span> A agenda, os lembretes, a memória, as notas e as tarefas agora são os mesmos.`;
-      else $('stSinc').innerHTML = `<span class="nao">✗ ${esc(r.erro)}.</span> Confira: os dois no mesmo Wi-Fi, a NOVA aberta no PC e o Windows deixando a NOVA usar a rede privada.`;
+      if (r.ok) $('stSinc').innerHTML = `<span class="ok">Pareado com ${esc(r.pc || 'o PC')}!</span> A agenda, os lembretes, a memória, as notas e as tarefas agora são os mesmos.`;
+      else $('stSinc').innerHTML = `<span class="nao">${esc(r.erro)}.</span> Confira: os dois no mesmo Wi-Fi, a NOVA aberta no PC e o Windows deixando a NOVA usar a rede privada.`;
       $('sincDesparear').style.display = pareado() ? '' : 'none';
     });
     $('sincDesparear').addEventListener('click', () => { if (!confirm('Desparear? A cópia dos dados do PC fica aqui, mas não atualiza mais.')) return; try { N && N.sincApagar(); } catch (_) {} pintarPareamento(); });

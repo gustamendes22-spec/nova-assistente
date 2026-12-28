@@ -69,7 +69,7 @@
     Live.nextT = Math.max(ctx.currentTime + 0.03, Live.nextT); s.start(Live.nextT); Live.nextT += buf.duration;
     Live.fontes.push(s); V.setEstado('speaking', 'Ao vivo');
     window.__vozNivel = Math.min(1, Math.sqrt(soma / Math.max(1, i16.length)) * 5);
-    s.onended = () => { Live.fontes = Live.fontes.filter(x => x !== s); if (!Live.fontes.length && Live.on) V.setEstado('listening', 'Ao vivo · pode falar'); };
+    s.onended = () => { Live.fontes = Live.fontes.filter(x => x !== s); if (!Live.fontes.length && Live.on) V.setEstado('listening', 'Ao vivo, pode falar'); };
   }
   function calar() { (Live.fontes || []).forEach(s => { try { s.stop(); } catch (_) {} }); Live.fontes = []; if (Live.playCtx) Live.nextT = Live.playCtx.currentTime; }
   function limparAudio() {
@@ -90,7 +90,7 @@
   async function aoMensagem(ev) {
     let m; try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch (_) { return; }
     if (m.setupComplete) {
-      Live.ok = true; Live.tentativas = 0; V.setEstado('listening', 'Ao vivo · pode falar');
+      Live.ok = true; Live.tentativas = 0; V.setEstado('listening', 'Ao vivo, pode falar');
       if (Live.primeiro) { send({ clientContent: { turns: [{ role: 'user', parts: [{ text: Live.primeiro }] }], turnComplete: true } }); Live.primeiro = null; }
       return;
     }
@@ -115,7 +115,7 @@
 
   async function iniciar(op = {}) {
     if (Live.on && !op.reconectar) return;
-    if (!N || !V.temChave('gemini')) { V.addMsg('Para o modo Live, salve a chave do Gemini na engrenagem.', 'sis', false); if (op.seFalhar) op.seFalhar(); return; }
+    if (!N || !V.temChave('gemini')) { V.addMsg('Para o modo Live, salve a chave do Gemini em Ajustes.', 'sis', false); if (op.seFalhar) op.seFalhar(); return; }
     try { N.calar(); N.pararOuvir(); } catch (_) {}
     Live.on = true; Live.ok = false; Live.primeiro = op.primeiro || Live.primeiro || null; Live.seFalhar = op.seFalhar || null;
     $('bLive').classList.add('on'); V.setEstado('thinking', 'Conectando ao vivo');

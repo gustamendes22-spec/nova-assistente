@@ -18,6 +18,7 @@ import android.os.Vibrator;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -49,10 +50,15 @@ public class Chamada extends Activity {
         raiz.setBackgroundColor(0xFF000000);
         raiz.setPadding(48, 160, 48, 120);
 
+        ImageView cavalo = new ImageView(this); cavalo.setImageResource(R.drawable.cavalo);
+        float dp = getResources().getDisplayMetrics().density;
+        raiz.addView(cavalo, new LinearLayout.LayoutParams((int) (170 * dp), (int) (170 * dp)));
+        Typeface letra = Typeface.DEFAULT_BOLD;
+        try { if (Build.VERSION.SDK_INT >= 26) letra = getResources().getFont(R.font.arreio); } catch (Exception ignored) {}
         TextView nome = new TextView(this);
-        nome.setText("N.O.V.A"); nome.setTextColor(0xFFE9EDF2); nome.setTextSize(44); nome.setLetterSpacing(0.4f); nome.setTypeface(Typeface.DEFAULT_BOLD); nome.setGravity(Gravity.CENTER);
+        nome.setText("NOVA"); nome.setTextColor(Color.WHITE); nome.setTextSize(40); nome.setTypeface(letra); nome.setGravity(Gravity.CENTER);
         TextView sub = new TextView(this);
-        sub.setText("está chamando · " + Avisos.rotulo(origem)); sub.setTextColor(0xFF9EE6FF); sub.setTextSize(20); sub.setGravity(Gravity.CENTER); sub.setPadding(0, 24, 0, 0);
+        sub.setText(Avisos.rotulo(origem) + ": está chamando"); sub.setTextColor(0xFFB8B8B8); sub.setTextSize(20); sub.setGravity(Gravity.CENTER); sub.setPadding(0, 24, 0, 0);
         raiz.addView(nome); raiz.addView(sub);
 
         LinearLayout espaco = new LinearLayout(this);
@@ -60,8 +66,8 @@ public class Chamada extends Activity {
 
         LinearLayout botoes = new LinearLayout(this);
         botoes.setOrientation(LinearLayout.HORIZONTAL); botoes.setGravity(Gravity.CENTER);
-        Button recusar = botao("Recusar", 0xFFD9443A), atender = botao("Atender", 0xFF2FB164);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 200, 1f); lp.setMargins(24, 0, 24, 0);
+        Button recusar = botao("Recusar", false), atender = botao("Atender", true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, (int) (72 * dp), 1f); lp.setMargins((int) (6 * dp), 0, (int) (6 * dp), 0);
         botoes.addView(recusar, lp); botoes.addView(atender, lp);
         raiz.addView(botoes);
         setContentView(raiz);
@@ -73,10 +79,10 @@ public class Chamada extends Activity {
         h.postDelayed(() -> { if (!decidiu) { parar(); Avisos.encerrar(this); Avisos.perdida(this, texto, url, origem); finish(); } }, 45000);
     }
 
-    private Button botao(String t, int cor) {
+    private Button botao(String t, boolean cheio) {
         Button b = new Button(this);
-        b.setText(t); b.setTextColor(Color.WHITE); b.setTextSize(22); b.setAllCaps(false);
-        GradientDrawable g = new GradientDrawable(); g.setColor(cor); g.setCornerRadius(100); b.setBackground(g);
+        b.setText(t); b.setTextColor(cheio ? Color.BLACK : Color.WHITE); b.setTextSize(20); b.setAllCaps(false); b.setStateListAnimator(null);
+        GradientDrawable g = new GradientDrawable(); g.setColor(cheio ? Color.WHITE : Color.BLACK); g.setStroke(3, Color.WHITE); b.setBackground(g);
         return b;
     }
 

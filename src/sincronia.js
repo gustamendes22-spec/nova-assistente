@@ -43,6 +43,7 @@ function decifrar(k, env) {
 }
 
 /* ---------- a foto dos dados (PC → celular) ---------- */
+const B = () => require('./pessoal-base');
 const ag = () => require('./agenda'), mem = () => require('./memory'), ex = () => require('./extras');
 const diaLocal = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 async function foto() {
@@ -67,7 +68,19 @@ async function foto() {
   const semana = Date.now() - 7 * 864e5;
   out.tarefas = (c.tarefas || []).filter(t => !t.feita || Date.parse(t.feita_em || 0) > semana).slice(-300)
     .map(t => ({ id: t.id, texto: t.texto, data: t.data || '', hora: t.hora || '', prioridade: t.prioridade || 'normal', feita: !!t.feita }));
+  // celular 1.0: listas de compras, o estudo aberto (com as próximas aulas, para ler longe do PC) e o que espera por ele
+  try { out.compras = B().ler('compras', { listas: [] }).listas.map(l => ({ id: l.id, nome: l.nome, itens: l.itens.filter(i => !i.comprado || Date.parse(i.data_compra) > semana).slice(-200).map(i => ({ id: i.id, nome: i.nome, quantidade: i.quantidade || 1, preco: i.preco_estimado, comprado: !!i.comprado })) })); } catch (_) { out.compras = []; }
+  try { out.estudo = await fotoEstudo(); } catch (_) { out.estudo = null; }
+  try { out.esperando = (await require('./esperando').TOOLS.esperando_voce()).itens.filter(i => i.tipo !== 'agenda').map(i => ({ tipo: i.tipo, titulo: i.titulo, detalhe: i.detalhe })); } catch (_) { out.esperando = []; }
   return out;
+}
+async function fotoEstudo() {
+  const E = require('./estudo'), v = await E.TOOLS.estudo_ver({}); if (v.vazio || v.status !== 'ativo') return null;
+  const p = E._t.ler(v.slug), ate = E._t.somaDias(E._t.dia(), 3), aulas = {}, A = v.modulos.flatMap(m => m.aulas), por = id => { const c = !aulas[id] && E._t.lerAula(v.slug, id); if (c) aulas[id] = c; };
+  A.filter(a => !a.feita && a.pronta).slice(0, 4).forEach(a => por(a.id)); A.filter(a => a.feita).slice(-2).forEach(a => por(a.id)); v.revisoes.slice(0, 4).forEach(r => por(r.id));
+  const it = i => ({ tipo: i.tipo, ref: i.ref, rotulo: i.rotulo, data: i.data, min: i.min });
+  return { slug: v.slug, tema: v.tema, fim: v.fim, progresso: v.progresso, hoje: v.hoje.map(it), atrasados: v.atrasados.slice(0, 20).map(it), proximo: v.proximo ? { data: v.proximo.data, itens: v.proximo.itens.map(it) } : null,
+    modulos: v.modulos.map(m => ({ titulo: m.titulo, aulas: m.aulas.map(a => ({ id: a.id, titulo: a.titulo, feita: a.feita, min: a.min })) })), revisoes: v.revisoes, cartoes: p.cartoes.filter(c => c.proxima <= ate).slice(0, 80).map(c => ({ id: c.id, frente: c.frente, verso: c.verso, proxima: c.proxima })), aulas };
 }
 
 /* ---------- aplicar as mudanças do celular (celular → PC) ---------- */
@@ -101,6 +114,12 @@ async function aplicar(o) {
       for (const k of ['data', 'hora', 'prioridade']) if (d[k] !== undefined) t[k] = d[k]; save(); return { id: o.id }; }
     case 'tarefas:concluir': await ex().TOOLS.concluir_tarefa({ id: o.id, desfazer: !!d.desfazer }); return { id: o.id };
     case 'tarefas:apagar': await ex().TOOLS.apagar_tarefa({ id: o.id }); return { id: o.id };
+    case 'compras:criar': { const C = require('./compras').TOOLS, r = await C.compras_item_adicionar({ lista: d.lista || 'Compras', nome: d.nome, quantidade: d.quantidade }); return { id: r.item && r.item.id, ...(r.duplicado ? { duplicado: true } : {}) }; }
+    case 'compras:concluir': { if (!d.desfazer) { await require('./compras').TOOLS.compras_item_comprado({ lista: d.lista, item: o.id }); return { id: o.id }; }
+      const c = B().ler('compras', { listas: [] }), i = c.listas.flatMap(l => l.itens).find(x => x.id === o.id); if (!i) throw new Error('Item não encontrado.'); i.comprado = false; i.preco_pago = null; delete i.data_compra; B().gravar('compras', c); return { id: o.id }; }
+    case 'compras:apagar': await require('./compras').TOOLS.compras_item_remover({ lista: d.lista, item: o.id, confirmado: true }); return { id: o.id };
+    case 'estudo:concluir': { const E = require('./estudo').TOOLS; await (d.desfazer ? E.estudo_reabrir_aula({ slug: d.slug, id: o.id }) : E.estudo_concluir_aula({ slug: d.slug, id: o.id })); return { id: o.id }; }
+    case 'estudo:cartao': await require('./estudo').TOOLS.estudo_cartao_responder({ slug: d.slug, id: o.id, nota: ['errei', 'dificil', 'facil'].includes(d.nota) ? d.nota : 'dificil' }); return { id: o.id };
     default: throw new Error('Mudança desconhecida: ' + o.col + ' ' + o.op);
   }
 }

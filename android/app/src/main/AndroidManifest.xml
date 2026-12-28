@@ -27,7 +27,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/rede"
-        android:theme="@android:style/Theme.Black.NoTitleBar">
+        android:theme="@style/Nova">
         <activity
             android:name=".MainActivity"
             android:exported="true"

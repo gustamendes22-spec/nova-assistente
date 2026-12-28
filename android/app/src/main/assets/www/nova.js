@@ -27,7 +27,7 @@
   function addMsg(texto, quem, salvar = true) {
     if (!texto) return;
     const d = document.createElement('div'); d.className = 'msg ' + quem; d.textContent = texto; $('chat').appendChild(d);
-    $('chat').scrollTop = $('chat').scrollHeight;
+    if (window.__iniciou) document.body.classList.add('conversa'); $('chat').scrollTop = $('chat').scrollHeight;
     if (quem === 'ela') $('fala').textContent = texto;
     if (salvar) { chatSalvo.push({ t: texto, q: quem }); while (chatSalvo.length > 80) chatSalvo.shift(); ls.set('chat', chatSalvo); }
     return d;
@@ -100,7 +100,7 @@
       `Responda SEMPRE em português do Brasil, de forma curta e natural para ouvir (1 a 3 frases; nada de listas, markdown, emojis, links ou símbolos). Seja direta e calorosa. ` +
       (cfg.carro ? 'Ele está dirigindo: nada que exija olhar ou mexer no celular. ' : '') +
       `Agora: ${agoraTxt()} (horário local: ${isoLocal(new Date())}). Cidade: ${cfg.cidade}. ${clima || ''} ${mem}${lem}${ag}` +
-      `FERRAMENTAS: criar_lembrete (use o horário local no formato AAAA-MM-DDTHH:MM; "daqui 10 minutos" = agora + 10 min), listar_lembretes, cancelar_lembrete, memorizar (quando ele disser "lembra que…" ou contar algo pessoal que valha guardar), esquecer, abrir_gps, tocar_musica, controlar_musica, ligar (SEMPRE pergunte antes e só chame com confirmado=true depois que ele disser sim), ver_agenda, criar_compromisso, criar_prazo, criar_tarefa, concluir_tarefa, anotar, ver_notas_tarefas, consultar_memoria` +
+      `FERRAMENTAS: criar_lembrete (use o horário local no formato AAAA-MM-DDTHH:MM; "daqui 10 minutos" = agora + 10 min), listar_lembretes, cancelar_lembrete, memorizar (quando ele disser "lembra que…" ou contar algo pessoal que valha guardar), esquecer, abrir_gps, tocar_musica, controlar_musica, ligar (SEMPRE pergunte antes e só chame com confirmado=true depois que ele disser sim), ver_agenda, criar_compromisso, criar_prazo, criar_tarefa, concluir_tarefa, anotar, ver_notas_tarefas, consultar_memoria, ver_compras, adicionar_compra, ver_estudo` +
       (live ? ', abrir_link (só para o link de um aviso que você recebeu)' : '') + '. ' +
       `Só diga que fez algo depois que a ferramenta confirmar. A agenda, os prazos, as tarefas, as notas, os lembretes e a memória são os mesmos da NOVA do PC (sincronizados pela rede de casa). Você NÃO acessa arquivos, programas, e-mails ou WhatsApp do PC: isso fica para a NOVA do computador. ` +
       `Nunca invente números, horários ou notícias: se não souber, diga que não sabe.`;
@@ -254,16 +254,23 @@
   }
   async function pensar(texto) {
     const g = temChave('groq'), ge = temChave('gemini');
-    if (!g && !ge) return 'Ainda não tenho as chaves das IAs. Toque na engrenagem e cole a chave do Groq ou do Gemini.';
+    if (!g && !ge) return 'Ainda não tenho as chaves das IAs. Abra o menu, Ajustes, e cole a chave do Groq ou do Gemini.';
     const web = PRECISA_WEB.test(texto) && ge;
     const fG = g && (() => groq(texto)), fGe = ge && (() => gemini(texto, false));
     const ordem = web ? [() => gemini(texto, true), fG, fGe] : cfg.ia === 'gemini' ? [fGe, fG] : [fG, fGe];
     let erro = '';
     for (const f of ordem.filter(Boolean)) { try { return limpar(await f()); } catch (e) { erro = e.message; } }
     if (/429/.test(erro)) return 'As IAs grátis chegaram no limite agora. Tenta de novo em um minuto.';
-    if (/401|403/.test(erro)) return 'A chave da IA não foi aceita. Confira na engrenagem.';
+    if (/401|403/.test(erro)) return 'A chave da IA não foi aceita. Confira em Ajustes.';
     if (/ 0$|demorou|sem ponte/.test(erro)) return 'Estou sem internet agora.';
     return 'Não consegui pensar nisso agora. Tenta de novo?';
+  }
+  // dúvida de uma aula: outra conversa, sem ferramentas e sem misturar com o histórico
+  async function explicar(sis, antes, p) {
+    const ms = antes.flatMap(x => [['user', x.p], ['assistant', x.r]]).concat([['user', p]]);
+    if (temChave('gemini')) { for (const m of [cfg.modeloGemini || 'gemini-3.8-flash', 'gemini-flash-latest']) { const r = await nativo('gemini', `models/${m}:generateContent`, { systemInstruction: { parts: [{ text: sis }] }, contents: ms.map(([q, t]) => ({ role: q === 'user' ? 'user' : 'model', parts: [{ text: t }] })), generationConfig: { temperature: .4, maxOutputTokens: 1500 } }).catch(() => ({ status: 0 })); if (r.status === 200) { try { const t = JSON.parse(r.texto).candidates[0].content.parts.map(x => x.text || '').join('').trim(); if (t) return t; } catch (_) {} } if (r.status !== 404) break; } }
+    if (temChave('groq')) { const r = await nativo('groq', 'chat/completions', { model: cfg.modeloGroq || GROQ[0], temperature: .4, max_tokens: 1500, messages: [{ role: 'system', content: sis }, ...ms.map(([role, content]) => ({ role, content }))], ...(/gpt-oss/.test(cfg.modeloGroq || GROQ[0]) ? { reasoning_effort: 'low' } : {}) }).catch(() => ({ status: 0 })); if (r.status === 200) { try { const t = String(JSON.parse(r.texto).choices[0].message.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim(); if (t) return t; } catch (_) {} } if (r.status === 429) return 'A IA grátis chegou no limite agora. Tente de novo em um minuto.'; }
+    return temChave('gemini') || temChave('groq') ? 'Não consegui responder agora. Confira a internet e pergunte de novo.' : 'Faltam as chaves das IAs. Abra o menu, Ajustes, e cole a do Groq ou a do Gemini.';
   }
   const limpar = t => String(t).replace(/\*\*|__|`|#+\s?/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/^\s*[-•]\s+/gm, '').replace(/\s+/g, ' ').trim();
 
@@ -350,7 +357,7 @@
     }
     if (S()) {
       if (/^(nova )?(sincroniza|sincronizar|sincroniza com o (pc|computador|notebook)|atualiza (a agenda|os dados)|puxa (a agenda|os dados) do (pc|computador|notebook))$/.test(t)) {
-        if (!S().pareado()) return 'Ainda não estou pareada com o PC. No PC, abra Configurar e toque em Celular; aqui, na engrenagem, em Sincronizar com o PC.';
+        if (!S().pareado()) return 'Ainda não estou pareada com o PC. No PC, abra Configurar e toque em Celular; aqui, em Ajustes, em Sincronizar com o PC.';
         S().agora().then(r => responder(r.ok ? `Pronto, sincronizei com o PC${r.enviados ? ` e mandei ${r.enviados} mudança${r.enviados > 1 ? 's' : ''}` : ''}.` : 'Não consegui falar com o PC: ' + r.erro + '.', comVoz));
         return '';
       }
@@ -392,7 +399,7 @@
   window.__novaAlerta = (texto, url, origem) => {
     ultimoAlerta = { texto, url };
     const rot = { zona: 'Zona azul', agenda: 'Agenda', lembrete: 'Lembrete', teste: 'Teste' }[origem] || 'Aviso';
-    addMsg(`📞 Chamada atendida · ${rot}: ${texto}`, 'sis');
+    addMsg(`Chamada atendida, ${rot}: ${texto}`, 'sis');
     const t1 = origem === 'lembrete' ? texto : texto.charAt(0).toLowerCase() + texto.slice(1);
     const fala = `${cfg.nome}, ${origem === 'lembrete' ? 'você pediu para eu te lembrar: ' : ''}${t1}${url ? ' Se quiser, diga "abre o portal".' : ''}`;
     if (cfg.atenderLive && temChave('gemini') && window.Live) {
@@ -413,12 +420,12 @@
   const enviarTxt = () => { const v = $('txt').value.trim(); if (!v) return; $('txt').value = ''; vozAtiva = false; tratar(v, true); };
   $('enviar').addEventListener('click', enviarTxt);
   $('txt').addEventListener('keydown', e => { if (e.key === 'Enter') enviarTxt(); });
-  $('bCarro').addEventListener('click', () => modoCarro(!cfg.carro));
+  $('bCarro').addEventListener('click', () => { if (window.Telas) window.Telas.ir('conversa'); modoCarro(!cfg.carro); }); $('bCarroSai').addEventListener('click', () => modoCarro(false));
   function pintarContinuo() { const b = $('continuo'); b.classList.toggle('on', !!cfg.continuo); b.textContent = 'Conversa contínua: ' + (cfg.continuo ? 'on' : 'off'); }
   $('continuo').addEventListener('click', () => { cfg.continuo = !cfg.continuo; ls.set('continuo', cfg.continuo); pintarContinuo(); });
 
   /* ---------- configurar ---------- */
-  function pintarChaves() { [['groq', 'stGroq'], ['gemini', 'stGemini']].forEach(([p, id]) => { const ok = temChave(p); $(id).textContent = ok ? '· salva ✓' : '· não salva'; $(id).className = ok ? 'ok' : 'nao'; }); }
+  function pintarChaves() { [['groq', 'stGroq'], ['gemini', 'stGemini']].forEach(([p, id]) => { const ok = temChave(p); $(id).textContent = ok ? 'salva' : 'não salva'; $(id).className = ok ? 'ok' : 'nao'; }); }
   function pintarVozes() {
     if (!N || !N.vozes) return;
     let l = []; try { l = JSON.parse(N.vozes()); } catch (_) {}
@@ -440,7 +447,7 @@
   $('vozOuvir').addEventListener('click', amostra);
   function pintarAlertas() {
     let s = {}; try { s = JSON.parse(N.alertasStatus()); } catch (_) {}
-    const linha = (ok, sim, nao) => `<div class="st ${ok ? 'ok' : 'nao'}">${ok ? '✓ ' + sim : '✗ ' + nao}</div>`;
+    const linha = (ok, sim, nao) => `<div class="st ${ok ? 'ok' : 'nao'}">${ok ? sim : nao}</div>`;
     $('stAlertas').innerHTML = !N ? '' :
       linha(s.notificacoes, 'Notificações permitidas', 'Notificações bloqueadas (toque em "Notificações")') +
       linha(s.telaCheia, 'Chamada em tela cheia permitida', 'Tela cheia bloqueada (toque em "Tela cheia")') +
@@ -485,7 +492,7 @@
   }
   $('cfgOk').addEventListener('click', () => { lerCampos(); salvarCfg(); pintarContinuo(); $('cfg').classList.remove('on'); });
   // voltar do Android fecha o configurar (e a agenda)
-  window.__novaVoltar = () => { if ($('cfg').classList.contains('on')) { $('cfgOk').click(); return true; } if (S() && S().aberta()) { S().fechar(); return true; } return false; };
+  window.__novaVoltar = () => { if ($('cfg').classList.contains('on')) { $('cfgOk').click(); return true; } return window.Pecas ? window.Pecas.voltar() : false; };
 
   window.__novaPermissao = (qual, ok) => {
     if (ok === 'sim' && pendente && qual === 'ligar') { ouvirDepois = true; responder('Permissão dada. Quer que eu ligue agora? Diga sim.', true); }
@@ -494,15 +501,16 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && $('cfg').classList.contains('on')) pintarAlertas(); });
 
   // para o modo Live e para os testes
-  window.NOVA = { cfg, ls, guardarChat, sistema, TOOLS, GROQ_TOOLS, oai, TOOL_LIVE_EXTRA, executar, addMsg, setEstado, falar, responder, tratar, pensar, nativo, esperar, temChave, hist, lembrar, pintarListas, get estado() { return estado; } };
+  window.NOVA = { explicar, cfg, ls, guardarChat, sistema, TOOLS, GROQ_TOOLS, oai, TOOL_LIVE_EXTRA, executar, addMsg, setEstado, falar, responder, tratar, pensar, nativo, esperar, temChave, hist, lembrar, pintarListas, get estado() { return estado; } };
   // widget, bloco rápido e assistente do Android: abrir já ouvindo ou na agenda
   window.__novaAcao = a => {
     if (a === 'agenda') { $('cfg').classList.remove('on'); if (S()) S().abrir('agenda'); return; }
-    if (a === 'ouvir') { if (S() && S().aberta()) S().fechar(); $('cfg').classList.remove('on'); if (window.Live && window.Live.on) return; if (estado === 'idle') { silencios = 0; ouvir(); } }
+    if (a === 'ouvir') { if (window.Leitor) window.Leitor.fechar(); if (window.Telas) window.Telas.ir('conversa'); $('cfg').classList.remove('on'); if (window.Live && window.Live.on) return; if (estado === 'idle') { silencios = 0; ouvir(); } }
   };
+  window.__iniciou = true;
   salvarCfg();
   pintarContinuo();
   modoCarro(cfg.carro);
   setEstado('idle');
-  if (!temChave('groq') && !temChave('gemini')) addMsg('Toque na engrenagem ⚙ e cole a chave do Groq (grátis) para começar.', 'sis', false);
+  if (!temChave('groq') && !temChave('gemini')) { addMsg('Abra o menu, Ajustes, e cole a chave do Groq (grátis) para começar.', 'sis', false); document.body.classList.add('conversa'); }
 })();
