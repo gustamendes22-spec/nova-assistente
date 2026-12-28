@@ -41,7 +41,7 @@ async function liga(t) {
 }
 test('Técnico: do pedido ao conserto com o programa de verdade, só com autorização', { skip: PS ? false : 'sem PowerShell', timeout: 300000 }, async t => {
   const { id, s, p } = await liga(t), alvo = path.join(TMP, 'mudou.txt'), falas = []; if (!WIN) s.uAdmin = true; else { assert.match(s.base, /## Windows/); assert.match(s.nome, /Windows/); if (!s.uAdmin) t.diagnostic('sem administrador neste Windows'); }
-  const passoOk = { titulo: 'Gravar o teste', muda: 'cria um arquivo', comando: `Set-Content -Path '${alvo}' -Value 'feito é'; 'gravei é'`, admin: false, desfazer: `Remove-Item '${alvo}'` }, R = [
+  const passoOk = { titulo: 'Gravar o teste', muda: 'cria um arquivo', comando: `Set-Content -Path '${alvo}' -Value 'feito é' -Encoding UTF8; 'gravei é'`, admin: false, desfazer: `Remove-Item '${alvo}'` }, R = [
     { acao: 'olhar', comandos: [{ titulo: 'Vendo a pasta', comando: `Get-ChildItem '${TMP}' | Select-Object Name` }, { titulo: 'Tentando mudar', comando: `Set-Content '${alvo}' x` }] },
     { acao: 'perguntar', pergunta: 'Qual programa?', opcoes: ['A', 'B'] }, { acao: 'plano', causa: 'Ruim', passos: [{ titulo: 'Baixar', comando: 'iwr https://x -OutFile y' }] },
     { acao: 'plano', tipo: 'tarefa', causa: 'Falta o arquivo', explicacao: 'x', passos: [passoOk, { titulo: 'Não quero', comando: `Set-Content '${alvo}.2' x` }, { titulo: 'Falhar', comando: "throw 'deu ruim'" }], conferir: [{ titulo: 'Existe', comando: `Test-Path '${alvo}'` }] },
