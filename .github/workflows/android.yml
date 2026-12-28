@@ -16,6 +16,10 @@ on:
         description: 'No emulador, só até a chamada (com fotos das telas)'
         type: boolean
         default: false
+      windows:
+        description: 'Só os testes do Técnico num Windows de verdade (com janela, reinício simulado e foto)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -40,8 +44,20 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with: { api-level: '${{ matrix.api }}', arch: x86_64, target: google_apis, profile: pixel_6, disable-animations: true, script: bash android/teste/emulador.sh }
+  windows:
+    if: ${{ inputs.windows }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node --test --test-force-exit test/tecnico.test.js
+      - run: node --test --test-force-exit --test-name-pattern "Técnico" test/janelas-windows.test.js
+        env: { NOVA_TESTE_REINICIO: '1', NOVA_TESTE_FOTO: '1' }
   apk:
-    if: ${{ !inputs.emulador }}
+    if: ${{ !inputs.emulador && !inputs.windows }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
