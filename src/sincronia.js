@@ -70,6 +70,7 @@ async function foto() {
     .map(t => ({ id: t.id, texto: t.texto, data: t.data || '', hora: t.hora || '', prioridade: t.prioridade || 'normal', feita: !!t.feita }));
   // celular 1.0: listas de compras, o estudo aberto (com as próximas aulas, para ler longe do PC) e o que espera por ele
   try { out.compras = B().ler('compras', { listas: [] }).listas.map(l => ({ id: l.id, nome: l.nome, itens: l.itens.filter(i => !i.comprado || Date.parse(i.data_compra) > semana).slice(-200).map(i => ({ id: i.id, nome: i.nome, quantidade: i.quantidade || 1, preco: i.preco_estimado, comprado: !!i.comprado })) })); } catch (_) { out.compras = []; }
+  try { out.carros = require('./zonaazul')._t.carros().map(c => ({ placa: c.placa, apelido: c.apelido || '' })); } catch (_) { out.carros = []; }   // para a vigia da zona azul do próprio celular
   try { out.estudo = await fotoEstudo(); } catch (_) { out.estudo = null; }
   try { out.esperando = (await require('./esperando').TOOLS.esperando_voce()).itens.filter(i => i.tipo !== 'agenda').map(i => ({ tipo: i.tipo, titulo: i.titulo, detalhe: i.detalhe })); } catch (_) { out.esperando = []; }
   return out;

@@ -6,9 +6,12 @@ android {
         applicationId 'com.nova.carro'
         minSdk 24
         targetSdk 34
-        versionCode 10
-        versionName '1.0.0'
+        versionCode 11
+        versionName '1.1.0'
+        buildConfigField 'String', 'ZONA_PORTAL', '"https://www.estacionamentofacil.com.br/efacil/?actusuario/regularizaV2"'
+        buildConfigField 'String', 'ZONA_DOMINIO', '"estacionamentofacil.com.br"'
     }
+    buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     // assinatura fixa (guardada como segredo no GitHub): assim as atualizações instalam por cima, sem perder as chaves salvas
     signingConfigs {
@@ -17,7 +20,9 @@ android {
             if (f.exists()) { storeFile f; storePassword System.getenv('NOVA_KS_SENHA'); keyAlias 'nova'; keyPassword System.getenv('NOVA_KS_SENHA') }
         }
     }
-    buildTypes { debug { minifyEnabled false; if (file('../nova.jks').exists()) signingConfig signingConfigs.nova } }
+    buildTypes { debug { minifyEnabled false; if (file('../nova.jks').exists()) signingConfig signingConfigs.nova }
+        // só para o teste no emulador do GitHub (android/teste/emulador.sh): lê um site falso, nunca é entregue
+        teste { initWith debug; matchingFallbacks = ['debug']; buildConfigField 'String', 'ZONA_PORTAL', '"http://10.0.2.2:8099/efacil/?actusuario/regularizaV2"'; buildConfigField 'String', 'ZONA_DOMINIO', '"10.0.2.2"' } }
 }
 // avisos que ligam com o app fechado (Firebase Cloud Messaging, grátis); a configuração vem do PC, sem google-services.json aqui
 dependencies {

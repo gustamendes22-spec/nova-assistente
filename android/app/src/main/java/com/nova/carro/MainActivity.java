@@ -130,7 +130,7 @@ public class MainActivity extends Activity {
         if (i == null) return;
         String a = i.getStringExtra("nova_acao");
         if (a == null && Intent.ACTION_ASSIST.equals(i.getAction())) a = "ouvir";
-        if (a == null || !(a.equals("ouvir") || a.equals("agenda"))) return;
+        if (a == null || !(a.equals("ouvir") || a.equals("agenda") || a.equals("zona"))) return;
         i.removeExtra("nova_acao"); acaoPendente = a; entregarAcao();
     }
     private void entregarAcao() {
@@ -253,6 +253,11 @@ public class MainActivity extends Activity {
                 js2(id, st, txt);
             }).start();
         }
+        /* ---------- zona azul (Zona/Vigia): o estado e os pedidos da tela ---------- */
+        @JavascriptInterface public String zona() { return Zona.tela(MainActivity.this); }
+        @JavascriptInterface public String zonaFazer(String acao, String dados) { try { return Zona.fazer(MainActivity.this, acao, new JSONObject(dados == null || dados.isEmpty() ? "{}" : dados)); } catch (Exception e) { return "Não consegui: " + e.getMessage(); } }
+        @JavascriptInterface public void zonaSite(boolean ver) { runOnUiThread(() -> startActivity(new Intent(MainActivity.this, ZonaLogin.class).putExtra("ver", ver))); }
+        @JavascriptInterface public boolean zonaApp() { Intent i = Zona.appOficial(MainActivity.this); if (i == null) return false; try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; } catch (Exception e) { return false; } }
         /* ---------- widget ---------- */
         @JavascriptInterface public void widgetTexto(String t) {
             getSharedPreferences("widget", MODE_PRIVATE).edit().putString("texto", t == null ? "" : t.length() > 120 ? t.substring(0, 120) : t).apply();

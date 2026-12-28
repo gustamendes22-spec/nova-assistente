@@ -83,6 +83,30 @@ final class Avisos {
             return ch != null && ch.getSound() != null && ch.getImportance() >= NotificationManager.IMPORTANCE_DEFAULT; } catch (Exception e) { return false; }
     }
 
+    /* ---------- zona azul (Vigia) ---------- */
+    static final int ID_ZONA_FIXA = 4720, ID_ZONA_AVISO = 4721, ID_ZONA_PERGUNTA = 4722, ID_ZONA_FALHA = 4723, ID_ZONA_TIQUETE = 4724;
+    private static final String CANAL_VIGIA = "zona_vigia", CANAL_ZONA = "zona_avisos";
+    private static Notification.Builder zonaB(Context c, String canal, String titulo, String texto) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            if (canal.equals(CANAL_VIGIA)) { NotificationChannel v = new NotificationChannel(CANAL_VIGIA, "Vigia da zona azul ligada", NotificationManager.IMPORTANCE_LOW); v.setShowBadge(false); nm.createNotificationChannel(v); }
+            else nm.createNotificationChannel(new NotificationChannel(CANAL_ZONA, "Perguntas e problemas da zona azul", NotificationManager.IMPORTANCE_HIGH));
+        }
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, canal) : new Notification.Builder(c);
+        return b.setSmallIcon(R.drawable.ic_nova_mono).setContentTitle(titulo).setContentText(texto).setStyle(new Notification.BigTextStyle().bigText(texto)).setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(Widget.abrir(c, "zona", 45));
+    }
+    private static Notification.Action zonaAcao(Context c, String rotulo, String acao) { return new Notification.Action.Builder(null, rotulo, PendingIntent.getService(c, 80 + Math.abs(acao.hashCode() % 900), new Intent(c, Vigia.class).setAction(acao), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build(); }
+    static Notification vigiaFixa(Context c, String titulo, String texto) {
+        Notification.Builder b = zonaB(c, CANAL_VIGIA, titulo, texto).setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true).addAction(zonaAcao(c, "Saí", Vigia.SAI));
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE); return b.build();
+    }
+    static void zona(Context c, int id, String titulo, String texto, boolean tocar, String[][] acoes) {
+        Notification.Builder b = zonaB(c, CANAL_ZONA, titulo, texto).setAutoCancel(true).setOnlyAlertOnce(!tocar); if (!tocar && Build.VERSION.SDK_INT >= 26) b.setGroup("zona").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);   // aparece sem fazer barulho
+        if (acoes != null) for (String[] a : acoes) b.addAction(zonaAcao(c, a[0], a[1])); c.getSystemService(NotificationManager.class).notify(id, b.build());
+    }
+    static void tirar(Context c, int id) { c.getSystemService(NotificationManager.class).cancel(id); }
+    static void encerrarZona(Context c) { tirar(c, ID_ZONA_AVISO); encerrar(c); }
+
     static void encerrar(Context c) { c.getSystemService(NotificationManager.class).cancel(ID_CHAMADA); }
 
     static String rotulo(String origem) {
