@@ -3,7 +3,8 @@
    Comando de investigacao passa pela conferencia SoLe (arvore do proprio PowerShell): se mudar qualquer coisa, e recusado aqui. #>
 param([string]$Admin = '', [string]$Voltar = '', [string]$Codigo = '', [int]$Pai = 0, [switch]$SemJanela)
 $ENDERECOS = @()   #ENDERECOS#
-$VERSAO = '1'
+# aberto por outro PowerShell, herdaria os modulos dele e perderia comandos basicos
+if ($PSVersionTable.PSVersion.Major -lt 6 -and $env:OS -eq 'Windows_NT') { $env:PSModulePath = "$env:ProgramFiles\WindowsPowerShell\Modules;$env:SystemRoot\system32\WindowsPowerShell\v1.0\Modules;" + [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine') }
 
 $NUCLEO = {
   $ErrorActionPreference = 'Stop'
