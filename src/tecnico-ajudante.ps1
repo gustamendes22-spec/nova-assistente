@@ -215,7 +215,7 @@ public static class NovaTela {
   }
   function VeTela($m) {
     if (-not $S.telas) { return @{ janelas = @(); itens = @() } }; PreparaTela; $js = @(JanelasDoPasso); if (-not $js.Count) { return @{ janelas = @(); itens = @() } }
-    $alvo = $js[0]; if ($m.janela) { $q = @($js | Where-Object { "$($_.H)" -eq "$($m.janela)" }); if ($q.Count) { $alvo = $q[0] } }; $it = New-Object Collections.ArrayList; $vivos = @{}; $n = 0
+    $alvo = $js[0]; if ($m.janela) { $q = @($js | Where-Object { "$($_.H)" -eq "$($m.janela)" }); if ($q.Count) { $alvo = $q[0] } }; $problema = ''; $it = New-Object Collections.ArrayList; $vivos = @{}; $n = 0
     try {
       $raiz = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$alvo.H); $A = [Windows.Automation.AutomationElement]; $cr = New-Object Windows.Automation.CacheRequest; foreach ($x in $A::NameProperty, $A::ControlTypeProperty, $A::IsEnabledProperty, $A::IsPasswordProperty, $A::BoundingRectangleProperty, $A::IsOffscreenProperty) { $cr.Add($x) }
       $us = $cr.Activate(); try { $todos = $raiz.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition($A::IsControlElementProperty, $true))) } finally { $us.Dispose() }
@@ -226,9 +226,9 @@ public static class NovaTela {
         try { if ($t -eq 'CheckBox') { $o.marcado = "$($e.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" -eq 'On' } elseif ($t -eq 'RadioButton') { $o.marcado = $e.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } elseif ($t -match '^(Edit|ComboBox)$' -and -not $c.IsPassword) { $v = "$($e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value)"; $o.valor = $v.Substring(0, [math]::Min(400, $v.Length)) } } catch {}
         $null = $it.Add($o); $vivos["$n"] = $e; $n++
       }
-    } catch { $S.erro = "$($_.Exception.Message)" }
+    } catch { $problema = "$($_.Exception.Message) $($_.InvocationInfo.ScriptLineNumber)" }
     $S.itens = @{ janela = $alvo.H; programa = $alvo.Programa; vivos = $vivos }; $f = ''; try { $f = [NovaTela]::Foto($alvo.H, 1100) } catch {}
-    @{ janela = "$($alvo.H)"; programa = $alvo.Programa; titulo = $alvo.Titulo; largura = $alvo.Rect.D - $alvo.Rect.L; altura = $alvo.Rect.B - $alvo.Rect.T; itens = @($it); foto = $f; janelas = @($js | ForEach-Object { @{ id = "$($_.H)"; titulo = $_.Titulo; programa = $_.Programa } }) }
+    @{ janela = "$($alvo.H)"; erro = "$problema"; programa = $alvo.Programa; titulo = $alvo.Titulo; largura = $alvo.Rect.D - $alvo.Rect.L; altura = $alvo.Rect.B - $alvo.Rect.T; itens = @($it); foto = $f; janelas = @($js | ForEach-Object { @{ id = "$($_.H)"; titulo = $_.Titulo; programa = $_.Programa } }) }
   }
   function AgeTela($m) {
     PreparaTela; if ($m.liberado) { [NovaTela]::Marca(); if ($m.faz -eq 'nada') { return @{ ok = $true } } }
@@ -286,7 +286,7 @@ public static class NovaTela {
       }
     }
     if ($S.ligado -and -not $S.tchau -and -not $S.reiniciar) { try { $null = Fala @{ t = 'tchau' } 4 } catch {} }
-    try { Remove-Item $S.pasta -Recurse -Force -ErrorAction SilentlyContinue } catch {}; $S.acabou = $true
+    for ($i = 0; $i -lt 12 -and (Test-Path $S.pasta); $i++) { try { Remove-Item $S.pasta -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 400 } }; $S.acabou = $true
   }
 }
 
