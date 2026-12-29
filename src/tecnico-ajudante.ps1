@@ -49,7 +49,8 @@ $NUCLEO = {
           foreach ($x in $resto) { if ($x.GetType().Name -notin 'StringConstantExpressionAst', 'CommandParameterAst', 'ConstantExpressionAst') { return "passa um valor variavel para $c" } }
           $j = (($resto | ForEach-Object { $_.Extent.Text }) -join ' ').Trim(); if ($j -notmatch ('(?i)' + $exe[$chave])) { return "$c $j nao e so leitura" }; continue
         }
-        if ($c -notmatch '^(?i)(Get|Test|Select|Where|Sort|Group|Measure|Format|Compare|Resolve|ConvertTo|ConvertFrom|Find)-\w+$|^(?i)(Medir-Som|Ver-Saidas-Som|Ouvir-Som|Ver-Drivers|Out-String|Out-Null|Write-Output|Write-Host|Join-Path|Split-Path|ForEach-Object)$') { return "$c pode mudar o computador" }
+        if ($c -eq 'Start-Sleep') { if (($resto | ForEach-Object { $_.Extent.Text }) -join ' ' -notmatch '^(-s(econds)? )?(\d{1,2}|1[01]\d|120)$') { return 'espera tempo demais (ate 120 segundos)' }; continue }
+        if ($c -notmatch '^(?i)(Get|Test|Select|Where|Sort|Group|Measure|Format|Compare|Resolve|ConvertTo|ConvertFrom|Find)-\w+$|^(?i)(Medir-Som|Ver-Saidas-Som|Ouvir-Som|Ver-Drivers|Procurar-Atualizacao|Achar-Impressora|Out-String|Out-Null|Write-Output|Write-Host|Join-Path|Split-Path|ForEach-Object)$') { return "$c pode mudar o computador" }
         if ($c -match '^(?i)(Get-(Credential|Clipboard|Secret\w*|Random)|ConvertFrom-SecureString|ConvertTo-SecureString|Find-(Module|Script|Package))$') { return "$c nao e permitido na investigacao" }
         if ($c -match '^(?i)ForEach-Object$') { foreach ($x in $resto) { if ($x.GetType().Name -eq 'CommandParameterAst') { if ($x.ParameterName -notmatch '^(?i)(Process|Begin|End)$') { return 'chama um metodo pelo ForEach-Object' } } elseif ($x.GetType().Name -ne 'ScriptBlockExpressionAst') { return 'chama um metodo pelo ForEach-Object' } } }
         foreach ($x in $resto) { if ($x.GetType().Name -eq 'CommandParameterAst' -and $x.ParameterName -match '^(?i)(ComputerName|CimSession|Session|Cn|OutFile)$' -and $c -notmatch '^(?i)Test-(Net)?Connection$') { return 'fala com outro computador' } }
@@ -204,6 +205,21 @@ function Ver-Drivers { param([Parameter(Mandatory)][string]$Id) Driver-Atual $Id
 function Trocar-Driver { param([Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$Inf) Driver-Atual $Id; $null = [NovaDriver]::Vai($Id, (Split-Path $Inf -Leaf)); Start-Sleep 3; Driver-Atual $Id; if ([NovaDriver]::Reinicia) { 'PRECISA REINICIAR'; $global:LASTEXITCODE = 3010 } }
 '@
 
+  # ---------- atualizacoes do Windows (procurar e so leitura; instalar vai em passo autorizado) e impressora perdida na rede ----------
+  $ATU = @'
+function Procurar-Atualizacao { param([switch]$Drivers) $b = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher(); $q = 'IsInstalled=0 and IsHidden=0'
+  if ($Drivers) { $b.ServerSelection = 3; $b.ServiceID = '7971f918-a847-4430-9279-4a52d1efe18d'; $q += " and Type='Driver'" }
+  try { $r = $b.Search($q) } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "A PROCURA DEU ERRO: $($e.Message)"; return }
+  "A procura funcionou (resultado $($r.ResultCode)). Encontradas: $($r.Updates.Count)."; foreach ($u in $r.Updates) { "- $($u.Title)" } }
+function Instalar-Atualizacao { param([Parameter(Mandatory)][string]$Titulo, [switch]$Drivers) $s = New-Object -ComObject Microsoft.Update.Session; $b = $s.CreateUpdateSearcher(); $q = 'IsInstalled=0 and IsHidden=0'
+  if ($Drivers) { $b.ServerSelection = 3; $b.ServiceID = '7971f918-a847-4430-9279-4a52d1efe18d'; $q += " and Type='Driver'" }
+  $c = New-Object -ComObject Microsoft.Update.UpdateColl; foreach ($u in $b.Search($q).Updates) { if ($u.Title -match $Titulo) { if (-not $u.EulaAccepted) { $u.AcceptEula() }; $null = $c.Add($u); "Vou instalar: $($u.Title)" } }; if (-not $c.Count) { throw 'O Windows Update nao tem nada com esse nome.' }
+  $d = $s.CreateUpdateDownloader(); $d.Updates = $c; $null = $d.Download(); $i = $s.CreateUpdateInstaller(); $i.Updates = $c; $r = $i.Install(); if ($r.ResultCode -notin 2, 3) { throw "A instalacao falhou (resultado $($r.ResultCode))." }; "Instalado (resultado $($r.ResultCode))."; if ($r.RebootRequired) { 'PRECISA REINICIAR'; $global:LASTEXITCODE = 3010 } }
+function Achar-Impressora { $ip = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { "$($_.OperationalStatus)" -eq 'Up' -and "$($_.NetworkInterfaceType)" -ne 'Loopback' -and $_.GetIPProperties().GatewayAddresses.Count } | ForEach-Object { $_.GetIPProperties().UnicastAddresses } | Where-Object { "$($_.Address.AddressFamily)" -eq 'InterNetwork' } | ForEach-Object { "$($_.Address)" }) | Select-Object -First 1
+  if (-not $ip) { 'Este computador esta sem rede.'; return }; $base = $ip -replace '\.\d+$', ''; $l = foreach ($p in 9100, 515, 631) { foreach ($n in 1..254) { $c = New-Object Net.Sockets.TcpClient; [pscustomobject]@{ Ip = "$base.$n"; Porta = $p; C = $c; T = $c.BeginConnect("$base.$n", $p, $null, $null) } } }; Start-Sleep 3
+  $ok = @($l | Where-Object { $_.C.Connected }); $l | ForEach-Object { try { $_.C.Close() } catch {} }; if (-not $ok.Count) { "Nenhuma impressora respondeu em $base.1 a $base.254." } else { $ok | Group-Object Ip | ForEach-Object { "$($_.Name) responde nas portas $(($_.Group.Porta | Sort-Object) -join ', ') (9100 e 515 = impressora)" } } }
+'@
+
   # ---------- ajudas para os comandos que ele autorizou ----------
   $AJUDAS = @'
 function Baixar-Assinado {
@@ -233,11 +249,16 @@ function Abrir-Teste-Som {
 }
 function Tocar-Som-Windows { $w = Get-ChildItem "$env:SystemRoot\Media\*.wav" | Sort-Object Length -Descending | Select-Object -First 1; $p = New-Object Media.SoundPlayer $w.FullName; $p.PlayLooping(); Start-Sleep 1; Medir-Som -Programa powershell -Segundos 4; $p.Stop() }
 '@
+  # duas tabelas diferentes no mesmo comando: o PowerShell deixaria a segunda em branco; aqui cada uma sai inteira
+  $TEXTO = @'
+function NovaTexto { begin { $l = New-Object Collections.ArrayList; $as = '' } process { $o = $_; $t = if ($null -eq $o) { $as } elseif ($o -is [string] -or $o -is [ValueType]) { 'texto' } elseif ($o.GetType().FullName -like '*Internal.Format*') { 'formato' } elseif ($o -is [Management.Automation.PSCustomObject]) { @($o.PSObject.Properties | ForEach-Object { $_.Name }) -join ',' } else { $o.GetType().FullName }
+    if ($t -ne $as -and $l.Count) { $l | Out-String -Width 200 -Stream; $l.Clear() }; $as = $t; if ($t -eq 'texto') { "$o" } else { $null = $l.Add($o) } } end { if ($l.Count) { $l | Out-String -Width 200 -Stream } } }
+'@
   function Roda($m) {
     $ruim = ''; if ($m.so_leitura) { $ruim = SoLe $m.comando; if ($ruim) { return @{ t = 'fim'; id = $m.id; recusado = $ruim; codigo = -1; saida = '' } } }
     $id = "$($m.id)" -replace '\W', ''; $ps = Join-Path $S.pasta "$id.ps1"; $sai = Join-Path $S.pasta "$id.out"; $err = Join-Path $S.pasta "$id.err"
     if ($m.telas) { $S.telas = $null; try { MarcaTela $m } catch { $S.erro = "$($_.Exception.Message)" } }; $modo = if ($m.so_leitura -or $m.base) { 'Continue' } else { 'Stop' }; $cmd = if ($m.base) { $BASE } else { "$($m.comando)" }
-    $txt = "`$ErrorActionPreference='$modo'; `$ProgressPreference='SilentlyContinue'; `$env:NOVA_PASTA='$($S.pasta -replace "'", "''")'`ntry { [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false } catch {}; `$OutputEncoding = New-Object Text.UTF8Encoding `$false; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072`n$(if ($cmd -match '-Som') { $SOM })`n$(if ($cmd -match '(Ver-Drivers|Trocar-Driver)') { $DRV })`n$(if ($modo -eq 'Stop') { $AJUDAS })`n`$global:LASTEXITCODE = 0`ntry { & {`n$cmd`n} 2>&1 | Out-String -Width 200 -Stream } catch { 'ERRO: ' + `$_.Exception.Message; exit 1 }`nif (`$LASTEXITCODE) { exit `$LASTEXITCODE }`n"
+    $txt = "`$ErrorActionPreference='$modo'; `$ProgressPreference='SilentlyContinue'; `$env:NOVA_PASTA='$($S.pasta -replace "'", "''")'`ntry { [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false } catch {}; `$OutputEncoding = New-Object Text.UTF8Encoding `$false; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072`n$(if ($cmd -match '-Som') { $SOM })`n$(if ($cmd -match '(Ver-Drivers|Trocar-Driver)') { $DRV })`n$(if ($cmd -match '(Procurar-Atualizacao|Instalar-Atualizacao|Achar-Impressora)') { $ATU })`n$TEXTO`n$(if ($modo -eq 'Stop') { $AJUDAS })`n`$global:LASTEXITCODE = 0`ntry { & {`n$cmd`n} 2>&1 | NovaTexto } catch { 'ERRO: ' + `$_.Exception.Message; exit 1 }`nif (`$LASTEXITCODE) { exit `$LASTEXITCODE }`n"
     [IO.File]::WriteAllText($ps, $txt, (New-Object Text.UTF8Encoding $true)); $exe = (Get-Process -Id $PID).Path; if ($exe -notmatch '(powershell|pwsh)') { $exe = 'powershell.exe' }
     $o = @{ FilePath = $exe; PassThru = $true; RedirectStandardOutput = $sai; RedirectStandardError = $err; ArgumentList = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ps`"" }; if ($env:OS -eq 'Windows_NT') { $o.WindowStyle = 'Hidden' }
     $p = Start-Process @o; $null = $p.Handle; $t0 = Get-Date; $lim = [Math]::Max(10, [int]$m.seg); $S.passo = "$($m.titulo)"; $ult = $t0; $parou = ''; $tr = $null; $cada = if ($m.telas) { 1 } else { 3 }
@@ -250,7 +271,7 @@ function Tocar-Som-Windows { $w = Get-ChildItem "$env:SystemRoot\Media\*.wav" | 
     }
     if ($tr) { try { $null = Fala @{ t = 'andando'; id = $m.id; saida = ''; tela = $tr } 15 } catch {} }; $S.passo = ''; $S.parar = $false; $p.WaitForExit(); $q = (& $le $sai); $e = (& $le $err).Trim(); if ($e) { $q += "`n" + $e }; if ($q.Length -gt 60000) { $q = $q.Substring(0, 30000) + "`n[...]`n" + $q.Substring($q.Length - 29000) }
     Remove-Item $ps, $sai, $err -Force -ErrorAction SilentlyContinue
-    @{ t = 'fim'; id = $m.id; codigo = $(if ($parou) { -2 } else { $p.ExitCode }); parou = $parou; saida = $q; seg = [int]((Get-Date) - $t0).TotalSeconds }
+    @{ t = 'fim'; id = $m.id; codigo = $(if ($parou) { -2 } else { $p.ExitCode }); parou = $parou; saida = $q; hora = $t0.ToString('dd/MM HH:mm:ss'); seg = [int]((Get-Date) - $t0).TotalSeconds }
   }
   # ---------- ler a tela e clicar: so nas janelas que abriram depois que o passo autorizado comecou ----------
   $CSTELA = @'

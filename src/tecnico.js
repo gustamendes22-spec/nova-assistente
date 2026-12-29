@@ -9,7 +9,7 @@ const http = require('http'), fs = require('fs'), os = require('os'), path = req
 const tools = require('./tools'), B = require('./pessoal-base');
 
 const PORTA = 47814, ITER = 100000, ESPERA = 20000, VOLTA_MIN = 20, MAX_OLHAR = 14, MAX_PLANOS = 6, QUEDA = 300e3, ALF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const dep = { N: () => require('./oficina')._int, AT: () => require('./agente-texto'), claude: () => require('./claude')._chat, codex: () => require('./codex')._chat, ips: () => require('./sincronia')._t.ips(), pensar: null, porta: PORTA, tmp: os.tmpdir() };
+const dep = { N: () => require('./oficina')._int, AT: () => require('./agente-texto'), claude: () => require('./claude')._chat, codex: () => require('./codex')._chat, ips: () => require('./sincronia')._t.ips(), pensar: null, lembrete: ({ texto, quando }) => tools.TOOLS.criar_lembrete({ texto, em_minutos: Math.max(1, Math.round((quando - Date.now()) / 6e4)) }), porta: PORTA, tmp: os.tmpdir() };
 const txt = (v, n = 400) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, n), lista = (v, n) => (Array.isArray(v) ? v : []).slice(0, n), dorme = ms => new Promise(r => setTimeout(r, ms));
 const novoCodigo = () => { let s = ''; for (const x of crypto.randomBytes(8)) s += ALF[x & 31]; return s.slice(0, 4) + '-' + s.slice(4); }, normCod = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 let srv = null, erroSrv = '', abertaEm = 0, fechaT = null;
@@ -117,7 +117,7 @@ function proibido(c, sem, volta) {
     [/\biex\b|invoke-expression|frombase64string|-e(nc|ncodedcommand)\b|downloadstring|scriptblock\]::create/i, 'roda um código escondido'], [/invoke-webrequest|\biwr\b|\bwget\b|\bcurl(?:\.exe)?\b|start-bitstransfer|bitsadmin|webclient|downloadfile|certutil[^;|]*-urlcache|invoke-restmethod|\birm\b/i, 'baixa um arquivo sem conferir a assinatura'],
     [/remove-item[^;|]*(\$env:(userprofile|systemroot|windir|programfiles)\b\s*(?:['"]?\s*(?:-|$|;))|[a-z]:\\(?:users|windows|program files)?\\?['"]?\s*(?:-|$|;))|\b(rd|rmdir|del)\b[^;|]*\/s[^;|]*[a-z]:\\(users|windows)?\\?\s*(\/|$)/i, 'apaga uma pasta importante'], [/set-executionpolicy|enable-psremoting|winrm\s+quickconfig|register-scheduledtask|schtasks[^;|]*\/create|new-service|sc(\.exe)?\s+create/i, 'deixa algo rodando escondido']];
   if (!volta && /currentversion\\run(once)?\b/i.test(c) && /\b(set|new)-item(property)?\b|\breg(\.exe)?\s+(add|import|copy)\b|\.setvalue\(|copy-itemproperty|rename-itemproperty/i.test(c)) return 'põe um programa para abrir sozinho com o Windows';   // tirar da inicialização pode; pôr, não
-  for (const [r, m] of R) if (r.test(c)) return m; if (/-SemAssinatura/i.test(c) && !sem) return 'aceita um arquivo sem assinatura sem avisar'; if (/http:\/\//i.test(c)) return 'baixa de endereço sem proteção'; return '';
+  for (const [r, m] of R) if (r.test(c)) return m; if (/-SemAssinatura/i.test(c) && !sem) return 'aceita um arquivo sem assinatura sem avisar'; if (/http:\/\//i.test(c) && /\b(baixar-|rodar-|start-process|msiexec|winget|add-appx|explorer)|\.(exe|msi|zip|cab|ps1)\b/i.test(c)) return 'baixa de endereço sem proteção'; return '';
 }
 
 /* ---------- quem pensa ---------- */
@@ -151,6 +151,10 @@ Regras dos passos:
 - Programa comum: winget install --id X -e --source winget --silent --accept-package-agreements --accept-source-agreements. Se não houver, baixe com $a = Baixar-Assinado -Url 'https://...' -Nome 'arquivo.exe' -Fabricante 'nome que aparece na assinatura' e depois Rodar-Instalador $a '/S' (as duas funções já existem; elas param se a assinatura não bater). Rodar-Instalador sem argumentos abre o instalador na tela para ele clicar. Driver em .zip: Expand-Archive e pnputil /add-driver "pasta\\*.inf" /subdirs /install.
 - Se o único instalador oficial não for assinado, use -SemAssinatura, marque "sem_assinatura":true e diga isso em "muda".
 - Trocar ou voltar o driver de um dispositivo: Ver-Drivers -Id 'InstanceId' (leitura) mostra o que está em uso e os que servem; no plano, Trocar-Driver -Id 'InstanceId' -Inf 'hdaudio.inf' (admin), com "desfazer" usando o .inf que estava em uso.
+- Windows Update: Procurar-Atualizacao (leitura; com -Drivers, só drivers) faz a procura de verdade e mostra o erro; no plano, Instalar-Atualizacao -Titulo 'parte do nome' [-Drivers]. Impressora de rede que sumiu: Achar-Impressora (leitura) mostra quem responde como impressora na rede.
+- Suspeita de memória RAM (telas azuis com códigos diferentes, WHEA): passo admin com bcdedit /bootsequence "{memdiag}" e "reinicia":true; depois leia Microsoft-Windows-MemoryDiagnostics-Results no log System. Com erro, tipo "peca". Disco com aviso de falha: tipo "peca", primeiro salvar os arquivos, e nada de chkdsk.
+- Para esperar numa conferência, Start-Sleep de até 120.
+- Defeito que vai e vem (tela azul, reinício, travada de vez em quando) não se prova na hora: em "pronto", ponha "observar":dias (1 a 14) e diga na mensagem o que ele deve notar.
 - Sempre que existir, ponha "desfazer". Um comando por passo, que pare com erro se falhar (throw). Nada interativo. Não reinicie dentro do comando: marque "reinicia":true.
 - admin:true só quando precisa. O que é do usuário (HKCU, Excel dele) é admin:false.
 - Nunca: mexer em antivírus, firewall, contas, senhas, licença ou ativação; apagar arquivos dele; formatar. O código recusa.
@@ -173,12 +177,12 @@ async function pedirJson(s, sistema, prompt, { web, e: esf, titulo, foto: fotoB6
   let t = await pede(prompt), j; try { j = dep.N().jsonDe(t); } catch (_) { t = await pede(prompt + '\n\nA sua última resposta não era um JSON válido. Responda SOMENTE com o objeto JSON.'); try { j = dep.N().jsonDe(t); } catch (x) { throw new Error(`O ${m.nome} respondeu fora do formato. Peça para tentar de novo.`); } }
   return j;
 }
-const MAO = /^(peca|cabo|botao|senha|ouvir)$/, NO_WINDOWS = /gerenciador de dispositivos|bot[aã]o direito|menu iniciar|painel de controle|abra (as |o )?configura|configurações do windows|\bregedit\b|\bmsconfig\b|services\.msc|atualizar driver|desinstal|reinici/i;
-function mandaEle(x) { return x.voce && (!MAO.test(x.mao) || !['senha', 'botao'].includes(x.mao) && NO_WINDOWS.test(x.titulo + ' ' + x.muda)); }   // trabalho do Windows empurrado para ele
+const MAO = /^(peca|cabo|botao|senha|ouvir)$/, NO_WINDOWS = /gerenciador de dispositivos|bot[aã]o direito|menu iniciar|painel de controle|abra (as |o )?configura|configurações do windows|\bregedit\b|\bmsconfig\b|services\.msc|atualizar driver/i, NO_WINDOWS2 = /desinstal|reinici/i;   // "evite reiniciar" num passo de peça ou cabo é só aviso
+function mandaEle(x) { return x.voce && (!MAO.test(x.mao) || !['senha', 'botao'].includes(x.mao) && (NO_WINDOWS.test(x.titulo + ' ' + x.muda) || (x.mao === 'ouvir' || NO_WINDOWS2.test(x.titulo)) && NO_WINDOWS2.test(x.titulo + ' ' + x.muda))); }   // trabalho do Windows empurrado para ele
 const APAGA = /uninstall-package|winget(?:\.exe)?\s+uninstall|remove-appx|msiexec[^;|\n]*\s\/x|\buninst|\bdel\b|\b(rd|rmdir)\b|\bremove-item\b|\/delete-driver|\bremove-printer\b/i, LIXO = /nova_pasta|\$env:te?mp\b|appdata\\local\\temp\\|windows\\temp\\|spool\\+printers|softwaredistribution/i;
 function delicado(x) {                                               // no modo sozinho, isto ainda pede o sim dele ('' = pode seguir)
   if (x.sem_assinatura) return 'usa um instalador sem assinatura'; const c = String(x.comando || '');
-  if (/\bbios\b|firmware|bcdedit|systemreset|restore-computer|\buefi\b/i.test(c + ' ' + x.titulo)) return 'mexe na BIOS ou na partida do Windows';
+  if (!/^\s*bcdedit(\.exe)?\s+\/bootsequence\s+["']?\{memdiag\}["']?\s*$/i.test(c) && /\bbios\b|firmware|bcdedit|systemreset|restore-computer|\buefi\b/i.test(c + ' ' + x.titulo)) return 'mexe na BIOS ou na partida do Windows';
   for (const l of c.split(/[;\n]/)) if (APAGA.test(l) && !LIXO.test(l)) return 'apaga ou desinstala algo'; if (x.telas && /desinstal|remov|apag|format/i.test(x.objetivo)) return 'apaga ou desinstala algo'; return '';
 }
 function lerPlano(s, j) {
@@ -251,7 +255,7 @@ function lerTeste(j) {
 }
 async function rodarTeste(s, qual) {
   const t = s.teste, volta = s.fase; s.fase = 'testando'; s.testeQual = qual; s.texto = 'Testando: ' + t.titulo; const partes = [];
-  const r = await rodar(s, { titulo: 'Testando: ' + t.titulo, comando: t.comando, telas: true, programas: t.programas }, 120); partes.push(`Abrir (código ${r.codigo}): ${limpar(s, r.saida).trim() || '(sem texto)'}`);
+  const r = await rodar(s, { titulo: 'Testando: ' + t.titulo, comando: t.comando, telas: true, programas: t.programas }, 120); partes.push(`Começou às ${r.hora || '?'} no relógio de lá. Só conta como erro novo o que for depois disso.\nAbrir (código ${r.codigo}): ${limpar(s, r.saida).trim() || '(sem texto)'}`);
   if (r.codigo === 0 && t.objetivo) { const o = await operar(s, { objetivo: t.objetivo, minutos: 6 }); partes.push(`Na tela: ${o.viu}`); }
   if (r.codigo === 0 && t.mede) { const m = await rodar(s, { titulo: 'Medindo', comando: t.mede, so_leitura: true }, 90); partes.push(m.recusado ? `Medida recusada pelo código: ${m.recusado}` : `Medida:\n${limpar(s, m.saida).trim() || '(vazio)'}`); }
   await telaMsg(s, 'u', { t: 'fechar' }).catch(() => {}); const prova = partes.join('\n'); s.fazendo = 'pensando';
@@ -308,12 +312,12 @@ async function investigar(s, empurra) {
       if (!s.sozinho && !s.arquivo && liberada(s, r.p)) { r.p.passos.forEach(x => { x.sim = true; }); anota(s, 'O Gustavo já tinha liberado estes mesmos comandos.'); return executar(s); }
       if (s.sozinho && !s.arquivo && r.p.tipo !== 'peca') { const d = r.p.passos.map(x => [x, delicado(x)]).find(x => x[1]); s.planos = (s.planos || 0) + 1; if (s.planos === 3 || s.planos === 5) s.nivel = Math.min(2, s.nivel + 1);
         if (s.planos > MAX_PLANOS) s.pedeSim = `Já tentei ${MAX_PLANOS} caminhos sem resolver. Leia este antes de eu seguir.`; else if (d) s.pedeSim = `Aqui preciso do seu sim: o passo "${d[0].titulo}" ${d[1]}.`; else { r.p.passos.forEach(x => { x.sim = true; }); return executar(s); } }
-      return; }
+      if (r.p.tipo === 'peca') registrar(s, 'é peça'); return; }
     if (j.acao === 'testar' && !s.arquivo) { if (s.teste && (s.teste.antes || s.teste.pulou)) { if (++ruins > 4) throw new Error('A investigação ficou repetindo o teste.'); anota(s, 'O teste já foi feito ou ele preferiu pular. Siga sem pedir outro.'); continue; } const r = lerTeste(j); if (r.ruim) { if (++ruins > 4) throw new Error(r.ruim); anota(s, 'TESTE RECUSADO: ' + r.ruim); continue; } s.teste = r.t; if (antes) s.plano = antes; anota(s, 'VOCÊ PROPÔS TESTAR: ' + r.t.titulo); if (s.sozinho) { s.teste.sim = true; await rodarTeste(s, jaFez(s) ? 'depois' : 'antes'); if (!s.teste.antes) s.teste.antes = { passou: null, viu: '' }; continue; } s.fase = 'teste'; return; }
     if (j.acao === 'nao_da') { s.plano = antes; s.nao = { motivo: txt(j.motivo, 900), sugestao: txt(j.sugestao, 900) }; anota(s, 'NÃO DÁ: ' + s.nao.motivo); s.fase = 'nao_da'; registrar(s, 'não deu'); return; }
     if (j.acao === 'pronto') { const fez = s.feitos.length || antes && antes.passos.some(x => x.estado === 'ok'), t = s.teste, provou = !!(t && t.depois && t.depois.passou && !(t.antes && t.antes.passou === true));   // se já passava antes, o teste não mostra o defeito
       if (j.resolveu !== false && fez && t && t.sim && !(t.depois && t.depois.passou)) { if (++ruins > 2) { j.resolveu = false; j.mensagem = 'O teste ainda não passou. ' + (t.depois ? t.depois.viu : ''); } else { anota(s, 'O código não aceita "resolvido": o teste de depois não passou. Investigue a causa que falta, proponha outro plano, ou responda "pronto" com "resolveu":false.'); continue; } }
-      s.plano = antes; s.final = { resolveu: j.resolveu !== false, mensagem: txt(j.mensagem, 900), testado: provou, confirmar: !!(fez && j.resolveu !== false && !provou) }; anota(s, 'TERMINOU: ' + s.final.mensagem); s.fase = 'fim'; registrar(s, s.final.resolveu ? 'resolvido' : 'em parte'); if (s.final.testado) aprender(s, 'teste'); else if (!s.final.resolveu) errou(s); return; }
+      s.plano = antes; s.final = { resolveu: j.resolveu !== false, mensagem: txt(j.mensagem, 900), observar: Math.min(14, Math.max(0, Math.round(+j.observar || 0))), testado: provou, confirmar: !!(fez && j.resolveu !== false && !provou) }; anota(s, 'TERMINOU: ' + s.final.mensagem); s.fase = 'fim'; if (s.final.resolveu && !s.final.testado && s.final.observar) observar(s); registrar(s, !s.final.resolveu ? 'em parte' : s.final.observar && !s.final.testado ? 'em observação' : 'resolvido'); if (s.final.testado) aprender(s, 'teste'); else if (!s.final.resolveu) errou(s); return; }
     if (++ruins > 2) throw new Error('A resposta veio fora do formato. Peça para tentar de novo.'); anota(s, 'Resposta sem uma ação válida. Use uma das seis.');
   }
 }
@@ -346,7 +350,7 @@ async function executar(s) {
     const sai = limpar(s, r.saida).trim(); x.saida = txt(sai, 3000); anota(s, `FEITO COM AUTORIZAÇÃO "${x.titulo}": ${x.comando}\nRESULTADO (código ${r.codigo}${r.parou ? ', interrompido: ' + r.parou : ''}):\n${sai || '(sem texto)'}`);
     if (r.parou === 'parado') { x.estado = 'parado'; s.parar = true; paro(s); }
     if (!deuCerto(x, r.codigo)) { x.estado = 'erro'; s.tentativas++; if (s.tentativas > 1) s.nivel = Math.min(2, s.nivel + 1); s.texto = ''; return investigar(s, `O passo "${x.titulo}" falhou. Entenda por quê e proponha o que falta (um plano novo, só com o que ainda precisa ser feito). Responda só com o objeto JSON.`); }
-    x.estado = 'ok'; if (x.reinicia || r.codigo === 3010 && x === meus[meus.length - 1]) await reiniciar(s);
+    x.estado = 'ok'; if (x.reinicia || r.codigo === 3010 && x === meus[meus.length - 1]) await reiniciar(s, /memdiag/i.test(x.comando) ? 180 : 30);
     if (x.reinicia && meus.slice(meus.indexOf(x) + 1).some(y => y.admin)) await pedirAdmin(s);
   }
   s.fase = 'conf'; s.texto = 'Conferindo o resultado.'; const nao = p.passos.filter(x => !x.sim); if (nao.length) anota(s, 'O Gustavo NÃO autorizou: ' + nao.map(x => x.titulo).join('; ') + '. Não insista nesses passos.');
@@ -354,9 +358,12 @@ async function executar(s) {
   if (s.teste && s.teste.sim) await rodarTeste(s, 'depois');
   s.texto = ''; await investigar(s, 'Os passos autorizados terminaram. Pelo resultado das conferências, funcionou? Se sim, responda "pronto". Se precisar ver mais, "olhar". Se falta algo, um "plano" novo.');
 }
-async function reiniciar(s) {
+async function reiniciar(s, meia = 30) {                              // teste de memória roda antes do Windows abrir: pode levar mais de meia hora
   const antes = s.fase; s.fase = 'reinicia'; s.reiniciando = true; s.canal.a.on = false; s.uAdmin = false; manda(s, 'u', { t: 'reiniciar' }); anota(s, 'O computador foi reiniciado.');
-  for (let i = 0; i < 1800; i++) { await dorme(500); paro(s); if (!s.reiniciando) { s.fase = antes; return; } } s.reiniciando = false; throw new Error('O computador reiniciou e não voltou a conectar em 15 minutos. Entre no Windows dele; se a janela da NOVA não abrir, conecte de novo.');
+  for (let i = 0; i < meia * 60; i++) { await dorme(500); paro(s); if (!s.reiniciando) { s.fase = antes; return; } } s.reiniciando = false; throw new Error(`O computador reiniciou e não voltou a conectar em ${Math.round(meia / 2)} minutos. Entre no Windows dele; se a janela da NOVA não abrir, conecte de novo.`);
+}
+function observar(s) {                                                // vai e vem: pergunta de novo daqui a alguns dias, pelo lembrete que a NOVA já tem
+  try { const quando = new Date(Date.now() + s.final.observar * 864e5); if (quando.getHours() < 9 || quando.getHours() > 18) quando.setHours(10, 0, 0, 0); const n = (s.nome || 'o computador').split(',')[0]; Promise.resolve(dep.lembrete({ texto: `Técnico: ${n} voltou a ter o problema "${txt(limpar(s, s.pedido), 90)}"?`, quando })).catch(() => {}); s.final.pergunta = quando.toISOString(); } catch (_) { s.final.observar = 0; }
 }
 function registrar(s, como) { try { const l = B.ler('tecnico', []); const i = l.findIndex(x => x.id === s.regId); if (i >= 0) l.splice(i, 1); l.unshift({ id: s.regId ||= s.id + Date.now().toString(36), quando: new Date().toISOString(), pc: s.nome, pedido: txt(s.pedido, 400), causa: txt(s.plano ? s.plano.causa : s.nao ? s.nao.motivo : s.final && s.final.mensagem, 400), feito: s.feitos.concat(s.plano ? s.plano.passos.filter(x => x.estado === 'ok') : []).map(x => x.titulo), como, quem: s.quem }); B.gravar('tecnico', l.slice(0, 60)); } catch (_) {} }
 
@@ -432,7 +439,7 @@ let hooks = {}, vigiaT = null; const setHooks = h => { hooks = { ...hooks, ...h 
 function recado(s) {
   if (s.fim || !s.pedido) return ''; const n = (s.nome || 'O computador').split(',')[0], p = txt(limpar(s, s.pedido), 70); if (s.erro) return `${n}: parei com um erro em "${p}". ${txt(limpar(s, s.erro), 160)}`; if (s.caiu && s.fase !== 'fim') return `${n}: a conexão caiu em "${p}".`;
   if (s.fase === 'admin') return `${n}: o Windows de lá está pedindo a permissão. Alguém precisa responder Sim nele.`; if (['telaele', 'pausa'].includes(s.fase)) return `${n}: ${txt(limpar(s, s.precisa), 220)}`; if (s.ocupada) return '';
-  const k = s.plano && s.plano.passos.find(x => x.estado === 'voce'); return { plano: s.plano && `${n}: preciso do seu sim. ${txt(limpar(s, s.plano.causa), 140)}`, sem_ponto: `${n}: não consegui criar o ponto de restauração. Posso continuar?`, pergunta: s.pergunta && `${n}: ${txt(limpar(s, s.pergunta.pergunta), 260)}`, teste: s.teste && `${n}: posso fazer um teste? ${s.teste.titulo}`, mao: k && `${n}: este passo é com você. ${k.titulo}`,
+  const k = s.plano && s.plano.passos.find(x => x.estado === 'voce'); return { plano: s.plano && `${n}: ${s.plano.tipo === 'peca' ? 'é peça.' : 'preciso do seu sim.'} ${txt(limpar(s, s.plano.causa), 140)}`, sem_ponto: `${n}: não consegui criar o ponto de restauração. Posso continuar?`, pergunta: s.pergunta && `${n}: ${txt(limpar(s, s.pergunta.pergunta), 260)}`, teste: s.teste && `${n}: posso fazer um teste? ${s.teste.titulo}`, mao: k && `${n}: este passo é com você. ${k.titulo}`,
     fim: s.final && `${n}: ${s.prontos.length ? `terminei os ${s.prontos.length + 1} pedidos da fila. O último: ` : 'terminei. '}${txt(limpar(s, s.final.mensagem), 260)}${s.final.confirmar || s.prontos.some(x => x.confirmar) ? ' Falta você conferir.' : ''}`, nao_da: s.nao && `${n}: não consegui resolver "${p}". ${txt(limpar(s, s.nao.motivo), 200)}` }[s.fase] || '';
 }
 function vigiar() {
