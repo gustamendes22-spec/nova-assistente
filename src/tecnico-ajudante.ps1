@@ -226,6 +226,7 @@ public static class NovaTela {
         try { if ($t -eq 'CheckBox') { $o.marcado = "$($e.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" -eq 'On' } elseif ($t -eq 'RadioButton') { $o.marcado = $e.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } elseif ($t -match '^(Edit|ComboBox)$' -and -not $c.IsPassword) { $v = "$($e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value)"; $o.valor = $v.Substring(0, [math]::Min(400, $v.Length)) } } catch {}
         $null = $it.Add($o); $vivos["$n"] = $e; $n++
       }
+      if (-not $n) { $problema = "li $(@($todos).Count): " + ((@($todos) | Select-Object -First 6 | ForEach-Object { "$($_.Cached.ControlType.ProgrammaticName)/$($_.Cached.Name)/$($_.Cached.IsOffscreen)/$($_.Cached.BoundingRectangle)" }) -join ' ; ') }
     } catch { $problema = "$($_.Exception.Message) $($_.InvocationInfo.ScriptLineNumber)" }
     $S.itens = @{ janela = $alvo.H; programa = $alvo.Programa; vivos = $vivos }; $f = ''; try { $f = [NovaTela]::Foto($alvo.H, 1100) } catch {}
     @{ janela = "$($alvo.H)"; erro = "$problema"; programa = $alvo.Programa; titulo = $alvo.Titulo; largura = $alvo.Rect.D - $alvo.Rect.L; altura = $alvo.Rect.B - $alvo.Rect.T; itens = @($it); foto = $f; janelas = @($js | ForEach-Object { @{ id = "$($_.H)"; titulo = $_.Titulo; programa = $_.Programa } }) }
