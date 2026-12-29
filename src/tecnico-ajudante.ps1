@@ -224,6 +224,7 @@ $t0 = Get-Date; while (-not $S.acabou -and ((Get-Date) - $t0).TotalSeconds -lt 8
 if ($S.reiniciar) {
   Add-Type -AssemblyName System.Security; $d = Join-Path $env:LOCALAPPDATA 'NOVA-Tecnico'; $null = New-Item -ItemType Directory $d -Force; Copy-Item $AQUI (Join-Path $d 'NOVA-Tecnico.ps1') -Force
   $g = ConvertTo-Json @{ sid = $S.sid; k = [Convert]::ToBase64String($S.k); ends = @(@($S.end) + @($S.ends) | Where-Object { $_ } | Select-Object -Unique) }; [IO.File]::WriteAllBytes((Join-Path $d 'volta.dat'), [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($g), $null, 'CurrentUser'))
-  Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' 'NOVA-Tecnico' "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$d\NOVA-Tecnico.ps1`" -Voltar `"$d\volta.dat`""
+  $r1 = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'; if (-not (Test-Path $r1)) { $null = New-Item $r1 }
+  Set-ItemProperty $r1 'NOVA-Tecnico' "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$d\NOVA-Tecnico.ps1`" -Voltar `"$d\volta.dat`""
   & shutdown.exe /r /t 15 /c 'NOVA Tecnico: reiniciando para terminar o que foi autorizado.'
 } else { Remove-Item (Join-Path $env:LOCALAPPDATA 'NOVA-Tecnico') -Recurse -Force -ErrorAction SilentlyContinue; if ($AQUI -like "$env:TEMP*") { Remove-Item $AQUI -Force -ErrorAction SilentlyContinue } }
