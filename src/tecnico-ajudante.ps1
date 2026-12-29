@@ -222,6 +222,7 @@ public static class NovaTela {
   public static bool Mexeram() { return meu != 0 && Ultimo() != meu; }
   public static bool Frente(long hh) { IntPtr h = new IntPtr(hh); if (IsIconic(h)) ShowWindow(h, 9); for (int i = 0; i < 6 && GetForegroundWindow() != h; i++) { keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); System.Threading.Thread.Sleep(90); } SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 3); return GetForegroundWindow() == h; }
   public static bool Clique(long hh, int x, int y) { P p; p.X = x; p.Y = y; if (GetAncestor(WindowFromPoint(p), 2).ToInt64() != hh) return false; SetCursorPos(x, y); System.Threading.Thread.Sleep(60); mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40); mouse_event(4, 0, 0, 0, UIntPtr.Zero); return true; }
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref P p); public static int TopoDoConteudo(long h) { P p; p.X = 0; p.Y = 0; return ClientToScreen(new IntPtr(h), ref p) ? p.Y : int.MinValue; }
   public static void Tecla(byte k) { keybd_event(k, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(30); keybd_event(k, 0, 2, UIntPtr.Zero); }
   public static void Fecha(long h) { PostMessage(new IntPtr(h), 0x10, IntPtr.Zero, IntPtr.Zero); }
 }
@@ -240,8 +241,9 @@ public static class NovaTela {
     if (-not $S.telas) { return @{ janelas = @(); itens = @() } }; PreparaTela; $js = @(JanelasDoPasso); if (-not $js.Count) { return @{ janelas = @(); itens = @() } }
     $alvo = $js[0]; if ($m.janela) { $q = @($js | Where-Object { "$($_.H)" -eq "$($m.janela)" }); if ($q.Count) { $alvo = $q[0] } }; $problema = ''; $it = New-Object Collections.ArrayList; $vivos = @{}; $n = 0
     try {
+      $topo = [NovaTela]::TopoDoConteudo($alvo.H)
       foreach ($e in [NovaItem]::Ler($alvo.H, 140)) {
-        if ($n -ge 90) { break }; $t = $e.Tipo; $nome = "$($e.Nome)" -replace '\s+', ' '; if (-not $nome -and $t -match '^(Text|Document|ListItem)$') { continue }
+        if ($n -ge 90) { break }; $b = $e.Lugar; if (-not $b -or $b[1] + $b[3] / 2 -lt $topo) { continue }; $t = $e.Tipo; $nome = "$($e.Nome)" -replace '\s+', ' '; if (-not $nome -and $t -match '^(Text|Document|ListItem)$') { continue }
         $o = @{ n = $n; tipo = $t; nome = $nome.Substring(0, [math]::Min(400, $nome.Length)) }; if (-not $e.Ligado) { $o.desligado = $true }; if ($e.Senha) { $o.senha = $true }
         if ($t -match '^(CheckBox|RadioButton)$') { $o.marcado = $e.Marcado } elseif ($t -match '^(Edit|ComboBox)$' -and -not $o.senha) { $v = $e.Valor; $o.valor = $v.Substring(0, [math]::Min(400, $v.Length)) }
         $null = $it.Add($o); $vivos["$n"] = $e; $n++
