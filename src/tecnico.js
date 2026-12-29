@@ -154,7 +154,7 @@ async function pedirJson(s, sistema, prompt, { web, e: esf, titulo, foto: fotoB6
 }
 const MAO = /^(peca|cabo|botao|senha|ouvir)$/, NO_WINDOWS = /gerenciador de dispositivos|bot[aã]o direito|menu iniciar|painel de controle|abra (as |o )?configura|configurações do windows|\bregedit\b|\bmsconfig\b|services\.msc|atualizar driver|desinstal|reinici/i;
 function mandaEle(x) { return x.voce && (!MAO.test(x.mao) || !['senha', 'botao'].includes(x.mao) && NO_WINDOWS.test(x.titulo + ' ' + x.muda)); }   // trabalho do Windows empurrado para ele
-const APAGA = /uninstall-package|winget(?:\.exe)?\s+uninstall|remove-appx|msiexec[^;|\n]*\s\/x|\buninst|\bdel\b|\b(rd|rmdir)\b|\bremove-item\b|\/delete-driver|\bremove-printer\b/i, LIXO = /nova_pasta|\btemp\b|spool\\+printers|softwaredistribution/i;
+const APAGA = /uninstall-package|winget(?:\.exe)?\s+uninstall|remove-appx|msiexec[^;|\n]*\s\/x|\buninst|\bdel\b|\b(rd|rmdir)\b|\bremove-item\b|\/delete-driver|\bremove-printer\b/i, LIXO = /nova_pasta|\$env:te?mp\b|appdata\\local\\temp\\|windows\\temp\\|spool\\+printers|softwaredistribution/i;
 function delicado(x) {                                               // no modo sozinho, isto ainda pede o sim dele ('' = pode seguir)
   if (x.sem_assinatura) return 'usa um instalador sem assinatura'; const c = String(x.comando || '');
   if (/\bbios\b|firmware|bcdedit|systemreset|restore-computer|\buefi\b/i.test(c + ' ' + x.titulo)) return 'mexe na BIOS ou na partida do Windows';
