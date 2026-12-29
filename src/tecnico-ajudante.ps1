@@ -458,7 +458,7 @@ $bd = Bot 'Gravar diagnóstico' 20 275 190 $false {
   try { $pasta = if ($env:NOVA_ARQ) { Split-Path $env:NOVA_ARQ } else { [Environment]::GetFolderPath('Desktop') }; $S2 = $S; $x = & ([scriptblock]::Create($BASE)) | Out-String -Width 200; $n = Join-Path $pasta ('NOVA-diagnostico-' + (Get-Date -Format 'yyyyMMdd-HHmm') + '.json'); [IO.File]::WriteAllText($n, (ConvertTo-Json @{ nova_diagnostico = 1; pc = [Environment]::MachineName; usuario = [Environment]::UserName; base = $x }), (New-Object Text.UTF8Encoding $false)); $null = [Windows.Forms.MessageBox]::Show("Gravei em:`n$n`n`nLeve até o computador da NOVA e abra lá, no Técnico.", 'NOVA Técnico') } catch { $null = [Windows.Forms.MessageBox]::Show("Não consegui gravar: $($_.Exception.Message)", 'NOVA Técnico') }
   $bd.Enabled = $true; $bd.Text = 'Gravar diagnóstico' }
 $bs = Bot 'Desconectar' 290 275 120 $false { $f.Close() }
-$tm = New-Object Windows.Forms.Timer; $tm.Interval = 300
+$altura = $f.ClientSize.Height; $tm = New-Object Windows.Forms.Timer; $tm.Interval = 300
 $tm.Add_Tick({
   if ($S.elevar) { $S.elevar = $false; $l1.Text = 'O Windows vai pedir a sua permissão'; $l3.Text = 'Responda Sim para a NOVA poder fazer o que você autorizou.'; [Windows.Forms.Application]::DoEvents()
     try { $arg = $S.sid + '|' + [Convert]::ToBase64String($S.k) + '|' + ((@($S.end) + @($S.ends) | Where-Object { $_ } | Select-Object -Unique) -join ','); Start-Process (Get-Process -Id $PID).Path -Verb RunAs -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$AQUI`" -Admin `"$arg`" -Pai $PID"; $S.resposta = 'sim' } catch { $S.resposta = 'nao' } }
@@ -467,7 +467,8 @@ $tm.Add_Tick({
   elseif (-not $on -and $S.loja) { $l1.Text = 'Conectando à NOVA da loja'; $l2.Visible = $false; $l3.Text = 'Este computador foi liberado antes. Não precisa de código.' }
   elseif (-not $on) { $l1.Text = 'Digite este código na NOVA'; $l2.Text = $Codigo; $l3.Text = $(if ($S.estado -eq 'procurando') { 'Procurando a NOVA na rede...' } else { 'Achei a NOVA. Nada sai deste computador antes de o código ser digitado lá.' }) }
   else { $l1.Text = $(if ($S.estado -eq 'caiu') { 'A conexão caiu. Tentando de novo...' } elseif ($S.dono) { 'Conectado ao computador de ' + $S.dono } else { 'Conectado à NOVA' }); $l3.Location = New-Object Drawing.Point 20, 92; $l3.Size = New-Object Drawing.Size 390, 170; $l3.Text = $(if ($roda) { 'Agora: ' + $S.passo } elseif ($S.texto) { $S.texto } else { 'Esperando. Nada está sendo mudado.' }) }
-  if ([bool]$S.recolhe -ne $S.foiParaOCanto) { $S.foiParaOCanto = [bool]$S.recolhe; $f.TopMost = -not $S.recolhe; $f.Location = $(if ($S.recolhe) { New-Object Drawing.Point $w.Left, ($w.Bottom - $f.Height) } else { New-Object Drawing.Point ($w.Right - $f.Width - 14), ($w.Bottom - $f.Height - 14) }) }
+  if ([bool]$S.recolhe -ne $S.foiParaOCanto) { $S.foiParaOCanto = [bool]$S.recolhe; $f.TopMost = $true; $f.ClientSize = New-Object Drawing.Size $f.ClientSize.Width, $(if ($S.recolhe) { $topo.Height } else { $altura }); $topo.Font = Fonte $(if ($S.recolhe) { 10 } else { 13 }) $true; if (-not $S.recolhe) { $topo.Text = '   NOVA Técnico' }; $f.Location = $(if ($S.recolhe) { New-Object Drawing.Point $w.Left, ($w.Bottom - $f.Height) } else { New-Object Drawing.Point ($w.Right - $f.Width - 14), ($w.Bottom - $f.Height - 14) }) }
+  if ($S.recolhe) { $topo.Text = '   NOVA: ' + $l3.Text }   # recolhida, vira so uma faixa no canto, para nao tapar o programa
   if ($S.acabou) { $tm.Stop(); $f.Close() }
 })
 $rs = [runspacefactory]::CreateRunspace(); $rs.Open(); $rs.SessionStateProxy.SetVariable('S', $S); $ps = [powershell]::Create(); $ps.Runspace = $rs; $null = $ps.AddScript($NUCLEO.ToString() + "`nLaco"); $null = $ps.BeginInvoke()

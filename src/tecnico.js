@@ -44,7 +44,7 @@ function ligar() {
       if (q.method === 'GET' && q.url === '/NOVA-Tecnico.cmd') return fim(200, ajudante(), 'application/octet-stream', { 'Content-Disposition': 'attachment; filename="NOVA-Tecnico.cmd"' });
       if (q.method !== 'POST' || q.url !== '/nova-tecnico') return fim(404, '{}');
       let n = 0; const p = []; q.on('data', b => { n += b.length; if (n > 12e6) q.destroy(); else p.push(b); });
-      q.on('end', async () => { try { const e = JSON.parse(Buffer.concat(p).toString('utf8')); fim(200, JSON.stringify(await receber(e, q.socket.remoteAddress || '', q))); } catch (x) { fim(400, '{"erro":"pedido"}'); } });
+      q.on('end', async () => { try { const e = JSON.parse(Buffer.concat(p).toString('utf8')); fim(200, JSON.stringify(await receber(e, q.socket.remoteAddress || '', r))); } catch (x) { fim(400, '{"erro":"pedido"}'); } });
     });
     srv.keepAliveTimeout = 5000; srv.on('error', e => { erroSrv = e.code === 'EADDRINUSE' ? `A porta ${dep.porta} já está em uso neste computador.` : e.message; srv = null; ok(); }); srv.listen(dep.porta, '0.0.0.0', () => { dep.porta = srv.address().port; ok(); });
   });
@@ -69,7 +69,7 @@ async function tecnico_loja({ id, sim = true } = {}) {
 }
 async function tecnico_loja_tirar({ cid } = {}) { B.gravar('tecnico-lojas', lojas().filter(x => x.cid !== cid)); for (const s of sess.values()) if (s.loja === cid && !s.fim) { s.loja = ''; if (online(s)) manda(s, 'u', { t: 'confiar', id: 'x' }); } return { ok: true }; }
 
-async function receber(e, ip, req) {
+async function receber(e, ip, res) {
   if (!e || e.v !== 1 || !/^[0-9a-f]{16}$/.test(e.s) || !/^[ua]$/.test(e.p) || typeof e.d !== 'string') throw new Error('formato');
   const s = [...sess.values()].find(x => x.sid === e.s) || daLoja(e);
   if (!s) { if (e.c) return {}; if (e.p !== 'u' || e.d.length > 4000) throw new Error('formato'); if (pend.size >= 20 && !pend.has(e.s)) throw new Error('cheio'); pend.set(e.s, { d: e.d, ip, t: Date.now() }); return {}; }
@@ -82,8 +82,8 @@ async function receber(e, ip, req) {
   if (m.t === 'fim') { const w = s.esperando.get(m.id); if (w) { s.esperando.delete(m.id); w.ok(m); } }
   if (m.t === 'espera') for (const [k, w] of s.esperando) if (w.cmd && w.papel === e.p && w.foi && Date.now() - w.foi > 1500 && !c.fila.some(x => x.id === k)) c.fila.unshift(w.cmd);   // o comando se perdeu na queda da rede: vai de novo (se ele tivesse rodado, viria o resultado, não a espera)
   if (m.t === 'indo') { c.on = false; return responde({ t: 'nada' }); }
-  const t0 = Date.now(), tx = textoDe(s); let foi = false; req?.on?.('close', () => { foi = true; });
-  while (!c.fila.length && !s.fim && !(e.p === 'a' && s.reiniciando) && Date.now() - t0 < ESPERA && !foi && !(e.p === 'u' && textoDe(s) !== tx)) { await new Promise(ok => { c.acorda = ok; setTimeout(ok, 700); }); c.visto = Date.now(); }
+  const t0 = Date.now(), sinal = () => textoDe(s) + '|' + !!s.telaOn, tx = sinal(); let foi = false; res?.on?.('close', () => { if (!res.writableEnded) foi = true; });   // o 'close' do pedido vem logo que ele é lido; só o da resposta diz que o outro lado foi embora
+  while (!c.fila.length && !s.fim && !(e.p === 'a' && s.reiniciando) && Date.now() - t0 < ESPERA && !foi && !(e.p === 'u' && sinal() !== tx)) { await new Promise(ok => { c.acorda = ok; setTimeout(ok, 700); }); c.visto = Date.now(); }
   if (e.p === 'a' && s.reiniciando) { c.on = false; return responde({ t: 'adeus' }); }
   if (foi) return {}; if (s.fim) return responde({ t: 'adeus' }); const vai = c.fila.shift() || { t: 'nada' }, w = vai.t === 'rodar' && s.esperando.get(vai.id); if (w) w.foi = Date.now(); return responde(vai);
 }
