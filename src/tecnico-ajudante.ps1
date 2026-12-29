@@ -183,6 +183,29 @@ function Tocar-Som-Windows { $w = Get-ChildItem "$env:SystemRoot\Media\*.wav" | 
   # ---------- ler a tela e clicar: so nas janelas que abriram depois que o passo autorizado comecou ----------
   $CSTELA = @'
 using System; using System.Collections.Generic; using System.Text; using System.Drawing; using System.Runtime.InteropServices;
+// Leitura pela automacao do proprio Windows (COM). A versao do .NET devolve botao e caixinha de instalador como simples "painel".
+[ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IUiaLista { int Quantos(); IUiaItem Item(int i); }
+[ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IUiaItem { void Foco(); void v1(); void v2(); IUiaLista Acha(int escopo, [MarshalAs(UnmanagedType.IUnknown)] object cond); void v4(); void v5(); void v6(); [return: MarshalAs(UnmanagedType.Struct)] object Prop(int id); void v8(); void v9(); void v10(); void v11(); void v12(); [return: MarshalAs(UnmanagedType.IUnknown)] object Padrao(int id); }
+[ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IUia { void a0(); void a1(); void a2(); IUiaItem DaJanela(IntPtr h); void a4(); void a5(); void a6(); void a7(); void a8(); void a9(); void a10(); void a11(); void a12(); void a13(); void a14(); [return: MarshalAs(UnmanagedType.IUnknown)] object SoControles(); }
+[ComImport, Guid("fb377fbe-8ea6-46d5-9c73-6499642d3059"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IUiaAperta { void Aperta(); }
+[ComImport, Guid("a8efa66a-0fda-421a-9194-38021f3578ea"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IUiaEscolhe { void Escolhe(); }
+[ComImport, Guid("a94cd8b1-0844-4cd6-9d2d-640537ab39e9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IUiaTexto { void Escreve([MarshalAs(UnmanagedType.BStr)] string t); }
+[ComImport, Guid("94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IUiaMarca { void Troca(); }
+[ComImport, Guid("619be086-1f4e-4ee4-bafa-210128738730"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IUiaAbre { void Abre(); void Recolhe(); }
+public class NovaItem {
+  static readonly Dictionary<int, string> T = new Dictionary<int, string> { {50000,"Button"},{50031,"SplitButton"},{50002,"CheckBox"},{50013,"RadioButton"},{50004,"Edit"},{50003,"ComboBox"},{50007,"ListItem"},{50011,"MenuItem"},{50019,"TabItem"},{50005,"Hyperlink"},{50024,"TreeItem"},{50020,"Text"},{50030,"Document"},{50012,"ProgressBar"} };
+  IUiaItem e; NovaItem(IUiaItem x) { e = x; }
+  object P(int id) { try { return e.Prop(id); } catch { return null; } } bool B(int id) { object o = P(id); return o is bool && (bool)o; } int N(int id, int d) { object o = P(id); return o is int ? (int)o : d; }
+  public string Tipo { get { string t; return T.TryGetValue(N(30003, 0), out t) ? t : ""; } } public string Nome { get { return e.Prop(30005) as string ?? ""; } } public string Valor { get { return P(30045) as string ?? ""; } }
+  public bool Ligado { get { return B(30010); } } public bool Senha { get { return B(30019); } } public bool Fora { get { return B(30022); } } public bool SoLeitura { get { return B(30046); } }
+  public bool TemMarca { get { return B(30041); } } public bool Marcado { get { return TemMarca ? N(30086, 0) == 1 : Escolhido; } } public bool Escolhido { get { return B(30079); } }
+  public double[] Lugar { get { double[] r = P(30001) as double[]; return r != null && r.Length == 4 && r[2] > 0 && r[3] > 0 ? r : null; } }
+  public static List<NovaItem> Ler(long h, int max) { IUia u = (IUia)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e"))); IUiaLista l = u.DaJanela(new IntPtr(h)).Acha(4, u.SoControles()); List<NovaItem> r = new List<NovaItem>(); int n = l.Quantos(); for (int i = 0; i < n && i < 1500 && r.Count < max; i++) { try { NovaItem x = new NovaItem(l.Item(i)); if (x.Tipo != "" && !x.Fora && x.Lugar != null) r.Add(x); } catch { } } return r; }
+  object D(int id) { try { return e.Padrao(id); } catch { return null; } }
+  public bool Troca() { IUiaMarca p = D(10015) as IUiaMarca; if (p == null) return false; p.Troca(); return true; } public bool Escolhe() { IUiaEscolhe p = D(10010) as IUiaEscolhe; if (p == null) return false; p.Escolhe(); return true; }
+  public bool Escreve(string t) { IUiaTexto p = D(10002) as IUiaTexto; if (p == null || SoLeitura) return false; p.Escreve(t); return true; }
+  public bool Aperta() { IUiaAperta p = D(10000) as IUiaAperta; if (p != null) { p.Aperta(); return true; } IUiaAbre a = D(10005) as IUiaAbre; if (a == null) return false; if (N(30070, 0) == 1) a.Recolhe(); else a.Abre(); return true; }
+}
 public static class NovaTela {
   delegate bool Cada(IntPtr h, IntPtr p); [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, D, B; } [StructLayout(LayoutKind.Sequential)] struct LI { public uint n, t; } [StructLayout(LayoutKind.Sequential)] struct P { public int X, Y; }
   [DllImport("user32.dll")] static extern bool EnumWindows(Cada f, IntPtr p); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -204,9 +227,7 @@ public static class NovaTela {
 }
 '@
   $NUNCA = '^(consent|logonui|lockapp|credentialuibroker|sechealthui|securityhealth\w*|powershell|powershell_ise|pwsh|cmd|conhost|windowsterminal|openconsole|regedit|mmc|taskmgr|systemsettings|keepass\w*|1password|bitwarden|lsass|winlogon)$'; $NAVEG = '^(brave|chrome|msedge|firefox|opera|vivaldi|iexplore)$'
-  function PreparaTela { if (-not ('NovaTela' -as [type])) { Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes; Add-Type -TypeDefinition $CSTELA -ReferencedAssemblies System.Drawing
-      # sem isto, o Windows devolve botao e caixinha de instalador como simples "painel"
-      try { $a = [Reflection.Assembly]::Load(([Windows.Automation.AutomationElement].Assembly.FullName -replace '^UIAutomationClient,', 'UIAutomationClientsideProviders,')); [Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($a.GetName()) } catch { $S.semTradutor = "$($_.Exception.Message)" } }; [NovaTela]::Pronta() }
+  function PreparaTela { if (-not ('NovaTela' -as [type])) { Add-Type -AssemblyName System.Drawing; Add-Type -TypeDefinition $CSTELA -ReferencedAssemblies System.Drawing }; [NovaTela]::Pronta() }
   function MarcaTela($m) { PreparaTela; $S.telas = @{ antes = @([NovaTela]::Janelas() | ForEach-Object { $_.H }); t0 = Get-Date; nomes = @($m.programas | Where-Object { $_ } | ForEach-Object { "$_".ToLower() -replace '\.exe$', '' }) }; $S.itens = @{} }
   function JanelasDoPasso {
     foreach ($j in [NovaTela]::Janelas()) {
@@ -219,16 +240,12 @@ public static class NovaTela {
     if (-not $S.telas) { return @{ janelas = @(); itens = @() } }; PreparaTela; $js = @(JanelasDoPasso); if (-not $js.Count) { return @{ janelas = @(); itens = @() } }
     $alvo = $js[0]; if ($m.janela) { $q = @($js | Where-Object { "$($_.H)" -eq "$($m.janela)" }); if ($q.Count) { $alvo = $q[0] } }; $problema = ''; $it = New-Object Collections.ArrayList; $vivos = @{}; $n = 0
     try {
-      $raiz = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$alvo.H); $A = [Windows.Automation.AutomationElement]; $cr = New-Object Windows.Automation.CacheRequest; foreach ($x in $A::NameProperty, $A::ControlTypeProperty, $A::IsEnabledProperty, $A::IsPasswordProperty, $A::BoundingRectangleProperty, $A::IsOffscreenProperty) { $cr.Add($x) }
-      $us = $cr.Activate(); try { $todos = $raiz.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition($A::IsControlElementProperty, $true))) } finally { $us.Dispose() }
-      foreach ($e in $todos) {
-        if ($n -ge 90) { break }; $c = $e.Cached; $t = $c.ControlType.ProgrammaticName -replace '^ControlType\.', ''; $b = $c.BoundingRectangle; if ($c.IsOffscreen -or $b.IsEmpty -or $b.Width -lt 3) { continue }
-        if ($t -notmatch '^(Button|SplitButton|CheckBox|RadioButton|Edit|ComboBox|ListItem|MenuItem|TabItem|Hyperlink|TreeItem|Text|Document|ProgressBar)$') { continue }; $nome = "$($c.Name)" -replace '\s+', ' '; if (-not $nome -and $t -match '^(Text|Document|ListItem)$') { continue }
-        $o = @{ n = $n; tipo = $t; nome = $nome.Substring(0, [math]::Min(400, $nome.Length)) }; if (-not $c.IsEnabled) { $o.desligado = $true }; if ($c.IsPassword) { $o.senha = $true }
-        try { if ($t -eq 'CheckBox') { $o.marcado = "$($e.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" -eq 'On' } elseif ($t -eq 'RadioButton') { $o.marcado = $e.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } elseif ($t -match '^(Edit|ComboBox)$' -and -not $c.IsPassword) { $v = "$($e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value)"; $o.valor = $v.Substring(0, [math]::Min(400, $v.Length)) } } catch {}
+      foreach ($e in [NovaItem]::Ler($alvo.H, 140)) {
+        if ($n -ge 90) { break }; $t = $e.Tipo; $nome = "$($e.Nome)" -replace '\s+', ' '; if (-not $nome -and $t -match '^(Text|Document|ListItem)$') { continue }
+        $o = @{ n = $n; tipo = $t; nome = $nome.Substring(0, [math]::Min(400, $nome.Length)) }; if (-not $e.Ligado) { $o.desligado = $true }; if ($e.Senha) { $o.senha = $true }
+        if ($t -match '^(CheckBox|RadioButton)$') { $o.marcado = $e.Marcado } elseif ($t -match '^(Edit|ComboBox)$' -and -not $o.senha) { $v = $e.Valor; $o.valor = $v.Substring(0, [math]::Min(400, $v.Length)) }
         $null = $it.Add($o); $vivos["$n"] = $e; $n++
       }
-      if (-not $n) { $problema = "$($S.semTradutor) li $(@($todos).Count): " + ((@($todos) | Select-Object -First 6 | ForEach-Object { "$($_.Cached.ControlType.ProgrammaticName)/$($_.Cached.Name)/$($_.Cached.IsOffscreen)/$($_.Cached.BoundingRectangle)" }) -join ' ; ') }
     } catch { $problema = "$($_.Exception.Message) $($_.InvocationInfo.ScriptLineNumber)" }
     $S.itens = @{ janela = $alvo.H; programa = $alvo.Programa; vivos = $vivos }; $f = ''; try { $f = [NovaTela]::Foto($alvo.H, 1100) } catch {}
     @{ janela = "$($alvo.H)"; erro = "$problema"; programa = $alvo.Programa; titulo = $alvo.Titulo; largura = $alvo.Rect.D - $alvo.Rect.L; altura = $alvo.Rect.B - $alvo.Rect.T; itens = @($it); foto = $f; janelas = @($js | ForEach-Object { @{ id = "$($_.H)"; titulo = $_.Titulo; programa = $_.Programa } }) }
@@ -239,19 +256,19 @@ public static class NovaTela {
     if ([NovaTela]::Mexeram()) { return @{ recusado = 'mexeram' } }; $nav = $S.itens.programa -match $NAVEG
     if ($m.faz -eq 'tecla') { $k = @{ 'Enter' = 13; 'Tab' = 9; 'Esc' = 27; 'Espaco' = 32; 'Baixo' = 40; 'Cima' = 38 }["$($m.texto)"]; if (-not $k) { return @{ recusado = 'tecla nao permitida' } }; if ($nav -and $k -eq 13) { return @{ recusado = 'Enter no navegador' } }; if (-not [NovaTela]::Frente($h)) { return @{ recusado = 'nao consegui trazer a janela para a frente' } }; [NovaTela]::Tecla([byte]$k); [NovaTela]::Marca(); return @{ ok = $true } }
     if ($m.faz -eq 'ponto') { $r = New-Object NovaTela+R; $null = [NovaTela]::GetWindowRect([IntPtr]$h, [ref]$r); $x = $r.L + [int](($r.D - $r.L) * [double]$m.x); $y = $r.T + [int](($r.B - $r.T) * [double]$m.y); $null = [NovaTela]::Frente($h); $ok = [NovaTela]::Clique($h, $x, $y); [NovaTela]::Marca(); if ($ok) { return @{ ok = $true } } else { return @{ recusado = 'outra janela esta na frente' } } }
-    $e = $S.itens.vivos["$($m.n)"]; if (-not $e) { return @{ recusado = 'esse item nao existe mais' } }; try { $c = $e.Current; $nome = "$($c.Name)" -replace '\s+', ' ' } catch { return @{ recusado = 'esse item nao existe mais' } }
-    if ($nome.Substring(0, [math]::Min(400, $nome.Length)) -ne "$($m.nome)") { return @{ recusado = 'a tela mudou' } }; if (-not $c.IsEnabled) { return @{ recusado = 'o item esta desligado' } }; if ($c.IsPassword) { return @{ recusado = 'campo de senha' } }
-    $pega = { param($p) $o = $null; if ($e.TryGetCurrentPattern($p, [ref]$o)) { $o } }
+    $e = $S.itens.vivos["$($m.n)"]; if (-not $e) { return @{ recusado = 'esse item nao existe mais' } }; try { $nome = "$($e.Nome)" -replace '\s+', ' ' } catch { return @{ recusado = 'esse item nao existe mais' } }
+    if ($nome.Substring(0, [math]::Min(400, $nome.Length)) -ne "$($m.nome)") { return @{ recusado = 'a tela mudou' } }; if (-not $e.Ligado) { return @{ recusado = 'o item esta desligado' } }; if ($e.Senha) { return @{ recusado = 'campo de senha' } }
+    $feito = $false
     try {
       switch ("$($m.faz)") {
-        { $_ -in 'marcar', 'desmarcar' } { $q = $_ -eq 'marcar'; $t = & $pega ([Windows.Automation.TogglePattern]::Pattern); if ($t) { if (("$($t.Current.ToggleState)" -eq 'On') -ne $q) { $t.Toggle() }; $feito = $true } elseif ($q) { $t = & $pega ([Windows.Automation.SelectionItemPattern]::Pattern); if ($t) { $t.Select(); $feito = $true } } }
-        'escolher' { $t = & $pega ([Windows.Automation.SelectionItemPattern]::Pattern); if ($t) { $t.Select(); $feito = $true } }
-        'escrever' { if ($nav) { return @{ recusado = 'nao escrevo no navegador' } }; $t = & $pega ([Windows.Automation.ValuePattern]::Pattern); if ($t -and -not $t.Current.IsReadOnly) { $t.SetValue("$($m.texto)"); $feito = $true } else { return @{ recusado = 'esse campo nao aceita texto' } } }
-        'clicar' { $t = & $pega ([Windows.Automation.InvokePattern]::Pattern); if ($t) { $t.Invoke(); $feito = $true } else { $t = & $pega ([Windows.Automation.ExpandCollapsePattern]::Pattern); if ($t) { if ("$($t.Current.ExpandCollapseState)" -eq 'Expanded') { $t.Collapse() } else { $t.Expand() }; $feito = $true } } }
+        { $_ -in 'marcar', 'desmarcar' } { $q = $_ -eq 'marcar'; if ($e.Marcado -eq $q) { $feito = $true } elseif ($e.TemMarca) { $feito = $e.Troca() } elseif ($q) { $feito = $e.Escolhe() } }
+        'escolher' { $feito = $e.Escolhe() }
+        'escrever' { if ($nav) { return @{ recusado = 'nao escrevo no navegador' } }; if ($e.Escreve("$($m.texto)")) { $feito = $true } else { return @{ recusado = 'esse campo nao aceita texto' } } }
+        'clicar' { $feito = $e.Aperta() }
         default { return @{ recusado = 'acao desconhecida' } }
       }
     } catch { $feito = $false }
-    if (-not $feito) { $b = $c.BoundingRectangle; if ($b.IsEmpty) { return @{ recusado = 'o item nao esta visivel' } }; $null = [NovaTela]::Frente($h); if (-not [NovaTela]::Clique($h, [int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))) { return @{ recusado = 'outra janela esta na frente' } } }
+    if (-not $feito) { $b = $e.Lugar; if (-not $b) { return @{ recusado = 'o item nao esta visivel' } }; $null = [NovaTela]::Frente($h); if (-not [NovaTela]::Clique($h, [int]($b[0] + $b[2] / 2), [int]($b[1] + $b[3] / 2))) { return @{ recusado = 'outra janela esta na frente' } } }
     [NovaTela]::Marca(); @{ ok = $true }
   }
   function Tela($m) { $r = try { switch ($m.t) { 'ver' { VeTela $m } 'agir' { AgeTela $m } 'fechar' { if ($S.telas) { foreach ($j in @(JanelasDoPasso)) { [NovaTela]::Fecha($j.H) } }; @{ ok = $true } } } } catch { @{ recusado = "$($_.Exception.Message)" } }; $r.id = $m.id; $r }
@@ -289,9 +306,7 @@ public static class NovaTela {
       }
     }
     if ($S.ligado -and -not $S.tchau -and -not $S.reiniciar) { try { $null = Fala @{ t = 'tchau' } 4 } catch {} }
-    for ($i = 0; $i -lt 12 -and (Test-Path $S.pasta); $i++) { try { Remove-Item $S.pasta -Recurse -Force -ErrorAction Stop } catch { $falta = "$($_.Exception.Message)"; Start-Sleep -Milliseconds 400 } }
-    if ($env:NOVA_TESTE_REINICIO -and $falta) { try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'nova-limpeza.txt'), $falta) } catch {} }
-    if ($env:OS -eq 'Windows_NT' -and (Test-Path $S.pasta)) { try { Start-Process cmd.exe -ArgumentList "/d /c ping -n 4 127.0.0.1 >nul & rd /s /q `"$($S.pasta)`"" -WindowStyle Hidden -WorkingDirectory $env:SystemRoot } catch {} }; $S.acabou = $true
+    for ($i = 0; $i -lt 12 -and (Test-Path $S.pasta); $i++) { try { Remove-Item $S.pasta -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 400 } }; $S.acabou = $true
   }
 }
 
