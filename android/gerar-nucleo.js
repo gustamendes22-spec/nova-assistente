@@ -63,13 +63,13 @@ console.log('nuvem gerada:', nuvem.length, 'bytes');
 
 // ---------- o que é igual ao PC: marca, letras, microfone, leitor da agenda e o texto das aulas ----------
 for (const f of ['cavalo-luz.svg', 'cavalo-luz-pequeno.svg', 'nova-mic.js', 'agenda-frase.js', 'fontes/arreio.woff2', 'fontes/archivo.woff2']) fs.copyFileSync(path.join(raiz, 'public', f), path.join(saida, path.basename(f)));
-const est = fs.readFileSync(path.join(raiz, 'public/estudo.js'), 'utf8'), a0 = est.indexOf('function md(t) {'), a1 = est.indexOf('\n}\n', a0);
+const est = fs.readFileSync(path.join(raiz, 'public/estudo.js'), 'utf8').replace(/\r/g, ''), a0 = est.indexOf('function md(t) {'), a1 = est.indexOf('\n}\n', a0);
 if (a0 < 0 || a1 < 0) throw new Error('não achei o md() no estudo.js');
 fs.writeFileSync(path.join(saida, 'md.js'), "/* GERADO por android/gerar-nucleo.js a partir de public/estudo.js — não edite aqui. */\nconst md = (() => {\nconst esc = s => String(s ?? '').replace(/[&<>\"']/g, c => '&#' + c.charCodeAt(0) + ';');\n" + est.slice(a0, a1 + 3) + 'return md;\n})();\n');
 console.log('marca, letras, microfone, agenda e aulas copiados');
 
 // ---------- zona azul: o mesmo leitor do site que o PC usa (src/zonaportal.js), devolvendo texto simples para o ZonaLeitor.java ----------
-const leitor = require('../src/zonaportal')._t.script('@@', true).replace(/\("@@", true\)$/, '(__PLACA__, __PESQUISAR__)');
+const leitor = require('../src/zonaportal')._t.script('@@', true).replace(/\r/g, '').replace(/\("@@", true\)$/, '(__PLACA__, __PESQUISAR__)');
 if (!leitor.endsWith('(__PLACA__, __PESQUISAR__)')) throw new Error('o script do zonaportal.js mudou');
 fs.writeFileSync(path.join(saida, '../zona-leitura.js'), `(function () { try { var r = ${leitor}; var b = function (k, v) { return k + '=' + (v ? 1 : 0); }, t = function (s) { return String(s || '').replace(/[\\u0001-\\u0004]/g, ' '); };
 return ['nz=1', b('pw', r.pw), b('semPraca', r.semPraca), b('semResultado', r.semResultado), b('mesma', r.mesma), b('clicou', r.clicou), b('campo', r.achouCampo), b('botao', r.achouBotao), 'menu=' + t((r.menu || [])[0])].join('\\u0002') + (r.linhas || []).map(function (l) { return '\\u0003' + [l.aviso, l.data, l.placa, l.local, l.motivo, l.situacao].map(t).join('\\u0004'); }).join(''); } catch (e) { return ''; } })()\n`);
