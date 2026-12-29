@@ -151,11 +151,11 @@ const anota = (s, t) => { s.hist.push({ t: String(t) }); }, viu = (s, titulo, ok
 async function levar(s, f) {                              // uma coisa por vez; erro vira estado, nunca some
   if (s.ocupada) throw new Error('Ainda estou trabalhando nisso.'); s.ocupada = true; s.erro = ''; s.parar = false; const vez = ++s.vez;
   let A = null; try { A = require('./ai-activity'); A.iniciar({ id: 'tecnico:' + s.id + vez, titulo: 'Técnico: ' + txt(s.pedido || 'conectar', 80), origem: 'trabalho', provedor: 'nova', modelo: s.quem || '', etapa: s.fase, controles: [], ref: { tipo: 'tecnico', id: s.id } }); } catch (_) {}
-  (async () => { try { await f(); } catch (e) { if (!s.fim) { s.erro = s.parar ? '' : e.message; s.volta = s.fase; if (s.parar) { s.fase = s.fase === 'faz' ? 'parou' : 'pedir'; anota(s, 'O Gustavo mandou parar.'); } } } finally { s.ocupada = false; s.fazendo = ''; s.parar = false; s.reg = {}; try { A && A.concluir('tecnico:' + s.id + vez, { ok: !s.erro, erro: s.erro || undefined }); } catch (_) {} } })();
+  (async () => { try { await f(); } catch (e) { if (!s.fim) { s.erro = s.parar ? '' : e.message; s.volta = s.fase; if (s.parar) { s.fase = s.fase === 'faz' ? 'parou' : 'pedir'; anota(s, 'O Gustavo mandou parar.'); } } } finally { s.ocupada = false; if (s.fase !== 'mao') s.texto = ''; s.fazendo = ''; s.parar = false; s.reg = {}; try { A && A.concluir('tecnico:' + s.id + vez, { ok: !s.erro, erro: s.erro || undefined }); } catch (_) {} } })();
 }
 const paro = s => { if (s.parar || s.fim) throw new Error('Parado.'); };
 async function investigar(s, empurra) {
-  const antes = s.plano; s.fase = 'inv'; s.plano = null; s.pergunta = null; s.nao = null;
+  const antes = s.plano; s.fase = 'inv'; s.texto = 'Olhando o computador. Nada está sendo mudado.'; s.plano = null; s.pergunta = null; s.nao = null;
   for (let n = 0, ruins = 0; ; n++) {
     paro(s); if (n === 8 && s.nivel === 0) { s.nivel = 1; anota(s, '(a NOVA passou para um modelo mais forte)'); }
     const j = await perguntarIA(s, n >= MAX_OLHAR ? 'Você já olhou bastante. Agora responda com "plano", "perguntar" ou "nao_da".' : empurra); empurra = ''; paro(s); s.fazendo = 'olhando';

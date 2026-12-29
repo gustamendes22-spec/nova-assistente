@@ -157,7 +157,7 @@ function Rodar-Instalador {
         if ($S.resposta) { $ola.admin_resposta = $S.resposta; $S.resposta = '' }
         $m = if ($pend) { Fala $pend } else { Fala $ola }; $pend = $null; $falhas = 0; $sumiu = Get-Date
         if (-not $m) { $S.estado = 'codigo'; Start-Sleep -Milliseconds 1500; continue }
-        $S.ligado = $true; $S.voltou = $false; $S.estado = 'ligado'; if ($m.texto) { $S.texto = "$($m.texto)" }; if ($m.dono) { $S.dono = "$($m.dono)" }
+        $S.ligado = $true; $S.voltou = $false; $S.estado = 'ligado'; $S.texto = "$($m.texto)"; if ($m.dono) { $S.dono = "$($m.dono)" }
         switch ($m.t) {
           'rodar' { $pend = Roda $m }
           'foto' { try { $pend = @{ t = 'fim'; id = $m.id; codigo = 0; foto = (Foto) } } catch { $pend = @{ t = 'fim'; id = $m.id; codigo = 1; saida = "$($_.Exception.Message)" } } }
