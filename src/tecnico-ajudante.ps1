@@ -78,7 +78,7 @@ $NUCLEO = {
   }
   function Fala($msg, [int]$seg = 35) {
     $S.n = [Math]::Max([long]$S.n + 1, [long]([DateTime]::UtcNow - [DateTime]'1970-01-01').TotalMilliseconds); $msg['n'] = $S.n; $msg['ver'] = '1'
-    $corpo = ConvertTo-Json @{ v = 1; s = $S.sid; p = $S.papel; d = (Sela $S.k ('c' + $S.papel) (ConvertTo-Json $msg -Depth 6 -Compress)) } -Compress
+    $env0 = @{ v = 1; s = $S.sid; p = $S.papel; d = (Sela $S.k ('c' + $S.papel) (ConvertTo-Json $msg -Depth 6 -Compress)) }; if ($S.loja -and -not $S.ligado) { $env0.c = $S.loja }; $corpo = ConvertTo-Json $env0 -Compress
     $x = ConvertFrom-Json (Posta $S.end $corpo $seg); if (-not $x.d) { return $null }
     $r = ConvertFrom-Json (Abre $S.k ('s' + $S.papel) $x.d); if ([long]$r.n -ne [long]$S.n) { throw 'resposta fora de ordem' }; $r
   }
@@ -278,6 +278,36 @@ public class NovaItem {
   public bool Escreve(string t) { IUiaTexto p = D(10002) as IUiaTexto; if (p == null || SoLeitura) return false; p.Escreve(t); return true; }
   public bool Aperta() { IUiaAperta p = D(10000) as IUiaAperta; if (p != null) { p.Aperta(); return true; } IUiaAbre a = D(10005) as IUiaAbre; if (a == null) return false; if (N(30070, 0) == 1) a.Recolhe(); else a.Abre(); return true; }
 }
+// modo visivel: o mouse desliza, uma moldura mostra onde vai clicar e uma legenda diz o que esta fazendo. Nada disto recebe clique.
+public class NovaPorCima : System.Windows.Forms.Form {
+  public NovaPorCima() { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None; ShowInTaskbar = false; AutoScaleMode = System.Windows.Forms.AutoScaleMode.None; StartPosition = System.Windows.Forms.FormStartPosition.Manual; BackColor = Color.Black; Opacity = .97; }
+  protected override bool ShowWithoutActivation { get { return true; } }
+  protected override System.Windows.Forms.CreateParams CreateParams { get { System.Windows.Forms.CreateParams c = base.CreateParams; c.ExStyle |= 0x20 | 0x80 | 0x8 | 0x80000 | 0x8000000; return c; } }
+}
+public static class NovaMostra {
+  struct P { public int X, Y; } [DllImport("user32.dll")] static extern bool GetCursorPos(out P p); [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  static NovaPorCima mol, leg, onda; public static int Passos = 0; public static string Visto = "";
+  static void Respira(int ms) { for (int t = 0; t < ms; t += 15) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(15); } }
+  static void Anel(ref NovaPorCima f, Rectangle r, bool redondo) {
+    if (f != null) f.Dispose(); f = new NovaPorCima(); f.Bounds = r; int w = r.Width, h = r.Height; System.Drawing.Drawing2D.GraphicsPath g = new System.Drawing.Drawing2D.GraphicsPath(); if (redondo) { g.AddEllipse(0, 0, w, h); g.AddEllipse(5, 5, w - 10, h - 10); } else { g.AddRectangle(new Rectangle(0, 0, w, h)); g.AddRectangle(new Rectangle(6, 6, w - 12, h - 12)); } f.Region = new Region(g);
+    f.Paint += delegate(object o, System.Windows.Forms.PaintEventArgs e) { using (Pen p = new Pen(Color.White, 2)) { if (redondo) e.Graphics.DrawEllipse(p, 1, 1, w - 2, h - 2); else { e.Graphics.DrawRectangle(p, 1, 1, w - 2, h - 2); } } }; f.Show();
+  }
+  static void Legenda(string t) {
+    if (t == "") return; Rectangle a = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea; float px = Math.Max(16, a.Height / 48f); if (leg != null) leg.Dispose(); leg = new NovaPorCima(); Font f = new Font("Segoe UI", px, FontStyle.Bold, GraphicsUnit.Pixel); Size z = System.Windows.Forms.TextRenderer.MeasureText(t, f, new Size(a.Width / 2, 0), System.Windows.Forms.TextFormatFlags.WordBreak);
+    int w = z.Width + (int)(px * 2), h = z.Height + (int)(px * 1.4); leg.Bounds = new Rectangle(a.Left + (a.Width - w) / 2, a.Bottom - h - (int)px, w, h);
+    leg.Paint += delegate(object o, System.Windows.Forms.PaintEventArgs e) { using (Pen p = new Pen(Color.White, 2)) e.Graphics.DrawRectangle(p, 1, 1, w - 3, h - 3); System.Windows.Forms.TextRenderer.DrawText(e.Graphics, t, f, new Rectangle((int)px, 0, w - (int)(px * 2), h), Color.White, System.Windows.Forms.TextFormatFlags.WordBreak | System.Windows.Forms.TextFormatFlags.VerticalCenter | System.Windows.Forms.TextFormatFlags.HorizontalCenter); }; leg.Show();
+  }
+  // falso = alguem segurou o mouse no caminho
+  static bool Anda(int x, int y) {
+    P a, q; GetCursorPos(out a); double d = Math.Sqrt((x - a.X) * (double)(x - a.X) + (y - a.Y) * (double)(y - a.Y)), T = Math.Min(950, 380 + d * .7), cx = (a.X + x) / 2.0 - (y - a.Y) * .16, cy = (a.Y + y) / 2.0 + (x - a.X) * .16; int ux = a.X, uy = a.Y; System.Diagnostics.Stopwatch s = System.Diagnostics.Stopwatch.StartNew(); Passos = 0;
+    while (true) { double v = Math.Min(1, s.ElapsedMilliseconds / T), e = v < .5 ? 4 * v * v * v : 1 - Math.Pow(-2 * v + 2, 3) / 2; GetCursorPos(out q); if (Math.Abs(q.X - ux) > 4 || Math.Abs(q.Y - uy) > 4) return false; SetCursorPos((int)((1 - e) * (1 - e) * a.X + 2 * (1 - e) * e * cx + e * e * x), (int)((1 - e) * (1 - e) * a.Y + 2 * (1 - e) * e * cy + e * e * y)); GetCursorPos(out q); ux = q.X; uy = q.Y; Passos++; if (v >= 1) return true; Respira(15); }
+  }
+  public static bool Mostra(double x, double y, double w, double h, string texto) {
+    Legenda(texto); Anel(ref mol, new Rectangle((int)x - 9, (int)y - 9, (int)w + 18, (int)h + 18), false); Respira(60); if (!Anda((int)(x + Math.Min(w / 2, 90)), (int)(y + h / 2))) { Some(); return false; } P a, b; GetCursorPos(out a); Respira(380); GetCursorPos(out b); if (Math.Abs(a.X - b.X) > 4 || Math.Abs(a.Y - b.Y) > 4) { Some(); return false; }
+    Visto = Passos + " passos, moldura " + mol.Bounds; mol.Dispose(); mol = null; Anel(ref onda, new Rectangle(b.X - 26, b.Y - 26, 52, 52), true); Respira(90); return true;
+  }
+  public static void Some() { Respira(160); foreach (NovaPorCima f in new NovaPorCima[] { mol, leg, onda }) if (f != null) f.Dispose(); mol = leg = onda = null; System.Windows.Forms.Application.DoEvents(); }
+}
 public static class NovaTela {
   delegate bool Cada(IntPtr h, IntPtr p); [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, D, B; } [StructLayout(LayoutKind.Sequential)] struct LI { public uint n, t; } [StructLayout(LayoutKind.Sequential)] struct P { public int X, Y; }
   [DllImport("user32.dll")] static extern bool EnumWindows(Cada f, IntPtr p); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -300,7 +330,7 @@ public static class NovaTela {
 }
 '@
   $NUNCA = '^(consent|logonui|lockapp|credentialuibroker|sechealthui|securityhealth\w*|powershell|powershell_ise|pwsh|cmd|conhost|windowsterminal|openconsole|regedit|mmc|taskmgr|systemsettings|keepass\w*|1password|bitwarden|lsass|winlogon)$'; $NAVEG = '^(brave|chrome|msedge|firefox|opera|vivaldi|iexplore)$'
-  function PreparaTela { if (-not ('NovaTela' -as [type])) { Add-Type -AssemblyName System.Drawing; Add-Type -TypeDefinition $CSTELA -ReferencedAssemblies System.Drawing }; [NovaTela]::Pronta() }
+  function PreparaTela { if (-not ('NovaTela' -as [type])) { Add-Type -AssemblyName System.Drawing, System.Windows.Forms; Add-Type -TypeDefinition $CSTELA -ReferencedAssemblies System.Drawing, System.Windows.Forms }; [NovaTela]::Pronta() }
   function MarcaTela($m) { PreparaTela; $S.telas = @{ antes = @([NovaTela]::Janelas() | ForEach-Object { $_.H }); t0 = Get-Date; nomes = @($m.programas | Where-Object { $_ } | ForEach-Object { "$_".ToLower() -replace '\.exe$', '' }) }; $S.itens = @{} }
   function JanelasDoPasso {
     foreach ($j in [NovaTela]::Janelas()) {
@@ -313,10 +343,10 @@ public static class NovaTela {
     if (-not $S.telas) { return @{ janelas = @(); itens = @() } }; PreparaTela; $js = @(JanelasDoPasso); if (-not $js.Count) { return @{ janelas = @(); itens = @() } }
     $alvo = $js[0]; if ($m.janela) { $q = @($js | Where-Object { "$($_.H)" -eq "$($m.janela)" }); if ($q.Count) { $alvo = $q[0] } }; $problema = ''; $it = New-Object Collections.ArrayList; $vivos = @{}; $n = 0
     try {
-      $topo = [NovaTela]::TopoDoConteudo($alvo.H)
+      $topo = [NovaTela]::TopoDoConteudo($alvo.H); $lg = [math]::Max(1, $alvo.Rect.D - $alvo.Rect.L); $at = [math]::Max(1, $alvo.Rect.B - $alvo.Rect.T)
       foreach ($e in [NovaItem]::Ler($alvo.H, 140)) {
         if ($n -ge 90) { break }; $b = $e.Lugar; if (-not $b -or $b[1] + $b[3] / 2 -lt $topo) { continue }; $t = $e.Tipo; $nome = "$($e.Nome)" -replace '\s+', ' '; if (-not $nome -and $t -match '^(Text|Document|ListItem)$') { continue }
-        $o = @{ n = $n; tipo = $t; nome = $nome.Substring(0, [math]::Min(400, $nome.Length)) }; if (-not $e.Ligado) { $o.desligado = $true }; if ($e.Senha) { $o.senha = $true }
+        $o = @{ n = $n; tipo = $t; nome = $nome.Substring(0, [math]::Min(400, $nome.Length)); lugar = @([math]::Round(($b[0] - $alvo.Rect.L) / $lg, 4), [math]::Round(($b[1] - $alvo.Rect.T) / $at, 4), [math]::Round($b[2] / $lg, 4), [math]::Round($b[3] / $at, 4)) }; if (-not $e.Ligado) { $o.desligado = $true }; if ($e.Senha) { $o.senha = $true }
         if ($t -match '^(CheckBox|RadioButton)$') { $o.marcado = $e.Marcado } elseif ($t -match '^(Edit|ComboBox)$' -and -not $o.senha) { $v = $e.Valor; $o.valor = $v.Substring(0, [math]::Min(400, $v.Length)) }
         $null = $it.Add($o); $vivos["$n"] = $e; $n++
       }
@@ -329,9 +359,10 @@ public static class NovaTela {
     if (-not $S.itens.janela -or "$($S.itens.janela)" -ne "$($m.janela)") { return @{ recusado = 'a tela mudou' } }; $h = $S.itens.janela; if (-not [NovaTela]::IsWindow([IntPtr]$h)) { return @{ recusado = 'a janela fechou' } }
     if ([NovaTela]::Mexeram()) { return @{ recusado = 'mexeram' } }; $nav = $S.itens.programa -match $NAVEG
     if ($m.faz -eq 'tecla') { $k = @{ 'Enter' = 13; 'Tab' = 9; 'Esc' = 27; 'Espaco' = 32; 'Baixo' = 40; 'Cima' = 38 }["$($m.texto)"]; if (-not $k) { return @{ recusado = 'tecla nao permitida' } }; if ($nav -and $k -eq 13) { return @{ recusado = 'Enter no navegador' } }; if (-not [NovaTela]::Frente($h)) { return @{ recusado = 'nao consegui trazer a janela para a frente' } }; [NovaTela]::Tecla([byte]$k); [NovaTela]::Marca(); return @{ ok = $true } }
-    if ($m.faz -eq 'ponto') { $r = New-Object NovaTela+R; $null = [NovaTela]::GetWindowRect([IntPtr]$h, [ref]$r); $x = $r.L + [int](($r.D - $r.L) * [double]$m.x); $y = $r.T + [int](($r.B - $r.T) * [double]$m.y); $null = [NovaTela]::Frente($h); $ok = [NovaTela]::Clique($h, $x, $y); [NovaTela]::Marca(); if ($ok) { return @{ ok = $true } } else { return @{ recusado = 'outra janela esta na frente' } } }
+    if ($m.faz -eq 'ponto') { $r = New-Object NovaTela+R; $null = [NovaTela]::GetWindowRect([IntPtr]$h, [ref]$r); $x = $r.L + [int](($r.D - $r.L) * [double]$m.x); $y = $r.T + [int](($r.B - $r.T) * [double]$m.y); $null = [NovaTela]::Frente($h); if ($m.visivel -and -not [NovaMostra]::Mostra($x - 22, $y - 22, 44, 44, "$($m.porque)")) { return @{ recusado = 'mexeram' } }; $ok = [NovaTela]::Clique($h, $x, $y); if ($m.visivel) { [NovaMostra]::Some() }; [NovaTela]::Marca(); if ($ok) { return @{ ok = $true } } else { return @{ recusado = 'outra janela esta na frente' } } }
     $e = $S.itens.vivos["$($m.item)"]; if (-not $e) { return @{ recusado = 'esse item nao existe mais' } }; try { $nome = "$($e.Nome)" -replace '\s+', ' ' } catch { return @{ recusado = 'esse item nao existe mais' } }
     if ($nome.Substring(0, [math]::Min(400, $nome.Length)) -ne "$($m.nome)") { return @{ recusado = 'a tela mudou' } }; if (-not $e.Ligado) { return @{ recusado = 'o item esta desligado' } }; if ($e.Senha) { return @{ recusado = 'campo de senha' } }
+    $visto = ''; if ($m.visivel -and ($b = $e.Lugar)) { $null = [NovaTela]::Frente($h); if (-not [NovaMostra]::Mostra($b[0], $b[1], $b[2], $b[3], "$($m.porque)")) { return @{ recusado = 'mexeram' } }; $visto = [NovaMostra]::Visto }
     $feito = $false
     try {
       switch ("$($m.faz)") {
@@ -343,9 +374,9 @@ public static class NovaTela {
       }
     } catch { $feito = $false }
     if (-not $feito) { $b = $e.Lugar; if (-not $b) { return @{ recusado = 'o item nao esta visivel' } }; $null = [NovaTela]::Frente($h); if (-not [NovaTela]::Clique($h, [int]($b[0] + $b[2] / 2), [int]($b[1] + $b[3] / 2))) { return @{ recusado = 'outra janela esta na frente' } } }
-    [NovaTela]::Marca(); @{ ok = $true }
+    if ($visto) { [NovaMostra]::Some() }; [NovaTela]::Marca(); @{ ok = $true; visto = $visto }
   }
-  function Tela($m) { $r = try { switch ($m.t) { 'ver' { VeTela $m } 'agir' { AgeTela $m } 'fechar' { if ($S.telas) { foreach ($j in @(JanelasDoPasso)) { [NovaTela]::Fecha($j.H) } }; @{ ok = $true } } } } catch { @{ recusado = "$($_.Exception.Message)" } }; $r.id = $m.id; $r }
+  function Tela($m) { $r = try { if ($m.t -eq 'agir' -and $m.visivel) { PreparaTela }; switch ($m.t) { 'ver' { VeTela $m } 'agir' { AgeTela $m } 'fechar' { if ($S.telas) { foreach ($j in @(JanelasDoPasso)) { [NovaTela]::Fecha($j.H) } }; @{ ok = $true } } } } catch { @{ recusado = "$($_.Exception.Message)" } }; $r.id = $m.id; $r }
   function Foto { Add-Type -AssemblyName System.Drawing, System.Windows.Forms; $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $r.Width, $r.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($r.Location, [Drawing.Point]::Empty, $r.Size); $w = [Math]::Min(1600, $r.Width); $c = New-Object Drawing.Bitmap $b, $w, ([int]($r.Height * $w / $r.Width)); $ms = New-Object IO.MemoryStream; $c.Save($ms, [Drawing.Imaging.ImageFormat]::Jpeg); $g.Dispose(); $b.Dispose(); $c.Dispose(); [Convert]::ToBase64String($ms.ToArray()) }
   function EhAdmin { try { (New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { $false } }
   function NovaPasta([bool]$adm) {
@@ -354,9 +385,15 @@ public static class NovaTela {
     $d
   }
 
+  # ---------- computador da loja: conecta sem codigo na proxima vez. A chave fica cifrada para este usuario do Windows; o programa continua sendo aberto a mao ----------
+  $LOJA = Join-Path $(if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [IO.Path]::GetTempPath() }) 'NOVA-Loja'; $LOJA = Join-Path $LOJA 'loja.dat'
+  function GravaLoja($c, $k) { $null = New-Item -ItemType Directory (Split-Path $LOJA) -Force; $b = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json @{ c = $c; k = $k } -Compress)); if ($env:OS -eq 'Windows_NT') { Add-Type -AssemblyName System.Security; $b = [Security.Cryptography.ProtectedData]::Protect($b, $null, 'CurrentUser') }; [IO.File]::WriteAllBytes($LOJA, $b) }
+  function LeLoja { if (-not (Test-Path $LOJA)) { return }; try { $b = [IO.File]::ReadAllBytes($LOJA); if ($env:OS -eq 'Windows_NT') { Add-Type -AssemblyName System.Security; $b = [Security.Cryptography.ProtectedData]::Unprotect($b, $null, 'CurrentUser') }; [Text.Encoding]::UTF8.GetString($b) | ConvertFrom-Json } catch {} }
+  function ChaveLoja([string]$k, [string]$sid) { $h = New-Object Security.Cryptography.HMACSHA512(, [Convert]::FromBase64String($k)); , $h.ComputeHash($enc.GetBytes('nova-tecnico-loja' + $sid)) }
+
   # ---------- o laco ----------
   function Laco {
-    $S.pasta = NovaPasta ($S.papel -eq 'a'); $adm = EhAdmin; $pend = $null; $falhas = 0; $sumiu = Get-Date
+    $S.pasta = NovaPasta ($S.papel -eq 'a'); $adm = EhAdmin; $pend = $null; $falhas = 0; $semLoja = 0; $sumiu = Get-Date
     while (-not $S.sair) {
       if ($S.papel -eq 'a' -and $S.pai -and -not (Get-Process -Id $S.pai -ErrorAction SilentlyContinue)) { break }
       try {
@@ -364,12 +401,13 @@ public static class NovaTela {
         $ola = @{ t = $(if ($S.ligado) { 'espera' } else { 'ola' }); admin = $adm; pc = [Environment]::MachineName; usuario = [Environment]::UserName; win = [Environment]::OSVersion.Version.ToString(); voltou = [bool]$S.voltou }
         if ($S.resposta) { $ola.admin_resposta = $S.resposta; $S.resposta = '' }
         $m = if ($pend) { Fala $pend } else { Fala $ola }; $pend = $null; $falhas = 0; $sumiu = Get-Date
-        if (-not $m) { $S.estado = 'codigo'; Start-Sleep -Milliseconds 1500; continue }
+        if (-not $m) { if ($S.loja -and -not $S.ligado) { $semLoja++; if ($semLoja -ge 3) { $S.loja = ''; $S.sid = $S.codSid; $S.k = $S.codK } } else { $S.estado = 'codigo' }; Start-Sleep -Milliseconds 1500; continue }
         $S.ligado = $true; $S.voltou = $false; $S.estado = 'ligado'; $S.texto = "$($m.texto)"; $S.recolhe = [bool]$m.recolhe; if ($m.dono) { $S.dono = "$($m.dono)" }
         switch ($m.t) {
           'rodar' { $pend = Roda $m }
           'foto' { try { $pend = @{ t = 'fim'; id = $m.id; codigo = 0; foto = (Foto) } } catch { $pend = @{ t = 'fim'; id = $m.id; codigo = 1; saida = "$($_.Exception.Message)" } } }
           { $_ -in 'ver', 'agir', 'fechar' } { $pend = @{ t = 'fim'; id = $m.id; tela = (Tela $m) } }
+          'confiar' { try { if ($m.cid) { GravaLoja $m.cid $m.chave } else { Remove-Item $LOJA -Force -ErrorAction SilentlyContinue }; $pend = @{ t = 'fim'; id = $m.id; codigo = 0 } } catch { $pend = @{ t = 'fim'; id = $m.id; codigo = 1; saida = "$($_.Exception.Message)" } } }
           'elevar' { $S.elevar = $true }
           'reiniciar' { $S.reiniciar = $true; $null = Fala @{ t = 'indo' }; $S.sair = $true }
           'adeus' { $S.sair = $true; $S.tchau = $true }
@@ -385,7 +423,7 @@ public static class NovaTela {
 }
 
 # ---------- comeco ----------
-$S = [hashtable]::Synchronized(@{ ends = $ENDERECOS; end = ''; sid = ''; papel = 'u'; k = $null; n = 0; estado = 'procurando'; texto = ''; passo = ''; parar = $false; sair = $false; resposta = ''; pai = $Pai; ligado = $false; voltou = $false; dono = ''; erro = ''; telas = $null; itens = @{}; recolhe = $false; foiParaOCanto = $false })
+$S = [hashtable]::Synchronized(@{ ends = $ENDERECOS; end = ''; sid = ''; papel = 'u'; k = $null; n = 0; estado = 'procurando'; texto = ''; passo = ''; parar = $false; sair = $false; resposta = ''; pai = $Pai; ligado = $false; voltou = $false; dono = ''; erro = ''; telas = $null; itens = @{}; recolhe = $false; foiParaOCanto = $false; loja = ''; codSid = ''; codK = $null })
 $AQUI = $MyInvocation.MyCommand.Path
 if ($Admin) {   # a copia com permissao de administrador: sem janela propria, quem mostra tudo e a janela principal; morre com ela
   $p = $Admin.Split('|'); $S.papel = 'a'; $S.sid = $p[0]; $S.k = [Convert]::FromBase64String($p[1]); $S.ends = $p[2].Split(','); $S.ligado = $true; . $NUCLEO; Laco; exit
@@ -395,8 +433,10 @@ if ($Voltar) {   # depois de reiniciar: a conexao guardada (cifrada para este us
 }
 . $NUCLEO
 if (-not $S.k) {
+  $comCod = [bool]$Codigo
   $r = [Security.Cryptography.RandomNumberGenerator]::Create(); $b = New-Object byte[] 16; $r.GetBytes($b); $S.sid = ($b[0..7] | ForEach-Object { $_.ToString('x2') }) -join ''; $alf = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   if (-not $Codigo) { $Codigo = (($b[8..15] | ForEach-Object { $alf[$_ -band 31] }) -join '').Insert(4, '-') }; $S.k = Chaves $Codigo $S.sid
+  if (-not $comCod) { $g = LeLoja; if ($g -and $g.k) { $S.codSid = $S.sid; $S.codK = $S.k; $b = New-Object byte[] 8; $r.GetBytes($b); $S.sid = ($b | ForEach-Object { $_.ToString('x2') }) -join ''; $S.k = ChaveLoja $g.k $S.sid; $S.loja = "$($g.c)" } }
 }
 if ($SemJanela) { "CODIGO $Codigo"; Laco; exit }   # so para os testes automaticos
 
@@ -424,6 +464,7 @@ $tm.Add_Tick({
     try { $arg = $S.sid + '|' + [Convert]::ToBase64String($S.k) + '|' + ((@($S.end) + @($S.ends) | Where-Object { $_ } | Select-Object -Unique) -join ','); Start-Process (Get-Process -Id $PID).Path -Verb RunAs -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$AQUI`" -Admin `"$arg`" -Pai $PID"; $S.resposta = 'sim' } catch { $S.resposta = 'nao' } }
   $on = $S.ligado; $roda = [bool]$S.passo; $l2.Visible = -not $on; $bp.Visible = $roda; $bd.Visible = -not $on; $tx.Visible = $bt.Visible = ($S.estado -eq 'sem_rede')
   if ($S.estado -eq 'sem_rede') { $l1.Text = 'Não achei a NOVA na rede'; $l2.Visible = $false; $l3.Text = 'Os dois computadores precisam estar na mesma rede, com a tela Técnico aberta na NOVA. Se souber o endereço, escreva aqui:' }
+  elseif (-not $on -and $S.loja) { $l1.Text = 'Conectando à NOVA da loja'; $l2.Visible = $false; $l3.Text = 'Este computador foi liberado antes. Não precisa de código.' }
   elseif (-not $on) { $l1.Text = 'Digite este código na NOVA'; $l2.Text = $Codigo; $l3.Text = $(if ($S.estado -eq 'procurando') { 'Procurando a NOVA na rede...' } else { 'Achei a NOVA. Nada sai deste computador antes de o código ser digitado lá.' }) }
   else { $l1.Text = $(if ($S.estado -eq 'caiu') { 'A conexão caiu. Tentando de novo...' } elseif ($S.dono) { 'Conectado ao computador de ' + $S.dono } else { 'Conectado à NOVA' }); $l3.Location = New-Object Drawing.Point 20, 92; $l3.Size = New-Object Drawing.Size 390, 170; $l3.Text = $(if ($roda) { 'Agora: ' + $S.passo } elseif ($S.texto) { $S.texto } else { 'Esperando. Nada está sendo mudado.' }) }
   if ([bool]$S.recolhe -ne $S.foiParaOCanto) { $S.foiParaOCanto = [bool]$S.recolhe; $f.TopMost = -not $S.recolhe; $f.Location = $(if ($S.recolhe) { New-Object Drawing.Point $w.Left, ($w.Bottom - $f.Height) } else { New-Object Drawing.Point ($w.Right - $f.Width - 14), ($w.Bottom - $f.Height - 14) }) }
