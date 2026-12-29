@@ -56,13 +56,15 @@ async function receber(e, ip, req) {
   if (!s) { if (e.p !== 'u' || e.d.length > 4000) throw new Error('formato'); if (pend.size >= 20 && !pend.has(e.s)) throw new Error('cheio'); pend.set(e.s, { d: e.d, ip, t: Date.now() }); return {}; }
   const m = abrir(s.k, 'c' + e.p, e.d), c = s.canal[e.p]; if (!(+m.n > c.n)) throw new Error('repetido'); c.n = +m.n; c.visto = Date.now(); c.on = true;
   const responde = o => ({ d: selar(s.k, 's' + e.p, { ...o, n: m.n, dono: dono(), texto: s.texto || '' }) });
+  if (e.p === 'a' && s.reiniciando) { c.on = false; return responde({ t: 'adeus' }); }   // vai reiniciar: a cópia de administrador acaba aqui e é pedida de novo depois
   if (s.fim) return responde({ t: 'adeus' });
   if (e.p === 'u') { if (m.admin != null) s.uAdmin = !!m.admin; if (m.admin_resposta === 'nao') s.adminNao = true; if (m.voltou) s.reiniciando = false; if (m.t === 'tchau') { sumiu(s, 'O outro computador desconectou.'); return responde({ t: 'nada' }); } }
   if (m.t === 'andando') { const w = s.esperando.get(m.id); if (w) w.parcial = txt(limpar(s, m.saida), 1500); return responde({ t: s.parar ? 'parar' : 'nada' }); }
   if (m.t === 'fim') { const w = s.esperando.get(m.id); if (w) { s.esperando.delete(m.id); w.ok(m); } }
   if (m.t === 'indo') { c.on = false; return responde({ t: 'nada' }); }
   const t0 = Date.now(); let foi = false; req?.on?.('close', () => { foi = true; });
-  while (!c.fila.length && !s.fim && Date.now() - t0 < ESPERA && !foi) { await new Promise(ok => { c.acorda = ok; setTimeout(ok, 700); }); c.visto = Date.now(); }
+  while (!c.fila.length && !s.fim && !(e.p === 'a' && s.reiniciando) && Date.now() - t0 < ESPERA && !foi) { await new Promise(ok => { c.acorda = ok; setTimeout(ok, 700); }); c.visto = Date.now(); }
+  if (e.p === 'a' && s.reiniciando) { c.on = false; return responde({ t: 'adeus' }); }
   if (foi) return {}; return responde(s.fim ? { t: 'adeus' } : c.fila.shift() || { t: 'nada' });
 }
 const manda = (s, papel, o) => { const c = s.canal[papel]; c.fila.push(o); if (c.acorda) c.acorda(); };
@@ -73,7 +75,7 @@ function rodar(s, o, seg = 120, papel = 'u') {
   const id = crypto.randomBytes(5).toString('hex'); if (papel === 'a' && s.uAdmin) papel = 'u';
   return new Promise((ok, nao) => {
     const w = { ok: x => { clearInterval(v); ok(x); }, nao: x => { clearInterval(v); nao(x); }, titulo: o.titulo, parcial: '' }, ini = Date.now();
-    const v = setInterval(() => { if (Date.now() - s.canal[papel].visto > 75e3 && !s.reiniciando) { s.esperando.delete(id); w.nao(new Error('O outro computador parou de responder. Confira se ele está ligado e na rede.')); } else if (Date.now() - ini > (seg + 90) * 1000) { s.esperando.delete(id); w.nao(new Error('O comando não terminou a tempo.')); } }, 1000);
+    const v = setInterval(() => { if (Date.now() - s.canal[papel].visto > 75e3 && !s.reiniciando) { s.canal[papel].on = false; s.esperando.delete(id); w.nao(new Error('O outro computador parou de responder. Confira se ele está ligado e na rede.')); } else if (Date.now() - ini > (seg + 90) * 1000) { s.esperando.delete(id); w.nao(new Error('O comando não terminou a tempo.')); } }, 1000);
     s.esperando.set(id, w); s.agora = { titulo: o.titulo || '', id }; manda(s, papel, { t: 'rodar', id, seg, ...o });
   }).finally(() => { if (s.agora && s.agora.id === id) s.agora = null; });
 }
@@ -172,7 +174,7 @@ async function investigar(s, empurra) {
   }
 }
 async function pedirAdmin(s) {
-  if (s.uAdmin || (s.canal.a.on && Date.now() - s.canal.a.visto < 60e3)) return; s.canal.a.on = false; s.adminNao = false; const antes = s.fase; s.fase = 'admin'; s.texto = 'O Windows vai pedir a sua permissão. Responda Sim.'; manda(s, 'u', { t: 'elevar' });
+  if (s.uAdmin || (s.canal.a.on && Date.now() - s.canal.a.visto < 30e3)) return; s.canal.a.on = false; s.adminNao = false; const antes = s.fase; s.fase = 'admin'; s.texto = 'O Windows vai pedir a sua permissão. Responda Sim.'; manda(s, 'u', { t: 'elevar' });
   for (let i = 0; i < 360; i++) { paro(s); if (s.canal.a.on) { s.fase = antes; s.texto = ''; return; } if (s.adminNao) break; await dorme(500); }
   s.texto = ''; const e = new Error('O Windows do outro computador não recebeu a permissão de administrador. Nada foi mudado.'); e.admin = true; throw e;
 }
