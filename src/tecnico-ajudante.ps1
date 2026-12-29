@@ -49,7 +49,7 @@ $NUCLEO = {
           foreach ($x in $resto) { if ($x.GetType().Name -notin 'StringConstantExpressionAst', 'CommandParameterAst', 'ConstantExpressionAst') { return "passa um valor variavel para $c" } }
           $j = (($resto | ForEach-Object { $_.Extent.Text }) -join ' ').Trim(); if ($j -notmatch ('(?i)' + $exe[$chave])) { return "$c $j nao e so leitura" }; continue
         }
-        if ($c -notmatch '^(?i)(Get|Test|Select|Where|Sort|Group|Measure|Format|Compare|Resolve|ConvertTo|ConvertFrom|Find)-\w+$|^(?i)(Medir-Som|Out-String|Out-Null|Write-Output|Write-Host|Join-Path|Split-Path|ForEach-Object)$') { return "$c pode mudar o computador" }
+        if ($c -notmatch '^(?i)(Get|Test|Select|Where|Sort|Group|Measure|Format|Compare|Resolve|ConvertTo|ConvertFrom|Find)-\w+$|^(?i)(Medir-Som|Ver-Saidas-Som|Ouvir-Som|Ver-Drivers|Out-String|Out-Null|Write-Output|Write-Host|Join-Path|Split-Path|ForEach-Object)$') { return "$c pode mudar o computador" }
         if ($c -match '^(?i)(Get-(Credential|Clipboard|Secret\w*|Random)|ConvertFrom-SecureString|ConvertTo-SecureString|Find-(Module|Script|Package))$') { return "$c nao e permitido na investigacao" }
         if ($c -match '^(?i)ForEach-Object$') { foreach ($x in $resto) { if ($x.GetType().Name -eq 'CommandParameterAst') { if ($x.ParameterName -notmatch '^(?i)(Process|Begin|End)$') { return 'chama um metodo pelo ForEach-Object' } } elseif ($x.GetType().Name -ne 'ScriptBlockExpressionAst') { return 'chama um metodo pelo ForEach-Object' } } }
         foreach ($x in $resto) { if ($x.GetType().Name -eq 'CommandParameterAst' -and $x.ParameterName -match '^(?i)(ComputerName|CimSession|Session|Cn|OutFile)$' -and $c -notmatch '^(?i)Test-(Net)?Connection$') { return 'fala com outro computador' } }
@@ -122,6 +122,44 @@ public static class NovaSom {
   public static int Ajusta(uint[] pids, float v, bool m) { int n = 0; Guid g = Guid.Empty; foreach (object o in Sessoes(Saida())) { uint p; ((ISes)o).GetProcessId(out p); if (Array.IndexOf(pids, p) < 0) continue; if (v >= 0) ((IVol)o).SetMasterVolume(v, ref g); ((IVol)o).SetMute(m, ref g); n++; } return n; }
 }
 "@ }
+if (-not ('NovaOuvido' -as [type])) { Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Threading;
+public static class NovaOuvido {
+  public const int F = 16000;
+  [StructLayout(LayoutKind.Sequential, Pack = 2)] struct Fmt { public short Tag, Canais; public int Hz, Bps; public short Bloco, Bits, Extra; }
+  [StructLayout(LayoutKind.Sequential)] struct Cab { public IntPtr Dados; public int Tam, Gravado; public IntPtr Usuario; public int Flags, Voltas; public IntPtr Prox, Res; }
+  [DllImport("winmm.dll")] static extern int waveInOpen(out IntPtr h, int dev, ref Fmt f, IntPtr cb, IntPtr i, int fl); [DllImport("winmm.dll")] static extern int waveInPrepareHeader(IntPtr h, IntPtr c, int t); [DllImport("winmm.dll")] static extern int waveInAddBuffer(IntPtr h, IntPtr c, int t); [DllImport("winmm.dll")] static extern int waveInStart(IntPtr h); [DllImport("winmm.dll")] static extern int waveInReset(IntPtr h); [DllImport("winmm.dll")] static extern int waveInUnprepareHeader(IntPtr h, IntPtr c, int t); [DllImport("winmm.dll")] static extern int waveInClose(IntPtr h); [DllImport("winmm.dll")] static extern int waveInGetNumDevs();
+  // so a forca do bipe sai daqui: a gravacao fica na memoria e some
+  public static short[] Grava(int ms) {
+    if (waveInGetNumDevs() == 0) throw new Exception("SEM MICROFONE"); Fmt f = new Fmt(); f.Tag = 1; f.Canais = 1; f.Hz = F; f.Bits = 16; f.Bloco = 2; f.Bps = F * 2; IntPtr h; int r = waveInOpen(out h, -1, ref f, IntPtr.Zero, IntPtr.Zero, 0); if (r != 0) throw new Exception("MICROFONE NAO ABRIU (" + r + ")");
+    int n = F * ms / 1000, tc = Marshal.SizeOf(typeof(Cab)); IntPtr d = Marshal.AllocHGlobal(n * 2), c = Marshal.AllocHGlobal(tc); short[] a = new short[n];
+    try { Cab k = new Cab(); k.Dados = d; k.Tam = n * 2; Marshal.StructureToPtr(k, c, false); waveInPrepareHeader(h, c, tc); waveInAddBuffer(h, c, tc); waveInStart(h); for (int t = 0; t < ms + 3000; t += 50) { Thread.Sleep(50); if ((((Cab)Marshal.PtrToStructure(c, typeof(Cab))).Flags & 1) != 0) break; } waveInReset(h); int g = ((Cab)Marshal.PtrToStructure(c, typeof(Cab))).Gravado / 2; if (g > 0) Marshal.Copy(d, a, 0, Math.Min(g, n)); waveInUnprepareHeader(h, c, tc); } finally { waveInClose(h); Marshal.FreeHGlobal(d); Marshal.FreeHGlobal(c); } return a;
+  }
+  static double Tom(short[] a, int i, int n, double hz) { double w = 2 * Math.PI * hz / F, c = 2 * Math.Cos(w), s1 = 0, s2 = 0; for (int k = 0; k < n; k++) { double s = a[i + k] + c * s1 - s2; s2 = s1; s1 = s; } return 2 * Math.Sqrt(Math.Max(0, s1 * s1 + s2 * s2 - c * s1 * s2)) / n; }
+  public static double Alto(short[] a, double hz) { int n = F / 10, q = a.Length / n; if (q == 0) return 0; double[] v = new double[q]; for (int i = 0; i < q; i++) v[i] = Tom(a, i * n, n, hz); Array.Sort(v); return v[(int)(q * .8)]; }
+  public static double Geral(short[] a) { double s = 0; foreach (short x in a) s += (double)x * x; return a.Length == 0 ? 0 : Math.Sqrt(s / a.Length); }
+  public static string Decide(short[] quieto, short[] bipe) { double g = Geral(quieto) + Geral(bipe), a = Alto(quieto, 1000), b = Alto(bipe, 1000), v = Math.Max(Alto(bipe, 1300), Alto(bipe, 750)); if (g < 1) return "MUDO"; return b > 10 && b > a * 4 && b > v * 3 ? "OUVI" : "NAO"; }
+  public static byte[] Bipes(int seg) { int n = 44100 * seg; byte[] w = new byte[44 + n * 2]; Action<int, int> i4 = delegate(int p, int x) { BitConverter.GetBytes(x).CopyTo(w, p); }; System.Text.Encoding.ASCII.GetBytes("RIFF").CopyTo(w, 0); i4(4, 36 + n * 2); System.Text.Encoding.ASCII.GetBytes("WAVEfmt ").CopyTo(w, 8); i4(16, 16); i4(20, 65537); i4(24, 44100); i4(28, 88200); i4(32, 1048578); System.Text.Encoding.ASCII.GetBytes("data").CopyTo(w, 36); i4(40, n * 2); for (int i = 0; i < n; i++) { double fase = (i / 44100.0) % 1.0; if (fase < .6) BitConverter.GetBytes((short)(16000 * Math.Sin(2 * Math.PI * 1000 * i / 44100.0))).CopyTo(w, 44 + i * 2); } return w; }
+}
+public static class NovaSaida {
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Enumerador {} [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")] class Politica {}
+  [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IEnum { int a(int f, int m, out IntPtr l); [PreserveSig] int Padrao(int f, int r, out IDisp d); }
+  [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDisp { int a(ref Guid i, int c, IntPtr p, out IntPtr o); int b(int m, out IntPtr s); int Id([MarshalAs(UnmanagedType.LPWStr)] out string id); }
+  [Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPol { void a(); void b(); void c(); void d(); void e(); void f(); void g(); void h(); void i(); void j(); [PreserveSig] int Usa([MarshalAs(UnmanagedType.LPWStr)] string id, int papel); }
+  public static string Padrao() { IDisp d; if (((IEnum)(new Enumerador())).Padrao(0, 1, out d) != 0) return ""; string s; d.Id(out s); return s; }
+  public static void Usa(string id) { for (int i = 0; i < 3; i++) { int r = ((IPol)(new Politica())).Usa(id, i); if (r != 0) throw new Exception("O Windows nao aceitou essa saida (" + r + ")."); } }
+}
+"@ }
+function Ver-Saidas-Som {
+  $pd = ''; try { $pd = [NovaSaida]::Padrao() } catch {}; $tipos = @{ 1 = 'alto-falante'; 2 = 'linha'; 3 = 'fone'; 5 = 'fone com microfone'; 8 = 'saida digital'; 9 = 'HDMI ou monitor' }; $est = @{ 1 = 'ligada'; 2 = 'DESATIVADA no Windows'; 4 = 'ausente'; 8 = 'sem nada encaixado' }
+  Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render' -ErrorAction SilentlyContinue | ForEach-Object {
+    $p = Get-ItemProperty (Join-Path $_.PSPath 'Properties') -ErrorAction SilentlyContinue; $e = (Get-ItemProperty $_.PSPath).DeviceState -band 15; $t = $p.'{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},0'; $id = "{0.0.0.00000000}.$($_.PSChildName)"; if ($e -eq 4) { return }
+    "$(if ($id -eq $pd) { '[PADRAO] ' })$($p.'{a45c254e-df1c-4efd-8020-67d146a850e0},2') ($($p.'{b3f8fa53-0004-438e-9003-51a46e139bfc},6')), tipo $(if ($tipos[[int]$t]) { $tipos[[int]$t] } else { $t }), $($est[[int]$e]), Id $id" } }
+function Usar-Saida-Som { param([Parameter(Mandatory)][string]$Id) [NovaSaida]::Usa($Id); Ver-Saidas-Som }
+function Ouvir-Som {
+  $g = $null; try { $g = [NovaSom]::Geral() } catch { "$($_.Exception.InnerException.Message)"; return }; $p = New-Object Media.SoundPlayer (New-Object IO.MemoryStream (, [NovaOuvido]::Bipes(6)))
+  try { if ($g[0] -lt .7 -or $g[1]) { [NovaSom]::GeralMuda(.7, $false) }; $q = [NovaOuvido]::Grava(1500); $p.PlayLooping(); Start-Sleep -Milliseconds 700; $b = [NovaOuvido]::Grava(4000); $m = [NovaSom]::Mede(1000); $pico = [math]::Round((($m | Measure-Object Pico -Maximum).Maximum) * 100) } catch { $x = $_.Exception; while ($x.InnerException) { $x = $x.InnerException }; "NAO DEU PARA OUVIR SOZINHO: $($x.Message)."; return } finally { $p.Stop(); [NovaSom]::GeralMuda($g[0], [bool]$g[1]) }
+  "O Windows mandou o bipe para a placa com pico de $pico%."; switch ([NovaOuvido]::Decide($q, $b)) { 'OUVI' { 'OUVI O BIPE: o microfone deste computador captou o som no ar.' } 'MUDO' { 'NAO DEU PARA OUVIR SOZINHO: o microfone nao captou nada, nem o ruido da sala (desligado, mudo ou bloqueado na privacidade).' } default { "NAO OUVI O BIPE: o microfone funciona, mas o som nao chegou nele. Forca do bipe: $([math]::Round([NovaOuvido]::Alto($b, 1000), 1)), antes: $([math]::Round([NovaOuvido]::Alto($q, 1000), 1))." } } }
 function Medir-Som { param([string]$Programa, [int]$Segundos = 4)
   $g = [NovaSom]::Geral(); $s = [NovaSom]::Mede([math]::Min(20, [math]::Max(1, $Segundos)) * 1000); "Volume geral do Windows: $([math]::Round($g[0] * 100))%$(if ($g[1]) { ', MUDO' })"
   $l = @($s | ForEach-Object { $n = (Get-Process -Id $_.Pid -ErrorAction SilentlyContinue).ProcessName; if ($_.Pid -eq 0) { $n = 'sons do sistema' }; [pscustomobject]@{ Programa = $n; Pico = [math]::Round($_.Pico * 100, 1); Volume = [math]::Round($_.Volume * 100); Mudo = $_.Mudo; Aberto = $_.Tocando } } | Where-Object { -not $Programa -or $_.Programa -like "*$Programa*" })
@@ -130,6 +168,40 @@ function Medir-Som { param([string]$Programa, [int]$Segundos = 4)
 function Ajustar-Som { param([string]$Programa, [int]$Volume = -1, [bool]$Mudo = $false)
   $v = if ($Volume -ge 0) { [math]::Min(100, $Volume) / 100 } else { -1 }; if (-not $Programa) { [NovaSom]::GeralMuda($v, $Mudo); return Medir-Som -Segundos 1 }
   $p = [uint32[]]@(Get-Process | Where-Object { $_.ProcessName -like "*$Programa*" } | ForEach-Object { $_.Id }); if (-not $p.Count) { throw "$Programa nao esta aberto." }; $n = [NovaSom]::Ajusta($p, $v, $Mudo); if (-not $n) { throw "$Programa nao aparece no misturador de volume." }; Medir-Som -Programa $Programa -Segundos 1 }
+'@
+
+  # ---------- trocar o driver de UM dispositivo, como o Gerenciador de Dispositivos faz em "escolher em uma lista" ----------
+  $DRV = @'
+if (-not ('NovaDriver' -as [type])) { Add-Type -TypeDefinition @"
+using System; using System.Collections.Generic; using System.ComponentModel; using System.IO; using System.Runtime.InteropServices;
+public static class NovaDriver {
+  [StructLayout(LayoutKind.Sequential)] struct Dev { public int cb; public Guid g; public int inst; public IntPtr r; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Par { public int cb, Flags, FlagsEx; public IntPtr a, b, c, d, e; public int r; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Pasta; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Drv { public int cb, Tipo; public IntPtr r; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Nome; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Fab; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Quem; public System.Runtime.InteropServices.ComTypes.FILETIME Data; public ulong Versao; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Det { public int cb; public System.Runtime.InteropServices.ComTypes.FILETIME Data; public int o, l; public IntPtr r; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Sec; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Inf; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Desc; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 1)] public string Hw; }
+  const string S = "setupapi.dll";
+  [DllImport(S, SetLastError = true)] static extern IntPtr SetupDiCreateDeviceInfoList(IntPtr g, IntPtr h); [DllImport(S, SetLastError = true)] static extern bool SetupDiDestroyDeviceInfoList(IntPtr h);
+  [DllImport(S, SetLastError = true, CharSet = CharSet.Unicode)] static extern bool SetupDiOpenDeviceInfoW(IntPtr h, string id, IntPtr w, int f, ref Dev d);
+  [DllImport(S, SetLastError = true, CharSet = CharSet.Unicode)] static extern bool SetupDiGetDeviceInstallParamsW(IntPtr h, ref Dev d, ref Par p); [DllImport(S, SetLastError = true, CharSet = CharSet.Unicode)] static extern bool SetupDiSetDeviceInstallParamsW(IntPtr h, ref Dev d, ref Par p);
+  [DllImport(S, SetLastError = true)] static extern bool SetupDiBuildDriverInfoList(IntPtr h, ref Dev d, int t); [DllImport(S, SetLastError = true, CharSet = CharSet.Unicode)] static extern bool SetupDiEnumDriverInfoW(IntPtr h, ref Dev d, int t, int i, ref Drv v);
+  [DllImport(S, SetLastError = true, CharSet = CharSet.Unicode)] static extern bool SetupDiGetDriverInfoDetailW(IntPtr h, ref Dev d, ref Drv v, ref Det x, int t, out int n);
+  [DllImport("newdev.dll", SetLastError = true)] static extern bool DiInstallDevice(IntPtr w, IntPtr h, ref Dev d, ref Drv v, int f, [MarshalAs(UnmanagedType.Bool)] out bool reinicia);
+  public class Opcao { public string Nome, Fabricante, Fornecedor, Inf, Versao; }
+  public static bool Reinicia;
+  // inf vazio = so lista; senao instala o que veio daquele .inf, so neste dispositivo
+  public static List<Opcao> Vai(string id, string inf) {
+    if (IntPtr.Size != 8) throw new Exception("So sei fazer isto no Windows de 64 bits."); IntPtr h = SetupDiCreateDeviceInfoList(IntPtr.Zero, IntPtr.Zero); try {
+      Dev d = new Dev(); d.cb = Marshal.SizeOf(typeof(Dev)); if (!SetupDiOpenDeviceInfoW(h, id, IntPtr.Zero, 0, ref d)) throw new Win32Exception(); Par p = new Par(); p.cb = Marshal.SizeOf(typeof(Par)); if (!SetupDiGetDeviceInstallParamsW(h, ref d, ref p)) throw new Win32Exception(); p.FlagsEx |= 0x800; if (!SetupDiSetDeviceInstallParamsW(h, ref d, ref p)) throw new Win32Exception();
+      if (!SetupDiBuildDriverInfoList(h, ref d, 2)) throw new Win32Exception(); List<Opcao> l = new List<Opcao>();
+      for (int i = 0; ; i++) { Drv v = new Drv(); v.cb = Marshal.SizeOf(typeof(Drv)); if (!SetupDiEnumDriverInfoW(h, ref d, 2, i, ref v)) break; Det x = new Det(); x.cb = Marshal.SizeOf(typeof(Det)); int n; SetupDiGetDriverInfoDetailW(h, ref d, ref v, ref x, x.cb, out n); Opcao o = new Opcao(); o.Nome = v.Nome; o.Fabricante = v.Fab; o.Fornecedor = v.Quem; o.Inf = Path.GetFileName(x.Inf ?? ""); o.Versao = (v.Versao >> 48) + "." + ((v.Versao >> 32) & 65535) + "." + ((v.Versao >> 16) & 65535) + "." + (v.Versao & 65535); l.Add(o);
+        if (inf != "" && string.Equals(o.Inf, inf, StringComparison.OrdinalIgnoreCase)) { bool b; if (!DiInstallDevice(IntPtr.Zero, h, ref d, ref v, 0, out b)) throw new Win32Exception(); Reinicia = b; return l; } }
+      if (inf != "") throw new Exception("O driver " + inf + " nao serve para este dispositivo ou nao esta neste Windows."); return l;
+    } finally { SetupDiDestroyDeviceInfoList(h); } }
+}
+"@ }
+function Driver-Atual($Id) { $d = Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceID -eq $Id } | Select-Object -First 1; "Em uso agora: $($d.DeviceName), $($d.DriverProviderName) $($d.DriverVersion), $($d.InfName)" }
+function Ver-Drivers { param([Parameter(Mandatory)][string]$Id) Driver-Atual $Id; 'Os que servem e ja estao neste Windows:'; [NovaDriver]::Vai($Id, '') | ForEach-Object { "$($_.Inf): $($_.Nome), $($_.Fornecedor) $($_.Versao)" } }
+function Trocar-Driver { param([Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$Inf) Driver-Atual $Id; $null = [NovaDriver]::Vai($Id, (Split-Path $Inf -Leaf)); Start-Sleep 3; Driver-Atual $Id; if ([NovaDriver]::Reinicia) { 'PRECISA REINICIAR'; $global:LASTEXITCODE = 3010 } }
 '@
 
   # ---------- ajudas para os comandos que ele autorizou ----------
@@ -165,7 +237,7 @@ function Tocar-Som-Windows { $w = Get-ChildItem "$env:SystemRoot\Media\*.wav" | 
     $ruim = ''; if ($m.so_leitura) { $ruim = SoLe $m.comando; if ($ruim) { return @{ t = 'fim'; id = $m.id; recusado = $ruim; codigo = -1; saida = '' } } }
     $id = "$($m.id)" -replace '\W', ''; $ps = Join-Path $S.pasta "$id.ps1"; $sai = Join-Path $S.pasta "$id.out"; $err = Join-Path $S.pasta "$id.err"
     if ($m.telas) { $S.telas = $null; try { MarcaTela $m } catch { $S.erro = "$($_.Exception.Message)" } }; $modo = if ($m.so_leitura -or $m.base) { 'Continue' } else { 'Stop' }; $cmd = if ($m.base) { $BASE } else { "$($m.comando)" }
-    $txt = "`$ErrorActionPreference='$modo'; `$ProgressPreference='SilentlyContinue'; `$env:NOVA_PASTA='$($S.pasta -replace "'", "''")'`ntry { [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false } catch {}; `$OutputEncoding = New-Object Text.UTF8Encoding `$false; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072`n$(if ($cmd -match '-Som') { $SOM })`n$(if ($modo -eq 'Stop') { $AJUDAS })`n`$global:LASTEXITCODE = 0`ntry { & {`n$cmd`n} 2>&1 | Out-String -Width 200 -Stream } catch { 'ERRO: ' + `$_.Exception.Message; exit 1 }`nif (`$LASTEXITCODE) { exit `$LASTEXITCODE }`n"
+    $txt = "`$ErrorActionPreference='$modo'; `$ProgressPreference='SilentlyContinue'; `$env:NOVA_PASTA='$($S.pasta -replace "'", "''")'`ntry { [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false } catch {}; `$OutputEncoding = New-Object Text.UTF8Encoding `$false; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072`n$(if ($cmd -match '-Som') { $SOM })`n$(if ($cmd -match '(Ver-Drivers|Trocar-Driver)') { $DRV })`n$(if ($modo -eq 'Stop') { $AJUDAS })`n`$global:LASTEXITCODE = 0`ntry { & {`n$cmd`n} 2>&1 | Out-String -Width 200 -Stream } catch { 'ERRO: ' + `$_.Exception.Message; exit 1 }`nif (`$LASTEXITCODE) { exit `$LASTEXITCODE }`n"
     [IO.File]::WriteAllText($ps, $txt, (New-Object Text.UTF8Encoding $true)); $exe = (Get-Process -Id $PID).Path; if ($exe -notmatch '(powershell|pwsh)') { $exe = 'powershell.exe' }
     $o = @{ FilePath = $exe; PassThru = $true; RedirectStandardOutput = $sai; RedirectStandardError = $err; ArgumentList = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ps`"" }; if ($env:OS -eq 'Windows_NT') { $o.WindowStyle = 'Hidden' }
     $p = Start-Process @o; $null = $p.Handle; $t0 = Get-Date; $lim = [Math]::Max(10, [int]$m.seg); $S.passo = "$($m.titulo)"; $ult = $t0; $parou = ''; $tr = $null; $cada = if ($m.telas) { 1 } else { 3 }

@@ -20,3 +20,5 @@
 #aviso{inset:auto}#aviso .aviso{position:fixed;inset:auto;left:50%;height:auto;width:max-content;translate:-50%;bottom:26px;background:#fff;color:#000;font-weight:650;padding:14px 20px;max-width:min(560px,92vw);z-index:9}
 @media(max-width:900px){#tela{grid-template-columns:minmax(0,1fr)}#lado{border-left:0;border-top:1px solid var(--line);min-height:0;padding:22px 16px 50px}#cena{padding-bottom:30px}.jeitos>div+div{border-left:0;border-top:1px solid var(--line);padding-left:0}.cod input{width:clamp(30px,9.4vw,52px);height:58px}.cod{gap:5px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.dois{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:22px 40px;margin-top:26px}.dois>div{display:grid;gap:10px;align-content:start;justify-items:start}.sim{color:#fff;font-size:16.5px;font-weight:650;margin-bottom:16px;max-width:66ch}
