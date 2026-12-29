@@ -48,14 +48,18 @@ jobs:
     if: ${{ inputs.windows }}
     runs-on: windows-latest
     timeout-minutes: 25
+    permissions: { contents: read }
     steps:
+      # placa de som de mentira, para medir som de verdade
+      - uses: LABSN/sound-ci-helpers@v1
+        continue-on-error: true
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: node --test --test-force-exit test/tecnico.test.js
       - run: node --test --test-force-exit --test-name-pattern "Técnico" test/janelas-windows.test.js
-        env: { NOVA_TESTE_REINICIO: '1', NOVA_TESTE_FOTO: '1' }
+        env: { NOVA_TESTE_REINICIO: '1', NOVA_TESTE_FOTO: '1', NOVA_TESTE_SOM: '1' }
   apk:
     if: ${{ !inputs.emulador && !inputs.windows }}
     runs-on: ubuntu-latest

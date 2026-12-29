@@ -49,7 +49,7 @@ $NUCLEO = {
           foreach ($x in $resto) { if ($x.GetType().Name -notin 'StringConstantExpressionAst', 'CommandParameterAst', 'ConstantExpressionAst') { return "passa um valor variavel para $c" } }
           $j = (($resto | ForEach-Object { $_.Extent.Text }) -join ' ').Trim(); if ($j -notmatch ('(?i)' + $exe[$chave])) { return "$c $j nao e so leitura" }; continue
         }
-        if ($c -notmatch '^(?i)(Get|Test|Select|Where|Sort|Group|Measure|Format|Compare|Resolve|ConvertTo|ConvertFrom|Find)-\w+$|^(?i)(Out-String|Out-Null|Write-Output|Write-Host|Join-Path|Split-Path|ForEach-Object)$') { return "$c pode mudar o computador" }
+        if ($c -notmatch '^(?i)(Get|Test|Select|Where|Sort|Group|Measure|Format|Compare|Resolve|ConvertTo|ConvertFrom|Find)-\w+$|^(?i)(Medir-Som|Out-String|Out-Null|Write-Output|Write-Host|Join-Path|Split-Path|ForEach-Object)$') { return "$c pode mudar o computador" }
         if ($c -match '^(?i)(Get-(Credential|Clipboard|Secret\w*|Random)|ConvertFrom-SecureString|ConvertTo-SecureString|Find-(Module|Script|Package))$') { return "$c nao e permitido na investigacao" }
         if ($c -match '^(?i)ForEach-Object$') { foreach ($x in $resto) { if ($x.GetType().Name -eq 'CommandParameterAst') { if ($x.ParameterName -notmatch '^(?i)(Process|Begin|End)$') { return 'chama um metodo pelo ForEach-Object' } } elseif ($x.GetType().Name -ne 'ScriptBlockExpressionAst') { return 'chama um metodo pelo ForEach-Object' } } }
         foreach ($x in $resto) { if ($x.GetType().Name -eq 'CommandParameterAst' -and $x.ParameterName -match '^(?i)(ComputerName|CimSession|Session|Cn|OutFile)$' -and $c -notmatch '^(?i)Test-(Net)?Connection$') { return 'fala com outro computador' } }
@@ -98,6 +98,40 @@ T 'Antivirus' { Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiV
 T 'Erros recentes (48 h)' { Get-WinEvent -FilterHashtable @{LogName='System','Application';Level=1,2;StartTime=(Get-Date).AddHours(-48)} -MaxEvents 40 | Group-Object ProviderName,Id | Sort-Object Count -Descending | Select-Object -First 12 | ForEach-Object { $m = "$($_.Group[0].Message)" -replace '\s+',' '; "$($_.Count)x $($_.Name): " + $m.Substring(0,[math]::Min(220,$m.Length)) } }
 '@
 
+  # ---------- som: quem esta tocando, com que forca, e se esta mudo no misturador do Windows ----------
+  $SOM = @'
+if (-not ('NovaSom' -as [type])) { Add-Type -TypeDefinition @"
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Threading;
+public static class NovaSom {
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Enumerador {}
+  [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IEnum { int a(int f, int m, out IntPtr l); [PreserveSig] int GetDefaultAudioEndpoint(int f, int r, out IDisp d); }
+  [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDisp { int Activate(ref Guid i, int c, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+  [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IGer { int a(IntPtr g, int f, out IntPtr s); int b(IntPtr g, int f, out IntPtr s); int GetSessionEnumerator(out ILista l); }
+  [Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ILista { int GetCount(out int n); int GetSession(int i, [MarshalAs(UnmanagedType.IUnknown)] out object s); }
+  [Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISes { int GetState(out int e); int a(out IntPtr s); int b(IntPtr s, ref Guid g); int c(out IntPtr s); int d(IntPtr s, ref Guid g); int e(out Guid g); int f(ref Guid g, ref Guid h); int g(IntPtr n); int h(IntPtr n); int i(out IntPtr s); int j(out IntPtr s); [PreserveSig] int GetProcessId(out uint p); [PreserveSig] int IsSystemSoundsSession(); }
+  [Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IVol { int SetMasterVolume(float v, ref Guid g); int GetMasterVolume(out float v); int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, ref Guid g); int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m); }
+  [Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IMede { int GetPeakValue(out float p); }
+  [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IFim { int a(IntPtr n); int b(IntPtr n); int c(out uint n); int d(float v, ref Guid g); int SetScalar(float v, ref Guid g); int e(out float v); int GetScalar(out float v); int f(uint c, float v, ref Guid g); int g(uint c, float v, ref Guid h); int h(uint c, out float v); int i(uint c, out float v); int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, ref Guid g); int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m); }
+  public class Sessao { public uint Pid; public float Pico; public float Volume; public bool Mudo; public bool Tocando; }
+  static T Pega<T>(IDisp d) { Guid g = typeof(T).GUID; object o; d.Activate(ref g, 23, IntPtr.Zero, out o); return (T)o; }
+  static IDisp Saida() { IDisp d; int r = ((IEnum)(new Enumerador())).GetDefaultAudioEndpoint(0, 1, out d); if (r != 0) throw new Exception("SEM SAIDA DE SOM: o Windows nao tem nenhuma saida de som ativa."); return d; }
+  public static float[] Geral() { IFim f = Pega<IFim>(Saida()); float v; bool m; f.GetScalar(out v); f.GetMute(out m); return new float[] { v, m ? 1 : 0 }; }
+  public static void GeralMuda(float v, bool m) { IFim f = Pega<IFim>(Saida()); Guid g = Guid.Empty; if (v >= 0) f.SetScalar(v, ref g); f.SetMute(m, ref g); }
+  static List<object> Sessoes(IDisp d) { ILista l; Pega<IGer>(d).GetSessionEnumerator(out l); int n; l.GetCount(out n); List<object> r = new List<object>(); for (int i = 0; i < n; i++) { object o; l.GetSession(i, out o); r.Add(o); } return r; }
+  public static Sessao[] Mede(int ms) { IDisp d = Saida(); Dictionary<uint, Sessao> r = new Dictionary<uint, Sessao>(); int t = 0; while (true) { foreach (object o in Sessoes(d)) { uint p; ((ISes)o).GetProcessId(out p); Sessao s; if (!r.TryGetValue(p, out s)) { s = new Sessao(); s.Pid = p; s.Volume = -1; r[p] = s; } int e; ((ISes)o).GetState(out e); float k; ((IMede)o).GetPeakValue(out k); if (k > s.Pico) s.Pico = k; if (e == 1) s.Tocando = true; float v; bool m; ((IVol)o).GetMasterVolume(out v); ((IVol)o).GetMute(out m); s.Volume = Math.Max(s.Volume, v); if (m) s.Mudo = true; } if (t >= ms) break; Thread.Sleep(100); t += 100; } Sessao[] a = new Sessao[r.Count]; r.Values.CopyTo(a, 0); return a; }
+  public static int Ajusta(uint[] pids, float v, bool m) { int n = 0; Guid g = Guid.Empty; foreach (object o in Sessoes(Saida())) { uint p; ((ISes)o).GetProcessId(out p); if (Array.IndexOf(pids, p) < 0) continue; if (v >= 0) ((IVol)o).SetMasterVolume(v, ref g); ((IVol)o).SetMute(m, ref g); n++; } return n; }
+}
+"@ }
+function Medir-Som { param([string]$Programa, [int]$Segundos = 4)
+  $g = [NovaSom]::Geral(); $s = [NovaSom]::Mede([math]::Min(20, [math]::Max(1, $Segundos)) * 1000); "Volume geral do Windows: $([math]::Round($g[0] * 100))%$(if ($g[1]) { ', MUDO' })"
+  $l = @($s | ForEach-Object { $n = (Get-Process -Id $_.Pid -ErrorAction SilentlyContinue).ProcessName; if ($_.Pid -eq 0) { $n = 'sons do sistema' }; [pscustomobject]@{ Programa = $n; Pico = [math]::Round($_.Pico * 100, 1); Volume = [math]::Round($_.Volume * 100); Mudo = $_.Mudo; Aberto = $_.Tocando } } | Where-Object { -not $Programa -or $_.Programa -like "*$Programa*" })
+  if (-not $l.Count) { "$(if ($Programa) { $Programa } else { 'Nenhum programa' }) nao esta mandando som para o Windows." }
+  foreach ($x in $l) { "$($x.Programa): pico $($x.Pico)% em $Segundos s, volume no misturador $($x.Volume)%$(if ($x.Mudo) { ', MUDO no misturador' }) -> $(if ($x.Pico -gt 0.2 -and -not $x.Mudo -and $x.Volume -gt 0) { 'ESTA SAINDO SOM' } elseif ($x.Pico -gt 0.2) { 'toca, mas o Windows esta calando' } else { 'SEM SOM' })" } }
+function Ajustar-Som { param([string]$Programa, [int]$Volume = -1, [bool]$Mudo = $false)
+  $v = if ($Volume -ge 0) { [math]::Min(100, $Volume) / 100 } else { -1 }; if (-not $Programa) { [NovaSom]::GeralMuda($v, $Mudo); return Medir-Som -Segundos 1 }
+  $p = [uint32[]]@(Get-Process | Where-Object { $_.ProcessName -like "*$Programa*" } | ForEach-Object { $_.Id }); if (-not $p.Count) { throw "$Programa nao esta aberto." }; $n = [NovaSom]::Ajusta($p, $v, $Mudo); if (-not $n) { throw "$Programa nao aparece no misturador de volume." }; Medir-Som -Programa $Programa -Segundos 1 }
+'@
+
   # ---------- ajudas para os comandos que ele autorizou ----------
   $AJUDAS = @'
 function Baixar-Assinado {
@@ -118,26 +152,106 @@ function Rodar-Instalador {
   $p = Start-Process @o; $null = $p.Handle; if (-not $p.WaitForExit($Minutos * 60000)) { throw "O instalador nao terminou em $Minutos minutos. Deixei aberto na tela." }
   Write-Host "O instalador terminou com o codigo $($p.ExitCode)."; if ($p.ExitCode -in 3010, 1641) { Write-Host 'PRECISA REINICIAR' } elseif ($p.ExitCode -ne 0) { throw "O instalador falhou (codigo $($p.ExitCode))." }
 }
+function Abrir-Teste-Som {
+  param([Parameter(Mandatory)][string]$Programa)
+  if ($Programa -notmatch '^(brave|chrome|msedge|firefox|opera|vivaldi)$') { throw 'Este teste e para navegador: brave, chrome, msedge, firefox, opera ou vivaldi.' }
+  $e = foreach ($r in 'HKCU:', 'HKLM:') { (Get-ItemProperty "$r\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$Programa.exe" -ErrorAction SilentlyContinue).'(default)' }; $e = @($e | Where-Object { $_ })[0]; if (-not $e) { throw "Nao achei o $Programa neste computador." }
+  $f = Join-Path $env:NOVA_PASTA 'NOVA teste de som.html'; [IO.File]::WriteAllText($f, '<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><title>NOVA teste de som</title><button id="b" style="position:fixed;top:0;left:0;width:100%;height:100%;border:0;background:#000;color:#fff;font:700 6vw Segoe UI">Tocar o som</button><script>b.onclick=function(){var c=new AudioContext(),o=c.createOscillator(),g=c.createGain();g.gain.value=.25;o.frequency.value=440;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+90);o.onended=function(){b.textContent="Terminou"};b.textContent="Tocando"}</script></html>', (New-Object Text.UTF8Encoding $false))
+  $u = ([Uri]$f).AbsoluteUri; Start-Process $e -ArgumentList $(if ($Programa -eq 'firefox') { "-new-window `"$u`"" } else { "--new-window `"$u`"" }); "Abri a pagina de teste no $Programa. Falta clicar em Tocar o som; ele toca por 90 segundos."
+}
+function Tocar-Som-Windows { $w = Get-ChildItem "$env:SystemRoot\Media\*.wav" | Sort-Object Length -Descending | Select-Object -First 1; $p = New-Object Media.SoundPlayer $w.FullName; $p.PlayLooping(); Start-Sleep 1; Medir-Som -Programa powershell -Segundos 4; $p.Stop() }
 '@
   function Roda($m) {
     $ruim = ''; if ($m.so_leitura) { $ruim = SoLe $m.comando; if ($ruim) { return @{ t = 'fim'; id = $m.id; recusado = $ruim; codigo = -1; saida = '' } } }
     $id = "$($m.id)" -replace '\W', ''; $ps = Join-Path $S.pasta "$id.ps1"; $sai = Join-Path $S.pasta "$id.out"; $err = Join-Path $S.pasta "$id.err"
-    $modo = if ($m.so_leitura -or $m.base) { 'Continue' } else { 'Stop' }; $cmd = if ($m.base) { $BASE } else { "$($m.comando)" }
-    $txt = "`$ErrorActionPreference='$modo'; `$ProgressPreference='SilentlyContinue'; `$env:NOVA_PASTA='$($S.pasta -replace "'", "''")'`ntry { [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false } catch {}; `$OutputEncoding = New-Object Text.UTF8Encoding `$false; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072`n$(if ($modo -eq 'Stop') { $AJUDAS })`n`$global:LASTEXITCODE = 0`ntry { & {`n$cmd`n} 2>&1 | Out-String -Width 200 -Stream } catch { 'ERRO: ' + `$_.Exception.Message; exit 1 }`nif (`$LASTEXITCODE) { exit `$LASTEXITCODE }`n"
+    if ($m.telas) { $S.telas = $null; try { MarcaTela $m } catch { $S.erro = "$($_.Exception.Message)" } }; $modo = if ($m.so_leitura -or $m.base) { 'Continue' } else { 'Stop' }; $cmd = if ($m.base) { $BASE } else { "$($m.comando)" }
+    $txt = "`$ErrorActionPreference='$modo'; `$ProgressPreference='SilentlyContinue'; `$env:NOVA_PASTA='$($S.pasta -replace "'", "''")'`ntry { [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false } catch {}; `$OutputEncoding = New-Object Text.UTF8Encoding `$false; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072`n$(if ($cmd -match '-Som') { $SOM })`n$(if ($modo -eq 'Stop') { $AJUDAS })`n`$global:LASTEXITCODE = 0`ntry { & {`n$cmd`n} 2>&1 | Out-String -Width 200 -Stream } catch { 'ERRO: ' + `$_.Exception.Message; exit 1 }`nif (`$LASTEXITCODE) { exit `$LASTEXITCODE }`n"
     [IO.File]::WriteAllText($ps, $txt, (New-Object Text.UTF8Encoding $true)); $exe = (Get-Process -Id $PID).Path; if ($exe -notmatch '(powershell|pwsh)') { $exe = 'powershell.exe' }
     $o = @{ FilePath = $exe; PassThru = $true; RedirectStandardOutput = $sai; RedirectStandardError = $err; ArgumentList = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ps`"" }; if ($env:OS -eq 'Windows_NT') { $o.WindowStyle = 'Hidden' }
-    $p = Start-Process @o; $null = $p.Handle; $t0 = Get-Date; $lim = [Math]::Max(10, [int]$m.seg); $S.passo = "$($m.titulo)"; $ult = $t0; $parou = ''
+    $p = Start-Process @o; $null = $p.Handle; $t0 = Get-Date; $lim = [Math]::Max(10, [int]$m.seg); $S.passo = "$($m.titulo)"; $ult = $t0; $parou = ''; $tr = $null; $cada = if ($m.telas) { 1 } else { 3 }
     $le = { param($f) try { $fs = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite'); $sr = New-Object IO.StreamReader($fs, $enc); $q = $sr.ReadToEnd(); $sr.Close(); $q } catch { '' } }
     while (-not $p.HasExited) {
       Start-Sleep -Milliseconds 250; $ag = Get-Date
       if (($ag - $t0).TotalSeconds -gt $lim) { $parou = 'tempo' } elseif ($S.parar) { $parou = 'parado' }
-      elseif (($ag - $ult).TotalSeconds -ge 3) { $ult = $ag; $q = & $le $sai; if ($q.Length -gt 1500) { $q = $q.Substring($q.Length - 1500) }; try { $r = Fala @{ t = 'andando'; id = $m.id; saida = $q } 15; if ($r -and $r.t -eq 'parar') { $parou = 'parado' } elseif ($r -and $r.t -eq 'adeus') { $parou = 'parado'; $S.sair = $true } } catch {} }
+      elseif ($tr -or ($ag - $ult).TotalSeconds -ge $cada) { $ult = $ag; $q = & $le $sai; if ($q.Length -gt 1500) { $q = $q.Substring($q.Length - 1500) }; $av = @{ t = 'andando'; id = $m.id; saida = $q }; if ($tr) { $av.tela = $tr; $tr = $null }; try { $r = Fala $av 20; if ($r -and $r.t -in 'ver', 'agir', 'fechar') { $tr = Tela $r }; if ($r -and $r.t -eq 'parar') { $parou = 'parado' } elseif ($r -and $r.t -eq 'adeus') { $parou = 'parado'; $S.sair = $true } } catch {} }
       if ($parou) { try { if ($env:OS -eq 'Windows_NT') { & taskkill.exe /pid $p.Id /t /f 2>&1 | Out-Null } else { $p.Kill() } } catch {}; $null = $p.WaitForExit(5000); break }
     }
-    $S.passo = ''; $S.parar = $false; $p.WaitForExit(); $q = (& $le $sai); $e = (& $le $err).Trim(); if ($e) { $q += "`n" + $e }; if ($q.Length -gt 60000) { $q = $q.Substring(0, 30000) + "`n[...]`n" + $q.Substring($q.Length - 29000) }
+    if ($tr) { try { $null = Fala @{ t = 'andando'; id = $m.id; saida = ''; tela = $tr } 15 } catch {} }; $S.passo = ''; $S.parar = $false; $p.WaitForExit(); $q = (& $le $sai); $e = (& $le $err).Trim(); if ($e) { $q += "`n" + $e }; if ($q.Length -gt 60000) { $q = $q.Substring(0, 30000) + "`n[...]`n" + $q.Substring($q.Length - 29000) }
     Remove-Item $ps, $sai, $err -Force -ErrorAction SilentlyContinue
     @{ t = 'fim'; id = $m.id; codigo = $(if ($parou) { -2 } else { $p.ExitCode }); parou = $parou; saida = $q; seg = [int]((Get-Date) - $t0).TotalSeconds }
   }
+  # ---------- ler a tela e clicar: so nas janelas que abriram depois que o passo autorizado comecou ----------
+  $CSTELA = @'
+using System; using System.Collections.Generic; using System.Text; using System.Drawing; using System.Runtime.InteropServices;
+public static class NovaTela {
+  delegate bool Cada(IntPtr h, IntPtr p); [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, D, B; } [StructLayout(LayoutKind.Sequential)] struct LI { public uint n, t; } [StructLayout(LayoutKind.Sequential)] struct P { public int X, Y; }
+  [DllImport("user32.dll")] static extern bool EnumWindows(Cada f, IntPtr p); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n); [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr d, uint f); [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e); [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LI l); [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(P p); [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f); [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l); [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c); [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr d, int x, int y, int w, int a, uint f);
+  static uint meu = 0;
+  public class J { public long H; public int Pid; public string Titulo, Classe; public R Rect; }
+  public static void Pronta() { try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { } }   // tela com zoom de 125%: as medidas de verdade, sem mexer na janela do programa
+  public static J[] Janelas() { List<J> l = new List<J>(); EnumWindows(delegate(IntPtr h, IntPtr p) { int c; R r; if (!IsWindowVisible(h) || !GetWindowRect(h, out r)) return true; if (DwmGetWindowAttribute(h, 14, out c, 4) == 0 && c != 0) return true; if (!IsIconic(h) && (r.D - r.L < 60 || r.B - r.T < 40)) return true; StringBuilder t = new StringBuilder(300), k = new StringBuilder(120); GetWindowText(h, t, 300); GetClassName(h, k, 120); uint pid; GetWindowThreadProcessId(h, out pid); J j = new J(); j.H = h.ToInt64(); j.Pid = (int)pid; j.Titulo = t.ToString(); j.Classe = k.ToString(); j.Rect = r; l.Add(j); return true; }, IntPtr.Zero); return l.ToArray(); }
+  public static string Foto(long hh, int max) { IntPtr h = new IntPtr(hh); R r; GetWindowRect(h, out r); int w = r.D - r.L, a = r.B - r.T; if (w < 1 || a < 1) return ""; using (Bitmap b = new Bitmap(w, a)) { using (Graphics g = Graphics.FromImage(b)) { IntPtr d = g.GetHdc(); PrintWindow(h, d, 2); g.ReleaseHdc(d); } double e = Math.Min(1.0, (double)max / Math.Max(w, a)); using (Bitmap c = new Bitmap(b, Math.Max(1, (int)(w * e)), Math.Max(1, (int)(a * e)))) using (System.IO.MemoryStream m = new System.IO.MemoryStream()) { c.Save(m, System.Drawing.Imaging.ImageFormat.Jpeg); return Convert.ToBase64String(m.ToArray()); } } }
+  public static uint Ultimo() { LI l = new LI(); l.n = 8; GetLastInputInfo(ref l); return l.t; }
+  public static void Marca() { System.Threading.Thread.Sleep(60); meu = Ultimo(); }
+  public static bool Mexeram() { return meu != 0 && Ultimo() != meu; }
+  public static bool Frente(long hh) { IntPtr h = new IntPtr(hh); if (IsIconic(h)) ShowWindow(h, 9); for (int i = 0; i < 6 && GetForegroundWindow() != h; i++) { keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); System.Threading.Thread.Sleep(90); } SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 3); return GetForegroundWindow() == h; }
+  public static bool Clique(long hh, int x, int y) { P p; p.X = x; p.Y = y; if (GetAncestor(WindowFromPoint(p), 2).ToInt64() != hh) return false; SetCursorPos(x, y); System.Threading.Thread.Sleep(60); mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40); mouse_event(4, 0, 0, 0, UIntPtr.Zero); return true; }
+  public static void Tecla(byte k) { keybd_event(k, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(30); keybd_event(k, 0, 2, UIntPtr.Zero); }
+  public static void Fecha(long h) { PostMessage(new IntPtr(h), 0x10, IntPtr.Zero, IntPtr.Zero); }
+}
+'@
+  $NUNCA = '^(consent|logonui|lockapp|credentialuibroker|sechealthui|securityhealth\w*|powershell|powershell_ise|pwsh|cmd|conhost|windowsterminal|openconsole|regedit|mmc|taskmgr|systemsettings|keepass\w*|1password|bitwarden|lsass|winlogon)$'; $NAVEG = '^(brave|chrome|msedge|firefox|opera|vivaldi|iexplore)$'
+  function PreparaTela { if (-not ('NovaTela' -as [type])) { Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes; Add-Type -TypeDefinition $CSTELA -ReferencedAssemblies System.Drawing }; [NovaTela]::Pronta() }
+  function MarcaTela($m) { PreparaTela; $S.telas = @{ antes = @([NovaTela]::Janelas() | ForEach-Object { $_.H }); t0 = Get-Date; nomes = @($m.programas | Where-Object { $_ } | ForEach-Object { "$_".ToLower() -replace '\.exe$', '' }) }; $S.itens = @{} }
+  function JanelasDoPasso {
+    foreach ($j in [NovaTela]::Janelas()) {
+      if ($S.telas.antes -contains $j.H -or $j.Pid -eq $PID -or $j.Pid -eq $S.pai -or $j.Classe -match '^(Shell_\w+|Progman|WorkerW|tooltips_class32|SysShadow|#32768)$') { continue }
+      $p = Get-Process -Id $j.Pid -ErrorAction SilentlyContinue; if (-not $p -or $p.ProcessName -match $NUNCA) { continue }; $n = $p.ProcessName.ToLower(); $novo = $false; try { $novo = $p.StartTime -ge $S.telas.t0.AddSeconds(-1) } catch {}
+      if ($novo -or $S.telas.nomes -contains $n) { $j | Add-Member Programa $p.ProcessName -PassThru }
+    }
+  }
+  function VeTela($m) {
+    if (-not $S.telas) { return @{ janelas = @(); itens = @() } }; PreparaTela; $js = @(JanelasDoPasso); if (-not $js.Count) { return @{ janelas = @(); itens = @() } }
+    $alvo = $js[0]; if ($m.janela) { $q = @($js | Where-Object { "$($_.H)" -eq "$($m.janela)" }); if ($q.Count) { $alvo = $q[0] } }; $it = New-Object Collections.ArrayList; $vivos = @{}; $n = 0
+    try {
+      $raiz = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$alvo.H); $A = [Windows.Automation.AutomationElement]; $cr = New-Object Windows.Automation.CacheRequest; foreach ($x in $A::NameProperty, $A::ControlTypeProperty, $A::IsEnabledProperty, $A::IsPasswordProperty, $A::BoundingRectangleProperty, $A::IsOffscreenProperty) { $cr.Add($x) }
+      $us = $cr.Activate(); try { $todos = $raiz.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition($A::IsControlElementProperty, $true))) } finally { $us.Dispose() }
+      foreach ($e in $todos) {
+        if ($n -ge 90) { break }; $c = $e.Cached; $t = $c.ControlType.ProgrammaticName -replace '^ControlType\.', ''; $b = $c.BoundingRectangle; if ($c.IsOffscreen -or $b.IsEmpty -or $b.Width -lt 3) { continue }
+        if ($t -notmatch '^(Button|SplitButton|CheckBox|RadioButton|Edit|ComboBox|ListItem|MenuItem|TabItem|Hyperlink|TreeItem|Text|Document|ProgressBar)$') { continue }; $nome = "$($c.Name)" -replace '\s+', ' '; if (-not $nome -and $t -match '^(Text|Document|ListItem)$') { continue }
+        $o = @{ n = $n; tipo = $t; nome = $nome.Substring(0, [math]::Min(400, $nome.Length)) }; if (-not $c.IsEnabled) { $o.desligado = $true }; if ($c.IsPassword) { $o.senha = $true }
+        try { if ($t -eq 'CheckBox') { $o.marcado = "$($e.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" -eq 'On' } elseif ($t -eq 'RadioButton') { $o.marcado = $e.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } elseif ($t -match '^(Edit|ComboBox)$' -and -not $c.IsPassword) { $v = "$($e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value)"; $o.valor = $v.Substring(0, [math]::Min(400, $v.Length)) } } catch {}
+        $null = $it.Add($o); $vivos["$n"] = $e; $n++
+      }
+    } catch { $S.erro = "$($_.Exception.Message)" }
+    $S.itens = @{ janela = $alvo.H; programa = $alvo.Programa; vivos = $vivos }; $f = ''; try { $f = [NovaTela]::Foto($alvo.H, 1100) } catch {}
+    @{ janela = "$($alvo.H)"; programa = $alvo.Programa; titulo = $alvo.Titulo; largura = $alvo.Rect.D - $alvo.Rect.L; altura = $alvo.Rect.B - $alvo.Rect.T; itens = @($it); foto = $f; janelas = @($js | ForEach-Object { @{ id = "$($_.H)"; titulo = $_.Titulo; programa = $_.Programa } }) }
+  }
+  function AgeTela($m) {
+    PreparaTela; if ($m.liberado) { [NovaTela]::Marca(); if ($m.faz -eq 'nada') { return @{ ok = $true } } }
+    if (-not $S.itens.janela -or "$($S.itens.janela)" -ne "$($m.janela)") { return @{ recusado = 'a tela mudou' } }; $h = $S.itens.janela; if (-not [NovaTela]::IsWindow([IntPtr]$h)) { return @{ recusado = 'a janela fechou' } }
+    if ([NovaTela]::Mexeram()) { return @{ recusado = 'mexeram' } }; $nav = $S.itens.programa -match $NAVEG
+    if ($m.faz -eq 'tecla') { $k = @{ 'Enter' = 13; 'Tab' = 9; 'Esc' = 27; 'Espaco' = 32; 'Baixo' = 40; 'Cima' = 38 }["$($m.texto)"]; if (-not $k) { return @{ recusado = 'tecla nao permitida' } }; if ($nav -and $k -eq 13) { return @{ recusado = 'Enter no navegador' } }; if (-not [NovaTela]::Frente($h)) { return @{ recusado = 'nao consegui trazer a janela para a frente' } }; [NovaTela]::Tecla([byte]$k); [NovaTela]::Marca(); return @{ ok = $true } }
+    if ($m.faz -eq 'ponto') { $r = New-Object NovaTela+R; $null = [NovaTela]::GetWindowRect([IntPtr]$h, [ref]$r); $x = $r.L + [int](($r.D - $r.L) * [double]$m.x); $y = $r.T + [int](($r.B - $r.T) * [double]$m.y); $null = [NovaTela]::Frente($h); $ok = [NovaTela]::Clique($h, $x, $y); [NovaTela]::Marca(); if ($ok) { return @{ ok = $true } } else { return @{ recusado = 'outra janela esta na frente' } } }
+    $e = $S.itens.vivos["$($m.n)"]; if (-not $e) { return @{ recusado = 'esse item nao existe mais' } }; try { $c = $e.Current; $nome = "$($c.Name)" -replace '\s+', ' ' } catch { return @{ recusado = 'esse item nao existe mais' } }
+    if ($nome.Substring(0, [math]::Min(400, $nome.Length)) -ne "$($m.nome)") { return @{ recusado = 'a tela mudou' } }; if (-not $c.IsEnabled) { return @{ recusado = 'o item esta desligado' } }; if ($c.IsPassword) { return @{ recusado = 'campo de senha' } }
+    $pega = { param($p) $o = $null; if ($e.TryGetCurrentPattern($p, [ref]$o)) { $o } }
+    try {
+      switch ("$($m.faz)") {
+        { $_ -in 'marcar', 'desmarcar' } { $q = $_ -eq 'marcar'; $t = & $pega ([Windows.Automation.TogglePattern]::Pattern); if ($t) { if (("$($t.Current.ToggleState)" -eq 'On') -ne $q) { $t.Toggle() }; $feito = $true } elseif ($q) { $t = & $pega ([Windows.Automation.SelectionItemPattern]::Pattern); if ($t) { $t.Select(); $feito = $true } } }
+        'escolher' { $t = & $pega ([Windows.Automation.SelectionItemPattern]::Pattern); if ($t) { $t.Select(); $feito = $true } }
+        'escrever' { if ($nav) { return @{ recusado = 'nao escrevo no navegador' } }; $t = & $pega ([Windows.Automation.ValuePattern]::Pattern); if ($t -and -not $t.Current.IsReadOnly) { $t.SetValue("$($m.texto)"); $feito = $true } else { return @{ recusado = 'esse campo nao aceita texto' } } }
+        'clicar' { $t = & $pega ([Windows.Automation.InvokePattern]::Pattern); if ($t) { $t.Invoke(); $feito = $true } else { $t = & $pega ([Windows.Automation.ExpandCollapsePattern]::Pattern); if ($t) { if ("$($t.Current.ExpandCollapseState)" -eq 'Expanded') { $t.Collapse() } else { $t.Expand() }; $feito = $true } } }
+        default { return @{ recusado = 'acao desconhecida' } }
+      }
+    } catch { $feito = $false }
+    if (-not $feito) { $b = $c.BoundingRectangle; if ($b.IsEmpty) { return @{ recusado = 'o item nao esta visivel' } }; $null = [NovaTela]::Frente($h); if (-not [NovaTela]::Clique($h, [int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))) { return @{ recusado = 'outra janela esta na frente' } } }
+    [NovaTela]::Marca(); @{ ok = $true }
+  }
+  function Tela($m) { $r = try { switch ($m.t) { 'ver' { VeTela $m } 'agir' { AgeTela $m } 'fechar' { if ($S.telas) { foreach ($j in @(JanelasDoPasso)) { [NovaTela]::Fecha($j.H) } }; @{ ok = $true } } } } catch { @{ recusado = "$($_.Exception.Message)" } }; $r.id = $m.id; $r }
   function Foto { Add-Type -AssemblyName System.Drawing, System.Windows.Forms; $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $r.Width, $r.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($r.Location, [Drawing.Point]::Empty, $r.Size); $w = [Math]::Min(1600, $r.Width); $c = New-Object Drawing.Bitmap $b, $w, ([int]($r.Height * $w / $r.Width)); $ms = New-Object IO.MemoryStream; $c.Save($ms, [Drawing.Imaging.ImageFormat]::Jpeg); $g.Dispose(); $b.Dispose(); $c.Dispose(); [Convert]::ToBase64String($ms.ToArray()) }
   function EhAdmin { try { (New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { $false } }
   function NovaPasta([bool]$adm) {
@@ -157,10 +271,11 @@ function Rodar-Instalador {
         if ($S.resposta) { $ola.admin_resposta = $S.resposta; $S.resposta = '' }
         $m = if ($pend) { Fala $pend } else { Fala $ola }; $pend = $null; $falhas = 0; $sumiu = Get-Date
         if (-not $m) { $S.estado = 'codigo'; Start-Sleep -Milliseconds 1500; continue }
-        $S.ligado = $true; $S.voltou = $false; $S.estado = 'ligado'; $S.texto = "$($m.texto)"; if ($m.dono) { $S.dono = "$($m.dono)" }
+        $S.ligado = $true; $S.voltou = $false; $S.estado = 'ligado'; $S.texto = "$($m.texto)"; $S.recolhe = [bool]$m.recolhe; if ($m.dono) { $S.dono = "$($m.dono)" }
         switch ($m.t) {
           'rodar' { $pend = Roda $m }
           'foto' { try { $pend = @{ t = 'fim'; id = $m.id; codigo = 0; foto = (Foto) } } catch { $pend = @{ t = 'fim'; id = $m.id; codigo = 1; saida = "$($_.Exception.Message)" } } }
+          { $_ -in 'ver', 'agir', 'fechar' } { $pend = @{ t = 'fim'; id = $m.id; tela = (Tela $m) } }
           'elevar' { $S.elevar = $true }
           'reiniciar' { $S.reiniciar = $true; $null = Fala @{ t = 'indo' }; $S.sair = $true }
           'adeus' { $S.sair = $true; $S.tchau = $true }
@@ -176,7 +291,7 @@ function Rodar-Instalador {
 }
 
 # ---------- comeco ----------
-$S = [hashtable]::Synchronized(@{ ends = $ENDERECOS; end = ''; sid = ''; papel = 'u'; k = $null; n = 0; estado = 'procurando'; texto = ''; passo = ''; parar = $false; sair = $false; resposta = ''; pai = $Pai; ligado = $false; voltou = $false; dono = ''; erro = '' })
+$S = [hashtable]::Synchronized(@{ ends = $ENDERECOS; end = ''; sid = ''; papel = 'u'; k = $null; n = 0; estado = 'procurando'; texto = ''; passo = ''; parar = $false; sair = $false; resposta = ''; pai = $Pai; ligado = $false; voltou = $false; dono = ''; erro = ''; telas = $null; itens = @{}; recolhe = $false; foiParaOCanto = $false })
 $AQUI = $MyInvocation.MyCommand.Path
 if ($Admin) {   # a copia com permissao de administrador: sem janela propria, quem mostra tudo e a janela principal; morre com ela
   $p = $Admin.Split('|'); $S.papel = 'a'; $S.sid = $p[0]; $S.k = [Convert]::FromBase64String($p[1]); $S.ends = $p[2].Split(','); $S.ligado = $true; . $NUCLEO; Laco; exit
@@ -217,6 +332,7 @@ $tm.Add_Tick({
   if ($S.estado -eq 'sem_rede') { $l1.Text = 'Não achei a NOVA na rede'; $l2.Visible = $false; $l3.Text = 'Os dois computadores precisam estar na mesma rede, com a tela Técnico aberta na NOVA. Se souber o endereço, escreva aqui:' }
   elseif (-not $on) { $l1.Text = 'Digite este código na NOVA'; $l2.Text = $Codigo; $l3.Text = $(if ($S.estado -eq 'procurando') { 'Procurando a NOVA na rede...' } else { 'Achei a NOVA. Nada sai deste computador antes de o código ser digitado lá.' }) }
   else { $l1.Text = $(if ($S.estado -eq 'caiu') { 'A conexão caiu. Tentando de novo...' } elseif ($S.dono) { 'Conectado ao computador de ' + $S.dono } else { 'Conectado à NOVA' }); $l3.Location = New-Object Drawing.Point 20, 92; $l3.Size = New-Object Drawing.Size 390, 170; $l3.Text = $(if ($roda) { 'Agora: ' + $S.passo } elseif ($S.texto) { $S.texto } else { 'Esperando. Nada está sendo mudado.' }) }
+  if ([bool]$S.recolhe -ne $S.foiParaOCanto) { $S.foiParaOCanto = [bool]$S.recolhe; $f.TopMost = -not $S.recolhe; $f.Location = $(if ($S.recolhe) { New-Object Drawing.Point $w.Left, ($w.Bottom - $f.Height) } else { New-Object Drawing.Point ($w.Right - $f.Width - 14), ($w.Bottom - $f.Height - 14) }) }
   if ($S.acabou) { $tm.Stop(); $f.Close() }
 })
 $rs = [runspacefactory]::CreateRunspace(); $rs.Open(); $rs.SessionStateProxy.SetVariable('S', $S); $ps = [powershell]::Create(); $ps.Runspace = $rs; $null = $ps.AddScript($NUCLEO.ToString() + "`nLaco"); $null = $ps.BeginInvoke()
