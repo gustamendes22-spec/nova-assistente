@@ -204,7 +204,9 @@ public static class NovaTela {
 }
 '@
   $NUNCA = '^(consent|logonui|lockapp|credentialuibroker|sechealthui|securityhealth\w*|powershell|powershell_ise|pwsh|cmd|conhost|windowsterminal|openconsole|regedit|mmc|taskmgr|systemsettings|keepass\w*|1password|bitwarden|lsass|winlogon)$'; $NAVEG = '^(brave|chrome|msedge|firefox|opera|vivaldi|iexplore)$'
-  function PreparaTela { if (-not ('NovaTela' -as [type])) { Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes; Add-Type -TypeDefinition $CSTELA -ReferencedAssemblies System.Drawing }; [NovaTela]::Pronta() }
+  function PreparaTela { if (-not ('NovaTela' -as [type])) { Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes; Add-Type -TypeDefinition $CSTELA -ReferencedAssemblies System.Drawing
+      # sem isto, o Windows devolve botao e caixinha de instalador como simples "painel"
+      try { $a = [Reflection.Assembly]::Load(([Windows.Automation.AutomationElement].Assembly.FullName -replace '^UIAutomationClient,', 'UIAutomationClientsideProviders,')); [Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($a.GetName()) } catch { $S.semTradutor = "$($_.Exception.Message)" } }; [NovaTela]::Pronta() }
   function MarcaTela($m) { PreparaTela; $S.telas = @{ antes = @([NovaTela]::Janelas() | ForEach-Object { $_.H }); t0 = Get-Date; nomes = @($m.programas | Where-Object { $_ } | ForEach-Object { "$_".ToLower() -replace '\.exe$', '' }) }; $S.itens = @{} }
   function JanelasDoPasso {
     foreach ($j in [NovaTela]::Janelas()) {
@@ -226,7 +228,7 @@ public static class NovaTela {
         try { if ($t -eq 'CheckBox') { $o.marcado = "$($e.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" -eq 'On' } elseif ($t -eq 'RadioButton') { $o.marcado = $e.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } elseif ($t -match '^(Edit|ComboBox)$' -and -not $c.IsPassword) { $v = "$($e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value)"; $o.valor = $v.Substring(0, [math]::Min(400, $v.Length)) } } catch {}
         $null = $it.Add($o); $vivos["$n"] = $e; $n++
       }
-      if (-not $n) { $problema = "li $(@($todos).Count): " + ((@($todos) | Select-Object -First 6 | ForEach-Object { "$($_.Cached.ControlType.ProgrammaticName)/$($_.Cached.Name)/$($_.Cached.IsOffscreen)/$($_.Cached.BoundingRectangle)" }) -join ' ; ') }
+      if (-not $n) { $problema = "$($S.semTradutor) li $(@($todos).Count): " + ((@($todos) | Select-Object -First 6 | ForEach-Object { "$($_.Cached.ControlType.ProgrammaticName)/$($_.Cached.Name)/$($_.Cached.IsOffscreen)/$($_.Cached.BoundingRectangle)" }) -join ' ; ') }
     } catch { $problema = "$($_.Exception.Message) $($_.InvocationInfo.ScriptLineNumber)" }
     $S.itens = @{ janela = $alvo.H; programa = $alvo.Programa; vivos = $vivos }; $f = ''; try { $f = [NovaTela]::Foto($alvo.H, 1100) } catch {}
     @{ janela = "$($alvo.H)"; erro = "$problema"; programa = $alvo.Programa; titulo = $alvo.Titulo; largura = $alvo.Rect.D - $alvo.Rect.L; altura = $alvo.Rect.B - $alvo.Rect.T; itens = @($it); foto = $f; janelas = @($js | ForEach-Object { @{ id = "$($_.H)"; titulo = $_.Titulo; programa = $_.Programa } }) }
@@ -287,7 +289,9 @@ public static class NovaTela {
       }
     }
     if ($S.ligado -and -not $S.tchau -and -not $S.reiniciar) { try { $null = Fala @{ t = 'tchau' } 4 } catch {} }
-    for ($i = 0; $i -lt 12 -and (Test-Path $S.pasta); $i++) { try { Remove-Item $S.pasta -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 400 } }; $S.acabou = $true
+    for ($i = 0; $i -lt 12 -and (Test-Path $S.pasta); $i++) { try { Remove-Item $S.pasta -Recurse -Force -ErrorAction Stop } catch { $falta = "$($_.Exception.Message)"; Start-Sleep -Milliseconds 400 } }
+    if ($env:NOVA_TESTE_REINICIO -and $falta) { try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'nova-limpeza.txt'), $falta) } catch {} }
+    if ($env:OS -eq 'Windows_NT' -and (Test-Path $S.pasta)) { try { Start-Process cmd.exe -ArgumentList "/d /c ping -n 4 127.0.0.1 >nul & rd /s /q `"$($S.pasta)`"" -WindowStyle Hidden -WorkingDirectory $env:SystemRoot } catch {} }; $S.acabou = $true
   }
 }
 
