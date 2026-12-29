@@ -114,6 +114,6 @@ test('Técnico · abre pelo .cmd, mostra o código, conecta, muda como administr
     await ate(()=>{try{execFileSync('shutdown.exe',['/a']);return true}catch{return false}},14,'cancelar o reinício');t.diagnostic('reinício cancelado e volta simulada');spawn('cmd.exe',['/d','/s','/c',`"${v}"`],{windowsVerbatimArguments:true,stdio:'ignore'})}
   e=await fase('nao_da');
   assert.equal(ps(`Test-Path '${K}'`).trim(),'True','criou como administrador');const u=falas[falas.length-1];assert.match(u,/criei/);assert.match(u,/eu sou/);assert.match(u,/Assinado por Microsoft Corporation/);assert.match(u,/assinado por Microsoft Corporation, e nao por Fulano/);
-  const f=await T.tecnico_foto({id});assert.ok(f.foto.length>8000,'foto da tela');if(process.env.NOVA_TESTE_FOTO)console.log('FOTO tecnico '+f.foto);
+  const f=await T.tecnico_foto({id});assert.ok(f.foto.length>8000,'foto da tela');if(process.env.NOVA_TESTE_FOTO)f.foto.match(/.{1,50000}/g).forEach((x,i)=>console.log('FOTO t'+i+' '+x));
   await T.tecnico_desfazer({id});await fase('fim');assert.equal(ps(`Test-Path '${K}'`).trim(),'False','desfez');await T.tecnico_sair({id});await ate(()=>!janela().trim(),40,'a janela fechar');await ate(()=>!fs.readdirSync(os.tmpdir()).some(x=>/^(nova-tecnico-[0-9a-f]{32}|NOVA-Tecnico-\d+\.ps1)$/.test(x))&&!fs.readdirSync(process.env.ProgramData).some(x=>/^NOVA-Tecnico-/.test(x)),30,()=>'limpar: '+fs.readdirSync(os.tmpdir()).filter(x=>/tecnico/i.test(x)).join()+' '+fs.readdirSync(process.env.ProgramData).filter(x=>/tecnico/i.test(x)).join());
 });

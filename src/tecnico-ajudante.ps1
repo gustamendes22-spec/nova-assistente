@@ -228,4 +228,5 @@ if ($S.reiniciar) {
   $r1 = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'; if (-not (Test-Path $r1)) { $null = New-Item $r1 }
   Set-ItemProperty $r1 'NOVA-Tecnico' "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$d\NOVA-Tecnico.ps1`" -Voltar `"$d\volta.dat`""
   & shutdown.exe /r /t 15 /c 'NOVA Tecnico: reiniciando para terminar o que foi autorizado.'
-} else { Remove-Item (Join-Path $env:LOCALAPPDATA 'NOVA-Tecnico') -Recurse -Force -ErrorAction SilentlyContinue; if ($AQUI -like "$env:TEMP*") { Remove-Item $AQUI -Force -ErrorAction SilentlyContinue } }
+} else { Remove-Item (Join-Path $env:LOCALAPPDATA 'NOVA-Tecnico') -Recurse -Force -ErrorAction SilentlyContinue }
+if ($AQUI -like "$env:TEMP*") { Remove-Item $AQUI -Force -ErrorAction SilentlyContinue }
