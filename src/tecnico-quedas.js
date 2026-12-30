@@ -1,12 +1,11 @@
 // Técnico: lê os arquivos que a tela azul deixa (minidump). Eles vêm do outro computador, são analisados AQUI pelo depurador gratuito da Microsoft
 // (WinDbg, que ele instala uma vez) e apagados. Para a IA vai só o resumo: código, módulo apontado e a conta de todas as quedas juntas.
 const fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { spawn } = require('child_process');
-const dep = { rodar: null, cdb: null, semKit: false, viu: null, pasta: () => path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'NOVA-Simbolos') };
+const dep = { rodar: null, cdb: null, pasta: () => path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'NOVA-Simbolos') };
 
 /* ---------- o depurador ---------- */
 function acharCdb() {
-  if (dep.cdb) return dep.cdb(); if (process.platform !== 'win32') return ''; const L = process.env.LOCALAPPDATA || '', P = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
-  for (const f of [path.join(L, 'Microsoft\\WindowsApps\\cdbX64.exe'), dep.semKit ? '' : path.join(P, 'Windows Kits\\10\\Debuggers\\x64\\cdb.exe')].filter(Boolean)) { try { fs.lstatSync(f); return f; } catch (_) {} } return '';
+  if (dep.cdb) return dep.cdb(); if (process.platform !== 'win32') return ''; const f = path.join(process.env.LOCALAPPDATA || '', 'Microsoft\\WindowsApps\\cdbX64.exe'); try { fs.lstatSync(f); return f; } catch (_) { return ''; }   // só o WinDbg atual: o do kit antigo entrega relatório sem o nome do módulo
 }
 let inst = { estado: '', erro: '' };
 const estado = () => ({ pronto: !!acharCdb(), instalando: inst.estado === 'instalando', erro: inst.erro || undefined });
@@ -17,7 +16,7 @@ function instalar() {                                                 // só com
 }
 function rodarCdb(arq, seg = 300) {
   if (dep.rodar) return dep.rodar(arq); const cdb = acharCdb(); if (!cdb) return Promise.reject(new Error('sem WinDbg')); const sim = dep.pasta(); fs.mkdirSync(sim, { recursive: true });
-  return new Promise((ok, nao) => { let s = ''; const p = spawn(cdb, ['-z', arq, '-y', `srv*${sim}*https://msdl.microsoft.com/download/symbols`, '-c', '!analyze -v; .echo NOVA_FIM; q'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }), t = setTimeout(() => { try { p.kill(); } catch (_) {} }, seg * 1000); for (const x of [p.stdout, p.stderr]) x.on('data', d => { if (s.length < 4e6) s += d; }); p.on('error', e => { clearTimeout(t); nao(e); }); p.on('close', () => { clearTimeout(t); if (dep.viu) dep.viu(s); /BUGCHECK_CODE|Bugcheck Analysis/i.test(s) ? ok(s) : nao(new Error('O WinDbg não conseguiu ler este arquivo.')); }); });
+  return new Promise((ok, nao) => { let s = ''; const p = spawn(cdb, ['-z', arq, '-y', `srv*${sim}*https://msdl.microsoft.com/download/symbols`, '-c', '!analyze -v; .echo NOVA_FIM; q'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }), t = setTimeout(() => { try { p.kill(); } catch (_) {} }, seg * 1000); for (const x of [p.stdout, p.stderr]) x.on('data', d => { if (s.length < 4e6) s += d; }); p.on('error', e => { clearTimeout(t); nao(e); }); p.on('close', () => { clearTimeout(t); /BUGCHECK_CODE|Bugcheck Analysis/i.test(s) ? ok(s) : nao(new Error('O WinDbg não conseguiu ler este arquivo.')); }); });
 }
 
 /* ---------- ler um arquivo ---------- */
@@ -28,8 +27,9 @@ const hex = n => '0x' + (n >>> 0).toString(16).toUpperCase().padStart(2, '0'), c
 function cabecalho(b) { if (b.length < 0x60 || b.toString('latin1', 0, 8) !== 'PAGEDU64') return null; return { codigo: b.readUInt32LE(0x38), p1: b.readBigUInt64LE(0x40) }; }
 function ler(t) {                                                     // o texto do !analyze -v
   const g = r => { const m = String(t).match(r); return m ? m[1].trim() : ''; }, c = g(/^BUGCHECK_CODE:\s+([0-9a-f]+)/im) || g(/^[A-Z0-9_]{6,} \(([0-9a-f]{1,8})\)\s*$/m), img = g(/^\s*IMAGE_NAME:\s+(\S+)/im), mod = g(/^\s*MODULE_NAME:\s+(\S+)/im), balde = g(/^FAILURE_BUCKET_ID:\s+(\S+)/im);
-  const pi = String(t).search(/^STACK_TEXT:/im), pilha = pi < 0 ? '' : String(t).slice(pi).split(/\n\s*\n/)[0], doStack = [...new Set([...pilha.matchAll(/(?:^|[\s:])([A-Za-z_][\w.-]{1,40})(?:!|\+0x)/gm)].map(m => curto(m[1])))].filter(x => !DO_WINDOWS.test(x) && !/^0x|^[0-9a-f`]{8,}$/i.test(x));
+  const pi = String(t).search(/^STACK_TEXT:/im), pilha = pi < 0 ? '' : String(t).slice(pi).split(/\r?\n\s*\r?\n|^SYMBOL_NAME:/m)[0], doStack = [...new Set([...pilha.matchAll(/(?:^|[\s:])([A-Za-z_][\w.-]{1,40})(?:!|\+0x)/gm)].map(m => curto(m[1])))].filter(x => !DO_WINDOWS.test(x) && !/^0x|^[0-9a-f`]{8,}$/i.test(x));
   if (/WRONG_SYMBOLS|Kernel symbols are WRONG/i.test(t)) throw new Error('faltaram os dados da Microsoft para ler este arquivo (confira a internet deste computador)');
+  if (!img && !mod) throw new Error('o relatório veio incompleto');
   const hw = /^(genuineintel|authenticamd|hardware)\b/i.test(img) || /^0x124_|_IMAGE_(genuineintel|authenticamd)|hardware/i.test(balde), mem = /memory_corruption/i.test(img + mod + balde), nome = curto(img || mod), terceiro = !hw && !mem && nome && !DO_WINDOWS.test(nome) ? nome : '';
   return { codigo: c ? parseInt(c, 16) : 0, driver: terceiro || (hw ? '' : doStack[0] || ''), direto: !!terceiro, windows: !terceiro && !hw && !mem ? nome : '', hw, mem, versao: g(/^\s*IMAGE_VERSION:\s+(\S+)/im) };
 }
