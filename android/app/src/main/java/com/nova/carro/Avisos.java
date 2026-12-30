@@ -49,7 +49,7 @@ final class Avisos {
         PendingIntent piAtender = PendingIntent.getActivity(c, 2, atender(c, texto, url, origem), fl);
         PendingIntent piRecusar = PendingIntent.getBroadcast(c, 3, new Intent(c, Alarmes.class).setAction(Alarmes.RECUSAR), fl);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CANAL) : new Notification.Builder(c);
-        b.setSmallIcon(R.drawable.ic_nova_mono)
+        b.setSmallIcon(R.drawable.ic_nova_mono).setColor(0xFF000000)
                 .setContentTitle("NOVA está chamando")
                 .setContentText(rotulo(origem))
                 .setCategory(Notification.CATEGORY_CALL)
@@ -71,7 +71,7 @@ final class Avisos {
         canais(c);
         int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CANAL_INFO) : new Notification.Builder(c);
-        b.setSmallIcon(R.drawable.ic_nova_mono).setContentTitle("Chamada perdida da NOVA · " + rotulo(origem))
+        b.setSmallIcon(R.drawable.ic_nova_mono).setColor(0xFF000000).setContentTitle("Chamada perdida da NOVA · " + rotulo(origem))
                 .setContentText(texto).setStyle(new Notification.BigTextStyle().bigText(texto)).setAutoCancel(true)
                 .setContentIntent(PendingIntent.getActivity(c, 4, atender(c, texto, url, origem), fl));
         c.getSystemService(NotificationManager.class).notify(ID_PERDIDA, b.build());
@@ -92,7 +92,7 @@ final class Avisos {
             nm.createNotificationChannel(new NotificationChannel(CANAL_ZONA, "Perguntas e problemas da zona azul", NotificationManager.IMPORTANCE_HIGH));
         }
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, canal) : new Notification.Builder(c);
-        return b.setSmallIcon(R.drawable.ic_nova_mono).setContentTitle(titulo).setContentText(texto).setStyle(new Notification.BigTextStyle().bigText(texto)).setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(Widget.abrir(c, "zona", 45));
+        return b.setSmallIcon(R.drawable.ic_nova_mono).setColor(0xFF000000).setContentTitle(titulo).setContentText(texto).setStyle(new Notification.BigTextStyle().bigText(texto)).setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(Widget.abrir(c, "zona", 45));
     }
     private static Notification.Action zonaAcao(Context c, String rotulo, String acao) { return new Notification.Action.Builder(null, rotulo, PendingIntent.getService(c, 80 + Math.abs(acao.hashCode() % 900), new Intent(c, Vigia.class).setAction(acao), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build(); }
     static void zona(Context c, int id, String titulo, String texto, boolean tocar, String[][] acoes) {
