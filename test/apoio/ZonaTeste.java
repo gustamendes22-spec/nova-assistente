@@ -77,5 +77,7 @@ public class ZonaTeste {
         ZonaRegras.Aviso a = new ZonaRegras.Aviso(); a.placa = "ABC-1D23"; a.t = T0 + 72 * M; a.lim = a.t + 10 * M; e.avisos.add(a); m = FixaRegras.montar(e, ag, "", T0 + 73 * M); igual(m.rotulo + "|" + m.grande + "|" + m.sub, "Aviso no Gol, resolva até|11:08|Faltam 9 min.", "aviso aberto manda na tela"); igual(m.botoes.get(0).rotulo, "Ver o aviso", "botão do aviso");
         igual(FixaRegras.falta(0) + "," + FixaRegras.falta(61 * M) + "," + FixaRegras.falta(2 * H), "1 min,1 h 1 min,2 h", "tempo que falta");
         e = novo("abc1d23", "XYZ-1234"); e.entrou = true; igual(FixaRegras.montar(e, ag, "", T0).botoes.get(0).acao, "carros", "dois carros: pergunta"); igual(bot(FixaRegras.montar(e, ag, "carros", T0)), "Gol:estacionei,Saveiro:estacionei,Os dois:estacionei", "escolha"); igual(FixaRegras.montar(e, ag, "carros", T0).botoes.get(1).placa, "XYZ-1234", "o carro certo");
+        // o app só da zona azul
+        FixaRegras.soZona = true; e = novo("abc1d23"); igual(bot(FixaRegras.montar(e, ag, "", T0)), "Preparar:zona,Sair:sair", "só zona: falta preparar"); e.entrou = true; m = FixaRegras.montar(e, ag, "", T0); igual(m.grande + "|" + bot(m), "Estacionou?|Estacionei:estacionei,Sair:sair", "só zona: sem agenda nem falar"); ZonaRegras.estacionar(e, List.of("ABC1D23"), 2, T0); igual(bot(FixaRegras.montar(e, ag, "", T0)), "Saí da vaga:sai,Mais tempo:mais,Sair:sair", "só zona: mais tempo"); FixaRegras.soZona = false;
     }
 }

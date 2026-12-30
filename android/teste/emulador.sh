@@ -1,12 +1,12 @@
 #!/bin/bash
 # A vigia da zona azul num Android de verdade: login, leitura com a tela apagada, chamada, app encerrado, sem internet e reinício.
-P=com.nova.carro; C=localhost:8099/controle; FALHAS=0; L=/tmp/log.txt
+P=${APP_ID:-com.nova.carro}; APK=${APP_APK:-android/app/build/outputs/apk/imitacao/app-imitacao.apk}; C=localhost:8099/controle; FALHAS=0; L=/tmp/log.txt
 node android/teste/portal-falso.js 8099 > /tmp/portal.txt & sleep 1
 certo() { if [ "$1" = 0 ]; then echo "PASSOU  $2"; else echo "FALHOU  $2"; FALHAS=$((FALHAS+1)); adb logcat -d | grep -E "NOVA|chromium|AndroidRuntime|ForegroundService" | tail -25; fi; }
 conta() { adb logcat -d -s NOVA | grep -c "$1"; }
 espera() { local n0=$1 t=$2 q=$3; for i in $(seq 1 "$t"); do [ "$(conta "$q")" -gt "$n0" ] && return 0; sleep 1; done; return 1; }
 foto() { adb exec-out screencap -p > /tmp/f.png; convert /tmp/f.png -resize 300x -quality 55 /tmp/f.jpg && echo "FOTO $1 $(base64 -w0 /tmp/f.jpg)"; }
-adb root; sleep 4; adb wait-for-device; adb install -r -g android/app/build/outputs/apk/imitacao/app-imitacao.apk || exit 1
+adb root; sleep 4; adb wait-for-device; adb install -r -g $APK || exit 1
 adb shell appops set $P USE_FULL_SCREEN_INTENT allow; adb shell dumpsys deviceidle whitelist +$P > /dev/null; adb shell locksettings set-disabled true; adb logcat -c
 D=/data/data/$P/shared_prefs; U=$(adb shell stat -c %U /data/data/$P | tr -d '\r')
 cat > /tmp/zona.xml <<'X'

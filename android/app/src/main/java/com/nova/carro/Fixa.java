@@ -128,6 +128,7 @@ public class Fixa extends Service {
         switch (b.acao) {
             case "ouvir": return Widget.abrir(c, "ouvir", 47);
             case "sai": return servico(c, Vigia.class, Vigia.SAI, "", 90);
+            case "mais": return servico(c, Vigia.class, Vigia.MAIS, "", 94);
             case "estacionei": return servico(c, Vigia.class, Vigia.ESTACIONEI, b.placa, 91 + n);
             case "carros": return servico(c, Fixa.class, CARROS, "", 95);
             case "sair": return servico(c, Fixa.class, SAIR, "", 96);

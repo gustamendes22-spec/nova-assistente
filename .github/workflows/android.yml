@@ -20,6 +20,10 @@ on:
         description: 'No emulador, só a notificação fixa (com fotos)'
         type: boolean
         default: false
+      zona:
+        description: 'O Vigia da Vaga (app só da zona azul): gera o APK dele ou, com emulador, testa ele'
+        type: boolean
+        default: false
       windows:
         description: 'Só os testes do Técnico num Windows de verdade (com janela, reinício simulado e foto)'
         type: boolean
@@ -34,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy: { fail-fast: false, matrix: { api: [29, 34] } }
-    env: { RAPIDO: "${{ inputs.rapido && '1' || '' }}" }
+    env: { RAPIDO: "${{ inputs.rapido && '1' || '' }}", APP_ID: "${{ inputs.zona && 'vigia.zona' || '' }}", APP_APK: "${{ inputs.zona && 'android/zona/build/outputs/apk/imitacao/zona-imitacao.apk' || '' }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -42,12 +46,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
       - run: sudo apt-get install -y -q imagemagick > /dev/null
-      - run: node android/gerar-nucleo.js && gradle -p android assembleImitacao --no-daemon -q
+      - run: node android/gerar-nucleo.js && node android/gerar-zona.js && gradle -p android ${{ inputs.zona && ':zona' || ':app' }}:assembleImitacao --no-daemon -q
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: '${{ matrix.api }}', arch: x86_64, target: google_apis, profile: pixel_6, disable-animations: true, script: "bash android/teste/${{ inputs.fixa && 'fixa' || 'emulador' }}.sh" }
+        with: { api-level: '${{ matrix.api }}', arch: x86_64, target: google_apis, profile: pixel_6, disable-animations: true, script: "bash android/teste/${{ inputs.zona && 'zona' || inputs.fixa && 'fixa' || 'emulador' }}.sh" }
   windows:
     if: ${{ inputs.windows }}
     runs-on: windows-latest
@@ -64,8 +68,21 @@ jobs:
       - run: node --test --test-force-exit test/tecnico.test.js
       - run: node --test --test-force-exit --test-name-pattern "Técnico" test/janelas-windows.test.js
         env: { NOVA_TESTE_REINICIO: '1', NOVA_TESTE_FOTO: '1', NOVA_TESTE_SOM: '1', NOVA_TESTE_QUEDA: '1' }
+  zona:
+    if: ${{ inputs.zona && !inputs.emulador }}
+    runs-on: ubuntu-latest
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - run: node android/gerar-nucleo.js && node android/gerar-zona.js && gradle -p android :zona:assembleEntrega --no-daemon -q
+      - uses: actions/upload-artifact@v4
+        with: { name: vigia-da-vaga, path: android/zona/build/outputs/apk/entrega/*.apk }
   apk:
-    if: ${{ !inputs.emulador && !inputs.windows }}
+    if: ${{ !inputs.emulador && !inputs.windows && !inputs.zona }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,7 +97,7 @@ jobs:
         run: if [ -n "$NOVA_KS" ]; then echo "$NOVA_KS" | base64 -d > android/nova.jks; else echo "sem assinatura fixa"; fi
       - name: Gerar APK
         env: { NOVA_KS_SENHA: '${{ secrets.NOVA_KS_SENHA }}' }
-        run: gradle -p android assembleDebug --no-daemon
+        run: gradle -p android :app:assembleDebug --no-daemon
       - name: Renomear
         run: |
           V=$(grep versionName android/app/build.gradle | sed -E "s/.*'(.*)'.*/\1/")

@@ -7,6 +7,8 @@ import java.util.Locale;
 
 /** O que a notificação fixa mostra (modelo "Relógio"), sem nada do Android: testado em test/zona-celular.test.js. */
 final class FixaRegras {
+    /** o "Vigia da Vaga" (android/zona) só tem a zona azul: sem agenda e sem o botão de falar */
+    static boolean soZona = false;
     static final class Item { final long q; final boolean dia; final String titulo; Item(long q, boolean dia, String t) { this.q = q; this.dia = dia; titulo = t; } }
     /** acao: ouvir | zona | sair | sair_mesmo | ficar | carros | sai | estacionei (com a placa; vazia = todos) */
     static final class Botao { final String rotulo, acao, placa; Botao(String r, String a, String p) { rotulo = r; acao = a; placa = p; } }
@@ -34,16 +36,18 @@ final class FixaRegras {
             else if (!v.falha.isEmpty()) { m.rotulo = q + na + " até"; m.sub = "login".equals(v.falha) ? "Não vejo os avisos. Entre na zona azul." : "Não vejo os avisos. Continuo tentando."; m.curta = "login".equals(v.falha) ? "Entre de novo na zona azul" : "Não estou vendo os avisos"; }
             else { m.rotulo = q + na + " até"; m.sub = faltam(fim - agora) + ". " + (u > 0 ? "Conferi às " + ZonaRegras.hm(u) + (e.avisos.isEmpty() ? ", sem aviso." : ".") : "Conferindo…"); m.curta = q + na + ", " + baixo(faltam(fim - agora)); }
             if ("sair".equals(modo)) { m.rotulo = "Sair também para a vigia"; m.sub = "Você deixa de receber os avisos da zona azul."; m.botoes.add(new Botao("Parar e sair", "sair_mesmo", "")); m.botoes.add(new Botao("Continuar", "ficar", "")); }
-            else { boolean login = "login".equals(v.falha); if (a != null || login) m.botoes.add(new Botao(a != null ? "Ver o aviso" : "Entrar", "zona", "")); m.botoes.add(new Botao("Saí da vaga", "sai", "")); if (a == null && !login) m.botoes.add(new Botao("Falar", "ouvir", "")); m.botoes.add(new Botao("Sair", "sair", "")); }
+            else { boolean login = "login".equals(v.falha); if (a != null || login) m.botoes.add(new Botao(a != null ? "Ver o aviso" : "Entrar", "zona", "")); m.botoes.add(new Botao("Saí da vaga", "sai", "")); if (a == null && !login) m.botoes.add(soZona ? new Botao("Mais tempo", "mais", "") : new Botao("Falar", "ouvir", "")); m.botoes.add(new Botao("Sair", "sair", "")); }
         } else {
             m.abre = "agenda"; Item p = null; for (Item i : agenda) if ((i.dia ? dias(agora, i.q) >= 0 : i.q >= agora - 60_000L) && (p == null || i.q < p.q)) p = i;
-            if (p == null) { m.rotulo = "Agenda"; m.grande = "Livre"; m.sub = "Nada marcado nos próximos dias"; m.curta = m.sub; }
+            if (soZona) { m.abre = "zona"; m.rotulo = "Zona azul"; m.grande = "Estacionou?"; m.sub = n0(e) ? "Falta preparar o app" : "Toque quando deixar o carro na vaga"; m.curta = n0(e) ? m.sub : "Toque para marcar"; }
+            else if (p == null) { m.rotulo = "Agenda"; m.grande = "Livre"; m.sub = "Nada marcado nos próximos dias"; m.curta = m.sub; }
             else { String d = dia(p.q, agora); m.pessoal = true; m.rotulo = "Próximo da agenda"; m.grande = p.dia ? (dias(agora, p.q) > 1 ? d.substring(4) : d.substring(0, 1).toUpperCase(Locale.ROOT) + d.substring(1)) : ZonaRegras.hm(p.q); m.sub = p.titulo + (p.dia ? ", o dia todo" : ", " + d); m.curta = p.dia ? p.titulo : m.sub; }
             int n = e.carros.size();
             if ("carros".equals(modo) && n > 1) { m.pessoal = false; m.rotulo = "Estacionei"; m.grande = "Qual?"; m.sub = "Escolha o carro que ficou na vaga"; for (int i = 0; i < Math.min(2, n); i++) m.botoes.add(new Botao(e.carros.get(i).nome(), "estacionei", e.carros.get(i).placa)); m.botoes.add(n == 2 ? new Botao("Os dois", "estacionei", "") : new Botao("Outro", "zona", "")); }
-            else { m.botoes.add(n == 0 || !e.entrou ? new Botao("Zona azul", "zona", "") : n == 1 ? new Botao("Estacionei", "estacionei", "") : new Botao("Estacionei", "carros", "")); m.botoes.add(new Botao("Falar", "ouvir", "")); m.botoes.add(new Botao("Sair", "sair", "")); }
+            else { m.botoes.add(n == 0 || !e.entrou ? new Botao(soZona ? "Preparar" : "Zona azul", "zona", "") : n == 1 ? new Botao("Estacionei", "estacionei", "") : new Botao("Estacionei", "carros", "")); if (!soZona) m.botoes.add(new Botao("Falar", "ouvir", "")); m.botoes.add(new Botao("Sair", "sair", "")); }
         }
         StringBuilder b = new StringBuilder(m.rotulo + "|" + m.grande + "|" + (v == null ? m.sub : v.falha + "|" + ZonaRegras.ultima(v) + "|" + e.avisos.size())); for (Botao x : m.botoes) b.append('|').append(x.rotulo); m.chave = b.toString(); return m;
     }
+    private static boolean n0(ZonaRegras.Estado e) { return e.carros.isEmpty() || !e.entrou; }
     private FixaRegras() {}
 }

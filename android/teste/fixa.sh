@@ -1,6 +1,6 @@
 #!/bin/bash
 # A notificação fixa num Android de verdade: aparece, atualiza, continua com as abas fechadas e o app encerrado, e só sai no Sair.
-P=com.nova.carro; FALHAS=0; D=/data/data/$P/shared_prefs
+P=${APP_ID:-com.nova.carro}; APK=${APP_APK:-android/app/build/outputs/apk/imitacao/app-imitacao.apk}; FALHAS=0; D=/data/data/$P/shared_prefs
 node android/teste/portal-falso.js 8099 > /tmp/portal.txt & sleep 1
 certo() { if [ "$1" = 0 ]; then echo "PASSOU  $2"; else echo "FALHOU  $2"; FALHAS=$((FALHAS+1)); adb logcat -d | grep -E "NOVA|AndroidRuntime|ForegroundService|RemoteViews|StatusBar" | tail -25; fi; }
 foto() { adb exec-out screencap -p > /tmp/f.png; convert /tmp/f.png -resize 420x -quality 70 /tmp/f.jpg && echo "FOTO $1 $(base64 -w0 /tmp/f.jpg)"; }
@@ -16,7 +16,7 @@ X
 ); [ -z "$b" ] && return; set -- $b; adb shell input swipe 500 "$2" 500 $(($2+500)) 400; sleep 2; }
 recolhe() { local b; b=$(grep -oE 'content-desc="(Collapse|Recolher)"[^>]*' /tmp/u.xml | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '   '); [ -z "$b" ] && { echo "não achei a setinha"; return; }; set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 2; }
 posta() { adb shell dumpsys notification --noredact | grep -c "NotificationRecord.*pkg=$P.* id=4720"; }
-adb root; sleep 4; adb wait-for-device; adb install -r -g android/app/build/outputs/apk/imitacao/app-imitacao.apk || exit 1
+adb root; sleep 4; adb wait-for-device; adb install -r -g $APK || exit 1
 adb shell locksettings set-disabled true; adb shell dumpsys deviceidle whitelist +$P > /dev/null; adb logcat -c; U=$(adb shell stat -c %U /data/data/$P | tr -d '\r'); AM=$(node -e "const d=new Date(Date.now()+864e5);d.setHours(9,0,0,0);console.log(d.getTime())")
 echo '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="e">{"carros":[{"placa":"ABC-1D23","apelido":"Gol"},{"placa":"XYZ-1234","apelido":"Saveiro"}],"horas":4,"som":true,"entrou":true}</string></map>' > /tmp/zona.xml
 echo "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"agenda\">[{\"q\":$AM,\"dia\":false,\"t\":\"Dentista\"}]</string></map>" > /tmp/fixa.xml

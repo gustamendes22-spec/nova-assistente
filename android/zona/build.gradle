@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+// Vigia da Vaga: só a zona azul, sem nada da NOVA. gerado/ vem de android/gerar-zona.js; aqui fica só o que é próprio deste app.
+android {
+    namespace 'vigia.zona'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'vigia.zona'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+        buildConfigField 'String', 'ZONA_PORTAL', '"https://www.estacionamentofacil.com.br/efacil/?actusuario/regularizaV2"'
+        buildConfigField 'String', 'ZONA_DOMINIO', '"estacionamentofacil.com.br"'
+    }
+    sourceSets { main { java.srcDirs += 'gerado/java'; res.srcDirs += 'gerado/res'; assets.srcDirs += 'gerado/assets' } }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    signingConfigs { nova { def f = file('../nova.jks'); if (f.exists()) { storeFile f; storePassword System.getenv('NOVA_KS_SENHA'); keyAlias 'nova'; keyPassword System.getenv('NOVA_KS_SENHA') } } }
+    buildTypes { debug { minifyEnabled false; if (file('../nova.jks').exists()) signingConfig signingConfigs.nova }
+        // o que se entrega: sem a ponte de depuração
+        entrega { initWith debug; debuggable false; matchingFallbacks = ['debug'] }
+        // só para o teste no emulador: lê um site falso
+        imitacao { initWith debug; matchingFallbacks = ['debug']; buildConfigField 'String', 'ZONA_PORTAL', '"http://10.0.2.2:8099/efacil/?actusuario/regularizaV2"'; buildConfigField 'String', 'ZONA_DOMINIO', '"10.0.2.2"' } }
+}
