@@ -29,7 +29,7 @@ test('entender: WhatsApp com pessoa e texto, do jeito que ele fala', () => {
 });
 test('entender: o plano da IA que troca o pedido por outra coisa não vale; a Terra refaz', async t => {
   const o = { ...d }, g = { m: c.roboMotor, l: c.roboLunaPorDia, u: c.roboLunaUso }; delete c.roboMotor; delete c.roboLunaPorDia; delete c.roboLunaUso; t.after(() => { Object.assign(d, o); delete d.pausa; T.zerar(); c.roboMotor = g.m; c.roboLunaPorDia = g.l; c.roboLunaUso = g.u; });
-  const usou = [], feitas = [], P = x => JSON.stringify({ passos: x }); let resp = []; d.pausa = 0; d.central = () => ({ iniciar() {}, evento() {}, concluir() {} }); d.codex = async a => { usou.push(a.modelo); return { ok: true, texto: resp.shift() }; };
+  const usou = [], feitas = [], P = x => JSON.stringify({ passos: x }); let resp = []; d.pausa = 0; d.conferir = () => ({ ...require('../src/robo-conferir'), antes: async () => null, anotar() {} }); d.central = () => ({ iniciar() {}, evento() {}, concluir() {} }); d.codex = async a => { usou.push(a.modelo); return { ok: true, texto: resp.shift() }; };
   d.robo = () => ({ ...robo, TOOLS: { ...robo.TOOLS, robo_executar: async ({ nome, args }) => { feitas.push([nome, args]); return nome === 'spotify_tocar' ? { tocando: 'Rock BR' } : nome === 'tarefa_autonoma' ? { iniciada: true } : nome === 'tarefa_status' ? { tarefa: null } : { aberto: 'x' }; } } });
   resp = [P([{ acao: 'programa', alvo: 'spotify' }, { acao: 'pesquisar', alvo: 'playlist de rock', onde: 'google' }]), P([{ acao: 'tocar', alvo: 'playlist de rock', onde: 'spotify' }])];
   RT.tentar('dá um jeito aí no Spotify, depois toca aquela playlist de rock pra gente'); await T.atual().promessa; assert.deepEqual(feitas.map(x => x[0]), ['spotify_tocar']); assert.deepEqual(usou, ['gpt-6-luna', 'gpt-6.1-terra']);
@@ -74,7 +74,7 @@ test('WhatsApp: acha, confere a conversa e só escreve; na dúvida pergunta e n�
   const w = require('../src/visao').whatsUI.ehWhats; assert.ok(w({ programa: 'msedge', titulo: '(3) WhatsApp - Pessoal - Edge' })); assert.ok(!w({ programa: 'WINWORD', titulo: 'conversa whatsapp.docx' }));
 });
 test('WhatsApp: faltou o texto ou o nome, ela pergunta, e a próxima fala é a resposta', async t => {
-  const o = { ...d }, pediu = []; t.after(() => { Object.assign(d, o); delete d.pausa; T.zerar(); delete c.whatsNomes; }); d.pausa = 0; d.central = () => ({ iniciar() {}, evento() {}, concluir() {} }); d.zapLivre = () => true;
+  const o = { ...d }, pediu = []; t.after(() => { Object.assign(d, o); delete d.pausa; T.zerar(); delete c.whatsNomes; }); d.pausa = 0; d.conferir = () => ({ ...require('../src/robo-conferir'), antes: async () => null, anotar() {} }); d.central = () => ({ iniciar() {}, evento() {}, concluir() {} }); d.zapLivre = () => true;
   d.zap = () => ({ ...Z, escrever: async a => { pediu.push([a.contato, a.texto]); if (a.contato === 'esposa' && !(c.whatsNomes || {}).esposa) throw Object.assign(new Error('Não achei'), { pergunta: 'nome' }); return a.texto ? { nome: a.contato, escrito: true } : { nome: a.contato, falta: true }; } });
   const diz = async x => { const r = RT.tentar(x); if (r && r.pedido) await T.atual().promessa; return r; };
   await diz('abre o whatsapp e digita uma mensagem para a Vó'); let e = (await RT.TOOLS.pedido_estado()).pedido; assert.equal(e.pergunta, 'mensagem'); assert.match(e.passos[0].detalhe, /O que eu escrevo/); assert.equal(e.passos[0].estado, 'feito');
@@ -95,7 +95,7 @@ test('entender: abrir site no Chrome, clicar no primeiro link e o "pra mim" (fra
   assert.ok(T.entender('abre o claude').resto, 'sem dizer navegador, pode ser o programa');
 });
 test('primeiro resultado: pula endereço suspeito e, sem resultado, não diz que clicou; correção da playlist toca de novo', async t => {
-  const o = { ...d }; t.after(() => { Object.assign(d, o); delete d.pausa; T.zerar(); }); d.pausa = 0; d.central = () => ({ iniciar() {}, evento() {}, concluir() {} });
+  const o = { ...d }; t.after(() => { Object.assign(d, o); delete d.pausa; T.zerar(); }); d.pausa = 0; d.conferir = () => ({ ...require('../src/robo-conferir'), antes: async () => null, anotar() {} }); d.central = () => ({ iniciar() {}, evento() {}, concluir() {} });
   const fez = []; let web = [{ url: 'https://ganhe-premio.top/x' }, { url: 'https://oficina.com.br/a' }];
   d.robo = () => ({ ...robo, TOOLS: { ...robo.TOOLS, robo_executar: async ({ nome, args }) => { fez.push([nome, args]); return nome === 'buscar_na_web' ? { resultados: web } : nome === 'spotify_tocar' ? (/no metal/.test(args.busca) ? { erro: 'Não achei uma playlist sua com o nome “no metal” no Spotify.' } : { tocando: 'Nu Metal' }) : {}; } } });
   RT.tentar('pesquisa oficina mecânica e abre o primeiro resultado'); await T.atual().promessa; assert.deepEqual(fez.at(-1), ['abrir_site', { url: 'https://oficina.com.br/a' }]); assert.equal(T.atual().passos[0].estado, 'feito');

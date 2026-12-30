@@ -4753,7 +4753,7 @@ test('robô, pedidos grandes: separa a frase em passos sem IA, junta o que é um
 test('robô, pedidos grandes: executa, segue depois de uma falha, a Luna planeja uma vez, a Terra só corrige e a reserva é grátis', async () => {
   const M = require('../src/robo-tarefas'), T = M._t, d = T.dep, orig = { ...d }, feitos = [], modelos = [];
   const c = tools.getConfig(), guardado = { robo: c.robo, motor: c.roboMotor, uso: c.roboLunaUso, lim: c.roboLunaPorDia }; c.robo = { atalhos: [] }; delete c.roboLunaUso; delete c.roboMotor;
-  const robo = require('../src/robo'); d.pausa = 0; d.central = () => ({ iniciar() {}, evento() {}, concluir() {} });
+  const robo = require('../src/robo'); d.pausa = 0; d.conferir = () => ({ ...require('../src/robo-conferir'), antes: async () => null, anotar() {} }); d.central = () => ({ iniciar() {}, evento() {}, concluir() {} });
   d.robo = () => ({ ...robo, _pedidoDeLista: robo._pedidoDeLista, TOOLS: { ...robo.TOOLS, robo_executar: async ({ nome, args }) => { feitos.push([nome, args.url || args.nome || args.busca]); return nome === 'abrir_programa' ? { aberto: args.nome } : {}; } } });
   const vr = (id, t) => ({ videoRenderer: { videoId: id, title: { runs: [{ text: id }] }, lengthText: { simpleText: t } } });
   d.fetch = async () => ({ ok: true, text: async () => '<script>var ytInitialData = ' + JSON.stringify({ a: [vr('curtinho_11', '0:20'), vr('certo_video', '4:10')] }) + ';</script>' });
@@ -4781,7 +4781,7 @@ test('robô, pedidos grandes: executa, segue depois de uma falha, a Luna planeja
 
 test('robô ao vivo: age no meio da frase, corrige "não, o Spotify", espera o que pode crescer e nunca repete a mesma ação', async () => {
   const M = require('../src/robo-tarefas'), T = M._t, d = T.dep, orig = { ...d }, robo = require('../src/robo'), c = tools.getConfig(), g = { robo: c.robo, voz: c.roboLiveVoz }, fez = [];
-  c.robo = { atalhos: [{ nome: 'Meu site', alvo: 'https://gsm.com.br' }] }; d.pausa = 0; d.central = () => ({ iniciar() {}, evento() {}, concluir() {} }); d.fetch = async () => ({ ok: false });
+  c.robo = { atalhos: [{ nome: 'Meu site', alvo: 'https://gsm.com.br' }] }; d.pausa = 0; d.conferir = () => ({ ...require('../src/robo-conferir'), antes: async () => null, anotar() {} }); d.central = () => ({ iniciar() {}, evento() {}, concluir() {} }); d.fetch = async () => ({ ok: false });
   d.robo = () => ({ ...robo, TOOLS: { ...robo.TOOLS, robo_executar: async ({ nome, args }) => { fez.push(args.url || args.nome || args.acao); return nome === 'abrir_programa' ? { aberto: args.nome } : {}; } } });
   const F = M.TOOLS.pedido_falando, fala = async (id, frase) => { fez.length = 0; const w = frase.split(' '); let cedo = 0; for (let i = 1; i <= w.length; i++) cedo += (await F({ fala: id, texto: w.slice(0, i).join(' ') })).novos || 0; const r = await F({ fala: id, texto: frase, fim: true }); if (T.atual()) await T.atual().promessa; return { ...r, cedo }; };
   try {
