@@ -175,7 +175,7 @@ const rotulo = p => ({
   atalho: () => p.alvo === 'Meu site' ? 'Abrir o seu site' : 'Abrir ' + p.alvo, programa: () => 'Abrir ' + bonito(p.alvo),
   mensagem: () => p.soAbrir && !p.texto_msg ? `Abrir a conversa com ${p.alvo} no WhatsApp` : `Escrever para ${p.alvo} no WhatsApp`,
   tocar: () => `Tocar ${p.alvo}${p.onde ? ' no ' + bonito(p.onde) : ''}`, pesquisar: () => `Pesquisar ${p.alvo} no ${bonito(p.onde || 'google')}`,
-  primeiro: () => 'Abrir o primeiro resultado de ' + p.alvo, tela: () => 'Abrir a Vitrine GSM',
+  primeiro: () => 'Abrir o primeiro resultado de ' + p.alvo, tela: () => p.alvo === 'ideias' ? (p.nova ? 'Abrir uma ideia nova' : 'Abrir as suas ideias') : 'Abrir a Vitrine GSM', ideia: () => 'Guardar a ideia: ' + p.alvo,
   volume: () => p.alvo === 'definir' ? `Volume em ${p.valor}%` : p.alvo === 'mais' ? 'Aumentar o volume' : 'Abaixar o volume', midia: () => ({ proxima: 'Próxima música', anterior: 'Música anterior' }[p.alvo] || 'Tocar ou pausar'),
   explicar: () => 'Explicar', investigar: () => 'Pesquisar em várias fontes: ' + p.alvo, lista: () => 'Montar a lista', comando: () => p.titulo || p.alvo, pc: () => p.titulo || p.alvo,
 }[p.acao] || (() => p.alvo))().slice(0, 110);
@@ -198,7 +198,7 @@ function variosAlvos(s, ctx) {
   const ps = partes.map(x => reconhecer('abre ' + x, ctx)); return ps.every(Boolean) ? ps : null;
 }
 // { passos, resto, partes }: resto = o que o código não reconheceu (vai para a Luna)
-const entender = (texto, vivo) => { const p = !vivo && primeiroLink(texto); return p ? { partes: 1, passos: [p], resto: '', ctx: { vivo: false } } : montar(separar(vivo ? texto : semResumo(texto)), vivo); };
+const entender = (texto, vivo) => { const id = require('../public/pedidos-simples').ideia(texto); if (id && vivo && !id.abrir) return { partes: 1, passos: [], resto: texto, ctx: { vivo: true } }; if (id) return { partes: 1, passos: [id.abrir ? { acao: 'tela', alvo: 'ideias', nova: !!id.nova } : { acao: 'ideia', alvo: id.titulo, descricao: id.descricao }], resto: '', ctx: { vivo: !!vivo } }; const p = !vivo && primeiroLink(texto); return p ? { partes: 1, passos: [p], resto: '', ctx: { vivo: false } } : montar(separar(vivo ? texto : semResumo(texto)), vivo); };
 function semResumo(texto) {
   const t = limpaInicio(texto); if (!/^(?:pesquis|procur|bus[cq]|investig)/.test(nrm(t))) return texto; const a = soAssunto(t);
   return a && !new RegExp(INI + '(?:abr[ea]|toque|toca|coloque|coloca|entr[ae]|lembr[ae]|anot[ae]|aument[ae]|abaix[ae]|fech[ae])' + FIM, 'iu').test(t.slice(a.length)) ? a : texto;   // "…me faz um resumo e abre o Gmail": o Gmail continua valendo
@@ -407,7 +407,8 @@ async function fazer(j, p) {
       await usar('robo_atalho_abrir', { nome: a.nome }); return '';
     }
     case 'programa': { const V = dep.conferir(), A = await V.antes(), r = await usar('abrir_programa', { nome: p.alvo }); if (r.ambiguo) throw new Error('Qual deles? ' + (r.opcoes || []).join(' ou ')); if (!r.aberto) throw new Error('Não achei esse programa'); if (await V.programa(r.aberto, A) === 'nada') p.aviso = `Mandei abrir ${r.aberto}, mas a janela ainda não apareceu.`; return p.aviso || ''; }
-    case 'tela': await usar('abrir_nova', { tela: p.alvo }); return '';
+    case 'tela': await usar('abrir_nova', { tela: p.alvo, ...(p.nova ? { nova: true } : {}) }); return '';
+    case 'ideia': { const i = await usar('ideia_guardar', { titulo: p.alvo, descricao: p.descricao || '' }); j.cartao = { pergunta: p.alvo, titulo: i.titulo || p.alvo, fala: i.descricao || 'Só o título. Dá para completar depois.', tipo: 'ideia', ideia: i.id, secoes: [], comparacao: null, estado: 'pronto', t: Date.now() }; return ''; }
     case 'tocar': return tocarEm(p, signal);
     case 'pesquisar':
       if (Object.hasOwn(BUSCA, p.onde || '')) await abrirPagina(p, { url: BUSCA[p.onde](encodeURIComponent(p.alvo)) }, p.onde); else await usar('pesquisar_visivel', { termos: p.alvo });
@@ -482,7 +483,7 @@ async function rodar(j) {
 }
 // o que deu errado vai para o registro como erro de verdade (antes tudo aparecia como "ok"); mensagem de WhatsApp vai sem o texto
 function registrarFim(j, ruins) {
-  const zap = j.passos.some(p => p.acao === 'mensagem'), pedido = zap ? 'Escrever no WhatsApp' : j.pedido, fez = zap ? '' : j.passos.map(p => p.texto).join('; '), erro = ruins[0] && (ruins[0].detalhe || ruins[0].texto);
+  const zap = j.passos.some(p => p.acao === 'mensagem'), pedido = zap ? 'Escrever no WhatsApp' : j.passos.some(p => p.acao === 'ideia') ? 'Guardar uma ideia' : j.pedido, fez = zap ? '' : j.passos.map(p => p.acao === 'ideia' ? 'Guardar a ideia' : p.texto).join('; '), erro = ruins[0] && (ruins[0].detalhe || ruins[0].texto);
   if (erro) dep.conferir().anotar({ pedido, tipo: 'falhou', detalhe: zap ? '' : erro, fez });
   try { require('./audit').registrar('robo_resultado', { pedido, fez, aviso: (j.passos.find(p => p.aviso) || {}).aviso }, !erro, zap ? 'não deu certo' : erro); } catch (_) {}
 }
@@ -538,7 +539,7 @@ function tentar(texto) {
   }
   const e = entender(t), p = e.passos[0];
   if (e.partes < 2) {
-    const meu = p && (p.acao === 'explicar' || p.acao === 'investigar' || p.acao === 'tela' || p.acao === 'site' || p.acao === 'primeiro' || p.acao === 'atalho' || p.acao === 'mensagem' || p.acao === 'tocar' && (p.onde || /\bplaylist\b/.test(nrm(p.alvo))) || p.acao === 'pesquisar' && Object.hasOwn(BUSCA, p.onde || ''));
+    const meu = p && (p.acao === 'explicar' || p.acao === 'investigar' || p.acao === 'tela' || p.acao === 'ideia' || p.acao === 'site' || p.acao === 'primeiro' || p.acao === 'atalho' || p.acao === 'mensagem' || p.acao === 'tocar' && (p.onde || /\bplaylist\b/.test(nrm(p.alvo))) || p.acao === 'pesquisar' && Object.hasOwn(BUSCA, p.onde || ''));
     if (!meu) return null;
   }
   if (p?.acao === 'investigar' && e.partes < 2) { const o = dep.pesquisa().ocupado(); if (o) return { resposta: o }; }
@@ -546,7 +547,7 @@ function tentar(texto) {
   let rep = 0; const ch = e.passos.map(chaveDe).join();
   if (!e.resto && e.passos.length && e.passos.every(x => REPETE.test(x.acao)) && P && P.fim && !P.cancelado && P.chave === ch && Date.now() - P.fim < 3 * 60e3) { rep = (P.rep || 0) + 1; if (rep >= 2) return refazer({ pedido: t, fez: P.passos.map(x => x.texto).join('; '), acoes: P.passos.map(x => x.acao), chave: ch }, 'pediu a mesma coisa três vezes seguidas'); dep.conferir().anotar({ pedido: t, tipo: 'repetiu', fez: P.passos.map(x => x.texto).join('; ') }); }
   const j = comecar(t, e.passos, e.resto, rep ? { rep } : {});
-  return { resposta: p && e.partes < 2 ? (p.acao === 'explicar' ? 'Vou explicar aqui.' : p.acao === 'investigar' ? 'Vou pesquisar em várias fontes. Acompanhe ao lado.' : rotulo(p) + '.') : 'Fazendo, passo a passo.', pedido: j.id };
+  return { resposta: p && e.partes < 2 ? (p.acao === 'explicar' ? 'Vou explicar aqui.' : p.acao === 'investigar' ? 'Vou pesquisar em várias fontes. Acompanhe ao lado.' : p.acao === 'ideia' ? 'Guardei a ideia “' + p.alvo + '”.' : rotulo(p) + '.') : 'Fazendo, passo a passo.', pedido: j.id };
 }
 
 /* ---------- 7. AO VIVO: age enquanto ele ainda está falando ----------

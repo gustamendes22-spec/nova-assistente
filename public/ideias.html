@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOVA · Ideias</title>
+<link rel="stylesheet" href="oficina.css">
+<link rel="stylesheet" href="ideias.css">
+<script defer src="ideias.js"></script>
+<script defer src="nova-mic.js"></script>
+<script defer src="oficina-mic.js"></script>
+</head><body>
+<aside id="lado">
+<div class="tit"><button class="volta" data-a="sair" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><img src="cavalo-luz-pequeno.svg" alt=""><h1>Ideias</h1></div>
+<button class="nova" data-a="nova">Nova ideia</button>
+<label class="busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg><input data-busca placeholder="Procurar" aria-label="Procurar nas ideias" autocomplete="off"></label>
+<div id="lista"></div>
+</aside>
+<main id="folha">
+<div class="cab"><span id="quando"></span><span id="estado" aria-live="polite"></span></div>
+<textarea data-titulo rows="1" maxlength="160" placeholder="Título da ideia" aria-label="Título da ideia"></textarea>
+<textarea id="texto" maxlength="12000" placeholder="Escreva do jeito que vier" aria-label="A ideia"></textarea>
+<section id="conv" hidden><h2>Conversa sobre ela</h2><div id="falas"></div><form id="perg"><textarea id="msg" rows="2" maxlength="3000" placeholder="O que você acha? Onde isso pode dar errado?" aria-label="Sua mensagem"></textarea><button class="escuro">Enviar</button></form><p class="nota">Quem responde é o seu Codex. O que valer a pena fica anotado na ideia.</p></section>
+<div class="pe"><button class="escuro" data-a="conversar">Conversar sobre ela</button><button class="vazado" data-a="trabalho">Levar para o modo trabalho</button><button class="apaga" data-a="apagar">Apagar</button></div>
+</main>
+<div id="desfaz" role="status" hidden><span>Ideia apagada</span><button data-a="desfazer">Desfazer</button></div>
+<div id="aviso" aria-live="polite"></div>
+</body></html>

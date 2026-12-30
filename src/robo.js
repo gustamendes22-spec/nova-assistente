@@ -208,7 +208,8 @@ const FERRAMENTAS = [
   D('hud_fechar_avisos', 'Fecha todos os avisos que estão na tela (lembretes, zona azul, painéis), quando ele pedir "fecha os avisos" ou disser que um aviso não fecha.'),
   D('desfazer_ultima', 'Desfaz a última ação que dá para voltar atrás (lembrete, tarefa, anotação, lançamento, arquivo movido…). Diga o que foi desfeito.'),
   D('melhorias_ver', 'Mostra o relatório de melhorias de hoje (sugestões de correções e automações que você mesma fez).'),
-  D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir. Para a Vitrine GSM ou criar um anúncio da loja: tela vitrine.', { tela: S('vitrine (opcional)') }),
+  D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir. Para a Vitrine GSM ou criar um anúncio da loja: tela vitrine.', { tela: S('vitrine ou ideias (opcional)') }),
+  D('ideia_guardar', 'Guarda uma IDEIA dele na tela Ideias (título curto e o texto). Só quando ele disser que é uma ideia; recado comum é nota.', { titulo: S('título curto'), descricao: S('a ideia inteira, com as palavras dele') }, ['titulo']),
   D('pesquisar_fundo', 'USE quando ele pede para PESQUISAR ou descobrir algo que pede ler sites ("pesquisa se vale a pena X", "pesquisa sobre Y", "qual o melhor Z, pesquisa aí"). Abre vários sites à vista, cruza o que eles dizem e entrega um resumo com as fontes, lido em voz alta. Para um fato rápido (cotação, horário, placar) use buscar_na_web.', { assunto: S('o que ele quer saber, com os detalhes que ele disse') }, ['assunto']),
   D('pesquisar_visivel', 'Só ABRE uma busca simples no navegador visível da NOVA, sem ler nada ("pesquisa X no Google"). Para reunir opções, preços ou montar um PC, use fazer_lista.', { termos: S('termos da busca') }, ['termos']),
   D('controle_lista', 'Controla a pesquisa atual quando o usuário pede. Para saber quantos itens já foram salvos use status.', { acao: { type:'STRING', enum:['pausar','continuar','assumir','cancelar','status'] } }, ['acao']),
@@ -315,7 +316,7 @@ async function robo_executar({ nome, args, fala } = {}) {   // fala: veio do ao 
     if (nome === 'controle_lista') return await controleLista(args?.acao);
     if (nome === 'pesquisar_visivel') return await buscaVisivel(args?.termos);
     if (nome === 'fazer_lista') return mandarLista((args && args.pedido) || '');
-    if (nome === 'abrir_nova') { await tools.runTool('ui_comando', { cmd: /vitrine|anuncio/.test(nrmL(args && args.tela)) ? 'vitrine' : 'abrir_nova' }); return { ok: true }; }
+    if (nome === 'abrir_nova') { const t = nrmL(args && args.tela); await tools.runTool('ui_comando', { cmd: /vitrine|anuncio/.test(t) ? 'vitrine' : /ideia/.test(t) ? 'ideias' : 'abrir_nova', dados: { id: args && args.id, nova: args && args.nova } }); return { ok: true }; }
     if (nome === 'criar_lembrete' && args && args.em_minutos == null && !args.data_hora) return { erro: 'Diga quando: em_minutos ou data_hora.' };
     if (nome === 'abrir_programa') args = { ...(args || {}), confirmar_duvida: true };   // na dúvida entre 2+ programas, pergunta
     return await tools.runTool(nome, args || {});
@@ -447,9 +448,11 @@ async function robo_perguntar({ texto, origem = 'robo' } = {}) {
   if(origem!=='robo'||!require('./operador').intent(texto))texto=texto.slice(0,2000);
   try { if (require('./security').isLocked()) return { resposta: 'A NOVA está bloqueada no computador. Desbloqueie para usar.' }; } catch (_) {}
   // anúncio preenchido no site esperando a decisão: "publica", "salva como rascunho", "cancela"
+  // "guarda uma ideia: …": o que vem depois é o texto dela, nunca um pedido (nem playlist, nem site)
+  if (origem === 'robo' && require('../public/pedidos-simples').ideia(texto)) { const r = require('./robo-tarefas').tentar(texto); if (r) return r; }
   { const r = require('./vitrine-postar').falar(texto); if (r) return { resposta: r }; }
   // vários passos numa frase, tocar no YouTube, "meu site" e explicações: o maestro do robô (src/robo-tarefas.js)
-  if (origem === 'robo') {
+  if (origem === 'robo' && !require('../public/pedidos-simples').ideia(texto)) {
     if(require('./operador').intent(texto))return tools.runTool('operador_iniciar',{pedido:texto});
     const r = require('./robo-tarefas').tentar(texto);
     if (r) { histRobo.push({ role: 'user', content: texto }, { role: 'assistant', content: r.resposta }); while (histRobo.length > 20) histRobo.shift(); return r; }

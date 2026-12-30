@@ -276,8 +276,14 @@
 
   /* ---------- voz ---------- */
   let silencios = 0, falando = false, ouvirDepois = false, pendente = null, vozAtiva = false;
+  // ditado de uma tela (ideias): a fala vira texto no campo, não vira pedido
+  let ditando = null; const fimDitado = (t, e) => { const f = ditando; ditando = null; window.__vozNivel = 0; setEstado('idle'); f(t, e); };
+  function ditar(f) { if (!N || ditando || estado !== 'idle' || window.Live && window.Live.on) return false; ditando = f; ouvir(); return true; }
+  const pararDitado = () => { try { N && N.pararOuvir(); } catch (_) {} };
   window.__novaVoz = (ev, dado) => {
     if (window.Live && window.Live.on) return;
+    if (ditando && ev === 'ouviu') { const t = String(dado || '').trim(); return fimDitado(t, t ? '' : 'Não ouvi nada.'); }
+    if (ditando && ev === 'erro') return fimDitado('', +dado === 9 ? 'Permita o microfone nas configurações do Android.' : 'Não ouvi nada. Fale mais perto.');
     if (ev === 'pronto') { setEstado('listening'); $('ouvido').textContent = ''; }
     else if (ev === 'nivel') { window.__vozNivel = Math.max(0, Math.min(1, (+dado + 2) / 12)); }
     else if (ev === 'parcial') { $('ouvido').textContent = dado || ''; }
@@ -312,6 +318,7 @@
       }
       if (/^(nao|cancela|cancelar|deixa|esquece|negativo)\b/.test(t)) return 'Tudo bem, não liguei.';
     }
+    { const r = window.Ideias && window.Ideias.falar(texto); if (r) return r; }
     if (/^(pausa|pausar|pare a musica|para a musica|para de tocar|silencio)\b/.test(t)) { N.midia('pausar'); return 'Pausei.'; }
     if (/^(proxima|pula|pular|passa|avanca)( musica| faixa)?$/.test(t) || /^(proxima musica|passa a musica|pula essa)/.test(t)) { N.midia('proxima'); return ''; }
     if (/^(volta|voltar|anterior)( a)?( musica| faixa)?( anterior)?$/.test(t) || /^musica anterior/.test(t)) { N.midia('anterior'); return ''; }
@@ -502,7 +509,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && $('cfg').classList.contains('on')) pintarAlertas(); });
 
   // para o modo Live e para os testes
-  window.NOVA = { explicar, cfg, ls, guardarChat, sistema, TOOLS, GROQ_TOOLS, oai, TOOL_LIVE_EXTRA, executar, addMsg, setEstado, falar, responder, tratar, pensar, nativo, esperar, temChave, hist, lembrar, pintarListas, get estado() { return estado; } };
+  window.NOVA = { ditar, pararDitado, explicar, cfg, ls, guardarChat, sistema, TOOLS, GROQ_TOOLS, oai, TOOL_LIVE_EXTRA, executar, addMsg, setEstado, falar, responder, tratar, pensar, nativo, esperar, temChave, hist, lembrar, pintarListas, get estado() { return estado; } };
   // widget, bloco rápido e assistente do Android: abrir já ouvindo ou na agenda
   window.__novaAcao = a => {
     if (a === 'agenda') { $('cfg').classList.remove('on'); if (S()) S().abrir('agenda'); return; }

@@ -70,6 +70,7 @@ async function foto() {
     .map(t => ({ id: t.id, texto: t.texto, data: t.data || '', hora: t.hora || '', prioridade: t.prioridade || 'normal', feita: !!t.feita }));
   // celular 1.0: listas de compras, o estudo aberto (com as próximas aulas, para ler longe do PC) e o que espera por ele
   try { out.compras = B().ler('compras', { listas: [] }).listas.map(l => ({ id: l.id, nome: l.nome, itens: l.itens.filter(i => !i.comprado || Date.parse(i.data_compra) > semana).slice(-200).map(i => ({ id: i.id, nome: i.nome, quantidade: i.quantidade || 1, preco: i.preco_estimado, comprado: !!i.comprado })) })); } catch (_) { out.compras = []; }
+  try { out.ideias = (await require('./ideias').TOOLS.ideias_tela()).ideias.slice(0, 300).map(i => ({ id: i.id, titulo: i.titulo, descricao: i.descricao, criada: i.criada })); } catch (_) { out.ideias = []; }
   try { out.carros = require('./zonaazul')._t.carros().map(c => ({ placa: c.placa, apelido: c.apelido || '' })); } catch (_) { out.carros = []; }   // para a vigia da zona azul do próprio celular
   try { out.estudo = await fotoEstudo(); } catch (_) { out.estudo = null; }
   try { out.esperando = (await require('./esperando').TOOLS.esperando_voce()).itens.filter(i => i.tipo !== 'agenda').map(i => ({ tipo: i.tipo, titulo: i.titulo, detalhe: i.detalhe })); } catch (_) { out.esperando = []; }
@@ -119,6 +120,9 @@ async function aplicar(o) {
     case 'compras:concluir': { if (!d.desfazer) { await require('./compras').TOOLS.compras_item_comprado({ lista: d.lista, item: o.id }); return { id: o.id }; }
       const c = B().ler('compras', { listas: [] }), i = c.listas.flatMap(l => l.itens).find(x => x.id === o.id); if (!i) throw new Error('Item não encontrado.'); i.comprado = false; i.preco_pago = null; delete i.data_compra; B().gravar('compras', c); return { id: o.id }; }
     case 'compras:apagar': await require('./compras').TOOLS.compras_item_remover({ lista: d.lista, item: o.id, confirmado: true }); return { id: o.id };
+    case 'ideias:criar': { const r = await require('./ideias').TOOLS.ideia_guardar({ titulo: d.titulo, descricao: d.descricao }); return { id: r.id }; }
+    case 'ideias:editar': await require('./ideias').TOOLS.ideia_guardar({ id: o.id, ...so(d, ['titulo', 'descricao']) }); return { id: o.id };
+    case 'ideias:apagar': await require('./ideias').TOOLS.ideia_remover({ id: o.id }); return { id: o.id };
     case 'estudo:concluir': { const E = require('./estudo').TOOLS; await (d.desfazer ? E.estudo_reabrir_aula({ slug: d.slug, id: o.id }) : E.estudo_concluir_aula({ slug: d.slug, id: o.id })); return { id: o.id }; }
     case 'estudo:cartao': await require('./estudo').TOOLS.estudo_cartao_responder({ slug: d.slug, id: o.id, nota: ['errei', 'dificil', 'facil'].includes(d.nota) ? d.nota : 'dificil' }); return { id: o.id };
     default: throw new Error('Mudança desconhecida: ' + o.col + ' ' + o.op);

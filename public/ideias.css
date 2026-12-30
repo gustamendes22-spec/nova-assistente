@@ -1,0 +1,21 @@
+/* NOVA — Ideias. À esquerda a lista, na mesa preta; à direita a ideia aberta, a única folha branca da tela. Letras e base vêm de oficina.css. */
+body{grid-template:minmax(0,1fr)/minmax(290px,360px) minmax(0,1fr)}
+#lado{padding:22px 26px 28px;display:flex;flex-direction:column;gap:20px;overflow:auto;scrollbar-width:thin;scrollbar-color:#4a4a4a transparent}
+.tit{display:flex;align-items:center;gap:12px}.tit h1{font-size:27px;line-height:1;font-weight:400}.tit img{width:50px}.volta{width:44px;height:44px;margin:0 -8px 0 -14px;display:grid;place-items:center}.volta svg{width:24px;height:24px}.volta:hover{background:#fff;color:#000}
+.nova{min-height:52px;border:1px solid #fff;padding:0 18px;font-weight:700;font-size:16px;color:#fff;flex:none}.nova:hover{background:#fff;color:#000}
+.busca{display:flex;align-items:center;gap:12px;border-bottom:1px solid #6e6e6e;flex:none}.busca:focus-within{border-color:#fff}.busca input{border:0;background:none;padding:0;min-height:44px;font-size:16px}
+#lista button{display:grid;gap:2px;width:100%;padding:13px 16px;border-bottom:1px solid #333}#lista button:hover{background:#1c1c1c}#lista b{font-size:17.5px;font-weight:600;line-height:1.3;color:#fff;overflow-wrap:anywhere}#lista small{font-size:14.5px;line-height:1.4;color:#a6a6a6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lista [aria-pressed=true],#lista [aria-pressed=true]:hover{background:#fff}#lista [aria-pressed=true] b{color:#000}#lista [aria-pressed=true] small{color:#595959}#lista p{color:#a6a6a6;padding:6px 16px}
+#folha{background:#fff;color:#111;color-scheme:light;padding:34px clamp(22px,5vw,76px) 26px;display:flex;flex-direction:column;grid-template:none;gap:16px;overflow:auto;position:relative}
+#folha :focus-visible{outline-color:#000}#folha ::selection{background:#000;color:#fff}.cab{margin:0;display:flex;justify-content:space-between;gap:20px;color:#595959;font-size:15px;min-height:23px;flex:none}
+#folha textarea{border:0;background:none;color:#000;padding:0;resize:none;outline:0}#folha textarea::placeholder{color:#767676}
+#folha [data-titulo]{font:400 clamp(28px,3.3vw,45px)/1.13 var(--serif);overflow:hidden;flex:none}
+#texto{font-size:18.5px;line-height:1.6;max-width:780px;flex:1 0 auto;min-height:300px;overflow:hidden}
+#conv{border-top:1px solid #c9c9c9;padding-top:20px;max-width:780px;display:grid;gap:14px}#conv h2{color:#000;font-size:20px}#falas{display:grid;gap:16px}#falas p{white-space:pre-line;font-size:16.5px;line-height:1.55;overflow-wrap:anywhere}#falas .eu{justify-self:end;background:#ececec;padding:11px 16px;max-width:88%}#falas .espera{color:#595959}
+#falas ul{display:grid;gap:6px;border-left:0;font-size:15.5px}#falas li{display:grid;grid-template-columns:104px 1fr;gap:12px}#falas li span{color:#595959}
+#perg{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end;position:relative}#folha #msg{border:1px solid #767676;padding:11px 14px;font-size:16px}#folha #msg:focus{border-color:#000;box-shadow:0 0 0 1px #000}.nota{color:#595959;font-size:14px}
+.pe{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border-top:1px solid #c9c9c9;padding-top:16px;flex:none}.escuro,.vazado{min-height:46px;padding:0 20px;font-weight:700}.escuro{background:#000;color:#fff}.escuro:not(:disabled):hover{background:#333}.vazado{border:1px solid #000}.vazado:not(:disabled):hover{background:#000;color:#fff}.apaga{margin-left:auto;min-height:46px;padding:0 10px;text-decoration:underline;text-underline-offset:5px}
+#desfaz{position:fixed;left:26px;bottom:24px;z-index:9;background:#fff;color:#000;border:1px solid #000;padding:6px 20px;display:flex;gap:18px;align-items:center;font-weight:600}#desfaz button{min-height:44px;font-weight:700;text-decoration:underline;text-underline-offset:5px}
+#aviso .aviso{position:fixed;left:50%;translate:-50%;bottom:26px;background:#000;color:#fff;border:1px solid #fff;font-weight:650;padding:14px 20px;max-width:min(560px,92vw);z-index:9}
+@media(max-width:820px){body{grid-template:auto auto/minmax(0,1fr);overflow:auto;display:block}#lado{padding:16px 18px 20px}#lista{max-height:38vh;overflow:auto}#folha{min-height:70vh}#falas li{grid-template-columns:1fr;gap:0}}
+.conversa #texto{min-height:64px;flex:none}#perg{scroll-margin-bottom:120px}

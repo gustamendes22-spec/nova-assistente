@@ -473,6 +473,7 @@
     for (const c of r.comandos || []) {
       if (c.cmd === 'cotacao') { window.novaAbrirCotacao?.(c.dados?.pedido, c.dados?.agente); continue; }
       if (c.cmd === 'vitrine') { if (!window.NovaLocked) window.abrirVitrineGsm?.(); continue; }   // pedida pelo robô
+      if (c.cmd === 'ideias') { if (!window.NovaLocked) window.novaIdeias?.abrir(c.dados || {}); continue; }   // pedida pelo robô
       if (c.cmd === 'palmas') {
         if (window.NovaLocked || window.novaPresenca?.privada) continue;
         if (window.Live?.on) window.novaLiveEscutar?.();

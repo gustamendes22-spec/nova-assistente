@@ -42,7 +42,7 @@
       const novo = { id: 'tmp:' + o.oid, pendente: true, ...d };
       if (o.col === 'compromissos') Object.assign(novo, { origem: 'local', hora: d.hora || '', dia_todo: !d.hora });
       if (o.col === 'prazos') Object.assign(novo, { situacao: d.data < dia() ? 'atrasado' : d.data === dia() ? 'hoje' : 'folga' });
-      if (o.col === 'notas') { novo.quando = new Date().toISOString(); l.unshift(novo); } else l.push(novo);
+      if (o.col === 'ideias') l.unshift(novo); else if (o.col === 'notas') { novo.quando = new Date().toISOString(); l.unshift(novo); } else l.push(novo);
     } else if (o.op === 'editar' && it) Object.assign(it, d, { pendente: true });
     else if (o.op === 'apagar') dados[o.col] = l.filter(x => x !== it);
     else if (o.op === 'concluir' && it) { if (o.col === 'tarefas') it.feita = !d.desfazer; else if (o.col === 'prazos') { it.concluido = !d.desfazer; it.situacao = d.desfazer ? it.situacao : 'concluido'; } else it.feito = !d.desfazer; it.pendente = true; }

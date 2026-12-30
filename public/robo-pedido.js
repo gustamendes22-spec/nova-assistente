@@ -69,7 +69,7 @@
   /* ---------- desenhar ---------- */
   const SINAL = { feito: '✓', falhou: '!' };
   function passos() {
-    const so = !P.passos.length && !P.planejando || P.passos.length === 1 && ['explicar', 'investigar'].includes(P.passos[0].acao) && P.passos[0].estado !== 'falhou', ol = $('pdPassos'); ol.hidden = so;
+    const so = !P.passos.length && !P.planejando || P.passos.length === 1 && ['explicar', 'investigar', 'ideia'].includes(P.passos[0].acao) && P.passos[0].estado !== 'falhou', ol = $('pdPassos'); ol.hidden = so;
     const l = P.passos.map(p => [p.estado, p.texto, p.detalhe]); if (P.planejando) l.push(['fazendo', 'Pensando nos próximos passos', '']);
     const k = JSON.stringify(l); if (ol.dataset.k === k) return; ol.dataset.k = k;
     ol.replaceChildren(...l.map(([e, t, d]) => { const li = el('li', e); li.append(el('i', '', SINAL[e] || ''), el('span', '', t)); if (d) li.append(el('small', '', d)); return li; }));
@@ -87,6 +87,7 @@
     c.fontes.forEach((f, i) => { const li = el('li'), b = abre(i); b.textContent = f.titulo; li.append(b, el('small', '', f.site + (f.data ? ' · ' + f.data.split('-').reverse().join('/') : ''))); ol.append(li); }); box.append(ol);
     if (c.puladas.length) box.append(el('p', 'puladas', 'Pulei: ' + c.puladas.map(p => p.site + ' (' + p.motivo + ')').join(', ') + '.'));
   }
+  let ideiaT = 0;
   function cartao() {
     const c = P.cartao, box = $('pdCartao'), k = c ? P.id + c.estado + (c.t || 0) : ''; if (box.dataset.k === k) return; box.dataset.k = k;
     box.replaceChildren(); frases = []; botaoLer();
@@ -100,6 +101,8 @@
       t.append(h, b); box.append(t);
     }
     if (c.tipo === 'pesquisa') pesquisa(c, box);
+    if (c.ideia) { const l = el('div', 'bIdeia'), a = el('button', 'cheio', 'Abrir'), d = el('button', '', 'Desfazer'); a.type = d.type = 'button'; l.append(a, d); box.append(l);
+      a.onclick = () => { sys('ui_comando', { cmd: 'ideias', dados: { id: c.ideia } }).catch(() => {}); sair(); }; d.onclick = async () => { d.disabled = true; try { await sys('ideia_remover', { id: c.ideia }); txt('pdMotor', 'Desfeito'); l.remove(); setTimeout(() => sair(), 1400); } catch (e) { txt('pdMotor', e.message); } }; lidoDe = k; clearTimeout(ideiaT); ideiaT = setTimeout(function some() { if (P?.cartao !== c) return; if (document.body.matches(':hover') || $('pdTexto').value) { ideiaT = setTimeout(some, 5000); return; } sair(); }, 14000); }
     for (const s of c.secoes || []) { if (s.titulo) box.append(el('h3', '', s.titulo)); box.append(el('p', '', s.texto)); }
     $('pdCorpo').scrollTop = 0; botaoLer();
     if (lidoDe !== k) { lidoDe = k; ler(); }
@@ -109,7 +112,7 @@
     txt('pdTitulo', c ? (c.titulo || c.pergunta) : P.passos.length ? P.pedido : 'Entendendo o pedido');
     if (P.aoVivo) { txt('pdMotor', 'Ao vivo'); $('pdCancelar').hidden = true; $('pdCopiar').hidden = false; passos(); cartao(); return; }
     const m = P.motor ? (/Luna|Terra/.test(P.motor) ? 'Codex · ' + P.motor : P.motor) : '';
-    txt('pdMotor', P.pergunta ? 'Falta uma informação' : (P.fim ? (P.cancelado ? 'Parado' : ruins ? (ruins === 1 ? 'Um passo não deu certo' : ruins + ' passos não deram certo') : c?.tipo === 'pesquisa' && c.fontes ? n(c.fontes.length, 'fonte lida', 'fontes lidas') + (c.semCruzar ? '' : ' · cruzado por ' + c.modelo) : c?.modelo ? 'Explicado por ' + c.modelo : 'Pronto') : c?.estado === 'pesquisando' ? c.etapa : c?.estado === 'pensando' ? 'Preparando a explicação' + (m ? ' · ' + m : '') : P.planejando && m ? 'Planejando · ' + m : 'Fazendo'));
+    txt('pdMotor', P.pergunta ? 'Falta uma informação' : (P.fim ? (P.cancelado ? 'Parado' : ruins ? (ruins === 1 ? 'Um passo não deu certo' : ruins + ' passos não deram certo') : c?.tipo === 'ideia' ? 'Guardei esta ideia' : c?.tipo === 'pesquisa' && c.fontes ? n(c.fontes.length, 'fonte lida', 'fontes lidas') + (c.semCruzar ? '' : ' · cruzado por ' + c.modelo) : c?.modelo ? 'Explicado por ' + c.modelo : 'Pronto') : c?.estado === 'pesquisando' ? c.etapa : c?.estado === 'pensando' ? 'Preparando a explicação' + (m ? ' · ' + m : '') : P.planejando && m ? 'Planejando · ' + m : 'Fazendo'));
     $('pdCancelar').hidden = !!P.fim; $('pdCopiar').hidden = c?.estado !== 'pronto'; passos(); cartao();
     if (!lendo) rosto?.set(!P.fim ? 'pensando' : ruins ? 'repouso' : 'conseguiu');
   }
@@ -130,7 +133,7 @@
       if (aberto !== r.id && !(r.cartao && r.cartao.estado !== 'pesquisando')) {   // só passos: fica na barrinha
         if (pedModo) { sair(); fechado = ''; } encolher(); contar(r, acabou || trocou); return;
       }
-      await entrar(P.cartao && P.cartao.estado !== 'pesquisando' ? 'cartao' : 'passos'); desenhar();
+      await entrar(P.cartao && P.cartao.estado !== 'pesquisando' && P.cartao.tipo !== 'ideia' ? 'cartao' : 'passos'); desenhar();
       if (r.fim && (acabou || trocou)) agendarSaida();
     } catch (_) { logo = pedModo; }
     finally { pendente = false; if (logo) timer = setTimeout(atualizar, 350); }

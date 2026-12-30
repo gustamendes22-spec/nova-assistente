@@ -32,10 +32,11 @@
       </div>
     </div>
   </div>
-  <nav id="abas" aria-label="Telas"><button data-ir="conversa" data-ico="conversa" aria-current="true">Início</button><button data-ir="agenda" data-ico="agenda" id="bAgenda">Agenda</button><button data-ir="estudo" data-ico="estudo">Estudo</button><button data-ir="compras" data-ico="compras">Compras</button></nav>
+  <nav id="abas" aria-label="Telas"><button data-ir="conversa" data-ico="conversa" aria-current="true">Início</button><button data-ir="agenda" data-ico="agenda" id="bAgenda">Agenda</button><button data-ir="estudo" data-ico="estudo">Estudo</button><button data-ir="compras" data-ico="compras">Compras</button><button data-ir="ideias" data-ico="ideias">Ideias</button></nav>
 </div>
 <section class="tela" id="estudo" aria-label="Estudo"></section>
 <section class="tela" id="compras" aria-label="Compras"></section>
+<section class="tela" id="ideias" aria-label="Ideias"></section>
 <section class="tela" id="zona" aria-label="Zona azul"></section>
 <section id="leitor" aria-label="Aula"></section>
 <div id="menu"><div><button id="mConversa">Ver a conversa</button><button id="mZona" hidden>Zona azul</button><button id="mSinc">Sincronizar com o PC</button><button id="bCarro">Modo carro</button><button id="bCfg">Ajustes</button></div></div>
@@ -50,7 +51,7 @@
   <label>Cidade (para o clima)</label><input id="cCidade" type="text">
 
   <h3>Sincronizar com o PC</h3>
-  <div class="dica">Agenda e prazos, lembretes, memória, notas, tarefas, estudo e compras iguais aos da NOVA do PC. No PC: Configurar, Celular → Gerar código. Os dois precisam estar no mesmo Wi-Fi para sincronizar; fora de casa, ela usa a última cópia e manda o que você mudou quando voltar.</div>
+  <div class="dica">Agenda e prazos, lembretes, memória, notas, tarefas, estudo, compras e ideias iguais aos da NOVA do PC. No PC: Configurar, Celular → Gerar código. Os dois precisam estar no mesmo Wi-Fi para sincronizar; fora de casa, ela usa a última cópia e manda o que você mudou quando voltar.</div>
   <label>Endereço do PC (aparece na tela do PC)</label><input id="cPcEnd" type="text" placeholder="ex.: 192.168.0.15" inputmode="url" autocomplete="off">
   <label>Código de pareamento</label><input id="cPcCod" type="text" placeholder="ABCD-EFGH-JK23" autocomplete="off" autocapitalize="characters">
   <div class="linha" style="margin-top:8px"><button class="forte" id="sincParear">Parear e sincronizar</button><button id="sincDesparear">Desparear</button></div>
@@ -117,12 +118,14 @@
 <script src="nuvem.js"></script>
 <script src="nova-mic.js"></script>
 <script src="agenda-frase.js"></script>
+<script src="pedidos-simples.js"></script>
 <script src="md.js"></script>
 <script src="pecas.js"></script>
 <script src="nova.js"></script>
 <script src="sinc.js"></script>
 <script src="telas.js"></script>
 <script src="zona.js"></script>
+<script src="ideias.js"></script>
 <script src="live.js"></script>
 </body>
 </html>

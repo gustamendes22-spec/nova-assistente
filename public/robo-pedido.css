@@ -60,3 +60,7 @@ body.ouvindo #pdTexto::placeholder { color:var(--c); opacity:.9; }
 #pdCartao .discorda b { font-weight:600; } #pdCartao .discorda > div { margin-top:7px; }
 #pdCartao .fontes li { padding:5px 0; font-size:14px; } #pdCartao .fontes small { margin-top:1px; }
 #pdCartao .puladas { margin-top:14px; font-size:12px; line-height:1.5; color:var(--suave); }
+/* a ideia guardada: Abrir e Desfazer */
+#pdCartao .bIdeia { display:flex; gap:10px; margin-top:16px; }
+#pdCartao .bIdeia button { min-height:40px; padding:0 18px; border:1px solid var(--c); background:none; color:var(--t, inherit); font:inherit; font-weight:600; cursor:pointer; }
+#pdCartao .bIdeia .cheio { background:var(--c); color:#000; }

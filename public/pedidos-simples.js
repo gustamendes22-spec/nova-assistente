@@ -19,6 +19,19 @@
     if (/\b(calor|frio)\b/.test(n)) return /\b(vai|esta|ta|estar|faz|fazer|fazendo|estara)\b/.test(n) && n.split(' ').length <= 9;
     return /^(?:o )?tempo$/.test(n) || /\bque tempo (?:vai )?faz(?:er)?\b/.test(n) || new RegExp('\\b(?:como|qual|que)\\b.{0,25}\\btempo\\b(?: ' + LUGAR + '\\b.*)?$').test(n) || new RegExp('^(?:me (?:diz|fala|mostra) )?(?:ver )?(?:o )?tempo (?:esta |ta |vai estar |fica )?' + LUGAR + '\\b').test(n);
   };
-  const api = { vitrine, clima };
+  // "guarda uma ideia: avisar o cliente. Mandar o valor e o horário" → título e texto; "abre as minhas ideias" → só abre a tela
+  const IDEIA = /^\s*(?:(?:ei|oi|ok|nova|por favor)[, ]+)*(?:me )?(?:guard(?:a|e|ar)|salv(?:a|e|ar)|anot(?:a|e|ar)|registr(?:a|e|ar)|(?:eu )?(tive|tenho|tô com|estou com))\s+(?:a[íi] )?(?:uma|essa|esta|a|mais uma|minha)\s+(?:nova |outra )?id[ée]ia(?![\p{L}])\s*(?:nova |a[íi] |para mim |pra mim )*/iu;
+  function ideia(s) {
+    s = String(s || '').trim(); const n = N(s); if (/^(?:(?:abr[ea]|abrir|mostr[ae]|mostrar|ver|quero ver|vai para|entra em|entra n?as)\s+)?(?:as |a tela (?:de|das) |nas )?(?:minhas )?ideias(?: guardadas)?$/.test(n)) return { abrir: true };
+    if (/^\W*nova id[ée]ia\W*$/i.test(s)) return { abrir: true, nova: true };   // N() tira o "nova" do começo
+    if (/^(?:nova ideia|(?:quero )?(?:escrever|criar|cria|anotar|anota|guardar) (?:uma )?(?:nova )?ideia(?: nova)?|(?:guarda|anota|salva|registra) (?:uma|essa|esta) ideia)$/.test(n)) return { abrir: true, nova: true };
+    const m = s.match(IDEIA); if (!m) return null; let r = s.slice(m[0].length); if (m[1] && !/^[:,.\-–]/.test(r)) return null;   // "tive uma ideia de presente" é conversa
+    if (/^(?:no|n[ao] meu|no meu) di[áa]rio\b/i.test(r)) return null;
+    let titulo = ''; const c = r.match(/^\s*(?:com o |chamada |com )?(?:t[íi]tulo|nome)?\s*["“]([^"”]{2,120})["”]\s*[:,.\-–]?\s*/i) || r.match(/^\s*(?:com o )?t[íi]tulo\s+([^:.\n]{2,120})\s*[:.]\s*/i); if (c) { titulo = c[1].trim(); r = r.slice(c[0].length); }
+    r = r.replace(/^\s*[:,.\-–]+\s*/, '').replace(/^(?:que [ée]|[ée])\s+/i, '').trim(); if (!c) r = r.replace(/^(?:de|sobre)\s+/i, ''); if (!r && !titulo) return { abrir: true, nova: true };
+    if (!titulo) { const f = r.match(/^([^\n]{3,110}?)(?:[.!?]+(?=\s|$)|\n|$)\s*/); if (f) { titulo = f[1].trim(); r = r.slice(f[0].length).trim(); } else { const w = r.slice(0, 80); titulo = (w.match(/^(.{20,}?),/) || [0, w.replace(/\s+\S*$/, '')])[1].trim() + '…'; } }
+    const M = t => t.replace(/^\p{Ll}/u, x => x.toUpperCase()); return { titulo: M(titulo).slice(0, 160), descricao: M(r) };
+  }
+  const api = { vitrine, clima, ideia };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.novaPedidos = api;
 })(typeof window !== 'undefined' ? window : globalThis);
