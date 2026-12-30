@@ -1,12 +1,12 @@
 // Técnico: lê os arquivos que a tela azul deixa (minidump). Eles vêm do outro computador, são analisados AQUI pelo depurador gratuito da Microsoft
 // (WinDbg, que ele instala uma vez) e apagados. Para a IA vai só o resumo: código, módulo apontado e a conta de todas as quedas juntas.
 const fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), { spawn } = require('child_process');
-const dep = { rodar: null, cdb: null, pasta: () => path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'NOVA-Simbolos') };
+const dep = { rodar: null, cdb: null, semKit: false, viu: null, pasta: () => path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'NOVA-Simbolos') };
 
 /* ---------- o depurador ---------- */
 function acharCdb() {
   if (dep.cdb) return dep.cdb(); if (process.platform !== 'win32') return ''; const L = process.env.LOCALAPPDATA || '', P = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
-  for (const f of [path.join(L, 'Microsoft\\WindowsApps\\cdbX64.exe'), path.join(P, 'Windows Kits\\10\\Debuggers\\x64\\cdb.exe')]) { try { fs.lstatSync(f); return f; } catch (_) {} } return '';
+  for (const f of [path.join(L, 'Microsoft\\WindowsApps\\cdbX64.exe'), dep.semKit ? '' : path.join(P, 'Windows Kits\\10\\Debuggers\\x64\\cdb.exe')].filter(Boolean)) { try { fs.lstatSync(f); return f; } catch (_) {} } return '';
 }
 let inst = { estado: '', erro: '' };
 const estado = () => ({ pronto: !!acharCdb(), instalando: inst.estado === 'instalando', erro: inst.erro || undefined });
@@ -17,7 +17,7 @@ function instalar() {                                                 // só com
 }
 function rodarCdb(arq, seg = 300) {
   if (dep.rodar) return dep.rodar(arq); const cdb = acharCdb(); if (!cdb) return Promise.reject(new Error('sem WinDbg')); const sim = dep.pasta(); fs.mkdirSync(sim, { recursive: true });
-  return new Promise((ok, nao) => { let s = ''; const p = spawn(cdb, ['-z', arq, '-y', `srv*${sim}*https://msdl.microsoft.com/download/symbols`, '-c', '!analyze -v; .echo NOVA_FIM; q'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }), t = setTimeout(() => { try { p.kill(); } catch (_) {} }, seg * 1000); for (const x of [p.stdout, p.stderr]) x.on('data', d => { if (s.length < 4e6) s += d; }); p.on('error', e => { clearTimeout(t); nao(e); }); p.on('close', () => { clearTimeout(t); /BUGCHECK_CODE|Bugcheck Analysis/i.test(s) ? ok(s) : nao(new Error('O WinDbg não conseguiu ler este arquivo.')); }); });
+  return new Promise((ok, nao) => { let s = ''; const p = spawn(cdb, ['-z', arq, '-y', `srv*${sim}*https://msdl.microsoft.com/download/symbols`, '-c', '!analyze -v; .echo NOVA_FIM; q'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }), t = setTimeout(() => { try { p.kill(); } catch (_) {} }, seg * 1000); for (const x of [p.stdout, p.stderr]) x.on('data', d => { if (s.length < 4e6) s += d; }); p.on('error', e => { clearTimeout(t); nao(e); }); p.on('close', () => { clearTimeout(t); if (dep.viu) dep.viu(s); /BUGCHECK_CODE|Bugcheck Analysis/i.test(s) ? ok(s) : nao(new Error('O WinDbg não conseguiu ler este arquivo.')); }); });
 }
 
 /* ---------- ler um arquivo ---------- */
