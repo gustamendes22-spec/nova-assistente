@@ -119,6 +119,7 @@ public class Fixa extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CANAL) : new Notification.Builder(c);
         b.setSmallIcon(R.drawable.ic_nova_mono).setColor(Color.BLACK).setContentTitle(m.grande + " · " + curta).setContentText(sub).setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true).setGroup("nova_fixa").setCategory(Notification.CATEGORY_SERVICE)
                 .setStyle(new Notification.DecoratedCustomViewStyle()).setCustomContentView(f).setCustomBigContentView(a).setContentIntent(Widget.abrir(c, m.abre, "zona".equals(m.abre) ? 45 : 46)).setDeleteIntent(servico(c, Fixa.class, ARRASTOU, "", 79));
+        if (Build.VERSION.SDK_INT >= 26) b.setColorized(true);   // a notificação inteira preta, e não só o miolo
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE); return b;
     }
     private static PendingIntent servico(Context c, Class<?> k, String acao, String placa, int cod) {
