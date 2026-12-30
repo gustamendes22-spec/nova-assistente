@@ -50,7 +50,7 @@ $NUCLEO = {
           $j = (($resto | ForEach-Object { $_.Extent.Text }) -join ' ').Trim(); if ($j -notmatch ('(?i)' + $exe[$chave])) { return "$c $j nao e so leitura" }; continue
         }
         if ($c -eq 'Start-Sleep') { if (($resto | ForEach-Object { $_.Extent.Text }) -join ' ' -notmatch '^(-s(econds)? )?(\d{1,2}|1[01]\d|120)$') { return 'espera tempo demais (ate 120 segundos)' }; continue }
-        if ($c -notmatch '^(?i)(Get|Test|Select|Where|Sort|Group|Measure|Format|Compare|Resolve|ConvertTo|ConvertFrom|Find)-\w+$|^(?i)(Medir-Som|Ver-Saidas-Som|Ouvir-Som|Ver-Drivers|Procurar-Atualizacao|Achar-Impressora|Out-String|Out-Null|Write-Output|Write-Host|Join-Path|Split-Path|ForEach-Object)$') { return "$c pode mudar o computador" }
+        if ($c -notmatch '^(?i)(Get|Test|Select|Where|Sort|Group|Measure|Format|Compare|Resolve|ConvertTo|ConvertFrom|Find)-\w+$|^(?i)(Medir-Som|Ver-Saidas-Som|Ouvir-Som|Ver-Drivers|Procurar-Atualizacao|Achar-Impressora|Ver-Quedas|Out-String|Out-Null|Write-Output|Write-Host|Join-Path|Split-Path|ForEach-Object)$') { return "$c pode mudar o computador" }
         if ($c -match '^(?i)(Get-(Credential|Clipboard|Secret\w*|Random)|ConvertFrom-SecureString|ConvertTo-SecureString|Find-(Module|Script|Package))$') { return "$c nao e permitido na investigacao" }
         if ($c -match '^(?i)ForEach-Object$') { foreach ($x in $resto) { if ($x.GetType().Name -eq 'CommandParameterAst') { if ($x.ParameterName -notmatch '^(?i)(Process|Begin|End)$') { return 'chama um metodo pelo ForEach-Object' } } elseif ($x.GetType().Name -ne 'ScriptBlockExpressionAst') { return 'chama um metodo pelo ForEach-Object' } } }
         foreach ($x in $resto) { if ($x.GetType().Name -eq 'CommandParameterAst' -and $x.ParameterName -match '^(?i)(ComputerName|CimSession|Session|Cn|OutFile)$' -and $c -notmatch '^(?i)Test-(Net)?Connection$') { return 'fala com outro computador' } }
@@ -250,6 +250,18 @@ function Abrir-Teste-Som {
 function Tocar-Som-Windows { $w = Get-ChildItem "$env:SystemRoot\Media\*.wav" | Sort-Object Length -Descending | Select-Object -First 1; $p = New-Object Media.SoundPlayer $w.FullName; $p.PlayLooping(); Start-Sleep 1; Medir-Som -Programa powershell -Segundos 4; $p.Stop() }
 '@
   # duas tabelas diferentes no mesmo comando: o PowerShell deixaria a segunda em branco; aqui cada uma sai inteira
+  # ---------- telas azuis: o que o Windows anotou (leitura) e guardar o arquivo da proxima (passo autorizado) ----------
+  $QUE = @'
+function Ver-Quedas { $k = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl' -ErrorAction SilentlyContinue; $n = @{ 0 = 'nao guarda nada'; 1 = 'memoria inteira'; 2 = 'memoria do nucleo'; 3 = 'arquivo pequeno'; 7 = 'automatico' }; $de = (Get-Date).AddDays(-60)
+  "Ao cair, o Windows guarda: $($n[[int]$k.CrashDumpEnabled]) (tipo $($k.CrashDumpEnabled)). Arquivo de paginacao automatico: $((Get-CimInstance Win32_ComputerSystem).AutomaticManagedPagefile)"
+  $e = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WER-SystemErrorReporting'; Id = 1001; StartTime = $de } -MaxEvents 20 -ErrorAction SilentlyContinue); "Telas azuis anotadas em 60 dias: $($e.Count)"; $e | ForEach-Object { "- $($_.TimeCreated.ToString('dd/MM/yyyy HH:mm')): $($_.Properties[0].Value)" }
+  $p = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 41; StartTime = $de } -MaxEvents 30 -ErrorAction SilentlyContinue); $s = @($p | Where-Object { "$($_.Properties[0].Value)" -eq '0' }); "Desligou de repente: $($p.Count) vezes; $($s.Count) sem tela azul nenhuma (energia, calor, botao ou travada)"; $s | Select-Object -First 8 | ForEach-Object { "- $($_.TimeCreated.ToString('dd/MM/yyyy HH:mm'))" }
+  $w = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WHEA-Logger'; StartTime = $de } -MaxEvents 200 -ErrorAction SilentlyContinue); "Erros de hardware anotados (WHEA): $($w.Count)"; $w | Group-Object Id | ForEach-Object { "- evento $($_.Name): $($_.Count) vezes, o ultimo em $($_.Group[0].TimeCreated.ToString('dd/MM/yyyy HH:mm')): $((("$($_.Group[0].Message)" -split '\r?\n') | Where-Object { $_.Trim() } | Select-Object -First 4) -join ' ')" }
+  $um = @(@($e) + @($p) | Sort-Object TimeCreated | Select-Object -First 1); if (-not $um.Count) { return }; $f = $um[0].TimeCreated; $i = $f.AddDays(-10); "O que mudou nos 10 dias antes da primeira queda ($($f.ToString('dd/MM/yyyy HH:mm'))):"
+  $m = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WindowsUpdateClient'; Id = 19; StartTime = $i; EndTime = $f } -MaxEvents 40 -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ T = $_.TimeCreated; O = "atualizacao: $($_.Properties[0].Value)" } }) + @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7045; StartTime = $i; EndTime = $f } -MaxEvents 40 -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ T = $_.TimeCreated; O = "servico ou driver novo: $($_.Properties[0].Value) ($($_.Properties[1].Value))" } }) + @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'MsiInstaller'; Id = 11707, 1033; StartTime = $i; EndTime = $f } -MaxEvents 30 -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ T = $_.TimeCreated; O = "programa: $($_.Properties[0].Value)" } })
+  if (-not $m.Count) { '- nada anotado' } else { $m | Sort-Object T -Descending | Select-Object -First 40 | ForEach-Object { "- $($_.T.ToString('dd/MM HH:mm')) $($_.O)" } } }
+function Guardar-Quedas { param([int]$Tipo = 7) if ($Tipo -notin 0, 1, 2, 3, 7) { throw 'Tipo desconhecido.' }; $r = 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl'; $a = (Get-ItemProperty $r).CrashDumpEnabled; Set-ItemProperty $r CrashDumpEnabled $Tipo -Type DWord; Set-ItemProperty $r LogEvent 1 -Type DWord; if ((Get-ItemProperty $r).CrashDumpEnabled -ne $Tipo) { throw 'O Windows nao aceitou a mudanca.' }; "Antes era o tipo $a, agora e o tipo $Tipo. Vale depois de reiniciar." }
+'@
   $TEXTO = @'
 function NovaTexto { begin { $l = New-Object Collections.ArrayList; $as = '' } process { $o = $_; $t = if ($null -eq $o) { $as } elseif ($o -is [string] -or $o -is [ValueType]) { 'texto' } elseif ($o.GetType().FullName -like '*Internal.Format*') { 'formato' } elseif ($o -is [Management.Automation.PSCustomObject]) { @($o.PSObject.Properties | ForEach-Object { $_.Name }) -join ',' } else { $o.GetType().FullName }
     if ($t -ne $as -and $l.Count) { $l | Out-String -Width 200 -Stream; $l.Clear() }; $as = $t; if ($t -eq 'texto') { "$o" } else { $null = $l.Add($o) } } end { if ($l.Count) { $l | Out-String -Width 200 -Stream } } }
@@ -258,7 +270,7 @@ function NovaTexto { begin { $l = New-Object Collections.ArrayList; $as = '' } p
     $ruim = ''; if ($m.so_leitura) { $ruim = SoLe $m.comando; if ($ruim) { return @{ t = 'fim'; id = $m.id; recusado = $ruim; codigo = -1; saida = '' } } }
     $id = "$($m.id)" -replace '\W', ''; $ps = Join-Path $S.pasta "$id.ps1"; $sai = Join-Path $S.pasta "$id.out"; $err = Join-Path $S.pasta "$id.err"
     if ($m.telas) { $S.telas = $null; try { MarcaTela $m } catch { $S.erro = "$($_.Exception.Message)" } }; $modo = if ($m.so_leitura -or $m.base) { 'Continue' } else { 'Stop' }; $cmd = if ($m.base) { $BASE } else { "$($m.comando)" }
-    $txt = "`$ErrorActionPreference='$modo'; `$ProgressPreference='SilentlyContinue'; `$env:NOVA_PASTA='$($S.pasta -replace "'", "''")'`ntry { [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false } catch {}; `$OutputEncoding = New-Object Text.UTF8Encoding `$false; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072`n$(if ($cmd -match '-Som') { $SOM })`n$(if ($cmd -match '(Ver-Drivers|Trocar-Driver)') { $DRV })`n$(if ($cmd -match '(Procurar-Atualizacao|Instalar-Atualizacao|Achar-Impressora)') { $ATU })`n$TEXTO`n$(if ($modo -eq 'Stop') { $AJUDAS })`n`$global:LASTEXITCODE = 0`ntry { & {`n$cmd`n} 2>&1 | NovaTexto } catch { 'ERRO: ' + `$_.Exception.Message; exit 1 }`nif (`$LASTEXITCODE) { exit `$LASTEXITCODE }`n"
+    $txt = "`$ErrorActionPreference='$modo'; `$ProgressPreference='SilentlyContinue'; `$env:NOVA_PASTA='$($S.pasta -replace "'", "''")'`ntry { [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false } catch {}; `$OutputEncoding = New-Object Text.UTF8Encoding `$false; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072`n$(if ($cmd -match '-Som') { $SOM })`n$(if ($cmd -match '(Ver-Drivers|Trocar-Driver)') { $DRV })`n$(if ($cmd -match '(Procurar-Atualizacao|Instalar-Atualizacao|Achar-Impressora)') { $ATU })`n$(if ($cmd -match '-Quedas') { $QUE })`n$TEXTO`n$(if ($modo -eq 'Stop') { $AJUDAS })`n`$global:LASTEXITCODE = 0`ntry { & {`n$cmd`n} 2>&1 | NovaTexto } catch { 'ERRO: ' + `$_.Exception.Message; exit 1 }`nif (`$LASTEXITCODE) { exit `$LASTEXITCODE }`n"
     [IO.File]::WriteAllText($ps, $txt, (New-Object Text.UTF8Encoding $true)); $exe = (Get-Process -Id $PID).Path; if ($exe -notmatch '(powershell|pwsh)') { $exe = 'powershell.exe' }
     $o = @{ FilePath = $exe; PassThru = $true; RedirectStandardOutput = $sai; RedirectStandardError = $err; ArgumentList = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ps`"" }; if ($env:OS -eq 'Windows_NT') { $o.WindowStyle = 'Hidden' }
     $p = Start-Process @o; $null = $p.Handle; $t0 = Get-Date; $lim = [Math]::Max(10, [int]$m.seg); $S.passo = "$($m.titulo)"; $ult = $t0; $parou = ''; $tr = $null; $cada = if ($m.telas) { 1 } else { 3 }
@@ -399,6 +411,15 @@ public static class NovaTela {
   }
   function Tela($m) { $r = try { if ($m.t -eq 'agir' -and $m.visivel) { PreparaTela }; switch ($m.t) { 'ver' { VeTela $m } 'agir' { AgeTela $m } 'fechar' { if ($S.telas) { foreach ($j in @(JanelasDoPasso)) { [NovaTela]::Fecha($j.H) } }; @{ ok = $true } } } } catch { @{ recusado = "$($_.Exception.Message)" } }; $r.id = $m.id; $r }
   function Foto { Add-Type -AssemblyName System.Drawing, System.Windows.Forms; $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $r.Width, $r.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($r.Location, [Drawing.Point]::Empty, $r.Size); $w = [Math]::Min(1600, $r.Width); $c = New-Object Drawing.Bitmap $b, $w, ([int]($r.Height * $w / $r.Width)); $ms = New-Object IO.MemoryStream; $c.Save($ms, [Drawing.Imaging.ImageFormat]::Jpeg); $g.Dispose(); $b.Dispose(); $c.Dispose(); [Convert]::ToBase64String($ms.ToArray()) }
+  # os arquivos da tela azul: so os .dmp pequenos da pasta do Windows, em pedacos, e so quando a NOVA pede (ele autorizou)
+  function Quedas($m) {
+    $d = $S.pastaQuedas; if (-not $d) { $d = [Environment]::ExpandEnvironmentVariables("$((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl' -ErrorAction SilentlyContinue).MinidumpDir)"); if (-not $d) { $d = "$env:SystemRoot\Minidump" } }
+    if (-not $m.nome) { $S.gz = $null; if (-not (Test-Path $d)) { $l = @() } else { $l = @(Get-ChildItem $d -Filter *.dmp -File -ErrorAction Stop | Sort-Object LastWriteTime -Descending | Select-Object -First 8) }; $g = Get-Item "$env:SystemRoot\MEMORY.DMP" -ErrorAction SilentlyContinue
+      return @{ arquivos = @($l | ForEach-Object { @{ nome = $_.Name; bytes = $_.Length; quando = $_.LastWriteTimeUtc.ToString('o') } }); grande = [bool]$g } }
+    if ("$($m.nome)" -notmatch '^[\w .-]+\.dmp$') { throw 'nome estranho' }
+    if (-not $S.gz -or $S.gzNome -ne $m.nome) { $f = [IO.File]::Open((Join-Path $d $m.nome), 'Open', 'Read', 'ReadWrite'); try { if ($f.Length -gt 60MB) { throw 'arquivo grande demais' }; $ms = New-Object IO.MemoryStream; $z = New-Object IO.Compression.GZipStream($ms, [IO.Compression.CompressionMode]::Compress); $f.CopyTo($z); $z.Close() } finally { $f.Close() }; $S.gz = $ms.ToArray(); $S.gzNome = "$($m.nome)" }
+    $n = [Math]::Min(400000, $S.gz.Length - [int]$m.de); @{ total = $S.gz.Length; parte = [Convert]::ToBase64String($S.gz, [int]$m.de, $n) }
+  }
   function EhAdmin { try { (New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { $false } }
   function NovaPasta([bool]$adm) {
     if ($adm -and $env:OS -eq 'Windows_NT') { $d = Join-Path $env:ProgramData ('NOVA-Tecnico-' + [Guid]::NewGuid().ToString('N')); $x = New-Object Security.AccessControl.DirectorySecurity; $x.SetSecurityDescriptorSddlForm('O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)'); if ($PSVersionTable.PSVersion.Major -lt 6) { $null = [IO.Directory]::CreateDirectory($d, $x) } else { $null = New-Item -ItemType Directory $d; Set-Acl $d $x } }
@@ -427,6 +448,7 @@ public static class NovaTela {
         switch ($m.t) {
           'rodar' { $pend = Roda $m }
           'foto' { try { $pend = @{ t = 'fim'; id = $m.id; codigo = 0; foto = (Foto) } } catch { $pend = @{ t = 'fim'; id = $m.id; codigo = 1; saida = "$($_.Exception.Message)" } } }
+          'quedas' { try { $pend = @{ t = 'fim'; id = $m.id; codigo = 0; quedas = (Quedas $m) } } catch { $pend = @{ t = 'fim'; id = $m.id; codigo = 1; saida = "$($_.Exception.Message)" } } }
           { $_ -in 'ver', 'agir', 'fechar' } { $pend = @{ t = 'fim'; id = $m.id; tela = (Tela $m) } }
           'confiar' { try { if ($m.cid) { GravaLoja $m.cid $m.chave } else { Remove-Item $LOJA -Force -ErrorAction SilentlyContinue }; $pend = @{ t = 'fim'; id = $m.id; codigo = 0 } } catch { $pend = @{ t = 'fim'; id = $m.id; codigo = 1; saida = "$($_.Exception.Message)" } } }
           'elevar' { $S.elevar = $true }
@@ -444,7 +466,7 @@ public static class NovaTela {
 }
 
 # ---------- comeco ----------
-$S = [hashtable]::Synchronized(@{ ends = $ENDERECOS; end = ''; sid = ''; papel = 'u'; k = $null; n = 0; estado = 'procurando'; texto = ''; passo = ''; parar = $false; sair = $false; resposta = ''; pai = $Pai; ligado = $false; voltou = $false; dono = ''; erro = ''; telas = $null; itens = @{}; recolhe = $false; foiParaOCanto = $false; loja = ''; codSid = ''; codK = $null })
+$S = [hashtable]::Synchronized(@{ ends = $ENDERECOS; end = ''; sid = ''; papel = 'u'; k = $null; n = 0; estado = 'procurando'; texto = ''; passo = ''; parar = $false; sair = $false; resposta = ''; pai = $Pai; ligado = $false; voltou = $false; dono = ''; erro = ''; telas = $null; itens = @{}; recolhe = $false; foiParaOCanto = $false; loja = ''; codSid = ''; codK = $null; gz = $null; gzNome = ''; pastaQuedas = '' })
 $AQUI = $MyInvocation.MyCommand.Path
 if ($Admin) {   # a copia com permissao de administrador: sem janela propria, quem mostra tudo e a janela principal; morre com ela
   $p = $Admin.Split('|'); $S.papel = 'a'; $S.sid = $p[0]; $S.k = [Convert]::FromBase64String($p[1]); $S.ends = $p[2].Split(','); $S.ligado = $true; . $NUCLEO; Laco; exit
@@ -459,7 +481,7 @@ if (-not $S.k) {
   if (-not $Codigo) { $Codigo = (($b[8..15] | ForEach-Object { $alf[$_ -band 31] }) -join '').Insert(4, '-') }; $S.k = Chaves $Codigo $S.sid
   if (-not $comCod) { $g = LeLoja; if ($g -and $g.k) { $S.codSid = $S.sid; $S.codK = $S.k; $b = New-Object byte[] 8; $r.GetBytes($b); $S.sid = ($b | ForEach-Object { $_.ToString('x2') }) -join ''; $S.k = ChaveLoja $g.k $S.sid; $S.loja = "$($g.c)" } }
 }
-if ($SemJanela) { "CODIGO $Codigo"; Laco; exit }   # so para os testes automaticos
+if ($SemJanela) { $S.pastaQuedas = $env:NOVA_TESTE_QUEDAS; "CODIGO $Codigo"; Laco; exit }   # so para os testes automaticos
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing; [Windows.Forms.Application]::EnableVisualStyles()
 # sem janela, nada roda: se a janela nao puder ser montada, o programa avisa e fecha
