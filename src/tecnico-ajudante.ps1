@@ -319,7 +319,7 @@ public class NovaPorCima : System.Windows.Forms.Form {
 }
 public static class NovaMostra {
   struct P { public int X, Y; } [DllImport("user32.dll")] static extern bool GetCursorPos(out P p); [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
-  static NovaPorCima mol, leg, onda; public static int Passos = 0; public static string Visto = "";
+  static NovaPorCima mol, leg, onda; public static int Passos = 0; public static string Por = ""; public static string Visto = "";
   static void Respira(int ms) { for (int t = 0; t < ms; t += 15) { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(15); } }
   static void Anel(ref NovaPorCima f, Rectangle r, bool redondo) {
     if (f != null) f.Dispose(); f = new NovaPorCima(); f.Bounds = r; int w = r.Width, h = r.Height; System.Drawing.Drawing2D.GraphicsPath g = new System.Drawing.Drawing2D.GraphicsPath(); if (redondo) { g.AddEllipse(0, 0, w, h); g.AddEllipse(5, 5, w - 10, h - 10); } else { g.AddRectangle(new Rectangle(0, 0, w, h)); g.AddRectangle(new Rectangle(6, 6, w - 12, h - 12)); } f.Region = new Region(g);
@@ -333,10 +333,10 @@ public static class NovaMostra {
   // falso = alguem segurou o mouse no caminho
   static bool Anda(int x, int y) {
     P a, q; GetCursorPos(out a); double d = Math.Sqrt((x - a.X) * (double)(x - a.X) + (y - a.Y) * (double)(y - a.Y)), T = Math.Min(950, 380 + d * .7), cx = (a.X + x) / 2.0 - (y - a.Y) * .16, cy = (a.Y + y) / 2.0 + (x - a.X) * .16; int ux = a.X, uy = a.Y; System.Diagnostics.Stopwatch s = System.Diagnostics.Stopwatch.StartNew(); Passos = 0;
-    while (true) { double v = Math.Min(1, s.ElapsedMilliseconds / T), e = v < .5 ? 4 * v * v * v : 1 - Math.Pow(-2 * v + 2, 3) / 2; GetCursorPos(out q); if (Math.Abs(q.X - ux) > 4 || Math.Abs(q.Y - uy) > 4) return false; SetCursorPos((int)((1 - e) * (1 - e) * a.X + 2 * (1 - e) * e * cx + e * e * x), (int)((1 - e) * (1 - e) * a.Y + 2 * (1 - e) * e * cy + e * e * y)); GetCursorPos(out q); ux = q.X; uy = q.Y; Passos++; if (v >= 1) return true; Respira(15); }
+    while (true) { double v = Math.Min(1, s.ElapsedMilliseconds / T), e = v < .5 ? 4 * v * v * v : 1 - Math.Pow(-2 * v + 2, 3) / 2; GetCursorPos(out q); if (Math.Abs(q.X - ux) > 4 || Math.Abs(q.Y - uy) > 4) { Por = "passo " + Passos + ": " + ux + "," + uy + " -> " + q.X + "," + q.Y; return false; } SetCursorPos((int)((1 - e) * (1 - e) * a.X + 2 * (1 - e) * e * cx + e * e * x), (int)((1 - e) * (1 - e) * a.Y + 2 * (1 - e) * e * cy + e * e * y)); GetCursorPos(out q); ux = q.X; uy = q.Y; Passos++; if (v >= 1) return true; Respira(15); }
   }
   public static bool Mostra(double x, double y, double w, double h, string texto) {
-    Legenda(texto); Anel(ref mol, new Rectangle((int)x - 9, (int)y - 9, (int)w + 18, (int)h + 18), false); Respira(60); if (!Anda((int)(x + Math.Min(w / 2, 90)), (int)(y + h / 2))) { Some(); return false; } P a, b; GetCursorPos(out a); Respira(380); GetCursorPos(out b); if (Math.Abs(a.X - b.X) > 4 || Math.Abs(a.Y - b.Y) > 4) { Some(); return false; }
+    Legenda(texto); Anel(ref mol, new Rectangle((int)x - 9, (int)y - 9, (int)w + 18, (int)h + 18), false); Respira(60); if (!Anda((int)(x + Math.Min(w / 2, 90)), (int)(y + h / 2))) { Some(); return false; } P a, b; GetCursorPos(out a); Respira(380); GetCursorPos(out b); if (Math.Abs(a.X - b.X) > 4 || Math.Abs(a.Y - b.Y) > 4) { Por = "parado: " + a.X + "," + a.Y + " -> " + b.X + "," + b.Y; Some(); return false; }
     Visto = Passos + " passos, moldura " + mol.Bounds; mol.Dispose(); mol = null; Anel(ref onda, new Rectangle(b.X - 26, b.Y - 26, 52, 52), true); Respira(90); return true;
   }
   public static void Some() { Respira(160); foreach (NovaPorCima f in new NovaPorCima[] { mol, leg, onda }) if (f != null) f.Dispose(); mol = leg = onda = null; System.Windows.Forms.Application.DoEvents(); }
@@ -354,7 +354,7 @@ public static class NovaTela {
   public static string Foto(long hh, int max) { IntPtr h = new IntPtr(hh); R r; GetWindowRect(h, out r); int w = r.D - r.L, a = r.B - r.T; if (w < 1 || a < 1) return ""; using (Bitmap b = new Bitmap(w, a)) { using (Graphics g = Graphics.FromImage(b)) { IntPtr d = g.GetHdc(); PrintWindow(h, d, 2); g.ReleaseHdc(d); } double e = Math.Min(1.0, (double)max / Math.Max(w, a)); using (Bitmap c = new Bitmap(b, Math.Max(1, (int)(w * e)), Math.Max(1, (int)(a * e)))) using (System.IO.MemoryStream m = new System.IO.MemoryStream()) { c.Save(m, System.Drawing.Imaging.ImageFormat.Jpeg); return Convert.ToBase64String(m.ToArray()); } } }
   public static uint Ultimo() { LI l = new LI(); l.n = 8; GetLastInputInfo(ref l); return l.t; }
   public static void Marca() { System.Threading.Thread.Sleep(60); meu = Ultimo(); }
-  public static bool Mexeram() { return meu != 0 && Ultimo() != meu; }
+  public static string Conta() { return meu + " -> " + Ultimo() + " agora " + (uint)Environment.TickCount; } public static bool Mexeram() { return meu != 0 && Ultimo() != meu; }
   public static bool Frente(long hh) { IntPtr h = new IntPtr(hh); if (IsIconic(h)) ShowWindow(h, 9); for (int i = 0; i < 6 && GetForegroundWindow() != h; i++) { keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); System.Threading.Thread.Sleep(90); } SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 3); return GetForegroundWindow() == h; }
   public static bool Clique(long hh, int x, int y) { P p; p.X = x; p.Y = y; if (GetAncestor(WindowFromPoint(p), 2).ToInt64() != hh) return false; SetCursorPos(x, y); System.Threading.Thread.Sleep(60); mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40); mouse_event(4, 0, 0, 0, UIntPtr.Zero); return true; }
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref P p); public static int TopoDoConteudo(long h) { P p; p.X = 0; p.Y = 0; return ClientToScreen(new IntPtr(h), ref p) ? p.Y : int.MinValue; }
@@ -390,12 +390,12 @@ public static class NovaTela {
   function AgeTela($m) {
     PreparaTela; if ($m.liberado) { [NovaTela]::Marca(); if ($m.faz -eq 'nada') { return @{ ok = $true } } }
     if (-not $S.itens.janela -or "$($S.itens.janela)" -ne "$($m.janela)") { return @{ recusado = 'a tela mudou' } }; $h = $S.itens.janela; if (-not [NovaTela]::IsWindow([IntPtr]$h)) { return @{ recusado = 'a janela fechou' } }
-    if ([NovaTela]::Mexeram()) { return @{ recusado = 'mexeram' } }; $nav = $S.itens.programa -match $NAVEG
+    if ([NovaTela]::Mexeram()) { return @{ recusado = 'mexeram'; onde = "antes $([NovaTela]::Conta())" } }; $nav = $S.itens.programa -match $NAVEG
     if ($m.faz -eq 'tecla') { $k = @{ 'Enter' = 13; 'Tab' = 9; 'Esc' = 27; 'Espaco' = 32; 'Baixo' = 40; 'Cima' = 38 }["$($m.texto)"]; if (-not $k) { return @{ recusado = 'tecla nao permitida' } }; if ($nav -and $k -eq 13) { return @{ recusado = 'Enter no navegador' } }; if (-not [NovaTela]::Frente($h)) { return @{ recusado = 'nao consegui trazer a janela para a frente' } }; [NovaTela]::Tecla([byte]$k); [NovaTela]::Marca(); return @{ ok = $true } }
     if ($m.faz -eq 'ponto') { $r = New-Object NovaTela+R; $null = [NovaTela]::GetWindowRect([IntPtr]$h, [ref]$r); $x = $r.L + [int](($r.D - $r.L) * [double]$m.x); $y = $r.T + [int](($r.B - $r.T) * [double]$m.y); $null = [NovaTela]::Frente($h); if ($m.visivel -and -not [NovaMostra]::Mostra($x - 22, $y - 22, 44, 44, "$($m.porque)")) { return @{ recusado = 'mexeram' } }; $ok = [NovaTela]::Clique($h, $x, $y); if ($m.visivel) { [NovaMostra]::Some() }; [NovaTela]::Marca(); if ($ok) { return @{ ok = $true } } else { return @{ recusado = 'outra janela esta na frente' } } }
     $e = $S.itens.vivos["$($m.item)"]; if (-not $e) { return @{ recusado = 'esse item nao existe mais' } }; try { $nome = "$($e.Nome)" -replace '\s+', ' ' } catch { return @{ recusado = 'esse item nao existe mais' } }
     if ($nome.Substring(0, [math]::Min(400, $nome.Length)) -ne "$($m.nome)") { return @{ recusado = 'a tela mudou' } }; if (-not $e.Ligado) { return @{ recusado = 'o item esta desligado' } }; if ($e.Senha) { return @{ recusado = 'campo de senha' } }
-    $visto = ''; if ($m.visivel -and ($b = $e.Lugar)) { $null = [NovaTela]::Frente($h); if (-not [NovaMostra]::Mostra($b[0], $b[1], $b[2], $b[3], "$($m.porque)")) { return @{ recusado = 'mexeram' } }; $visto = [NovaMostra]::Visto }
+    $visto = ''; if ($m.visivel -and ($b = $e.Lugar)) { $null = [NovaTela]::Frente($h); if (-not [NovaMostra]::Mostra($b[0], $b[1], $b[2], $b[3], "$($m.porque)")) { return @{ recusado = 'mexeram'; onde = "no caminho $([NovaMostra]::Por)" } }; $visto = [NovaMostra]::Visto }
     $feito = $false
     try {
       switch ("$($m.faz)") {
