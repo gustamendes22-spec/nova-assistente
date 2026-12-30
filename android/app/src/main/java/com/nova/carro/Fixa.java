@@ -50,7 +50,7 @@ public class Fixa extends Service {
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK); f.addAction(Intent.ACTION_SCREEN_ON); f.addAction(Intent.ACTION_TIME_CHANGED); f.addAction(Intent.ACTION_TIMEZONE_CHANGED); registerReceiver(minuto, f);
     }
     @Override public int onStartCommand(Intent i, int f, int id) {
-        String a = i == null ? null : i.getAction(); boolean vigia; synchronized (Zona.TRAVA) { vigia = Zona.ler(this).v != null; }
+        String a = i == null ? null : i.getAction(); if (a != null) Log.i("NOVA", "fixa: pedido " + a); boolean vigia; synchronized (Zona.TRAVA) { vigia = Zona.ler(this).v != null; }
         if (ARRASTOU.equals(a)) ultima = "";
         else if (SAIR.equals(a) && vigia) passageiro("sair");
         else if (CARROS.equals(a)) passageiro("carros");

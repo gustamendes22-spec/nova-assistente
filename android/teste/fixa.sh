@@ -24,7 +24,7 @@ adb shell mkdir -p $D; for x in zona fixa; do adb push /tmp/$x.xml $D/$x.xml > /
 adb shell am start -W -n $P/.ZonaLogin > /dev/null; for i in $(seq 1 30); do adb shell cat $D/zona.xml | grep -q 'entrou&quot;:true' && break; sleep 1; done; sleep 2; adb shell input keyevent 3   # entra no site falso
 adb shell am start-foreground-service -n $P/.Fixa > /dev/null; sleep 3; [ "$(posta)" -ge 1 ]; certo $? "a notificação aparece"
 abre; tela; recolhe; foto fechada; estica; foto agenda; tem "Dentista, amanh"; certo $? "mostra o próximo da agenda"
-toca "Estacionei"; tem "Os dois"; certo $? "dois carros: pergunta qual"; foto carros; toca "Gol"; sleep 4; abre; estica; tem "Gol na vaga at"; certo $? "marcou o carro certo pela notificação"; sleep 25; estica; foto vaga; recolhe; foto vaga2; estica
+toca "Estacionei"; tem "Os dois"; certo $? "dois carros: pergunta qual"; foto carros; toca "Gol"; sleep 3; foto gol; adb logcat -d -s NOVA | tail -8; grep -oE 'text="Gol"[^>]*' /tmp/u.xml; sleep 1; abre; estica; tem "Gol na vaga at"; certo $? "marcou o carro certo pela notificação"; sleep 25; estica; foto vaga; recolhe; foto vaga2; estica
 N=$(posta); echo "notificações da NOVA: $N"; [ "$N" = 1 ]; certo $? "uma só, mesmo com a vigia ligada"
 toca "Sair"; tem "Parar e sair"; certo $? "Sair com o carro na vaga avisa antes"; foto sair; toca "Continuar"; tem "Saí da vaga"; certo $? "Continuar volta ao normal"
 toca "Saí da vaga"; sleep 3; abre; estica; tem "Dentista, amanh"; certo $? "saiu da vaga: volta para a agenda, sem sumir"; fecha

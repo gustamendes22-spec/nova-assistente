@@ -55,7 +55,7 @@ public class Vigia extends Service {
 
     @Override public int onStartCommand(Intent i, int f, int id) {
         mostrar();                                                               // todo startForegroundService exige isto
-        String a = i == null ? null : i.getAction();
+        String a = i == null ? null : i.getAction(); if (a != null) Log.i("NOVA", "zona: pedido " + a);
         try {
             if (SAI.equals(a)) Zona.fazer(this, "sai", new JSONObject());
             else if (MAIS.equals(a)) Zona.fazer(this, "mais", new JSONObject());
