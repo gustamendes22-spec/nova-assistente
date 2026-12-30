@@ -301,7 +301,7 @@
     const f = X.foco;
     if (f) focoFim = f.pausado ? 0 : Date.now() + f.restante_s * 1000;
     $('focoBar').classList.toggle('on', !!f); $('focoBar').classList.toggle('pausa', !!(f && f.fase === 'pausa'));
-    $('bFoco').textContent = f ? '🍅 ' + (f.fase === 'pausa' ? 'Pausa' : 'Focando') : '🍅 Foco';
+    $('bFoco').textContent = (window.NovaCavalo?.ligado ? '' : '🍅 ') + (f ? (f.fase === 'pausa' ? 'Pausa' : 'Focando') : 'Foco');
     if (f) { $('fcPausar').textContent = f.pausado ? '▶' : '⏸'; tickFoco(); } else window.__focoTxt = '';
     // eventos (troca de fase, pausa do corpo): apita uma vez
     if (X.evento && X.evento.t !== eventoVisto) { const novo = eventoVisto !== 0 || Date.now() - X.evento.t < 8000; eventoVisto = X.evento.t; if (novo) { apito(X.evento.tipo === 'foco_pausa' || X.evento.tipo === 'pausa_corpo' ? 520 : 700, X.evento.tipo === 'foco_fim' ? 3 : 2); window.__roboResposta = X.evento.texto; } }

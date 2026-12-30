@@ -55,7 +55,7 @@ function configurarPalmas(ligado) {
 }
 /* ---------------- entalhe no topo da tela ---------------- */
 // mini = alcinha recolhida (com o navegador na frente, para não cobrir as abas); small = pílula; big = painel aberto
-const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 286, h: 40 }, faixa: { w: 520, h: 40 }, comando: { w: 658, h: 186 }, passos: { w: 560, h: 330 }, cartao: { w: 760, h: 560 }, big: { w: 960, h: 580 } };
+const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 312, h: 40 }, faixa: { w: 546, h: 40 }, comando: { w: 708, h: 192 }, passos: { w: 604, h: 334 }, cartao: { w: 804, h: 564 }, big: { w: 1056, h: 640 } };   // com espaço para as pontas curvas (robo-gota.css)
 let notchEstado = 'small';
 function notchBounds(estado) {
   const { screen } = require('electron');

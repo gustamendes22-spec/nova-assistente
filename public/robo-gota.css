@@ -1,0 +1,154 @@
+/* NOVA — O FORMATO DO ROBÔ no tema do cavalo (aprovado pelo Gustavo em 30/12/2026): "Gota" na barrinha, no quadro e nos
+   pedidos (sai do topo da tela com as pontas curvas, cantos de baixo grandes, nada de caixa dentro de caixa) e "Crina" no
+   painel aberto (cavalo preto no branco e as curvas da crina entrando no preto). Camada por cima: só aparência; cada botão
+   continua com o mesmo id e a mesma função. Os temas de antes (ouro, azul) não usam nada daqui.
+   O <link> leva data-cavalo: sem isso o cavalo-cores.js tiraria as curvas.
+   --gl = largura do que aparece; os "ombros" (.ombro, as pontas curvas) andam por ela. Mudou a largura do #pill? Mude --gl e NOTCH (main.js). */
+.ombro,#crina,.rt{display:none}
+html.cavalo .ic{display:none}html.cavalo .rt{display:inline}
+html.cavalo body{--gl:276px;--go:16px;--cinza:#262626;--ap:#a6a6a6}
+html.cavalo body.faixa:not(.big){--gl:510px}
+html.cavalo body.big{--gl:980px;--go:36px}
+html.cavalo body.big.compacto{--gl:648px;--go:28px}
+html.cavalo body.pedido{--gl:calc(100vw - 52px);--go:24px}
+html.cavalo body.big:is(.abrindo,.saindo){--gl:276px}
+html.cavalo .ombro{display:block;position:absolute;top:0;left:50%;width:var(--go);height:var(--go);background:#000;pointer-events:none}
+html.cavalo .ombro.e{transform:translateX(calc(var(--gl) / -2 - 100% + 1px));-webkit-mask:radial-gradient(circle at 0 100%,transparent calc(var(--go) - .6px),#000 calc(var(--go) + .2px))}
+html.cavalo .ombro.d{transform:translateX(calc(var(--gl) / 2 - 1px));-webkit-mask:radial-gradient(circle at 100% 100%,transparent calc(var(--go) - .6px),#000 calc(var(--go) + .2px))}
+html.cavalo body.big .ombro{transition:transform .36s cubic-bezier(.22,.9,.24,1),background-color .1s .06s}
+html.cavalo body.big.saindo .ombro{transition:transform .24s cubic-bezier(.4,0,.7,.2),background-color .08s .08s}
+html.cavalo body.big:is(.abrindo,.trocando) .ombro{transition:none}
+html.cavalo body.big:not(.compacto,.abrindo,.saindo) .ombro.e{background:#fff}
+html.cavalo body:is(.mini,.nav) .ombro{display:none}
+
+/* botões, campos e letra */
+html.cavalo #pill{background:#000;border:0;box-shadow:none;border-radius:0 0 17px 17px;color:#fff}
+html.cavalo #pill button{border:0;border-radius:99px;background:var(--cinza);color:#fff;font-weight:600}
+html.cavalo #pill button:hover{background:#3d3d3d}
+html.cavalo #pill button.main{background:#fff;color:#000}html.cavalo #pill button.main:hover{background:#d9d9d9}
+html.cavalo #pill button:focus-visible{outline:2px solid #9a9a9a;outline-offset:2px}
+html.cavalo #pill .mic{background:none;border-radius:50%}html.cavalo #pill .mic:hover{background:var(--cinza)}
+html.cavalo #pill :is(.ask input,.card input.campo,#novaTarefa,#bloco,select.campo,#formAt input){background:var(--cinza);border:0;border-radius:17px;padding:8px 13px;outline:none}
+html.cavalo #pill :is(.card input.campo,#novaTarefa,#bloco,select.campo,#formAt input):focus{box-shadow:inset 0 0 0 1.5px #8d8d8d}
+html.cavalo #pill .ask{height:46px;box-sizing:border-box;align-items:center;gap:2px;margin-top:9px;padding:0 6px 0 7px;background:var(--cinza);border-radius:23px}
+html.cavalo #pill .ask:focus-within{box-shadow:inset 0 0 0 1.5px #8d8d8d}
+html.cavalo #pill .ask input{background:none;font-size:14px;height:44px;box-sizing:border-box}
+html.cavalo #pill .ask input:focus-visible{outline:none}
+html.cavalo #pill #micAsk{width:36px;height:36px;border:0}html.cavalo #pill #micAsk:hover{background:#3d3d3d}
+html.cavalo #pill #enviarPedido{width:34px;height:34px;padding:0;font-size:18px;line-height:1}
+html.cavalo #pill .who .nm{display:none}html.cavalo body.parada .who .st{display:none}
+
+/* barrinha */
+html.cavalo body:not(.big,.pedido,.nav,.mini) #pill{padding:0 13px 0 9px}
+html.cavalo #pillName{display:none}
+html.cavalo #pillTxt{font-size:13px}html.cavalo #pillSt{font-weight:600;color:#fff}
+html.cavalo #pillTime{opacity:1}
+html.cavalo body.mini #pill{border-radius:0 0 8px 8px}
+html.cavalo body.falando #pill{border:0}
+/* esperando um sim, ou alarme: a barrinha inteira inverte */
+html.cavalo body:is(.pergunta,.alarme):not(.big,.pedido,.nav,.mini) :is(#pill,.ombro){background:#fff;color:#000}
+html.cavalo body:is(.pergunta,.alarme):not(.big,.pedido,.nav,.mini) #pill{box-shadow:0 1px 5px rgba(0,0,0,.5)}
+html.cavalo body:is(.pergunta,.alarme):not(.big,.pedido,.nav,.mini) :is(#pillSt,#pillTime){color:#000}
+html.cavalo body:is(.pergunta,.alarme):not(.big,.pedido,.nav,.mini) :is(#mini,#micPill canvas){filter:invert(1)!important}
+html.cavalo body.alarme:not(.big,.pedido,.nav,.mini) :is(#pill,.ombro){animation:gotaAlarme 1s ease-in-out infinite}
+html.cavalo body.alarme:is(.big,.pedido,.nav) #pill{animation:none}
+@keyframes gotaAlarme{50%{background:#b9b9b9}}
+
+/* quadro (compacto) */
+html.cavalo body.big.compacto #pill{width:648px;height:184px;border-radius:0 0 46px 46px;clip-path:inset(0 0 0 0 round 0 0 46px 46px)}
+html.cavalo body.big.compacto:is(.abrindo,.saindo) #pill{clip-path:inset(0 186px 150px 186px round 0 0 17px 17px)}
+html.cavalo body.big.compacto #panel{padding:16px 28px 18px 22px}
+html.cavalo body.big.compacto .top{gap:20px}
+html.cavalo body.big.compacto .top canvas#face{width:104px;height:104px}
+html.cavalo body.big.compacto .btns{position:absolute;right:28px;top:16px;width:auto;flex-direction:row;gap:6px}
+html.cavalo body.big.compacto .btns button{height:36px;padding:0 15px}html.cavalo body.big.compacto #bTalk{order:2}
+html.cavalo body.big.compacto .who{min-height:146px;display:flex;flex-direction:column;justify-content:flex-end}
+html.cavalo body.big.compacto .who .st{display:block;margin:0 200px 0 0;font-size:11.5px;color:var(--ap)}
+html.cavalo body.big.compacto.parada .who .st{display:none}
+html.cavalo body.big.compacto .who .cap{margin:0 200px 0 0;font-weight:600;min-height:36px;max-height:38px;line-height:19px;display:flow-root}
+html.cavalo body.big.compacto #exemplos{margin:7px 0 0 -10px;gap:0;align-items:center}
+html.cavalo body.big.compacto #exemplos button{background:none;font-size:12.5px;padding:7px 10px}html.cavalo body.big.compacto #exemplos button:hover{background:var(--cinza)}
+html.cavalo #pill #ritmoLista{font-size:12.5px;max-width:110px;color:#fff;background:#000}
+
+/* painel: a crina */
+html.cavalo body.big:not(.compacto) #pill{width:980px;height:632px;border-radius:0 0 58px 58px;background:linear-gradient(90deg,#fff 90px,#000 90px);clip-path:inset(0 0 0 0 round 0 0 58px 58px)}
+html.cavalo body.big:not(.compacto):is(.abrindo,.saindo) #pill{clip-path:inset(0 352px 598px 352px round 0 0 17px 17px)}
+html.cavalo body.big:not(.compacto) #crina{display:block;position:absolute;inset:0;width:100%;height:100%;fill:#fff}
+html.cavalo body.big:not(.compacto) #panel{position:relative;padding:0;gap:0}
+html.cavalo body.big:not(.compacto) .top{flex-direction:column;align-items:stretch;gap:0;margin:14px 36px 0 372px;flex:none}
+html.cavalo body.big:not(.compacto) .top canvas#face{position:absolute;left:34px;top:18px;width:178px;height:178px;filter:invert(1)}
+html.cavalo body.big:not(.compacto) #pill .btns{order:0;display:flex;flex-direction:row;gap:0;margin-left:38px}
+html.cavalo body.big:not(.compacto) #pill .btns .lin2{display:contents}
+html.cavalo body.big:not(.compacto) #pill .btns button{order:3;flex:none;width:auto!important;height:36px;padding:0 13px;background:none}
+html.cavalo body.big:not(.compacto) #pill .btns button:hover{background:var(--cinza)}
+html.cavalo body.big:not(.compacto) #pill .btns :is(#bFoco){order:1}html.cavalo body.big:not(.compacto) #pill .btns #bDesfazer{order:2}html.cavalo body.big:not(.compacto) #pill .btns #bPainel{order:4}html.cavalo body.big:not(.compacto) #pill .btns #bRecolher{order:5}
+html.cavalo body.big:not(.compacto) #pill .btns #bTalk{position:absolute;right:36px;top:58px;height:46px;width:104px!important;padding:0;background:#fff}html.cavalo body.big:not(.compacto) #pill .btns #bTalk:hover{background:#d9d9d9}
+html.cavalo body.big:not(.compacto) .who{order:1;flex:none;display:flex;flex-direction:column}
+html.cavalo body.big:not(.compacto) .who .ask{order:1;margin:8px 112px 0 0}
+html.cavalo body.big:not(.compacto) .who .st{order:2;margin:7px 0 -5px 2px}
+html.cavalo body.big:not(.compacto) .who .cap{order:3;margin:8px 0 0 2px;font-weight:600;line-height:18px;max-height:36px}
+html.cavalo #pill :is(#confirmaBar,#avisoBar,#focoBar,#tarefaBox){margin:8px 36px 0 352px;background:var(--cinza);border:0;border-radius:22px;padding:6px 8px 6px 16px}
+html.cavalo #pill #confirmaBar{background:#fff;color:#000}html.cavalo #pill #confirmaBar button{background:#dcdcdc;color:#000}html.cavalo #pill #confirmaBar button.main{background:#000;color:#fff}
+html.cavalo #pill :is(#avisoBar,#focoBar,#tarefaBox) button:not(.main){background:#404040}
+html.cavalo #pill #tarefaBox{padding:10px 14px}html.cavalo #pill #tfEtapas span{border-radius:12px;background:#383838}
+html.cavalo #atalhos{margin:6px 36px 0 374px;flex:none}html.cavalo #pill #atalhos .chip{padding:6px 14px}html.cavalo #pill #atalhos .mini{width:28px;height:28px;padding:0}
+html.cavalo #pill #atalhos .chipw .x{background:#fff;color:#000;border:0}
+html.cavalo body.big:not(.compacto) .grid{margin:10px 36px 24px 312px;gap:12px 0;grid-template-columns:186px 26px 165px 39px 26px 190px;grid-template-rows:minmax(152px,166px) minmax(0,auto) minmax(66px,1fr)}
+html.cavalo body.big.tarefa:not(.compacto) .grid{grid-template-rows:152px auto minmax(0,1fr)}html.cavalo body.tarefa .grid>.card:nth-child(7){display:none}
+html.cavalo .card{background:none;border:0;border-radius:0;padding:0}
+html.cavalo .card h4{font-size:12.5px;color:var(--ap);margin:0 0 5px;line-height:20px}
+html.cavalo .card .sub{color:var(--ap)}
+html.cavalo .grid>.card:first-child{position:absolute;left:34px;top:204px;width:216px;overflow:visible;color:#000}
+html.cavalo .grid>.card:first-child h4{display:none}
+html.cavalo .grid>.card:first-child .sub{color:#4a4a4a;font-size:13px}
+html.cavalo #clk{font:400 41px/1 var(--cav-tit);margin-bottom:9px}html.cavalo .grid>.card:first-child #dt{color:#000;font-weight:600}html.cavalo #dt::first-letter{text-transform:uppercase}
+html.cavalo .hours{flex-direction:column;gap:1px;margin-top:10px}html.cavalo .hours div{text-align:left;color:#4a4a4a;font-size:12.5px}html.cavalo .hours div b{display:inline;margin-left:9px;color:#000;font-size:12.5px;font-weight:600}
+html.cavalo .card.music{grid-area:1/1/2/4;margin-left:52px;padding-right:28px}
+html.cavalo #cZona{grid-area:1/4/2/7}
+html.cavalo #cSaude{grid-area:2/1/4/2;position:relative}html.cavalo #cSaude.aba-saude{padding-bottom:32px}
+html.cavalo .grid>.card:nth-child(2){grid-area:2/3/4/5!important}
+html.cavalo .grid>.card:nth-child(6){grid-area:2/6/3/7}
+html.cavalo .grid>.card:nth-child(7){grid-area:3/6/4/7}
+html.cavalo .music .t{font-size:17px;font-weight:600;line-height:22px}
+html.cavalo .music .ctl{margin:auto 0 0 -9px;align-items:center;gap:5px}html.cavalo .vol{margin:8px 0 2px -9px}
+html.cavalo #pill .ctl button[data-m]{flex:none;width:36px;height:36px;padding:0;background:none}html.cavalo #pill .ctl button[data-m]:hover{background:var(--cinza)}
+html.cavalo #pill .ctl button[data-m=tocar_pausar]{width:46px;height:46px;background:#fff;color:#000}html.cavalo #pill .ctl button[data-m=tocar_pausar]:hover{background:#d9d9d9}
+html.cavalo #pill .vol button{width:36px;height:34px;padding:0;background:none}html.cavalo #pill .vol button:hover{background:var(--cinza)}html.cavalo #pill .vol button.on{background:#fff;color:#000}
+html.cavalo #zPergAbre{background:none!important;font-weight:400!important}html.cavalo #pill :is(#zPergAbre,#zPergAuto,.x):hover{background:none}
+html.cavalo #pill #zonaSt .zcar{border:0;padding:3px 0}html.cavalo #pill #zonaSt .zcar button{height:30px;padding:0 13px;font-size:12px}html.cavalo #pill #zonaSt .zcar .zdel{width:26px;padding:0;background:none}html.cavalo #pill #zonaSt .zcar .zdel:not([title=x]):hover{background:var(--cinza)}
+html.cavalo #pill #zonaAcoes button{height:34px;padding:0 13px}html.cavalo #pill #zonaAcoes select.campo{padding:0 6px 0 11px;height:34px}html.cavalo #pill #zonaAcoes .campo{height:34px;font-size:12px}html.cavalo #pill #zonaAcoes input.campo{padding:0 10px}html.cavalo #pill #novoTimer{font-size:12px;padding:8px 11px}
+html.cavalo #pill #cSaude .abas{gap:9px;font-size:12.5px}html.cavalo #pill #cSaude .abas span{font-size:12.5px}html.cavalo #pill #cSaude .abas span.on{color:#fff}
+html.cavalo #pill .abas .sp{display:none}html.cavalo #pill .abas .mini{position:absolute;bottom:0;left:0;width:28px;height:28px;padding:0}html.cavalo #pill .abas #bVarre{left:34px}
+html.cavalo #pill #mBadge{border-radius:9px;padding:1px 6px;font-size:11px}
+html.cavalo #pill #zPergHora{width:68px}html.cavalo #monitor .barra{border-radius:4px}html.cavalo #monitor .barra i{border-radius:4px}html.cavalo .bola{border-radius:50%!important}
+html.cavalo #pill #timersBox .tm button{background:none}html.cavalo #pill #melhorias :is(button,input[type=time]){border-radius:12px;border:0;padding:4px 10px}html.cavalo #pill #melhorias input[type=time]{background:var(--cinza)}html.cavalo #pill li.t{border-radius:9px}html.cavalo #pill .card .x{background:none}
+html.cavalo #tasks{min-height:0}html.cavalo #novaTarefa{flex:none;margin-top:6px}
+html.cavalo .water{gap:6px;margin:2px 0 6px}html.cavalo .water i{width:17px;height:17px;border:0;border-radius:50%;background:#3a3a3a;opacity:1}html.cavalo .water i.on{background:#fff}
+html.cavalo .grid>.card:nth-child(6) .ctl{margin:2px 0 0;flex:none}html.cavalo #pill #bWater{flex:none;padding:0 15px;height:34px}
+html.cavalo .grid>.card:nth-child(6) .water{order:1}html.cavalo #wTxt{order:4;flex:none;margin:-26px 0 14px 95px}html.cavalo .grid>.card:nth-child(6) .ctl{order:3}html.cavalo #timersBox{order:6;margin-top:5px;min-height:0;overflow:auto;scrollbar-width:thin}html.cavalo #novoTimer{order:5;flex:none!important;margin-top:4px}
+/* símbolos desenhados no lugar dos emojis */
+html.cavalo #pill :is([data-m],#bMudo,#bMic,#bVerif,#bVarre){font-size:0}
+html.cavalo #pill :is([data-m],#bMudo,#bMic,#bVerif,#bVarre)::before{content:"";display:inline-block;width:17px;height:17px;background:currentColor;vertical-align:middle;-webkit-mask:var(--ic) center/contain no-repeat}
+html.cavalo [data-m=anterior]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 5h3v14H5zM20 5v14L9 12z'/%3E%3C/svg%3E")}
+html.cavalo [data-m=proxima]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M16 5h3v14h-3zM4 5v14l11-7z'/%3E%3C/svg%3E")}
+html.cavalo [data-m=tocar_pausar]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 4.5v15l12-7.5z'/%3E%3C/svg%3E")}
+html.cavalo .tocando [data-m=tocar_pausar]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='4' width='4.5' height='16' rx='1.5'/%3E%3Crect x='13.5' y='4' width='4.5' height='16' rx='1.5'/%3E%3C/svg%3E")}
+html.cavalo #bMudo{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9.5a4 4 0 0 1 0 5M18 7a8 8 0 0 1 0 10'/%3E%3C/svg%3E")}
+html.cavalo #bMudo.on{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 10l5 5M21 10l-5 5'/%3E%3C/svg%3E")}
+html.cavalo #bMic{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E")}
+html.cavalo #bMic.on{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3M4 3l16 18'/%3E%3C/svg%3E")}
+html.cavalo #bVerif{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6'/%3E%3Cpath d='M15 15l5 5'/%3E%3C/svg%3E")}
+html.cavalo #bVarre{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z'/%3E%3C/svg%3E")}
+
+/* pedido (passos e cartão) e pesquisa */
+html.cavalo body.pedido #pill{width:calc(100vw - 52px);border-radius:0 0 44px 44px}
+html.cavalo #pedView header{padding:14px 22px 8px 24px}html.cavalo #pedView header button{height:32px;padding:0 14px}html.cavalo #pill #pdFechar{width:32px;padding:0;background:none}html.cavalo #pill #pdFechar:hover{background:var(--cinza)}
+html.cavalo #pdCorpo{padding:2px 30px 14px}
+html.cavalo #pdPassos i{border-radius:50%}
+html.cavalo #pedView footer{margin:0 22px 18px;padding:0 14px 0 14px;height:46px;border:0;border-radius:23px;background:var(--cinza);box-sizing:border-box;flex:none}html.cavalo #pdQual{background:var(--cinza)}html.cavalo #pdTexto:focus-visible{outline:none}
+html.cavalo #pill #pdCartao .fonte{background:none;border-radius:0;font-weight:inherit}html.cavalo #pdCartao .discorda{border-radius:18px;background:var(--cinza)}
+html.cavalo #pill #pdCartao .bIdeia button{background:var(--cinza)}html.cavalo #pill #pdCartao .bIdeia .cheio{background:#fff;color:#000}
+html.cavalo #pdCartao .espera span{border-radius:7px}
+html.cavalo body.nav #pill{border-radius:34px;border:0}html.cavalo #pill #nvEsconder{background:none}html.cavalo #pill :is(#nvPausar,#nvVoz.ouvindo){background:#fff;color:#000}html.cavalo #pill #nvCancelar{color:var(--sem-erro,#ff5252)}
+html.cavalo .nvPedido{border:0;background:var(--cinza);border-radius:23px;padding:4px 5px 4px 14px}html.cavalo #pill .nvPedido #nvVoz{background:#404040}html.cavalo #nvTexto:focus-visible{outline:none}
+html.cavalo .nvStatus i{border-radius:50%}html.cavalo #nvBarra{height:5px}html.cavalo #nvBarra::-webkit-progress-bar,html.cavalo #nvBarra::-webkit-progress-value{border-radius:5px}

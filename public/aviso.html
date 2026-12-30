@@ -39,6 +39,18 @@
   .av.lista .vz{padding:14px;opacity:.75;text-align:center}
   .av.lista .lf{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px 10px;border-top:1px solid rgba(var(--id-clara-rgb,120,210,255),.18);font-size:12px}
   .av.lista .lf span{opacity:.75}
+</style>
+<style data-cavalo>/* cantos do tema do cavalo (ver robo-gota.css): caixas e botões redondos também nos avisos */
+  html.cavalo body{border:0;background:#000}
+  html.cavalo #topo{padding:12px 14px 6px 20px;font-size:13px}html.cavalo #topo button{width:30px;height:30px;border-radius:50%}
+  html.cavalo #lista{padding:2px 12px 14px}
+  html.cavalo .av{border:0;border-radius:26px;background:#1c1c1c;padding:16px 20px 18px}html.cavalo .av.urg{background:#fff;color:#000}
+  html.cavalo .av .b button,html.cavalo .av.lista .b button{border:0;border-radius:99px;background:#363636;color:#fff;font-weight:600;padding:10px 17px}html.cavalo .av .b button:hover{background:#4a4a4a}
+  html.cavalo .av .b button.pri{background:#fff;color:#000}html.cavalo .av .b button.pri:hover{background:#d9d9d9}
+  html.cavalo .av.urg .b button{background:#dcdcdc;color:#000}html.cavalo .av.urg .b button.pri{background:#000;color:#fff}
+  html.cavalo .av.lista{padding:0}html.cavalo .av.lista .lh{background:none;border:0;padding:14px 16px 6px 18px}html.cavalo .av.lista :is(.ic,.x){border:0;background:#363636}
+  html.cavalo .av.lista .it{border:0;border-radius:18px;background:#2b2b2b;padding:11px 14px}html.cavalo .av.lista .it.ativo{box-shadow:inset 0 0 0 1.5px #fff}html.cavalo .av.lista .n{border:0;border-radius:13px;background:#444}
+  html.cavalo .av.lista .lf{border:0}
 </style></head><body>
 <div id="topo"><span>◈ NOVA · AVISO</span><button id="fecharTudo" title="Fechar todos os avisos (Ctrl+Alt+X)">✕</button></div>
 <div id="lista"></div>

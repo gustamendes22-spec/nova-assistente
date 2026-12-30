@@ -3676,6 +3676,22 @@ test('agenda (tela): "marcar" entende a frase sem IA e, para mudar uma repetiç�
   assert.deepEqual([o.data, o.desde, o.dias_semana, o.repetir_ate, o.avisar_min], ['2026-12-09', '2026-12-07', [1, 3], '2027-02-01', [60]]);
 });
 
+test('robô em gota: o formato novo é só aparência, cabe na janela e não mexe nos temas de antes', () => {
+  const ler = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), css = ler('public/robo-gota.css').replace(/\/\*[\s\S]*?\*\//g, ''), html = ler('public/notch.html');
+  assert.match(html, /robo-gota\.css" data-cavalo>/);   // sem isso o cavalo-cores.js tira as curvas
+  // toda regra é só do tema do cavalo (fora esconder os enfeites nos outros temas)
+  const seletores = css.replace(/url\("[^"]*"\)/g, '').replace(/@keyframes[^{]+\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '').split('}').map(r => r.split('{')[0].trim()).filter(Boolean);
+  for (const s of seletores) assert.ok(s === '.ombro,#crina,.rt' || s.startsWith('html.cavalo'), 'regra fora do tema do cavalo: ' + s);
+  // cada tamanho do robô, com as pontas curvas dos dois lados, cabe na janela que o main.js abre
+  const N = nome => { const m = ler('src/main.js').match(new RegExp(nome + ': \\{ w: (\\d+), h: (\\d+) \\}')); return { w: +m[1], h: +m[2] }; };
+  const gl = (sel) => { const m = css.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{--gl:(\\d+)px(?:;--go:(\\d+)px)?')); return +m[1] + 2 * (+m[2] || 16); };
+  assert.ok(gl('html.cavalo body') <= N('small').w); assert.ok(gl('html.cavalo body.faixa:not(.big)') <= N('faixa').w);
+  assert.ok(gl('html.cavalo body.big.compacto') <= N('comando').w); assert.ok(gl('html.cavalo body.big') <= N('big').w);
+  for (const [sel, j] of [['body.big.compacto #pill', 'comando'], ['body.big:not(.compacto) #pill', 'big']]) { const m = css.match(new RegExp('html\\.cavalo ' + sel.replace(/[.()]/g, '\\$&') + '\\{width:(\\d+)px;height:(\\d+)px')); assert.ok(+m[1] < N(j).w && +m[2] <= N(j).h, sel); }
+  // nenhum botão ou campo do robô sumiu da página
+  for (const id of ['bTalk', 'bPainel', 'bOpen', 'bClaude', 'bFoco', 'bDesfazer', 'bRecolher', 'micPill', 'micAsk', 'enviarPedido', 'atMais', 'atEdit', 'bMudo', 'bMic', 'vol', 'bVerif', 'bVarre', 'novaTarefa', 'novoTimer', 'bWater', 'bloco', 'zPergAbre', 'cfSim', 'cfNao', 'senhaRobo', 'bRosto']) { assert.ok(html.includes(`id="${id}"`), id); assert.ok(!new RegExp('#' + id + '\\{[^}]*display:none').test(css), id + ' escondido'); }
+});
+
 test('ícones: o cavalo em todos os tamanhos que o Windows pede, e nada mais aponta para o círculo antigo', () => {
   const zlib = require('zlib'), R = f => path.join(__dirname, '..', f);
   // lê o .ico e devolve, por tamanho, a média de cor dos pontos visíveis
