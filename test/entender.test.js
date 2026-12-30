@@ -83,3 +83,29 @@ test('WhatsApp: faltou o texto ou o nome, ela pergunta, e a próxima fala é a r
   await diz('escreve uma mensagem para a Vó'); assert.match((await diz('deixa pra lá')).resposta, /deixei como estava/); assert.equal(await diz('chego já'), null, 'depois de cancelar, a frase é um pedido comum');
   await diz('escreve uma mensagem para a Vó'); const n = pediu.length; d.robo = () => ({ ...robo, TOOLS: { ...robo.TOOLS, robo_executar: async () => ({}) } }); await diz('abre o gmail'); assert.equal(pediu.length, n, 'um pedido novo passa na frente');
 });
+
+/* ---------- 30/12/2026: erros achados nos registros da NOVA ---------- */
+test('entender: abrir site no Chrome, clicar no primeiro link e o "pra mim" (frases reais)', () => {
+  const v = f => { const e = T.entender(f); assert.equal(e.resto, '', f); return e.passos.map(p => [p.acao, p.alvo, !!p.chrome]); };
+  const G = 'https://chatgpt.com';
+  for (const [f, r] of [['Abre o chat GPT no Google Chrome.', [['site', G, true]]], ['entra no chatgpt pelo google', [['site', G, false]]], ['abre o claude no chrome', [['site', 'https://claude.ai', true]]], ['abre o mercado livre no google', [['site', 'https://www.mercadolivre.com.br', false]]],
+    ['abre o google chrome', [['programa', 'google chrome', false]]], ['Eu estou com o Google Chrome aberto aqui, você consegue pesquisar chat GPT e clicar no primeiro link?', [['site', G, true]]],
+    ['pesquisa oficina mecânica são roque e abre o primeiro resultado', [['primeiro', 'oficina mecânica são roque', false]]], ['pesquisa Queen no youtube e clica no primeiro', [['tocar', 'Queen', false]]],
+    ['Toca uma playlist de Linkin Park pra mim?', [['tocar', 'uma playlist de Linkin Park', false]]], ['pesquisa oficina no google e abre o gmail', [['pesquisar', 'oficina', false], ['site', 'https://mail.google.com', false]]]]) assert.deepEqual(v(f), r, f);
+  assert.ok(T.entender('abre o claude').resto, 'sem dizer navegador, pode ser o programa');
+});
+test('primeiro resultado: pula endereço suspeito e, sem resultado, não diz que clicou; correção da playlist toca de novo', async t => {
+  const o = { ...d }; t.after(() => { Object.assign(d, o); delete d.pausa; T.zerar(); }); d.pausa = 0; d.central = () => ({ iniciar() {}, evento() {}, concluir() {} });
+  const fez = []; let web = [{ url: 'https://ganhe-premio.top/x' }, { url: 'https://oficina.com.br/a' }];
+  d.robo = () => ({ ...robo, TOOLS: { ...robo.TOOLS, robo_executar: async ({ nome, args }) => { fez.push([nome, args]); return nome === 'buscar_na_web' ? { resultados: web } : nome === 'spotify_tocar' ? (/no metal/.test(args.busca) ? { erro: 'Não achei uma playlist sua com o nome “no metal” no Spotify.' } : { tocando: 'Nu Metal' }) : {}; } } });
+  RT.tentar('pesquisa oficina mecânica e abre o primeiro resultado'); await T.atual().promessa; assert.deepEqual(fez.at(-1), ['abrir_site', { url: 'https://oficina.com.br/a' }]); assert.equal(T.atual().passos[0].estado, 'feito');
+  web = []; RT.tentar('pesquisa oficina mecânica e abre o primeiro resultado'); await T.atual().promessa; assert.equal(T.atual().passos[0].estado, 'falhou'); assert.match(T.atual().passos[0].detalhe, /Clique você/);
+  assert.equal(T.corrige('É playlist de New Metal, NU.'), null, 'sem playlist que falhou, não é correção');
+  RT.tentar('Toca a minha playlist de no metal no Spotify.'); await T.atual().promessa; assert.equal(T.atual().passos[0].estado, 'falhou');
+  RT.tentar('É playlist de New Metal, NU.'); await T.atual().promessa; assert.deepEqual(fez.at(-1), ['spotify_tocar', { busca: 'minha playlist de New Metal' }]); assert.equal(T.atual().passos[0].estado, 'feito');
+});
+test('Spotify: nome mal ouvido acha a playlist dele; na dúvida não chuta', () => {
+  const { maisParecida, parecidas } = require('../src/spotify')._t, L = ['Nu Metal', 'Rock BR', 'Treino'].map(name => ({ name })), n = q => maisParecida(L, q)?.name || '';
+  assert.equal(n('no metal'), 'Nu Metal'); assert.equal(n('new metal'), 'Nu Metal'); for (const q of ['sertanejo', 'pagode', 'metal gospel']) assert.equal(n(q), '', q);
+  assert.equal(maisParecida([{ name: 'Rock 80' }, { name: 'Rock 90' }], 'rock 70'), null, 'duas iguais de parecidas: não escolhe'); assert.equal(parecidas(L, 'rock')[0].pl.name, 'Rock BR');
+});

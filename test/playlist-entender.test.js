@@ -116,3 +116,15 @@ test('Playlist · completa a quantidade mesmo quando a IA erra o nome das duplas
   const semDono=await roda([],{musicas:cita(8).map(m=>[m[0],''])});assert.equal(semDono.songs.length,25);
   const curta=await roda(duplas,{umaPagina:true});assert.ok(curta.songs.length<25);assert.match(curta.aviso,/Só achei \d+ músicas/);
 });
+
+// 30/12/2026: "musicas dos velozes e furiosos" virou sucessos de Vin Diesel, Paul Weller e Michelle Rodriguez
+test('Playlist · filme usa a trilha, nunca músicas dos atores',async()=>{
+  const nomes={'Wiz Khalifa':['See You Again'],'Flo Rida':['GDFR','Whistle'],'Teriyaki Boyz':['Tokyo Drift'],'Vin Diesel':['Feel Like I Do','Days Are Gone']},T3=Object.entries(nomes).flatMap(([a,l])=>l.map(n=>({id:id(a+n),name:n,artists:[{id:id(a),name:a}],album:{name:'x',release_date:'2015-01-01'}})));
+  const api=async(m,u)=>{const q=new URL(u,'https://x.y').searchParams,s=nrm(q.get('q')||'');return q.get('type')==='artist'?{artists:{items:Object.keys(nomes).map(a=>({id:id(a),name:a}))}}:{tracks:{items:T3.filter(t=>s.includes(nrm(t.name))||s.includes(nrm(t.artists[0].name)))}}};
+  const f='monta uma playlist com as musicas do filme velozes e furiosos umas 3 musicas',regras=[];
+  const roda=(musicas,ia)=>E.montar(P.parse(f,{solto:true}),f,{api,check:()=>{},origem:async()=>'US',web:async()=>({resultados:[{titulo:'Trilha de Velozes e Furiosos',url:'https://cinema.exemplo/a',trecho:'Velozes e Furiosos com Vin Diesel',texto:'Velozes e Furiosos. See You Again, Wiz Khalifa. Vin Diesel.'}]}),
+    think:async o=>{if(/escolher/.test(o.titulo)){regras.push(o.prompt);return {dados:o.valida({musicas:ia})}}return {dados:o.valida(/entender o pedido/.test(o.titulo)?{tipo:'obra',obra:'Velozes e Furiosos',que:'filme'}:{achou:true,nome:'Velozes e Furiosos',artistas:['Vin Diesel'],aconteceu:true,musicas})}}});
+  const r=await roda([['See You Again','Wiz Khalifa']],[['GDFR','Flo Rida'],['Tokyo Drift','Teriyaki Boyz']]);
+  assert.deepEqual(r.songs.map(s=>s.name),['See You Again','GDFR','Tokyo Drift']);assert.doesNotMatch(r.entendi+r.aviso,/Diesel/);assert.match(r.aviso,/1 música citada.*2 foram escolhidas pela IA/);assert.match(regras[0],/nem músicas gravadas por atores/);
+  const nada=await roda([],[]);assert.equal(nada.songs.length,0);assert.match(nada.duvida,/não descobri as músicas da trilha/);
+});

@@ -7,6 +7,7 @@
   const X = window.__micRobo = { get ativo() { return !!fase; }, texto: '', ligar };
   function mostrar(t, ms) { X.texto = t; clearTimeout(limpa); $('pillSt').textContent = t || 'Pronta para ouvir'; $('pillSt').title = t; if (document.body.classList.contains('pedido')) $('pdMotor').textContent = t; if (ms) limpa = setTimeout(() => { X.texto = ''; $('pillSt').title = ''; window.pollState && window.pollState(); }, ms); }
   const cerebro = on => { if (window.roboCerebroAtivo && window.roboCerebroAtivo()) window.roboSys('ui_comando', { cmd: 'mic_ocupado', dados: { on } }).catch(() => {}); };   // a NOVA completa também está ouvindo "Nova…": não deixa as duas agirem
+  const nrmMic = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   const curta = t => t.length <= 34;
   function responder(t, ms = 9000) { window.__roboResposta = t; if (curta(t)) return mostrar(t, ms); mostrar(t, ms); window.__abrirPainel && window.__abrirPainel(14000); }
 
@@ -36,6 +37,7 @@
     await sys('tarefa_continuar', { resposta: t }); return responder('Continuando.');
   }
   async function pedir(t) {
+    { const n = nrmMic(t); if (n.length <= 4 && !/\d/.test(n) && !(window.__pedRobo && window.__pedRobo.pergunta) && !n.includes(' ') && !/^(?:sim|nao|ok|para|pare|toca|play|oi|ola|nova|hora|mais|ajuda)$/.test(n)) return responder('Ouvi só “' + t.replace(/[.!?]+$/, '') + '”. Fale de novo.', 6000); }   // um barulho não vira pedido
     if (window.__roboPensando) return responder('Ainda estou no pedido anterior.');
     mostrar('“' + t + '”'); const r = await window.__pedirRobo(t);
     if (r && r.pedido) return mostrar('', 1); if (r && r.erro) return responder(r.erro); responder((r && r.resposta) || 'Feito.');

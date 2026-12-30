@@ -445,12 +445,13 @@ async function abrir_programa({ nome, confirmar_duvida, lembrar_como } = {}) {
   return abre(top.a, top.s < 45 ? { aviso: `Não achei "${nome}" exato; abri o mais parecido.` } : {});
 }
 
-async function abrir_site({ url }) {
+async function abrir_site({ url, navegador }) {
   let u = String(url || '').trim();
   if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
   const parsed = new URL(u);
   if (!/^https?:$/.test(parsed.protocol)) throw new Error('Só abro links http/https.');
   if (!shell) throw new Error('Só funciona dentro do app.');
+  if (navegador === 'chrome') return { aberto: parsed.href, navegador: require('./vitrine-postar').abrirNoChrome(parsed.href) };   // ele pediu no Chrome (sem Chrome, vai no padrão)
   await shell.openExternal(parsed.href);
   return { aberto: parsed.href };
 }

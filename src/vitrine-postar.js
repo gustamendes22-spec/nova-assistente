@@ -195,4 +195,4 @@ function ponte(req, res) {
 
 async function vitrine_site_falar({ texto } = {}) { return { resposta: falar(texto) }; }
 
-module.exports = { ponte, falar, setHooks, CAMPOS, CONDICOES, TOOLS: { vitrine_site_config, vitrine_site_postar, vitrine_site_estado, vitrine_site_decidir, vitrine_site_falar, vitrine_status_celular }, _t: { envio: () => envio, zerar: () => { envio = null; }, abrirNoChrome } };
+module.exports = { abrirNoChrome, ponte, falar, setHooks, CAMPOS, CONDICOES, TOOLS: { vitrine_site_config, vitrine_site_postar, vitrine_site_estado, vitrine_site_decidir, vitrine_site_falar, vitrine_status_celular }, _t: { envio: () => envio, zerar: () => { envio = null; }, abrirNoChrome } };

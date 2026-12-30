@@ -72,9 +72,27 @@ const soAssunto = t => { let a = String(t).replace(reComeco, ''); for (let i = 0
 const RAPIDA = /\b(?:cotacao|dolar|euro|bitcoin|previsao do tempo|temperatura|clima (?:de |para )?(?:hoje|amanha)|vai chover|que horas|placar)\b/;   // fato de um segundo: a IA do robô responde com as ferramentas dela
 /* ---------- 2. reconhecer cada pedido sem IA ---------- */
 const SITES = { youtube: 'https://www.youtube.com', 'you tube': 'https://www.youtube.com', google: 'https://www.google.com', gmail: 'https://mail.google.com', instagram: 'https://www.instagram.com', facebook: 'https://www.facebook.com',
-  netflix: 'https://www.netflix.com', twitter: 'https://x.com', chatgpt: 'https://chatgpt.com', github: 'https://github.com', 'mercado livre': 'https://www.mercadolivre.com.br', olx: 'https://www.olx.com.br', shopee: 'https://shopee.com.br',
+  netflix: 'https://www.netflix.com', twitter: 'https://x.com', chatgpt: 'https://chatgpt.com', 'chat gpt': 'https://chatgpt.com', github: 'https://github.com', 'mercado livre': 'https://www.mercadolivre.com.br', olx: 'https://www.olx.com.br', shopee: 'https://shopee.com.br',
   amazon: 'https://www.amazon.com.br', kabum: 'https://www.kabum.com.br', twitch: 'https://www.twitch.tv', tiktok: 'https://www.tiktok.com', 'google maps': 'https://www.google.com/maps', maps: 'https://www.google.com/maps',
   'google drive': 'https://drive.google.com', drive: 'https://drive.google.com', linkedin: 'https://www.linkedin.com', pinterest: 'https://www.pinterest.com', canva: 'https://www.canva.com', wikipedia: 'https://pt.wikipedia.org', aliexpress: 'https://pt.aliexpress.com' };
+// têm programa no PC: só abrem como site quando ele diz "no Chrome", "no navegador", "pelo Google"
+const SO_NAVEGADOR = { claude: 'https://claude.ai', gemini: 'https://gemini.google.com', whatsapp: 'https://web.whatsapp.com', zap: 'https://web.whatsapp.com', spotify: 'https://open.spotify.com', telegram: 'https://web.telegram.org', discord: 'https://discord.com/app' };
+const reNavegador = /^(.+?)[, ]+(?:(?:l[áa]|a[íi]) )?(?:no|pelo|do|usando o)\s+(?:navegador(?: d[oe])?\s*)?(google chrome|chrome|google|navegador|)\s*$/iu;
+// "chat GPT no Google Chrome" → { nome, url, chrome }
+function noNavegador(a) {
+  const m = String(a).match(reNavegador); if (!m || !/(?:google|chrome|navegador)\s*$/i.test(a)) return null;
+  const k = sitePor(m[1]), n = nrm(m[1]).replace(/^(?:site|pagina) (?:do |da |de )?/, ''), url = k ? SITES[k] : Object.hasOwn(SO_NAVEGADOR, n) ? SO_NAVEGADOR[n] : /^(?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?$/i.test(m[1]) ? urlSegura(m[1]) : '';
+  return url ? { nome: k || (Object.hasOwn(SO_NAVEGADOR, n) ? n : ''), url, chrome: /chrome\s*$/i.test(a) } : null;
+}
+// "pesquisa X e clica no primeiro link": é um pedido só
+const rePrimeiro = /^(?:[^]*?(?:[,.;]\s*|\s))?(?:pesquis(?:a|e|ar)|procur(?:a|e|ar)|bus(?:ca|que|car))\s+(?:por\s+)?(.+?)[, ]+(?:e\s+)?(?:depois\s+)?(?:clic(?:a|que|ar)|abr(?:e|a|ir)|entr(?:a|e|ar))\s+(?:no|o|em)\s+(?:primeiro|1[ºo°]?)(?:\s+(?:link|resultado|site|que aparecer))?(?:\s+(?:para|pra) mim)?[\s?!.]*$/iu;
+function primeiroLink(t) {
+  const m = limpaInicio(t).match(rePrimeiro); if (!m) return null;
+  const onde = nrm((m[1].match(/\s(?:no|na|pelo) (youtube|you tube|spotify|mercado livre|olx|amazon|shopee|kabum|github|gmail|maps|google maps|wikip[ée]dia|aliexpress|whatsapp|zap)\W*$/i) || [])[1]).replace('you tube', 'youtube');
+  if (onde) return onde === 'youtube' || onde === 'spotify' ? { acao: 'tocar', alvo: m[1].replace(/\s(?:no|na|pelo) \S+(?: tube)?\W*$/i, '').trim(), onde } : null;
+  const q = m[1].replace(/\s+(?:no|pelo|na) (?:google chrome|chrome|google|internet|navegador)$/i, '').replace(/[.,;!?]+$/, '').trim(); if (!q || PESSOAL.test(nrm(q)) || new RegExp(INI + VERBO + FIM, 'iu').test(q)) return null;
+  const st = sitePor(q); const ch = /\bchrome\b/i.test(t) ? { chrome: true } : {}; return st ? { acao: 'site', alvo: SITES[st], nome: st, ...ch } : { acao: 'primeiro', alvo: q, ...ch };
+}
 // busca dentro do próprio site
 const BUSCA = { gmail: q => 'https://mail.google.com/mail/u/0/#search/' + q, youtube: q => 'https://www.youtube.com/results?search_query=' + q, 'mercado livre': q => 'https://lista.mercadolivre.com.br/' + q, olx: q => 'https://www.olx.com.br/brasil?q=' + q, amazon: q => 'https://www.amazon.com.br/s?k=' + q,
   shopee: q => 'https://shopee.com.br/search?keyword=' + q, kabum: q => 'https://www.kabum.com.br/busca/' + q, github: q => 'https://github.com/search?q=' + q, maps: q => 'https://www.google.com/maps/search/' + q, 'google maps': q => 'https://www.google.com/maps/search/' + q,
@@ -83,7 +101,7 @@ const APPS = /^(?:calculadora|excel|word|powerpoint|bloco de notas|notepad|spoti
 const PESSOAL = /\b(meus?|minhas?|arquivos?|pastas?|notas?|tarefas?|emails?|gmail|whatsapp|agenda|contatos?|documentos?|senhas?|tokens?)\b/;
 const NOME = { youtube: 'YouTube', google: 'Google', spotify: 'Spotify', github: 'GitHub', tiktok: 'TikTok', chatgpt: 'ChatGPT', kabum: 'KaBuM!', olx: 'OLX', linkedin: 'LinkedIn', aliexpress: 'AliExpress' };
 const bonito = n => NOME[n] || String(n).replace(/(^|\s)\p{L}/gu, c => c.toUpperCase());
-const sitePor = n => { const k = nrm(n).replace(/^(?:site|pagina|app|aplicativo) (?:do |da |de )?/, ''); return Object.hasOwn(SITES, k) ? k.replace('you tube', 'youtube') : ''; };
+const sitePor = n => { const k = nrm(n).replace(/^(?:site|pagina|app|aplicativo) (?:do |da |de )?/, ''); return Object.hasOwn(SITES, k) ? k.replace('you tube', 'youtube').replace('chat gpt', 'chatgpt') : ''; };
 const alvoDeAbrir = s => String(s).trim().replace(new RegExp(`^${VERBO}\\s+`, 'iu'), '').replace(/^(?:(?:l[áa]|a[íi]) )?(?:(?:no|na|em|pro|pra|para|o|a|os|as|ao) )*/i, '').replace(/[.!?]+$/, '').trim();
 function urlSegura(u) {
   let t = String(u || '').trim(); if (!t) return '';
@@ -119,7 +137,7 @@ function reconhecer(seg, ctx = {}) {
     let q = m[2], onde = '';
     q = q.replace(/[, ]*(?:l[áa] )?(?:no|pelo|do|na) (youtube|you tube|spotify)\b/i, (_, a) => { onde = nrm(a).replace(' ', ''); return ''; });
     const falou = /\b(?:m[úu]sicas?|som|clipe|v[íi]deo|[áa]lbum|playlist)\b/i.test(q);
-    q = q.replace(/\s+(?:para|pra) (?:tocar|ouvir|eu ouvir)$/i, '').replace(/^(?:para|pra) (?:tocar|ouvir) /i, '').replace(/^(?:(?:a|as|o|os|um|uma|umas|uns|alguma|algumas) )?(?:m[úu]sicas?|som|clipe|v[íi]deo)\s*/i, '').replace(/^(?:l[áa]|a[íi])\s+/i, '').trim();
+    q = q.replace(/[, ]+(?:para|pra) mim[\s?!.]*$/i, '').replace(/[\s?]+$/, '').replace(/\s+(?:para|pra) (?:tocar|ouvir|eu ouvir)$/i, '').replace(/^(?:para|pra) (?:tocar|ouvir) /i, '').replace(/^(?:(?:a|as|o|os|um|uma|umas|uns|alguma|algumas) )?(?:m[úu]sicas?|som|clipe|v[íi]deo)\s*/i, '').replace(/^(?:l[áa]|a[íi])\s+/i, '').trim();
     const semDe = q.replace(/^(?:do|da|dos|das|de)\s+/i, '');
     if (PRONOME.test(nrm(q)) || PRONOME.test(nrm(semDe))) q = ctx.busca || ''; else if (falou || semDe !== q) q = semDe; else q = q.replace(/^(?:o|a|os|as) (?=\p{Lu})/u, '');
     const claro = /^(?:to|reproduz|d|ouvir|escutar)/i.test(m[1]);
@@ -140,10 +158,11 @@ function reconhecer(seg, ctx = {}) {
   if (require('../public/pedidos-simples').vitrine(s)) return { acao: 'tela', alvo: 'vitrine' };   // a Vitrine da loja é tela da NOVA, não programa
   // abrir
   if (ABRIR.test(n)) {
-    const a = alvoDeAbrir(s), na = nrm(a); if (!na || na.length > 60) return null;
+    const a = alvoDeAbrir(s).replace(/[, ]+(?:para|pra) mim$/i, ''), na = nrm(a); if (!na || na.length > 60) return null;
     if (/^(?:me[ua] )(?:web ?site|site|pagina|loja(?: virtual)?)$/.test(na)) return { acao: 'atalho', alvo: 'Meu site' };
     const fav = atalhos().find(x => nrm(x.nome) === na || nrm(x.nome) === na.replace(/^me[ua] /, '')); if (fav) return { acao: 'atalho', alvo: fav.nome };
     const st = sitePor(na); if (st) return { acao: 'site', alvo: SITES[st], nome: st };
+    const nv = noNavegador(a); if (nv) return { acao: 'site', alvo: nv.url, nome: nv.nome, ...(nv.chrome ? { chrome: true } : {}) };
     if (/^(?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?$/i.test(a) && urlSegura(a)) return { acao: 'site', alvo: urlSegura(a), nome: '' };
     const ap = na.replace(/^(?:app|aplicativo|programa) (?:do |da |de )?/, ''); if (APPS.test(ap) || ap !== na) return { acao: 'programa', alvo: ap };
   }
@@ -155,7 +174,7 @@ const rotulo = p => ({
   atalho: () => p.alvo === 'Meu site' ? 'Abrir o seu site' : 'Abrir ' + p.alvo, programa: () => 'Abrir ' + bonito(p.alvo),
   mensagem: () => p.soAbrir && !p.texto_msg ? `Abrir a conversa com ${p.alvo} no WhatsApp` : `Escrever para ${p.alvo} no WhatsApp`,
   tocar: () => `Tocar ${p.alvo}${p.onde ? ' no ' + bonito(p.onde) : ''}`, pesquisar: () => `Pesquisar ${p.alvo} no ${bonito(p.onde || 'google')}`,
-  tela: () => 'Abrir a Vitrine GSM',
+  primeiro: () => 'Abrir o primeiro resultado de ' + p.alvo, tela: () => 'Abrir a Vitrine GSM',
   volume: () => p.alvo === 'definir' ? `Volume em ${p.valor}%` : p.alvo === 'mais' ? 'Aumentar o volume' : 'Abaixar o volume', midia: () => ({ proxima: 'Próxima música', anterior: 'Música anterior' }[p.alvo] || 'Tocar ou pausar'),
   explicar: () => 'Explicar', investigar: () => 'Pesquisar em várias fontes: ' + p.alvo, lista: () => 'Montar a lista', comando: () => p.titulo || p.alvo, pc: () => p.titulo || p.alvo,
 }[p.acao] || (() => p.alvo))().slice(0, 110);
@@ -178,7 +197,7 @@ function variosAlvos(s, ctx) {
   const ps = partes.map(x => reconhecer('abre ' + x, ctx)); return ps.every(Boolean) ? ps : null;
 }
 // { passos, resto, partes }: resto = o que o código não reconheceu (vai para a Luna)
-const entender = (texto, vivo) => montar(separar(vivo ? texto : semResumo(texto)), vivo);
+const entender = (texto, vivo) => { const p = !vivo && primeiroLink(texto); return p ? { partes: 1, passos: [p], resto: '', ctx: { vivo: false } } : montar(separar(vivo ? texto : semResumo(texto)), vivo); };
 function semResumo(texto) {
   const t = limpaInicio(texto); if (!/^(?:pesquis|procur|bus[cq]|investig)/.test(nrm(t))) return texto; const a = soAssunto(t);
   return a && !new RegExp(INI + '(?:abr[ea]|toque|toca|coloque|coloca|entr[ae]|lembr[ae]|anot[ae]|aument[ae]|abaix[ae]|fech[ae])' + FIM, 'iu').test(t.slice(a.length)) ? a : texto;   // "…me faz um resumo e abre o Gmail": o Gmail continua valendo
@@ -366,7 +385,8 @@ function respostaZap(t, n) {
 async function fazer(j, p) {
   const signal = j.abort.signal;
   switch (p.acao) {
-    case 'site': await usar('abrir_site', { url: p.alvo }); return '';
+    case 'site': await usar('abrir_site', { url: p.alvo, ...(p.chrome ? { navegador: 'chrome' } : {}) }); return '';
+    case 'primeiro': return abrirPrimeiro(p);
     case 'atalho': {
       const a = atalhos().find(x => nrm(x.nome) === nrm(p.alvo)) || (p.alvo === 'Meu site' && atalhos().find(x => /^(?:meu |o )?(?:web ?)?site$/.test(nrm(x.nome))));
       if (!a) { if (p.alvo === 'Meu site') { siteFalta = Date.now(); j.pergunta = 'site'; throw new Error('Ainda não sei o endereço. Escreva ele aqui embaixo: eu guardo e abro.'); } throw new Error('Não achei esse atalho'); }
@@ -407,6 +427,13 @@ async function fazer(j, p) {
     }
     default: throw new Error('Passo desconhecido');
   }
+}
+// o primeiro resultado da busca, sem endereço suspeito nem arquivo; se nada servir, abre a busca e diz que não clicou
+async function abrirPrimeiro(p) {
+  let l = []; try { l = (await usar('buscar_na_web', { consulta: p.alvo, paginas: 0 })).resultados || []; } catch (_) {}
+  const r = l.find(x => urlSegura(x.url) && !require('./robo-pesquisa')._t.suspeito(x.url));
+  if (r) { await usar('abrir_site', { url: r.url, ...(p.chrome ? { navegador: 'chrome' } : {}) }); return new URL(r.url).hostname.replace(/^www\./, ''); }
+  await usar('pesquisar_visivel', { termos: p.alvo }); throw new Error('Abri a busca, mas não consegui escolher o primeiro resultado. Clique você.');
 }
 const novo = p => ({ ...p, texto: rotulo(p), estado: 'esperando' });
 const naCentral = f => { try { f(dep.central()); } catch (_) {} };
@@ -449,6 +476,13 @@ function comecar(pedido, passos, resto = '') {
   j.promessa = rodar(j).catch(e => { j.fim = Date.now(); j.erro = e.message; });
   return j;
 }
+// "É playlist de New Metal" logo depois de "não achei uma playlist sua com esse nome": corrige o nome e toca de novo
+function correcaoDeTocar(t) {
+  const ruim = P && P.fim && !P.cancelado && Date.now() - P.fim < 5 * 60e3 && P.passos.find(x => x.acao === 'tocar' && x.estado === 'falhou'); if (!ruim) return null;
+  const m = String(t).trim().match(/^(?:n[ãa]o[, ]+)?(?:(?:é|eh|e|era|eu (?:disse|falei|quis dizer)|quis dizer|o nome é)\s+)(?:(?:a|o|uma)\s+)?(?:minha\s+)?(playlist\s+)?(?:(?:de|do|da|chamada)\s+)?(.{2,60}?)[\s.!?]*$/iu); if (!m) return null;
+  const nome = m[2].split(/\s*[,;]\s*/)[0].trim(), pl = m[1] || /\bplaylist\b/i.test(ruim.alvo); if (!nome) return null;
+  return { acao: 'tocar', alvo: pl ? (/\bminha\b/i.test(ruim.alvo) ? 'minha ' : '') + 'playlist de ' + nome : nome, onde: ruim.onde };
+}
 /* devolve null quando o pedido não é daqui (o robô segue pelo caminho de sempre) */
 function tentar(texto) {
   const t = String(texto || '').trim(), n = nrm(t).replace(/[.!?]+$/, '');
@@ -456,13 +490,14 @@ function tentar(texto) {
   if (vivo() && /^(?:para|pare|parar|cancela|cancele|cancelar|chega|deixa(?: pra la)?)(?: tudo| isso| ai)?$/.test(n)) { P.abort.abort(); return { resposta: 'Parei.', pedido: P.id }; }
   if (vivo() && dep.pesquisa().ativa() && /^(?:para|pare|parar|cancela|cancele|cancelar|chega)(?: (?:a|essa|com a|de))? (?:pesquisa|pesquisar)$/.test(n)) { P.abort.abort(); return { resposta: 'Parei a pesquisa.', pedido: P.id }; }
   { const r = respostaZap(t, n); if (r && r.resposta) return r; if (r) { const j = comecar(rotulo(r.p), [r.p]); return { resposta: rotulo(r.p) + '.', pedido: j.id }; } }
+  { const p = correcaoDeTocar(t); if (p) { const j = comecar(rotulo(p), [p]); return { resposta: rotulo(p) + '.', pedido: j.id }; } }
   if (siteFalta && Date.now() - siteFalta < 10 * 60e3) {   // ele está dizendo qual é o site dele
     const u = (t.match(/(?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?/i) || [])[0];
     if (u && t.length < u.length + 40 && urlSegura(u)) { siteFalta = 0; dep.robo().TOOLS.robo_atalho_salvar({ nome: 'Meu site', alvo: urlSegura(u) }); const j = comecar('Abrir meu site', [{ acao: 'atalho', alvo: 'Meu site' }]); return { resposta: 'Guardei o endereço. Abrindo.', pedido: j.id }; }
   }
   const e = entender(t), p = e.passos[0];
   if (e.partes < 2) {
-    const meu = p && (p.acao === 'explicar' || p.acao === 'investigar' || p.acao === 'tela' || p.acao === 'site' || p.acao === 'atalho' || p.acao === 'mensagem' || p.acao === 'tocar' && (p.onde || /\bplaylist\b/.test(nrm(p.alvo))) || p.acao === 'pesquisar' && Object.hasOwn(BUSCA, p.onde || ''));
+    const meu = p && (p.acao === 'explicar' || p.acao === 'investigar' || p.acao === 'tela' || p.acao === 'site' || p.acao === 'primeiro' || p.acao === 'atalho' || p.acao === 'mensagem' || p.acao === 'tocar' && (p.onde || /\bplaylist\b/.test(nrm(p.alvo))) || p.acao === 'pesquisar' && Object.hasOwn(BUSCA, p.onde || ''));
     if (!meu) return null;
   }
   if (p?.acao === 'investigar' && e.partes < 2) { const o = dep.pesquisa().ocupado(); if (o) return { resposta: o }; }
@@ -590,4 +625,4 @@ async function whatsapp_escrever({ contato, texto = '' } = {}) {
   return { comecou: true, pedido: j.id, instrucao: 'A NOVA está escrevendo na conversa, à vista. Ela NÃO envia: quem aperta Enter é ele. Diga só isso.' };
 }
 const TOOLS = { whatsapp_escrever, pedido_falando, pedido_estado, pedido_cancelar, pedido_config, fazer_passos, explicar, pesquisar_fundo };
-module.exports = { TOOLS, semMeu, usaCodex, pensar, tentar, antesDaFerramenta, vozLive: () => cfg().roboLiveVoz === 'sempre' ? 'sempre' : 'cartao', emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, _t: { soAssunto, separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, corrigir, zerar: () => { P = F = null; siteFalta = 0; } } };
+module.exports = { TOOLS, semMeu, usaCodex, pensar, tentar, antesDaFerramenta, vozLive: () => cfg().roboLiveVoz === 'sempre' ? 'sempre' : 'cartao', emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, _t: { corrige: correcaoDeTocar, soAssunto, separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, corrigir, zerar: () => { P = F = null; siteFalta = 0; } } };

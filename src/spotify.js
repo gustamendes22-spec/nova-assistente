@@ -152,6 +152,9 @@ async function ensureDevice() {
 }
 async function openUri(uri) { if (!shell) throw new Error('Sem acesso ao sistema.'); await shell.openExternal(uri); }
 
+// o microfone troca o som: "no metal", "new metal" = "Nu Metal". Só vale se uma delas for bem mais parecida que as outras
+const parecidas = (l, nq) => { const { parecido } = require('./playlist-entender')._t; return l.map(pl => ({ pl, p: parecido(pl.name, nq) })).sort((a, b) => b.p - a.p); };
+function maisParecida(l, nq) { if (!nq || nq.length < 5) return null; const [a, b] = parecidas(l, nq); return a && a.p >= .75 && (!b || a.p - b.p >= .08) ? a.pl : null; }
 async function findTarget(o_que, busca, dele) {
   const q = String(busca || '').trim();
   if (o_que === 'curtidas') {
@@ -163,9 +166,9 @@ async function findTarget(o_que, busca, dele) {
     let next = '/me/playlists?limit=50', mine = [];
     for (let i = 0; i < 4 && next; i++) { const j = await api('GET', next); mine.push(...(j.items || []).filter(Boolean)); next = j.next ? j.next.replace('https://api.spotify.com/v1', '') : null; }
     const nq = norm(q);
-    const hit = mine.find(p => norm(p.name) === nq) || mine.find(p => norm(p.name).includes(nq) || (nq && nq.includes(norm(p.name))));
+    const hit = mine.find(p => norm(p.name) === nq) || mine.find(p => norm(p.name).includes(nq) || (nq && norm(p.name).length > 1 && nq.includes(norm(p.name)))) || maisParecida(mine, nq);
     if (hit) return { nome: hit.name, context: hit.uri, abrir: hit.uri };
-    if (dele && nq) throw new Error(`Não achei uma playlist sua com o nome “${q}” no Spotify.`);   // "minha": não troca pela de um estranho
+    if (dele && nq) { const p = parecidas(mine, nq).filter(x => x.p >= .4).slice(0, 3).map(x => `“${x.pl.name}”`); throw new Error(`Não achei uma playlist sua com o nome “${q}” no Spotify.` + (p.length ? ` Tem ${p.join(', ')}.` : '')); }   // "minha": não troca pela de um estranho
   }
   if (!q) throw new Error('Diga o nome do que quer ouvir.');
   const type = { musica: 'track', playlist: 'playlist', album: 'album', artista: 'artist' }[o_que] || 'track';
@@ -382,4 +385,4 @@ const origAbrirSite = tools.TOOLS.abrir_site;
 tools.TOOLS.abrir_site = async a => (a && a.url && webToUri(String(a.url).match(/^https?:/) ? a.url : 'https://' + a.url)) ? spotify_abrir({ url: /^https?:/.test(a.url) ? a.url : 'https://' + a.url }) : origAbrirSite(a);
 
 const TOOLS = { spotify_abrir, controlar_midia, spotify_conectar, spotify_tocar, spotify_controle, spotify_tocando, spotify_minhas_playlists, spotify_status, spotify_desconectar };
-module.exports = { TOOLS, handleCallback, REDIRECT, api, session:()=>cfg().session };
+module.exports = { _t: { maisParecida, parecidas }, TOOLS, handleCallback, REDIRECT, api, session:()=>cfg().session };

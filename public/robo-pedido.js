@@ -176,5 +176,5 @@
     catch (err) { txt('pdMotor', err.message); }
   });
   addEventListener('keydown', e => { if (e.key === 'Escape' && pedModo) { e.preventDefault(); if (lendo) parar(); else sair(); } });
-  window.__pedRobo = { falar, ver, sair, ler, parar, estado: () => ({ pedModo, tamanho, lendo, id: idAtual, fechado }) };
+  window.__pedRobo = { get pergunta() { return !!(P && P.pergunta); }, falar, ver, sair, ler, parar, estado: () => ({ pedModo, tamanho, lendo, id: idAtual, fechado }) };
 })();
