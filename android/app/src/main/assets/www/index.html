@@ -88,6 +88,7 @@
   <label class="chave"><input id="cAtenderLive" type="checkbox">Ao atender, falar pelo modo Live (se não der, usa a voz normal)</label>
   <label class="chave"><input id="cTelegram" type="checkbox">Avisos da NOVA do PC pelo Telegram viram chamada (zona azul e agenda)</label>
   <label>Nome do bot da NOVA no Telegram (como aparece na conversa)</label><input id="cBot" type="text" placeholder="ex.: NOVA Gustavo">
+  <label class="chave" id="lFixa" hidden><input id="cFixa" type="checkbox">Notificação fixa da NOVA (fica com o app fechado, até você tocar em Sair)</label>
   <div id="stAlertas"></div>
   <div class="linha" style="flex-wrap:wrap;margin-top:8px">
     <button data-ajuste="acesso_notificacoes">Acesso às notificações</button>
@@ -95,9 +96,9 @@
     <button data-ajuste="tela_cheia">Tela cheia</button>
     <button data-ajuste="alarmes">Alarmes exatos</button>
     <button data-ajuste="bateria">Bateria sem restrição</button>
-    <button data-ajuste="app">Início automático (Xiaomi)</button>
+    <button data-ajuste="inicio_automatico">Início automático (Xiaomi)</button>
   </div>
-  <div class="dica">No Xiaomi: em "Início automático" ligue a NOVA, e em Bateria escolha "Sem restrições". Sem isso o sistema fecha o app e a chamada não toca.</div>
+  <div class="dica">No Xiaomi: em "Início automático" ligue a NOVA, e em Bateria escolha "Sem restrições". Sem isso o sistema fecha o app: a chamada não toca e a notificação fixa some.</div>
   <div style="margin-top:10px"><button class="forte" id="testeChamada">Testar chamada (toca em 10 s)</button></div>
   <label>Lembretes marcados</label><div id="listaLemb"></div>
 

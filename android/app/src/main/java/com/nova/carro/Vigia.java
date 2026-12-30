@@ -5,7 +5,6 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Build;
@@ -40,7 +39,7 @@ public class Vigia extends Service {
     static volatile boolean lendo = false, viva = false;
     private final Handler h = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock acordado; private ConnectivityManager.NetworkCallback rede;
-    private WebView web; private ZonaLeitor leitor; private List<String> fila = new ArrayList<>(); private String fixa = "";
+    private WebView web; private ZonaLeitor leitor; private List<String> fila = new ArrayList<>();
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -87,7 +86,7 @@ public class Vigia extends Service {
         marcar(); mostrar(); if (ler) { lendo = true; proximo(); }
         h.postDelayed(batida, 5000);
     }
-    private void acabou() { desmarcar(this); if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE); else stopForeground(true); stopSelf(); WidgetZona.atualizar(this); }
+    private void acabou() { desmarcar(this); if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE); else stopForeground(true); stopSelf(); WidgetZona.atualizar(this); Fixa.atualizar(this); }
 
     /** reserva: se o sistema encerrar a vigia, o alarme a liga de novo */
     private void marcar() {
@@ -170,11 +169,5 @@ public class Vigia extends Service {
             }
         }
     }
-    private void mostrar() {
-        String t = "Vigiando a zona azul", x = "Conferindo…"; synchronized (Zona.TRAVA) { ZonaRegras.Estado e = Zona.ler(this); if (e.v != null) { long u = ZonaRegras.ultima(e.v); String q = ZonaRegras.nomes(e, e.v.placas);
-            if (!e.v.falha.isEmpty()) { t = "login".equals(e.v.falha) ? "Entre de novo na zona azul" : "Não estou vendo os avisos"; x = q + (u > 0 ? ". Última conferência às " + ZonaRegras.hm(u) : ""); } else x = q + " até " + ZonaRegras.hm(e.v.ate) + (u > 0 ? ". Conferi às " + ZonaRegras.hm(u) : ". Conferindo…"); } }
-        android.app.Notification n = Avisos.vigiaFixa(this, t, x); boolean nova = !(t + x).equals(fixa);
-        try { if (fixa.isEmpty() || nova) { if (Build.VERSION.SDK_INT >= 34) startForeground(Avisos.ID_ZONA_FIXA, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); else startForeground(Avisos.ID_ZONA_FIXA, n); fixa = t + x; } }
-        catch (Exception e) { Log.w("NOVA", "zona: notificação fixa recusada", e); }
-    }
+    private void mostrar() { Fixa.mostrar(this); }
 }

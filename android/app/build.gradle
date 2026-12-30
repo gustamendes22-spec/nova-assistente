@@ -6,8 +6,8 @@ android {
         applicationId 'com.nova.carro'
         minSdk 24
         targetSdk 34
-        versionCode 11
-        versionName '1.1.0'
+        versionCode 12
+        versionName '1.2.0'
         buildConfigField 'String', 'ZONA_PORTAL', '"https://www.estacionamentofacil.com.br/efacil/?actusuario/regularizaV2"'
         buildConfigField 'String', 'ZONA_DOMINIO', '"estacionamentofacil.com.br"'
     }

@@ -480,6 +480,7 @@
     if (!v || !N) return; N.salvarChave(p, v); pintarChaves();
   }));
   document.querySelectorAll('[data-apagar]').forEach(b => b.addEventListener('click', () => { if (N) N.apagarChave(b.dataset.apagar); pintarChaves(); }));
+  if (N && N.fixaLigar) { $('lFixa').hidden = false; $('cFixa').checked = N.fixa(); $('cFixa').addEventListener('change', e => N.fixaLigar(e.target.checked)); }
   document.querySelectorAll('[data-ajuste]').forEach(b => b.addEventListener('click', () => { N && N.abrirAjuste(b.dataset.ajuste); }));
   $('cTelegram').addEventListener('change', () => { cfg.telegram = $('cTelegram').checked; pintarAlertas(); });
   $('testeChamada').addEventListener('click', () => { lerCampos(); salvarCfg(); N && N.testarChamada(); addMsg('Teste marcado: a chamada da NOVA toca em 10 segundos. Pode bloquear o celular.', 'sis'); $('cfg').classList.remove('on'); });

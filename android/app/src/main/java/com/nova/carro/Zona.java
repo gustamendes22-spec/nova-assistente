@@ -83,7 +83,7 @@ final class Zona {
         if (acao.equals("mais") || acao.equals("sai")) Avisos.tirar(c, Avisos.ID_ZONA_PERGUNTA);
         if (ficou) { if (!ligar(c)) r = "O Android não deixou ligar a vigia agora. Abra a NOVA e toque de novo."; } else if (estava) c.stopService(new Intent(c, Vigia.class));
         if (!ficou) { Vigia.desmarcar(c); Avisos.tirar(c, Avisos.ID_ZONA_PERGUNTA); Avisos.tirar(c, Avisos.ID_ZONA_FALHA); }
-        WidgetZona.atualizar(c); return r;
+        WidgetZona.atualizar(c); Fixa.atualizar(c); return r;
     }
     /** liga (ou acorda) o serviço da vigia */
     static boolean ligar(Context c) {

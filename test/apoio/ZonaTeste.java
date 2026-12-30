@@ -12,7 +12,7 @@ public class ZonaTeste {
     static ZonaRegras.Estado novo(String... p) { ZonaRegras.Estado e = new ZonaRegras.Estado(); for (int i = 0; i < p.length; i++) igual(ZonaRegras.incluir(e, p[i], i == 0 ? "Gol" : "Saveiro"), "", "incluir"); return e; }
 
     public static void main(String[] a) {
-        regras(); prazo(); falhas(); fim(); leitor(); System.out.println("ok " + n);
+        regras(); prazo(); falhas(); fim(); leitor(); fixa(); System.out.println("ok " + n);
     }
     static void regras() {
         ZonaRegras.Estado e = novo("abc1d23", "XYZ-1234"); igual(e.carros.get(0).placa, "ABC-1D23", "placa arrumada"); ok(!ZonaRegras.incluir(e, "123", "").isEmpty(), "placa ruim recusada"); igual(e.carros.size(), 2, "sem repetir");
@@ -63,5 +63,19 @@ public class ZonaTeste {
         igual(le(new Pag(), "nz=1|pw=1"), "login", "senha"); igual(le(new Pag(), "nz=1|semPraca=1"), "login", "sem cidade"); igual(le(new Pag(), "nz=1|clicou=1", "nz=1|pw=1"), "login", "caiu no clique"); igual(le(new Pag(), "nz=1|clicou=1", "MUDO", "nz=1|semResultado=1"), "ok 0", "página que some no meio não trava"); igual(le(new Pag(), ""), "site", "não respondeu");
         p = new Pag(); p.carrega = false; igual(le(p), "site", "não abriu"); p = new Pag(); String m = "nz=1|menu=https://www.estacionamentofacil.com.br/efacil/?x"; igual(le(p, m, m, m, m, m, m, m, m, "nz=1|clicou=1", "nz=1|semResultado=1"), "ok 0", "entra pelo menu Regularizar"); igual(p.abertas.size(), 2, "abriu o menu"); p = new Pag(); p.url = "https://www.estacionamentofacil.com.br/efacil/regulariza"; igual(le(p, "nz=1|campo=1"), "site", "sem botão");
         ok(ZonaLeitor.hostOk("https://www.estacionamentofacil.com.br/efacil/?a/b", "estacionamentofacil.com.br"), "host"); ok(!ZonaLeitor.hostOk("https://estacionamentofacil.com.br.golpe.com/", "estacionamentofacil.com.br") && !ZonaLeitor.hostOk("http://www.estacionamentofacil.com.br/", "estacionamentofacil.com.br") && !ZonaLeitor.hostOk("https://golpeestacionamentofacil.com.br/", "estacionamentofacil.com.br"), "endereço parecido não passa");
+    }
+    static String bot(FixaRegras.Modelo m) { StringBuilder b = new StringBuilder(); for (FixaRegras.Botao x : m.botoes) b.append(b.length() > 0 ? "," : "").append(x.rotulo).append(":").append(x.acao); return b.toString(); }
+    /** a notificação fixa (FixaRegras): o que aparece em cada situação */
+    static void fixa() {
+        List<FixaRegras.Item> ag = new ArrayList<>(); ZonaRegras.Estado e = novo("abc1d23"); FixaRegras.Modelo m = FixaRegras.montar(e, ag, "", T0);
+        igual(m.grande, "Livre", "sem nada"); igual(bot(m), "Zona azul:zona,Falar:ouvir,Sair:sair", "sem login, leva à tela"); igual(m.barra, -1, "sem barra"); e.entrou = true; igual(bot(FixaRegras.montar(e, ag, "", T0)), "Estacionei:estacionei,Falar:ouvir,Sair:sair", "um carro marca direto");
+        ag.add(new FixaRegras.Item(T0 - H, false, "Passou")); ag.add(new FixaRegras.Item(ZonaRegras.quando("29/12/2026 09:00"), false, "Dentista")); m = FixaRegras.montar(e, ag, "", T0); igual(m.grande + "|" + m.sub, "09:00|Dentista, amanhã", "próximo da agenda"); ok(m.pessoal, "compromisso é pessoal");
+        ag.add(new FixaRegras.Item(ZonaRegras.quando("28/12/2026 00:00"), true, "Folga")); m = FixaRegras.montar(e, ag, "", T0); igual(m.grande + "|" + m.sub, "Hoje|Folga, o dia todo", "dia inteiro"); ag.clear(); ag.add(new FixaRegras.Item(ZonaRegras.quando("02/01/2027 00:00"), true, "Viagem")); igual(FixaRegras.montar(e, ag, "", T0).grande, "02/01", "outro ano"); ag.clear(); ag.add(new FixaRegras.Item(ZonaRegras.quando("02/01/2027 15:30"), false, "Viagem")); igual(FixaRegras.montar(e, ag, "", T0).sub, "Viagem, sáb 02/01", "dia da semana");
+        ZonaRegras.estacionar(e, List.of("ABC1D23"), 2, T0); m = FixaRegras.montar(e, ag, "", T0 + 71 * M); igual(m.rotulo + "|" + m.grande + "|" + m.sub + "|" + m.curta + "|" + m.barra, "Gol na vaga até|11:46|Faltam 49 min. Conferindo…|Gol na vaga, faltam 49 min|59", "na vaga"); igual(bot(m), "Saí da vaga:sai,Falar:ouvir,Sair:sair", "botões na vaga"); ok(!m.pessoal, "zona aparece na tela bloqueada");
+        String k = m.chave; igual(FixaRegras.montar(e, ag, "", T0 + 73 * M).chave, k, "só o minuto mudou"); e.v.ult.put("ABC-1D23", T0 + 70 * M); m = FixaRegras.montar(e, ag, "", T0 + 73 * M); ok(!m.chave.equals(k), "conferiu: muda"); igual(m.sub, "Faltam 47 min. Conferi às 10:56, sem aviso.", "conferiu");
+        m = FixaRegras.montar(e, ag, "sair", T0 + 73 * M); igual(bot(m), "Parar e sair:sair_mesmo,Continuar:ficar", "Sair com o carro na vaga avisa antes"); e.v.falha = "login"; m = FixaRegras.montar(e, ag, "", T0 + 73 * M); igual(m.botoes.get(0).rotulo, "Entrar", "login caiu"); ok(m.sub.startsWith("Não estou vendo"), "não finge que está vendo"); e.v.falha = "";
+        ZonaRegras.Aviso a = new ZonaRegras.Aviso(); a.placa = "ABC-1D23"; a.t = T0 + 72 * M; a.lim = a.t + 10 * M; e.avisos.add(a); m = FixaRegras.montar(e, ag, "", T0 + 73 * M); igual(m.rotulo + "|" + m.grande + "|" + m.sub, "Aviso no Gol, resolva até|11:08|Faltam 9 min.", "aviso aberto manda na tela"); igual(m.botoes.get(0).rotulo, "Ver o aviso", "botão do aviso");
+        igual(FixaRegras.falta(0) + "," + FixaRegras.falta(61 * M) + "," + FixaRegras.falta(2 * H), "1 min,1 h 1 min,2 h", "tempo que falta");
+        e = novo("abc1d23", "XYZ-1234"); e.entrou = true; igual(FixaRegras.montar(e, ag, "", T0).botoes.get(0).acao, "carros", "dois carros: pergunta"); igual(bot(FixaRegras.montar(e, ag, "carros", T0)), "Gol:estacionei,Saveiro:estacionei,Os dois:estacionei", "escolha"); igual(FixaRegras.montar(e, ag, "carros", T0).botoes.get(1).placa, "XYZ-1234", "o carro certo");
     }
 }

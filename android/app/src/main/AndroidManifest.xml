@@ -91,6 +91,10 @@
         <service android:name=".Vigia" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Confere avisos da zona azul enquanto o usuário está estacionado" />
         </service>
+        <!-- a notificação fixa da NOVA -->
+        <service android:name=".Fixa" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Mantém à mão a notificação da NOVA com a zona azul, a agenda e o botão de falar, até o usuário tocar em Sair" />
+        </service>
         <activity android:name=".ZonaLogin" android:exported="false" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
         <!-- bloco das Configurações rápidas -->

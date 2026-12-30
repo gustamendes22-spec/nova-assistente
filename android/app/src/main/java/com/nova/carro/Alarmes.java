@@ -16,7 +16,7 @@ import java.util.Iterator;
 public class Alarmes extends BroadcastReceiver {
     static final String DISPARAR = "nova.LEMBRETE";
     static final String RECUSAR = "nova.RECUSAR";
-    static final String VIGIA = "nova.VIGIA";
+    static final String VIGIA = "nova.VIGIA", FIXA = "nova.FIXA";
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("alarmes", Context.MODE_PRIVATE); }
 
@@ -69,8 +69,9 @@ public class Alarmes extends BroadcastReceiver {
     public void onReceive(Context c, Intent i) {
         String a = i.getAction();
         if (RECUSAR.equals(a)) { Avisos.encerrar(c); return; }
-        if (Intent.ACTION_BOOT_COMPLETED.equals(a) || "android.intent.action.MY_PACKAGE_REPLACED".equals(a)) { reprogramarTodos(c); Zona.retomar(c); return; }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(a) || "android.intent.action.MY_PACKAGE_REPLACED".equals(a)) { reprogramarTodos(c); Zona.retomar(c); Fixa.retomar(c); return; }
         if (VIGIA.equals(a)) { Zona.retomar(c); return; }
+        if (FIXA.equals(a)) { Fixa.retomar(c); return; }
         if (DISPARAR.equals(a)) {
             int id = i.getIntExtra("id", 0);
             prefs(c).edit().remove(String.valueOf(id)).apply();

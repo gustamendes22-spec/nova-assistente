@@ -5,7 +5,7 @@ const R = path.join(__dirname, '..'), J = path.join(R, 'android/app/src/main/jav
 const java = c => spawnSync(process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', c) : c, ['-version']).status === 0;
 test('Zona azul no celular: quando toca, quando pergunta, prazo, falhas e leitura do site', { skip: java('javac') ? false : 'sem Java neste computador' }, () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-zc-')), ex = c => process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', c) : c;
-  const c = spawnSync(ex('javac'), ['-encoding', 'UTF-8', '-d', d, path.join(J, 'ZonaRegras.java'), path.join(J, 'ZonaLeitor.java'), path.join(__dirname, 'apoio/ZonaTeste.java')], { encoding: 'utf8' }); assert.equal(c.status, 0, c.stderr);
+  const c = spawnSync(ex('javac'), ['-encoding', 'UTF-8', '-d', d, path.join(J, 'ZonaRegras.java'), path.join(J, 'ZonaLeitor.java'), path.join(J, 'FixaRegras.java'), path.join(__dirname, 'apoio/ZonaTeste.java')], { encoding: 'utf8' }); assert.equal(c.status, 0, c.stderr);
   const r = spawnSync(ex('java'), ['-cp', d, 'com.nova.carro.ZonaTeste'], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /ok \d+/);
 });
 test('Zona azul no celular: lê o site com o mesmo script do PC, não paga e não guarda senha', () => {

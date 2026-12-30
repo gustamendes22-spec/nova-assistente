@@ -218,6 +218,8 @@
     let t = prox ? `${prox.data === h ? 'Hoje' : prox.data === am ? 'Amanhã' : prox.data.split('-').reverse().slice(0, 2).join('/')}${prox.hora ? ' ' + prox.hora : ''} · ${prox.titulo}` : 'Nada marcado nos próximos dias';
     if (pz) t += ` · prazo: ${pz.titulo}`;
     try { N.widgetTexto(t); } catch (_) {}
+    // a notificação fixa escolhe o próximo sozinha, mesmo com o app fechado: recebe os dos próximos dias
+    if (N.fixaAgenda) try { N.fixaAgenda(JSON.stringify(dados.compromissos.filter(c => !c.cancelado && !c.feito && c.data >= h && c.data <= maisDias(h, 60)).sort((a, b) => (a.data + (a.hora || '')).localeCompare(b.data + (b.hora || ''))).slice(0, 40).map(c => ({ q: new Date(`${c.data}T${c.hora || '00:00'}:00`).getTime(), dia: !c.hora, t: String(c.titulo || '').slice(0, 80) })))); } catch (_) {}
   }
 
   /* ---------- tela da Agenda ---------- */

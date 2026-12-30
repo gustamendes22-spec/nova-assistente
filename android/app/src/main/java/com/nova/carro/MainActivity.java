@@ -121,7 +121,18 @@ public class MainActivity extends Activity {
         ArrayList<String> pedir = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) pedir.add(Manifest.permission.RECORD_AUDIO);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) pedir.add("android.permission.POST_NOTIFICATIONS");
-        if (!pedir.isEmpty()) requestPermissions(pedir.toArray(new String[0]), 1);
+        if (!pedir.isEmpty()) requestPermissions(pedir.toArray(new String[0]), 1); else pedirInicioAutomatico();
+    }
+    @Override protected void onStart() { super.onStart(); Fixa.abriu(this); }
+    /** Xiaomi, Redmi e Poco encerram o app ao limpar as abas se o "Início automático" não estiver liberado: pede uma vez só */
+    private void pedirInicioAutomatico() {
+        android.content.SharedPreferences p = getSharedPreferences("fixa", MODE_PRIVATE); if (!Build.MANUFACTURER.toLowerCase(Locale.ROOT).matches("xiaomi|redmi|poco") || p.getBoolean("pediuInicio", false) || !Fixa.quer(this)) return;
+        p.edit().putBoolean("pediuInicio", true).apply();
+        new android.app.AlertDialog.Builder(this).setTitle("Manter a NOVA ligada").setMessage("Para a notificação da NOVA continuar quando você fechar as abas, ligue o Início automático da NOVA na próxima tela. É uma vez só.").setPositiveButton("Abrir", (d, w) -> inicioAutomatico()).setNegativeButton("Agora não", null).show();
+    }
+    private void inicioAutomatico() {
+        try { startActivity(new Intent().setComponent(new ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (Exception e) { try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) {} }
     }
 
     /* ---------- aviso atendido (chamada da NOVA) ---------- */
@@ -259,6 +270,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void zonaSite(boolean ver) { runOnUiThread(() -> startActivity(new Intent(MainActivity.this, ZonaLogin.class).putExtra("ver", ver))); }
         @JavascriptInterface public boolean zonaApp() { Intent i = Zona.appOficial(MainActivity.this); if (i == null) return false; try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; } catch (Exception e) { return false; } }
         /* ---------- widget ---------- */
+        @JavascriptInterface public boolean fixa() { return Fixa.quer(MainActivity.this); }
+        @JavascriptInterface public void fixaLigar(boolean on) { runOnUiThread(() -> Fixa.ajustar(MainActivity.this, on)); }
+        @JavascriptInterface public void fixaAgenda(String json) { runOnUiThread(() -> Fixa.agenda(MainActivity.this, json)); }
         @JavascriptInterface public void widgetTexto(String t) {
             getSharedPreferences("widget", MODE_PRIVATE).edit().putString("texto", t == null ? "" : t.length() > 120 ? t.substring(0, 120) : t).apply();
             try { Widget.atualizar(MainActivity.this); } catch (Exception ignored) {}
@@ -334,6 +348,7 @@ public class MainActivity extends Activity {
                 try {
                     Uri pkg = Uri.parse("package:" + getPackageName());
                     Intent i;
+                    if ("inicio_automatico".equals(qual)) { inicioAutomatico(); return; }
                     if ("acesso_notificacoes".equals(qual)) i = new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS");
                     else if ("tela_cheia".equals(qual) && Build.VERSION.SDK_INT >= 34) i = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg);
                     else if ("alarmes".equals(qual) && Build.VERSION.SDK_INT >= 31) i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg);
@@ -518,7 +533,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int cod, String[] perms, int[] res) {
-        super.onRequestPermissionsResult(cod, perms, res);
+        super.onRequestPermissionsResult(cod, perms, res); Fixa.permitiu(this); if (cod == 1) pedirInicioAutomatico();
         boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
         js("__novaPermissao", cod == 2 ? "contatos" : cod == 3 ? "ligar" : cod == 4 ? "notificacoes" : "microfone", ok ? "sim" : "nao");
     }
