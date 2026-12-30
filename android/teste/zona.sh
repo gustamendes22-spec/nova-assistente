@@ -8,11 +8,15 @@ tela() { for i in 1 2 3; do adb shell uiautomator dump /sdcard/u.xml > /dev/null
 tem() { tela; grep -qE "(text|content-desc)=\"[^\"]*$1" /tmp/u.xml; }
 toca() { tela; local b; b=$(python3 -I - "$1" "${2:-0}" <<'X'
 import re,sys
-l=[re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n).groups() for n in re.findall(r'<node[^>]*>',open('/tmp/u.xml').read()) if re.search(r'(text|content-desc)="'+sys.argv[1]+'"',n)]
+l=[re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n).groups() for n in re.findall(r'<node[^>]*>',open('/tmp/u.xml').read()) if re.search(r'(text|content-desc)="(?:'+sys.argv[1]+')"',n)]
 print(*(l[int(sys.argv[2])] if len(l)>int(sys.argv[2]) else ()))
 X
 ); [ -z "$b" ] && { echo "não achei $1"; return 1; }; set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 2; }
 posta() { adb shell dumpsys notification --noredact | grep -c "NotificationRecord.*pkg=$P.* id=4720"; }
+if [ -n "$RAPIDO" ]; then   # só o arquivo que se entrega: instala, abre e não cai
+  adb install -r android/zona/build/outputs/apk/entrega/*.apk; certo $? "o arquivo de entrega instala"; adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 8; foto entrega1; tela; toca "Allow|Permitir"; sleep 2
+  tem "Preparar"; certo $? "abre na primeira tela"; tem "não é o aplicativo oficial"; certo $? "avisa que não é o oficial"; ! tem "NOVA"; certo $? "sem o nome da NOVA"; foto entrega2; toca "Entrar"; sleep 12; foto entrega3; adb logcat -d | grep -A12 "FATAL EXCEPTION" | head -20; [ -n "$(adb shell pidof $P | tr -d '\r')" ]; certo $? "continua aberto"; kill $S; echo "FIM: $FALHAS falha(s)"; exit $FALHAS
+fi
 adb root; sleep 4; adb wait-for-device; adb install -r -g $APP_APK || exit 1; adb shell locksettings set-disabled true; adb shell dumpsys deviceidle whitelist +$P > /dev/null; adb logcat -c
 echo "permissões: $(adb shell dumpsys package $P | sed -n '/requested permissions/,/install permissions/p' | grep -oE 'android.permission.[A-Z_]+' | sort -u | tr '\n' ' ')"
 adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 6; tem "Preparar"; certo $? "primeira tela: preparar"; foto preparar
