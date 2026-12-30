@@ -163,3 +163,15 @@ test('Técnico · instala o WinDbg, traz arquivos reais de C:\\Windows\\Minidump
   const R=[{acao:'quedas'},{acao:'nao_da',motivo:'x'}],falas=[];X.dep.pensar=async x=>{falas.push(x);return JSON.stringify(R.shift())};await T.tecnico_pedir({id,pedido:'tela azul'});let e=await fase('quedas');assert.equal(e.leitor.pronto,true);t0=Date.now();await T.tecnico_quedas({id});e=await fase('nao_da');t.diagnostic('leu em '+Math.round((Date.now()-t0)/1000)+'s: '+falas[1].slice(falas[1].indexOf('TELAS AZUIS')));
   const g=Object.values(B.ler('tecnico-quedas',{}))[0];t.diagnostic(JSON.stringify(g));assert.equal(g.lista.length,2);assert.ok(g.lista.every(q=>q.lido&&q.codigo===0xD1&&q.windows==='ntkrnlmp'&&!q.driver),'leu de verdade');assert.equal(e.quedas.prova,false);await T.tecnico_sair({id});
 });
+test('Robô · confere se a página e o programa apareceram, com o Chrome e o Bloco de Notas de verdade',{skip:process.platform!=='win32',timeout:180000},async t=>{
+  const visao=require('../src/visao'),V=require('../src/robo-conferir'),os=require('node:os'),{execFileSync}=require('node:child_process');
+  const chrome=[process.env.ProgramFiles,process.env['ProgramFiles(x86)']].filter(Boolean).map(r=>path.join(r,'Google','Chrome','Application','chrome.exe')).find(p=>fs.existsSync(p));
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nova-chrome-')),pids=[];
+  t.after(async()=>{for(const p of pids)try{execFileSync('taskkill',['/PID',String(p),'/T','/F'],{stdio:'ignore'})}catch{}visao.parar();await wait(1000);try{fs.rmSync(dir,{recursive:true,force:true})}catch{}});
+  let A=null;for(let i=0;i<6&&!A;i++)A=await V.antes();if(!A)return t.skip('sem área de trabalho');
+  // primeiro, nada abriu: tem de perceber
+  if(!A.some(j=>/chrome|msedge/i.test(j.programa)))assert.equal(await V.site({url:'https://chatgpt.com',nome:'chatgpt'},A),'nada');
+  const pag=path.join(dir,'p.html');fs.writeFileSync(pag,'<title>ChatGPT</title><h1>teste</h1>');
+  if(chrome){const p=spawn(chrome,['--user-data-dir='+path.join(dir,'u'),'--no-first-run','--no-default-browser-check',pag],{stdio:'ignore'});pids.push(p.pid);let r='';for(let i=0;i<4&&r!=='sim';i++)r=await V.site({url:'https://chatgpt.com',nome:'chatgpt'},A);assert.equal(r,'sim','não viu a página: '+JSON.stringify(await visao.janelas()))}else t.diagnostic('sem Chrome');
+  A=await V.antes();const n=spawn('notepad.exe',{stdio:'ignore'});pids.push(n.pid);assert.equal(await V.programa('Bloco de Notas',A),'sim');
+});

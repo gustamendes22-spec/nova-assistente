@@ -2,7 +2,7 @@
 *{box-sizing:border-box} [hidden]{display:none!important}
 :root{color-scheme:dark;--gold:#fff;--cream:#fff;--line:#ffffff30;--dim:#a8a8a8;font:14px "Segoe UI",Arial,sans-serif;color:var(--cream);background:#000}
 body{margin:0}button,input,select,textarea{font:inherit;color:inherit;background:#101010;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
-button{cursor:pointer;font-size:13px;font-weight:550}button:hover,#drop:hover{border-color:var(--gold)}button:disabled{opacity:.45;cursor:default}
+button{cursor:pointer;font-size:13px;font-weight:550}button:hover,#drop:hover,.dz:hover{border-color:var(--gold)}button:disabled{opacity:.45;cursor:default}
 button.primary{background:var(--gold);color:#000;border:0;font-weight:700;padding:13px 18px}button.primary:hover{background:#d6d6d6}
 header,.between,.row,nav{display:flex;align-items:center;gap:10px}header,.between{justify-content:space-between}
 header{padding:15px 3%;border-bottom:1px solid var(--line);font-size:16px}header b{letter-spacing:5px;color:var(--gold)}header span{color:#7d7d7d;margin:0 10px}header img{display:block;width:50px;margin-right:18px}header>div:first-child{display:flex;align-items:center}
@@ -14,7 +14,7 @@ nav [aria-pressed=true]{color:var(--gold);box-shadow:0 2px var(--gold)}
 fieldset,label{display:grid;gap:8px;min-width:0;font-weight:550;font-size:13px}fieldset{border:0;padding:0;margin:0;gap:15px}
 ::placeholder{color:#a0a0a0;opacity:1}
 input,select,textarea{width:100%;font-weight:400;min-width:0;line-height:1.45;font-size:14px}textarea{resize:vertical}
-#drop{cursor:pointer;padding:24px 10px;text-align:center;color:var(--gold);border:1px dashed #8c8c8c;background:#101010;border-radius:11px;font-size:15px}
+#drop,.dz{cursor:pointer;padding:24px 10px;text-align:center;color:var(--gold);border:1px dashed #8c8c8c;background:#101010;border-radius:11px;font-size:15px}
 small,#msg,#review,#cut p{font-size:12px;line-height:1.55;color:var(--dim);font-weight:400}#msg,#review{color:var(--gold)}#msg:empty,#review:empty,#photos:empty{display:none}
 #photos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#photos div{position:relative}#photos button{padding:0;width:100%;overflow:hidden;display:block}#photos img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain}#photos button+button{position:absolute;top:2px;right:2px;border-radius:50%;width:22px;height:22px;background:#000c}
 #photos .active{border-color:var(--gold)}
@@ -77,3 +77,10 @@ dialog{width:min(820px,94vw);background:#0b0b0b;color:inherit;border:1px solid v
 @media(max-width:600px){#fichaCampos{grid-template-columns:1fr}#postar .between{flex-wrap:wrap}#postar .between small{max-width:none}}
 
 #export .row button{white-space:nowrap}#export .row{flex-wrap:wrap;justify-content:flex-end}.rodape{display:grid;gap:5px}.rodape .row{gap:10px;align-items:center}#faseCelular{margin:0 0 16px!important;color:var(--gold)!important}
+
+/* configuração lida na foto */
+.dz.sobre,#drop.sobre{border-color:#fff;background:#1c1c1c}
+.mini{display:flex;gap:8px;flex-wrap:wrap}.mini:empty{display:none}.mini div{position:relative}.mini img{display:block;height:64px;border-radius:6px;border:1px solid var(--line)}.mini button{position:absolute;top:-8px;right:-8px;width:24px;height:24px;padding:0;border-radius:50%;background:#000}
+#cfg{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:14px}#cfg strong{font-size:14px}#cfgLer{padding:6px 10px;flex:none}
+#cfgItens{display:grid;gap:12px}#cfgItens label{gap:5px}#cfgItens small{overflow-wrap:anywhere}#cfgItens .confira input{border-color:#fff}#cfgItens .confira small:last-of-type{color:#fff}
+#cfgItens .ops{display:flex;flex-wrap:wrap;gap:6px}#cfgItens .ops button{padding:7px 11px;text-align:left}#cfgItens .falta input{border-color:#ff6b5e}#cfgItens .falta b{color:#ff8a7e;font-weight:600}#cfgAviso:empty{display:none}

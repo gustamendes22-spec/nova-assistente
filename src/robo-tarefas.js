@@ -21,6 +21,7 @@ const dep = {   // trocáveis nos testes
   pesquisa: () => require('./robo-pesquisa'),
   perguntar: t => perguntarEle(t),
   zap: () => require('./whatsapp-escrever'),
+  conferir: () => require('./robo-conferir'),
   zapLivre: () => !require('./autonomia')._t.rodando,
 };
 
@@ -233,7 +234,7 @@ async function podeGratis(motivo) {
   perguntando ||= Promise.resolve(dep.perguntar(`${motivo} Posso usar a IA grátis hoje quando isso acontecer?`)).finally(() => { perguntando = null; });
   if (!await perguntando) return false; cfg().roboGratisDia = dia(); try { tools.saveConfig(); } catch (_) {} return true;
 }
-async function pensar({ sistema, prompt, valida, titulo, capricha, signal, aoMotor = () => {}, gratis }) {   // gratis: a reserva própria de quem chama (já validada)
+async function pensar({ sistema, prompt, valida, titulo, capricha, signal, aoMotor = () => {}, gratis, semSaida }) {   // gratis: a reserva própria de quem chama (já validada)
   const parar = () => { if (signal?.aborted) throw Object.assign(new Error('Cancelado.'), { cancelada: true }); };
   let porque = '';
   if (motor() !== 'rapido' || capricha) {
@@ -247,7 +248,8 @@ async function pensar({ sistema, prompt, valida, titulo, capricha, signal, aoMot
       if (r?.motivo !== 'modelo') break;   // limite, sem login, ocupado: direto para a reserva grátis
     }
   }
-  parar(); if (motor() !== 'rapido') { aoMotor('Esperando você'); if (!await podeGratis(porque || 'O Codex não respondeu.')) { parar(); throw new Error(`${porque || 'O Codex não respondeu.'} Não fiz.`); } }
+  parar(); if (semSaida && /fora do formato/.test(porque)) throw new Error(semSaida);   // os dois modelos só repetiram o que já deu errado: não adianta gastar outra IA
+  if (motor() !== 'rapido') { aoMotor('Esperando você'); if (!await podeGratis(porque || 'O Codex não respondeu.')) { parar(); throw new Error(`${porque || 'O Codex não respondeu.'} Não fiz.`); } }
   parar(); aoMotor(gratis ? 'IA grátis' : 'Groq');
   const d = gratis ? await gratis() : valida(await dep.iaJSON(sistema, prompt)); parar();
   if (!d) throw new Error('A resposta veio incompleta. Tente de novo.');
@@ -348,9 +350,21 @@ async function acharVideo(busca, signal) {
 let P = null, siteFalta = 0;
 const vivo = () => !!(P && !P.fim);
 const usar = async (nome, args) => { const r = await dep.robo().TOOLS.robo_executar({ nome, args }); if (r && r.erro) throw new Error(r.erro); return r || {}; };
+// abre e olha se apareceu; se nenhuma página apareceu, tenta mais uma vez e só então diz que não deu
+async function abrirPagina(p, args, nome = '') {
+  const V = dep.conferir(), A = await V.antes(); await usar('abrir_site', args); if (!A) return;
+  if (await V.site({ url: args.url, nome }, A) !== 'nada') return;
+  p.detalhe = 'Não apareceu. Tentando de novo'; await usar('abrir_site', args); if (await V.site({ url: args.url, nome }, A) === 'nada') throw new Error('Mandei abrir duas vezes, mas a página não apareceu.');
+}
+async function tocarNoSpotify(p) {
+  let r = await usar('spotify_tocar', { busca: p.alvo }); if (!r.tocando || !(cfg().spotify && cfg().spotify.refresh)) return r;
+  const V = dep.conferir(); let c = await V.spotify(p.alvo, r); if (c.ok === 'nada') { p.detalhe = 'Não começou. Tentando de novo'; r = await usar('spotify_tocar', { busca: p.alvo }); c = await V.spotify(p.alvo, r); }
+  if (c.ok === 'nada') throw new Error('Mandei tocar duas vezes, mas o Spotify não começou. Abra o Spotify e peça de novo.');
+  if (c.estranho) p.aviso = `Está tocando “${c.faixa}”. Se não era isso, diga “não era isso”.`; return r;
+}
 async function tocarEm(p, signal) {
   const onde = p.onde || (cfg().spotify && cfg().spotify.refresh ? 'spotify' : 'youtube');
-  if (onde === 'spotify') { const r = await usar('spotify_tocar', { busca: p.alvo }); if (!r.tocando && r.precisa_clique) return r.aviso || 'Abri no Spotify, mas falta apertar o play'; return r.tocando || r.mensagem || r.resposta || 'No Spotify'; }
+  if (onde === 'spotify') { const r = await tocarNoSpotify(p); if (!r.tocando && r.precisa_clique) return r.aviso || 'Abri no Spotify, mas falta apertar o play'; return r.tocando || r.mensagem || r.resposta || 'No Spotify'; }
   let v = null; try { v = await acharVideo(p.alvo, signal); } catch (e) { if (signal?.aborted) throw e; }
   if (!v) { await usar('abrir_site', { url: BUSCA.youtube(encodeURIComponent(p.alvo)) }); return 'Abri a busca: escolha o vídeo'; }
   await usar('abrir_site', { url: `https://www.youtube.com/watch?v=${v.id}&list=RD${v.id}` });   // RD = continua com parecidas
@@ -385,19 +399,19 @@ function respostaZap(t, n) {
 async function fazer(j, p) {
   const signal = j.abort.signal;
   switch (p.acao) {
-    case 'site': await usar('abrir_site', { url: p.alvo, ...(p.chrome ? { navegador: 'chrome' } : {}) }); return '';
+    case 'site': await abrirPagina(p, { url: p.alvo, ...(p.chrome ? { navegador: 'chrome' } : {}) }, p.nome); p.detalhe = ''; return '';
     case 'primeiro': return abrirPrimeiro(p);
     case 'atalho': {
       const a = atalhos().find(x => nrm(x.nome) === nrm(p.alvo)) || (p.alvo === 'Meu site' && atalhos().find(x => /^(?:meu |o )?(?:web ?)?site$/.test(nrm(x.nome))));
       if (!a) { if (p.alvo === 'Meu site') { siteFalta = Date.now(); j.pergunta = 'site'; throw new Error('Ainda não sei o endereço. Escreva ele aqui embaixo: eu guardo e abro.'); } throw new Error('Não achei esse atalho'); }
       await usar('robo_atalho_abrir', { nome: a.nome }); return '';
     }
-    case 'programa': { const r = await usar('abrir_programa', { nome: p.alvo }); if (r.ambiguo) throw new Error('Qual deles? ' + (r.opcoes || []).join(' ou ')); if (!r.aberto) throw new Error('Não achei esse programa'); return ''; }
+    case 'programa': { const V = dep.conferir(), A = await V.antes(), r = await usar('abrir_programa', { nome: p.alvo }); if (r.ambiguo) throw new Error('Qual deles? ' + (r.opcoes || []).join(' ou ')); if (!r.aberto) throw new Error('Não achei esse programa'); if (await V.programa(r.aberto, A) === 'nada') p.aviso = `Mandei abrir ${r.aberto}, mas a janela ainda não apareceu.`; return p.aviso || ''; }
     case 'tela': await usar('abrir_nova', { tela: p.alvo }); return '';
     case 'tocar': return tocarEm(p, signal);
     case 'pesquisar':
-      if (Object.hasOwn(BUSCA, p.onde || '')) await usar('abrir_site', { url: BUSCA[p.onde](encodeURIComponent(p.alvo)) }); else await usar('pesquisar_visivel', { termos: p.alvo });
-      return '';
+      if (Object.hasOwn(BUSCA, p.onde || '')) await abrirPagina(p, { url: BUSCA[p.onde](encodeURIComponent(p.alvo)) }, p.onde); else await usar('pesquisar_visivel', { termos: p.alvo });
+      p.detalhe = ''; return '';
     case 'volume': await usar('robo_volume', { acao: p.alvo, valor: p.valor }); return '';
     case 'midia': await usar('controlar_midia', { acao: p.alvo }); return '';
     case 'lista': await usar('fazer_lista', { pedido: p.alvo }); return 'Montando ao lado';
@@ -432,7 +446,7 @@ async function fazer(j, p) {
 async function abrirPrimeiro(p) {
   let l = []; try { l = (await usar('buscar_na_web', { consulta: p.alvo, paginas: 0 })).resultados || []; } catch (_) {}
   const r = l.find(x => urlSegura(x.url) && !require('./robo-pesquisa')._t.suspeito(x.url));
-  if (r) { await usar('abrir_site', { url: r.url, ...(p.chrome ? { navegador: 'chrome' } : {}) }); return new URL(r.url).hostname.replace(/^www\./, ''); }
+  if (r) { await abrirPagina(p, { url: r.url, ...(p.chrome ? { navegador: 'chrome' } : {}) }); return new URL(r.url).hostname.replace(/^www\./, ''); }
   await usar('pesquisar_visivel', { termos: p.alvo }); throw new Error('Abri a busca, mas não consegui escolher o primeiro resultado. Clique você.');
 }
 const novo = p => ({ ...p, texto: rotulo(p), estado: 'esperando' });
@@ -440,8 +454,8 @@ const naCentral = f => { try { f(dep.central()); } catch (_) {} };
 // começa a planejar o que falta JÁ, enquanto os passos conhecidos rodam
 function planejar(j, resto) {
   const feitos = j.passos.map(x => x.texto).join('; '), at = atalhos().map(a => a.nome).join(', ');
-  return pensar({ sistema: PLANO, prompt: `Pedido completo: ${j.pedido}\n${feitos ? `Já feito: ${feitos}\nPlaneje SÓ o que falta: ${resto}` : `Planeje: ${resto}`}\nAtalhos salvos: ${at || 'nenhum'}`,
-    valida: planoCerto(resto), titulo: j.pedido.slice(0, 80), capricha: CAPRICHA.test(nrm(j.pedido)), signal: j.abort.signal, aoMotor: m => { j.motor = m; } }).catch(erro => ({ erro }));
+  return pensar({ sistema: PLANO, prompt: `Pedido completo: ${j.pedido}\n${feitos ? `Já feito: ${feitos}\nPlaneje SÓ o que falta: ${resto}` : `Planeje: ${resto}`}${j.errou ? `\nATENÇÃO: isto já foi tentado e ele disse que NÃO deu certo.\nO que a NOVA fez: ${j.errou.fez}\nEle disse: "${j.errou.disse}"\nPlaneje de OUTRO jeito, corrigindo o erro. Não repita os mesmos passos.` : ''}\nAtalhos salvos: ${at || 'nenhum'}`,
+    valida: d => { const ps = planoCerto(resto)(d); return ps && j.errou && ps.map(chaveDe).join() === j.errou.chave ? null : ps; }, titulo: j.pedido.slice(0, 80), semSaida: j.errou && 'Não achei outro jeito. Diga como era para ser.', capricha: !!j.errou || CAPRICHA.test(nrm(j.pedido)), signal: j.abort.signal, aoMotor: m => { j.motor = m; } }).catch(erro => ({ erro }));
 }
 async function rodar(j) {
   const signal = j.abort.signal;
@@ -463,14 +477,21 @@ async function rodar(j) {
   }
   for (const x of j.passos) if (x.estado === 'esperando' || x.estado === 'fazendo') x.estado = 'cancelado';
   j.fim = Date.now(); j.cancelado = signal.aborted; const ruins = j.passos.filter(x => x.estado === 'falhou');
+  j.chave = j.passos.map(chaveDe).join(); if (!j.cancelado) registrarFim(j, ruins);
   naCentral(A => A.concluir('robo:' + j.id, { ok: !ruins.length && !j.cancelado, cancelado: j.cancelado, erro: ruins[0] && ruins[0].detalhe }));
 }
+// o que deu errado vai para o registro como erro de verdade (antes tudo aparecia como "ok"); mensagem de WhatsApp vai sem o texto
+function registrarFim(j, ruins) {
+  const zap = j.passos.some(p => p.acao === 'mensagem'), pedido = zap ? 'Escrever no WhatsApp' : j.pedido, fez = zap ? '' : j.passos.map(p => p.texto).join('; '), erro = ruins[0] && (ruins[0].detalhe || ruins[0].texto);
+  if (erro) dep.conferir().anotar({ pedido, tipo: 'falhou', detalhe: zap ? '' : erro, fez });
+  try { require('./audit').registrar('robo_resultado', { pedido, fez, aviso: (j.passos.find(p => p.aviso) || {}).aviso }, !erro, zap ? 'não deu certo' : erro); } catch (_) {}
+}
 let seq = 0;
-function comecar(pedido, passos, resto = '') {
+function comecar(pedido, passos, resto = '', op = {}) {
   if (vivo() && !P.abort.signal.aborted) {   // ainda fazendo: o pedido novo entra no fim da fila
     P.passos.push(...passos.map(novo)); if (resto) P.plano = null, P.resto = [P.resto, resto].filter(Boolean).join(', depois '); P.pedido = (P.pedido + ' · ' + pedido).slice(0, 600); return P;
   }
-  const j = P = { id: Date.now().toString(36) + (++seq), pedido: String(pedido).slice(0, 600), inicio: Date.now(), passos: passos.map(novo), resto, abort: new AbortController() };
+  const j = P = { id: Date.now().toString(36) + (++seq), pedido: String(pedido).slice(0, 600), inicio: Date.now(), passos: passos.map(novo), resto, abort: new AbortController(), ...op };
   naCentral(A => A.iniciar({ id: 'robo:' + j.id, titulo: 'Robô: ' + j.pedido.slice(0, 90), origem: 'robo', etapa: 'passos', controles: [] }));
   if (resto) j.plano = planejar(j, resto);
   j.promessa = rodar(j).catch(e => { j.fim = Date.now(); j.erro = e.message; });
@@ -483,6 +504,24 @@ function correcaoDeTocar(t) {
   const nome = m[2].split(/\s*[,;]\s*/)[0].trim(), pl = m[1] || /\bplaylist\b/i.test(ruim.alvo); if (!nome) return null;
   return { acao: 'tocar', alvo: pl ? (/\bminha\b/i.test(ruim.alvo) ? 'minha ' : '') + 'playlist de ' + nome : nome, onde: ruim.onde };
 }
+/* "não era isso", "abriu errado", "não tocou": a última coisa que ela fez conta como erro e é refeita de OUTRO jeito, pelo modelo mais forte */
+const RECLAMA = /^(?:(?:nova|ei|ah|opa|mas)[, ]+)*(?:nao (?:era|e|foi) (?:isso|essa|esse|(?:o )?que eu (?:pedi|queria))|nao (?:abriu|tocou|funcionou|deu certo|adiantou|apareceu)(?: nada)?|(?:abriu|tocou|fez|colocou|entendeu|pesquisou|ta|esta|saiu) (?:tudo )?errad[oa]|(?:voce )?errou|deu errado)(?![a-z])[,.!;: ]*(.*)$/;
+let ULT = null;   // o último pedido que foi pela IA do robô (sem passos)
+const anotarIA = u => { ULT = { ...u, t: Date.now() }; };
+const REFAZ = /^(?:site|programa|atalho|tocar|pesquisar|primeiro|pc|abrir_site|abrir_programa|robo_atalho_abrir|spotify_tocar|pesquisar_visivel)$/;
+function reclamacao(t, n) {
+  const m = n.match(RECLAMA); if (!m || vivo()) return null; const deP = P && P.fim && !P.cancelado && !P.aoVivo ? P : null, u = deP && (!ULT || deP.fim > ULT.t) ? { pedido: deP.pedido, fez: deP.passos.map(x => x.texto + (x.detalhe ? ` (${x.detalhe})` : '')).join('; '), acoes: deP.passos.map(x => x.acao), chave: deP.chave, t: deP.fim } : ULT;
+  if (!u || Date.now() - u.t > 5 * 60e3) return null; return refazer(u, t, m[1]);
+}
+function refazer(u, disse, certo = '') {
+  const zap = u.acoes.includes('mensagem'); dep.conferir().anotar({ pedido: zap ? 'Escrever no WhatsApp' : u.pedido, tipo: 'disse', detalhe: zap ? '' : disse, fez: zap ? '' : u.fez });
+  if (!u.acoes.length || !u.acoes.every(a => REFAZ.test(a))) return { resposta: 'Entendi que ficou errado. Diga como era para ser, que eu faço.' };   // lembrete, nota, mensagem: refazer sozinho poderia duplicar
+  // "não era isso, era o Gmail": se o código entende o certo, faz na hora
+  const c = certo.replace(/^(?:(?:mas|e) )?(?:(?:eu )?(?:quero|queria|pedi|disse|falei)|era(?: para| pra)?|e|o certo (?:e|era))\s+/, '').trim(), verbo = (limpaInicio(u.pedido).match(new RegExp('^' + VERBO + FIM, 'iu')) || [''])[0];
+  if (c) for (const f of [c, verbo && verbo + ' ' + c]) { const e = f && entender(f); if (e && e.passos.length && !e.resto && e.passos.every(p => REFAZ.test(p.acao)) && e.passos.map(chaveDe).join() !== u.chave) { const j = comecar(f, e.passos); return { resposta: 'Certo. ' + rotulo(e.passos[0]) + '.', pedido: j.id }; } }
+  const j = comecar(u.pedido, [], u.pedido + (certo ? '. ' + certo : ''), { errou: { fez: u.fez || 'nada', disse, chave: u.chave || '' } }); return { resposta: 'Entendi que ficou errado. Vou fazer de outro jeito.', pedido: j.id };
+}
+const REPETE = /^(?:site|programa|tocar|primeiro|pesquisar)$/;
 /* devolve null quando o pedido não é daqui (o robô segue pelo caminho de sempre) */
 function tentar(texto) {
   const t = String(texto || '').trim(), n = nrm(t).replace(/[.!?]+$/, '');
@@ -490,6 +529,8 @@ function tentar(texto) {
   if (vivo() && /^(?:para|pare|parar|cancela|cancele|cancelar|chega|deixa(?: pra la)?)(?: tudo| isso| ai)?$/.test(n)) { P.abort.abort(); return { resposta: 'Parei.', pedido: P.id }; }
   if (vivo() && dep.pesquisa().ativa() && /^(?:para|pare|parar|cancela|cancele|cancelar|chega)(?: (?:a|essa|com a|de))? (?:pesquisa|pesquisar)$/.test(n)) { P.abort.abort(); return { resposta: 'Parei a pesquisa.', pedido: P.id }; }
   { const r = respostaZap(t, n); if (r && r.resposta) return r; if (r) { const j = comecar(rotulo(r.p), [r.p]); return { resposta: rotulo(r.p) + '.', pedido: j.id }; } }
+  { const r = dep.conferir().resposta(n.replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()); if (r) return { resposta: r }; }
+  { const r = reclamacao(t, n); if (r) return r; }
   { const p = correcaoDeTocar(t); if (p) { const j = comecar(rotulo(p), [p]); return { resposta: rotulo(p) + '.', pedido: j.id }; } }
   if (siteFalta && Date.now() - siteFalta < 10 * 60e3) {   // ele está dizendo qual é o site dele
     const u = (t.match(/(?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?/i) || [])[0];
@@ -501,7 +542,10 @@ function tentar(texto) {
     if (!meu) return null;
   }
   if (p?.acao === 'investigar' && e.partes < 2) { const o = dep.pesquisa().ocupado(); if (o) return { resposta: o }; }
-  const j = comecar(t, e.passos, e.resto);
+  // a mesma coisa de novo em 3 minutos: a segunda vez repete e anota; a terceira é sinal de que está errado, e aí muda o jeito
+  let rep = 0; const ch = e.passos.map(chaveDe).join();
+  if (!e.resto && e.passos.length && e.passos.every(x => REPETE.test(x.acao)) && P && P.fim && !P.cancelado && P.chave === ch && Date.now() - P.fim < 3 * 60e3) { rep = (P.rep || 0) + 1; if (rep >= 2) return refazer({ pedido: t, fez: P.passos.map(x => x.texto).join('; '), acoes: P.passos.map(x => x.acao), chave: ch }, 'pediu a mesma coisa três vezes seguidas'); dep.conferir().anotar({ pedido: t, tipo: 'repetiu', fez: P.passos.map(x => x.texto).join('; ') }); }
+  const j = comecar(t, e.passos, e.resto, rep ? { rep } : {});
   return { resposta: p && e.partes < 2 ? (p.acao === 'explicar' ? 'Vou explicar aqui.' : p.acao === 'investigar' ? 'Vou pesquisar em várias fontes. Acompanhe ao lado.' : rotulo(p) + '.') : 'Fazendo, passo a passo.', pedido: j.id };
 }
 
@@ -592,7 +636,7 @@ function vozDoAoVivo(n) {
 
 /* ---------- ferramentas ---------- */
 const resumo = () => P && { id: P.id, pedido: P.pedido, inicio: P.inicio, fim: P.fim || 0, cancelado: !!P.cancelado, planejando: !!P.planejando, motor: P.motor || '', pergunta: P.pergunta || '', cartao: P.cartao || null,
-  passos: P.passos.map(x => ({ texto: x.texto, estado: x.estado, detalhe: x.detalhe || '', acao: x.acao })) };
+  passos: P.passos.map(x => ({ texto: x.texto, estado: x.estado, detalhe: x.detalhe || '', aviso: x.aviso || '', acao: x.acao })) };
 async function pedido_estado() { return { pedido: resumo(), motor: motor(), uso: { hoje: usoLuna(), limite: limite() } }; }
 const usaCodex = () => motor() !== 'rapido';
 async function pedido_cancelar() { if (vivo()) P.abort.abort(); return { ok: true }; }
@@ -625,4 +669,4 @@ async function whatsapp_escrever({ contato, texto = '' } = {}) {
   return { comecou: true, pedido: j.id, instrucao: 'A NOVA está escrevendo na conversa, à vista. Ela NÃO envia: quem aperta Enter é ele. Diga só isso.' };
 }
 const TOOLS = { whatsapp_escrever, pedido_falando, pedido_estado, pedido_cancelar, pedido_config, fazer_passos, explicar, pesquisar_fundo };
-module.exports = { TOOLS, semMeu, usaCodex, pensar, tentar, antesDaFerramenta, vozLive: () => cfg().roboLiveVoz === 'sempre' ? 'sempre' : 'cartao', emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, _t: { corrige: correcaoDeTocar, soAssunto, separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, corrigir, zerar: () => { P = F = null; siteFalta = 0; } } };
+module.exports = { TOOLS, semMeu, usaCodex, pensar, tentar, antesDaFerramenta, vozLive: () => cfg().roboLiveVoz === 'sempre' ? 'sempre' : 'cartao', emAndamento: vivo, resumoCurto: () => P && { id: P.id, fim: P.fim || 0 }, anotarIA, _t: { reclamacao, corrige: correcaoDeTocar, soAssunto, separar, reconhecer, entender, ehExplicacao, juntar, passosValidos, cartaoValido, videosDaPagina, acharVideo, urlSegura, pensar, comecar, dep, atual: () => P, corrigir, zerar: () => { P = F = ULT = null; siteFalta = 0; } } };

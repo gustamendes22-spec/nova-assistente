@@ -15,7 +15,10 @@ Object.assign(tools.TOOLS, iaUso.TOOLS, require('./transcricao').TOOLS, require(
 tools.TOOLS.missao_aviso = () => require('./celular-push').avisar('A NOVA concluiu uma missão. Veja os detalhes no PC.');
 Object.assign(tools.TOOLS, require('./operador').TOOLS);
 tools.TOOLS.vitrine_gsm_gerar = require('./vitrine-gsm').gerar;
+tools.TOOLS.vitrine_config_ler = a => require('./vitrine-config').vitrine_config_ler(a);
 Object.assign(tools.TOOLS, require('./vitrine-postar').TOOLS);
+Object.assign(tools.TOOLS, require('./tecnico-laudo').TOOLS);
+Object.assign(tools.TOOLS, require('./robo-conferir').TOOLS);
 Object.assign(tools.TOOLS, require('./esperando').TOOLS);
 Object.assign(tools.TOOLS, require('./tecnico').TOOLS);
 tools.TOOLS.gsm_consultar = require('./gsm-direto').gsm_consultar;
@@ -69,7 +72,7 @@ function startServer({ port, onLog = () => {}, version = '' }) {
             // Central de Controle: a tela diz de qual conversa/especialista veio o pedido (__exec); só serve para atribuir as chamadas às IAs
             const a = j.args && typeof j.args === 'object' ? j.args : {}; const ex = a.__exec; if ('__exec' in a) delete a.__exec;
             result = await atividadeIA.contexto({ exec: atividadeIA.execValida(ex), tool: j.name }, () => tools.runTool(j.name, j.args)); try { require('./activity').noteTool(j.name, j.args); } catch (_) {} audit.registrar(j.name, j.args, true); }
-          if (!/^(navegador_ao_vivo|pesquisa_lista_status|pedido_estado|pedido_falando|vitrine_site_estado|tecnico_(inicio|estado|tela)|estudo_(inicio|ver|prova_ver)|oficina_(inicio|github_repos|memoria_ver|sessao_novidades|ver|previa_estado|entrega|prototipo|chat_ver|chat_imagem)|eventos|seg_status|ui_\w+|entalhe_\w+|musica_atual|robo_estado|robo_monitor|melhorias_ver|palmas_estado|palmas_sensor|cotacao_resultado)$/.test(name)) onLog(`ok ${name}`);
+          if (!/^(navegador_ao_vivo|pesquisa_lista_status|pedido_estado|pedido_falando|vitrine_site_estado|tecnico_(inicio|estado|tela|laudo$)|estudo_(inicio|ver|prova_ver)|oficina_(inicio|github_repos|memoria_ver|sessao_novidades|ver|previa_estado|entrega|prototipo|chat_ver|chat_imagem)|eventos|seg_status|ui_\w+|entalhe_\w+|musica_atual|robo_estado|robo_monitor|melhorias_ver|palmas_estado|palmas_sensor|cotacao_resultado)$/.test(name)) onLog(`ok ${name}`);
           res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ result }));
         } catch (e) {
           onLog(`erro ${name}: ${e.message}`);

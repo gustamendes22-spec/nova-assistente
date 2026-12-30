@@ -5,6 +5,7 @@ const defaultEdge=40;
 const demo=!window.NOVA_TOKEN, photos=[];
 let current=0, ready=false, busy=false, origin='', timer;
 let artReady=false, fichaCodex=null;
+const cfgFotos=[]; let cfgItens=[], cfgTipo='', cfgLendo=0;
 VitrineArte.ready.then(()=>{artReady=true;if(photos.length)render()});
 const note=s=>by('msg').textContent=s;
 function showEditor(edit){
@@ -52,6 +53,56 @@ async function load(file){
   const t=cleanCanvas(120,90);t.getContext('2d').drawImage(image,0,0,120,90);
   return {image,points:[],screen:[],thumb:t.toDataURL(),original:false,auto:true,angle:0,edge:defaultEdge};
 }
+/* ---------- foto da configuração: lida duas vezes, comparada pelo código ---------- */
+// a foto inteira e, se for grande, dois recortes que se cobrem: a letra pequena da etiqueta chega legível
+async function loadCfg(file){
+  if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>20000000) throw Error('Use JPG, PNG ou WebP de até 20 MB.');
+  const b=await createImageBitmap(file,{imageOrientation:'from-image'}), W=b.width, H=b.height;
+  const corte=(x,y,w,h)=>{const s=Math.min(1,1600/Math.max(w,h)),c=cleanCanvas(Math.max(1,Math.round(w*s)),Math.max(1,Math.round(h*s))),g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(b,x,y,w,h,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.93)};
+  const partes=[corte(0,0,W,H)];
+  if(Math.max(W,H)>1800){const t=.56;if(W>=H)partes.push(corte(0,0,W*t,H),corte(W*(1-t),0,W*t,H));else partes.push(corte(0,0,W,H*t),corte(0,H*(1-t),W,H*t))}
+  b.close();return partes;
+}
+async function addCfg(files){
+  if(busy||demo||!files.length)return;
+  if(cfgFotos.length+files.length>3)return note('Use até três fotos da configuração.');
+  try{for(const f of files)cfgFotos.push(await loadCfg(f));note('')}catch(e){return note(e.message)}
+  pintaCfg();lerCfg();
+}
+async function lerCfg(){
+  const vez=++cfgLendo;cfgItens=[];
+  if(!cfgFotos.length){cfgLendo=0;pintaCfg();return}
+  pintaCfg('Lendo a foto duas vezes para comparar…');
+  try{
+    let r;for(let k=0;;k++){try{r=await ferramenta('vitrine_config_ler',{modelo:by('model').value,fotos:cfgFotos.flat()});break}catch(e){if(vez!==cfgLendo||k>90||!/foto anterior/.test(e.message))throw e;await new Promise(z=>setTimeout(z,2000));if(vez!==cfgLendo)return}}
+    if(vez!==cfgLendo)return;
+    cfgItens=r.itens;cfgTipo=r.tipo;ready=false;cfgLendo=0;pintaCfg('',r.aviso);
+  }catch(e){if(vez===cfgLendo){cfgLendo=0;pintaCfg('',e.message)}}
+}
+const configLida=()=>Object.fromEntries(cfgItens.filter(i=>i.valor.trim()).map(i=>[i.campo,i.valor.trim()]));
+const nomeLido=()=>{const c=configLida(),m=c.Modelo||'',a=c.Marca||'';return m&&a&&!m.toLowerCase().startsWith(a.toLowerCase())?a+' '+m:m};
+function pintaCfg(lendo='',aviso=''){
+  by('cfgFotos').replaceChildren(...cfgFotos.map((p,i)=>{const w=document.createElement('div'),im=new Image(),x=document.createElement('button');im.src=p[0];im.alt='Foto da configuração '+(i+1);x.type='button';x.textContent='×';x.title='Retirar foto';x.setAttribute('aria-label','Retirar foto da configuração '+(i+1));x.onclick=()=>{cfgFotos.splice(i,1);lerCfg()};w.append(im,x);return w}));
+  by('cfg').hidden=!cfgFotos.length;by('cfgLer').hidden=!!lendo;
+  const falta=cfgItens.filter(i=>i.estado==='escolher'&&!i.valor).length,ver=cfgItens.filter(i=>i.estado==='conferir').length;
+  by('cfgTitulo').textContent=lendo||(!cfgItens.length?'Não consegui ler':falta?(falta===1?'Escolha 1 campo':'Escolha '+falta+' campos'):ver?(ver===1?'Confira 1 campo':'Confira '+ver+' campos'):'Configuração lida e conferida');
+  by('cfgAviso').textContent=aviso;
+  by('cfgItens').replaceChildren(...cfgItens.map(i=>{
+    const l=document.createElement('label'),c=document.createElement('input'),t=document.createElement('small'),s=document.createElement('small');
+    l.className=i.estado==='escolher'&&!i.valor?'falta':i.estado==='conferir'?'confira':'';
+    c.value=i.valor;c.maxLength=140;c.oninput=()=>{i.valor=c.value;i.estado='seu';ready=false};c.onchange=()=>pintaCfg('',by('cfgAviso').textContent);
+    s.textContent=i.estado==='seu'?'Você confirmou':i.motivo;t.textContent=i.trecho&&i.estado!=='certo'&&i.estado!=='seu'?'Na foto: “'+i.trecho+'”':'';
+    if(i.trecho)c.title='Na foto: '+i.trecho;l.append(i.campo,c);
+    if(i.opcoes&&i.estado==='escolher'){const o=document.createElement('div');o.className='ops';o.append(...i.opcoes.map(v=>{const b=document.createElement('button');b.type='button';b.textContent=v;b.onclick=e=>{e.preventDefault();i.valor=v;i.estado='seu';ready=false;note('');pintaCfg('',by('cfgAviso').textContent)};return b}));const q=document.createElement('b');q.textContent=i.motivo+'. Qual é o certo?';l.append(q,o)}else l.append(s);
+    if(t.textContent)l.append(t);return l;
+  }));
+}
+// o que vai para o Codex: o nome e a configuração já conferidos, junto com o que você escreveu
+function descricaoCompleta(){
+  const b=by('brief').value.trim(),c=configLida(),n=nomeLido();if(!Object.keys(c).length)return b;
+  const linhas=Object.entries(c).filter(([k])=>k!=='Marca'&&k!=='Modelo').map(([k,v])=>k+': '+v);
+  return [n,b,linhas.length?'Configuração conferida na foto (vale mais que o texto acima):\n'+linhas.join('\n'):''].filter(Boolean).join('\n').slice(0,3000);
+}
 async function add(files){
   if(busy||!files.length)return;
   if(photos.length+files.length>6)return note('A vitrine aceita até seis fotos por produto.');
@@ -78,13 +129,22 @@ function toJpeg(p){
 }
 async function generate(){
   if(busy||demo)return;
-  const descricao=by('brief').value.trim(),modelo=by('model').value;
-  if(!photos.length||!descricao)return note('Adicione pelo menos uma foto e descreva o produto.');
+  if(cfgLendo)return note('Ainda estou lendo a foto da configuração. Espere só um pouco.');
+  if(cfgItens.some(i=>i.estado==='escolher'&&!i.valor.trim()))return note('Falta escolher um campo da configuração, aqui em cima.');
+  const cfg=configLida(),descricao=descricaoCompleta(),modelo=by('model').value;
+  if(!photos.length||!descricao)return note('Adicione pelo menos uma foto do aparelho e descreva o produto ou coloque a foto da configuração.');
   lock(true);note('O Codex está preparando a legenda e os recortes. Aguarde…');
   try{
     const res=await fetch('/api/tool',{method:'POST',headers:{'Content-Type':'application/json','x-nova-token':window.NOVA_TOKEN},
       body:JSON.stringify({name:'vitrine_gsm_gerar',args:{modelo,descricao,fotos:photos.map(toJpeg)}})});
     const {result,error}=await res.json();if(!res.ok||!result)throw Error(error||'Falha na resposta do Codex.');
+    if(Object.keys(cfg).length){
+      const briga=VitrineFicha.conflitos(by('brief').value,cfg);
+      result.nome=nomeLido().slice(0,80)||result.nome;if(cfgTipo)result.tipo=cfgTipo;
+      result.destaques=VitrineFicha.comConfig(result.destaques,cfg);
+      result.especificacoes={...result.especificacoes,...Object.fromEntries(Object.entries(cfg).filter(([k])=>VitrineFicha.CAMPOS.includes(k)))};
+      if(briga.length)result.revisar=[briga.join('. ')+'. Usei a foto.',result.revisar].filter(Boolean).join(' ');
+    }
     fill(result);
     photos.forEach((p,i)=>{
       // Uma nova tentativa sem contorno não deve apagar um recorte já conferido.
@@ -410,6 +470,7 @@ by('cover').onclick=()=>{photos.unshift(...photos.splice(current,1));current=0;r
 by('source').onclick=()=>showEditor(false);
 by('edit').onclick=by('manual').onclick=()=>{
   if(!by('descricao').value)by('descricao').value=by('brief').value.slice(0,700);
+  if(cfgItens.length&&!by('nome').value){const c=configLida();by('nome').value=nomeLido().slice(0,80);if(cfgTipo)by('tipo').value=cfgTipo;by('specs').value=VitrineFicha.comConfig([],c).join('\n');fichaCodex=c}
   ready=true;showEditor(true);render();
 };
 by('brief').oninput=()=>{ready=false;render()};
@@ -421,12 +482,19 @@ by('story').onclick=()=>showZoom(by('story'));
 by('details').onclick=()=>showZoom(null,caption(record()));
 by('copy').onclick=async()=>{try{await navigator.clipboard.writeText(caption(record()));note('Legenda copiada.')}catch{showZoom(null,caption(record()))}};
 by('file').onchange=async e=>{await add(Array.from(e.target.files));e.target.value=''};
-by('drop').ondragover=e=>e.preventDefault();
-by('drop').ondrop=e=>{e.preventDefault();add(Array.from(e.dataTransfer.files))};
-document.addEventListener('paste',e=>{if(e.clipboardData.files.length&&!by('inputs').hidden){e.preventDefault();add(Array.from(e.clipboardData.files))}});
+by('fileCfg').onchange=async e=>{await addCfg(Array.from(e.target.files));e.target.value=''};
+by('cfgLer').onclick=()=>lerCfg();
+// o mouse em cima do campo diz para onde vai o que você colar
+let colaCfg=false;by('dropCfg').onpointerenter=()=>{colaCfg=true};by('dropCfg').onpointerleave=()=>{colaCfg=false};
+for(const [id,poe] of [['drop',add],['dropCfg',addCfg]]){
+  const z=by(id);z.ondragover=e=>{e.preventDefault();z.classList.add('sobre')};z.ondragleave=()=>z.classList.remove('sobre');
+  z.ondrop=e=>{e.preventDefault();z.classList.remove('sobre');poe(Array.from(e.dataTransfer.files))};
+}
+by('dropCfg').hidden=demo;
+document.addEventListener('paste',e=>{if(e.clipboardData.files.length&&!by('inputs').hidden){e.preventDefault();(colaCfg?addCfg:add)(Array.from(e.clipboardData.files))}});
 by('reset').onclick=()=>{
-  if((photos.length||by('brief').value)&&!confirm('Descartar este rascunho e iniciar outro anúncio?'))return;
-  adjustments.clear();photos.length=current=0;fill({tipo:'notebook'});by('brief').value='';by('style').value='gold';note('');showEditor(false);render()
+  if((photos.length||cfgFotos.length||by('brief').value)&&!confirm('Descartar este rascunho e iniciar outro anúncio?'))return;
+  adjustments.clear();photos.length=current=0;cfgFotos.length=0;cfgItens=[];cfgTipo='';cfgLendo=0;pintaCfg();fill({tipo:'notebook'});by('brief').value='';by('style').value='gold';note('');showEditor(false);render()
 };
 by('close').hidden=parent===window;
 by('close').onclick=()=>parent.postMessage('fechar-vitrine',location.origin);

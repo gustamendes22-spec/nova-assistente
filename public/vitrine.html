@@ -14,11 +14,14 @@
 <section id="editor">
 <nav><button id="source" aria-pressed="true">1 &nbsp; Produto</button><button id="edit">2 &nbsp; Revisão</button></nav>
 <fieldset id="inputs">
-<label id="drop">＋ &nbsp; Adicionar fotos<input type="file" id="file" accept="image/png,image/jpeg,image/webp" multiple hidden><small>Arraste ou cole até 6 fotos · JPG, PNG ou WebP</small></label>
+<label id="drop">＋ &nbsp; Fotos do aparelho<input type="file" id="file" accept="image/png,image/jpeg,image/webp" multiple hidden><small>Arraste ou cole até 6 fotos · JPG, PNG ou WebP</small></label>
 <div id="photos"></div>
-<label>Descrição do produto<textarea id="brief" rows="6" maxlength="3000" placeholder="Modelo, configuração, estado, preço, pagamento e garantia. Inclua marcas de uso."></textarea></label>
+<label id="dropCfg" class="dz">＋ &nbsp; Foto do modelo e da configuração<input type="file" id="fileCfg" accept="image/png,image/jpeg,image/webp" multiple hidden><small>Etiqueta, tela “Sobre” do Windows ou BIOS. Até 3 fotos, de perto e sem reflexo. Elas não vão para o anúncio.</small></label>
+<div id="cfgFotos" class="mini"></div>
+<div id="cfg" hidden><div class="between"><strong id="cfgTitulo"></strong><button type="button" id="cfgLer">Ler de novo</button></div><div id="cfgItens"></div><small id="cfgAviso"></small></div>
+<label>Descrição do produto<textarea id="brief" rows="5" maxlength="3000" placeholder="Estado, preço, pagamento, garantia e marcas de uso. Sem a foto da configuração, escreva também o modelo e as peças."></textarea></label>
 <label>Modelo do Codex<select id="model"><option value="gpt-6.3-astra">Astra 6.3</option><option value="gpt-6.2-astra">Astra 6.2</option><option value="gpt-6.2-sol">Sol 6.2</option><option value="gpt-6.1-terra">Terra 6.1</option><option value="gpt-6-luna">Luna 6</option></select></label>
-<small id="notice">Ao gerar, as fotos e a descrição vão para a sua conta do Codex. Confira se há dados pessoais visíveis.</small>
+<small id="notice">As fotos e a descrição vão para a sua conta do Codex: a da configuração assim que você coloca, o resto ao gerar. Confira se há dados pessoais visíveis.</small>
 <button class="primary" id="generate">Gerar os dois anúncios</button>
 <button id="manual">Preencher manualmente</button>
 </fieldset>

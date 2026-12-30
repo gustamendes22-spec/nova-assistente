@@ -61,7 +61,7 @@
     const L = r.passos, i = L.findIndex(p => p.estado === 'fazendo'), p = L[i], ruim = L.find(x => x.estado === 'falhou'), ult = L[L.length - 1];
     if (!r.fim) return barra(p ? (L.length > 1 ? `${i + 1} de ${L.length} · ` : '') + (p.detalhe || p.texto) : 'Entendendo o pedido');
     if (!agoraAcabou) return;
-    const fala = r.pergunta ? ult.detalhe : r.cancelado ? 'Parei' : ruim ? ruim.detalhe || 'Não deu certo: ' + ruim.texto : ult?.acao === 'mensagem' ? ult.detalhe : 'Feito';
+    const fala = r.pergunta ? ult.detalhe : r.cancelado ? 'Parei' : ruim ? ruim.detalhe || 'Não deu certo: ' + ruim.texto : ult?.acao === 'mensagem' ? ult.detalhe : L.find(x => x.aviso)?.aviso || 'Feito';
     window.__roboResposta = fala; barra(fala, r.pergunta ? 120000 : ruim ? 15000 : fala.length > 20 ? 8000 : 3000);
   }
   $('pill').addEventListener('click', e => { if (arrastou || big || pedModo || navModo || !window.__pedTxt || !idAtual || e.target.closest('button')) return; aberto = idAtual; fechado = ''; atualizar(); });

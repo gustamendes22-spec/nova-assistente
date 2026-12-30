@@ -72,6 +72,23 @@ const VitrineFicha = (() => {
     String(brief).split(/\r?\n/).filter(s=>/^[^:]{2,30}:\s*\S/.test(s.trim())).forEach(s=>encaixar(s,false));
     return {ficha,sobras,condicao:condicao(d.estado)};
   }
-  return {payment,spec,money,site,CAMPOS:Object.keys(CAMPOS),CONDICOES};
+  // o que ele escreveu contra o que a foto mostra: só compara o que os dois dizem claramente
+  function conflitos(brief, cfg) {
+    const b=String(brief||''), out=[], gb=(n,u)=>+String(n).replace(',','.')*(/^t/i.test(u||'')?1000:1);
+    const ve=(campo,re,f)=>{const x=b.match(re), y=(cfg[campo]||'').match(re); if(x&&y&&f(x)!==f(y))out.push(campo+': você escreveu “'+x[0].trim()+'” e a foto mostra “'+cfg[campo]+'”');};
+    ve('Processador',/\b(?:(i)([3579])|(ryzen)\s*([3579]))\b/i,m=>(m[1]?'i'+m[2]:'r'+m[4]).toLowerCase());
+    const ram=b.match(/(\d+)\s*GB?\s*(?:de\s+)?(?:mem[oó]ria|ram|ddr)/i)||b.match(/(?:mem[oó]ria(?:\s+ram)?|\bram)\D{0,10}(\d+)\s*GB?\b/i), r2=(cfg['Memória RAM']||'').match(/(\d+)\s*GB/i);
+    if(ram&&r2&&ram[1]!==r2[1])out.push('Memória RAM: você escreveu “'+ram[0].trim()+'” e a foto mostra “'+cfg['Memória RAM']+'”');
+    const dk=b.match(/\b(?:ssd|hdd?|nvme)\D{0,10}(\d+)\s*(GB?|TB?)\b/i)||b.match(/(\d+)\s*(GB?|TB?)\s*(?:de\s+)?(?:ssd|hdd?|nvme)\b/i), all=[...(cfg.Armazenamento||'').matchAll(/(\d+)\s*(GB|TB)/gi)].map(m=>gb(m[1],m[2]));
+    if(dk&&all.length&&!all.includes(gb(dk[1],dk[2])))out.push('Armazenamento: você escreveu “'+dk[0].trim()+'” e a foto mostra “'+cfg.Armazenamento+'”');
+    return out;
+  }
+  // a configuração lida na foto vale mais que a do texto; os outros destaques continuam
+  function comConfig(destaques, cfg) {
+    const donos=['Processador','Memória RAM','Armazenamento','Placa de vídeo','Tela','Sistema'].filter(k=>cfg[k]);
+    const de=s=>Object.keys(CAMPOS).find(k=>CAMPOS[k].test(s));
+    return [...donos.map(k=>(k+': '+(k==='Processador'?cfg[k].replace(/^Intel (?=Core i\d)|^AMD (?=Ryzen)/,''):cfg[k])).slice(0,55)),...(destaques||[]).filter(s=>!donos.includes(de(s)))].slice(0,6);
+  }
+  return {payment,spec,money,site,conflitos,comConfig,CAMPOS:Object.keys(CAMPOS),CONDICOES};
 })();
 if(typeof module!=='undefined')module.exports=VitrineFicha;

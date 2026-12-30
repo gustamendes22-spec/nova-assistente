@@ -1,0 +1,19 @@
+// Laudo do Técnico: a folha para o cliente sai do que foi guardado, sem inventar teste nem mostrar dado de outro lugar.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), os = require('os'), path = require('path');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-laudo-')), B = require('../src/pessoal-base'), L = require('../src/tecnico-laudo'), M = require('../src/montador'), T = L.TOOLS, X = L._t;
+B.setBase(path.join(TMP, 'pessoal')); test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+const pdfs = [], tel = []; Object.assign(X.dep, { pdf: async h => { pdfs.push(h); return Buffer.from('%PDF-1.4 teste'); }, tools: () => ({ knownFolders: () => ({ documentos: TMP }) }), abrir: () => {}, telegram: async (...a) => tel.push(a), agora: () => new Date(2026, 11, 30, 15) });
+const reg = { id: 'r1', quando: '2026-12-30T15:00:00Z', pc: 'Dell Inspiron 15 3511', pedido: 'Está sem som', causa: 'O driver de áudio estava corrompido.', feito: ['Trocar o driver de som', 'Reiniciar o serviço de áudio'], como: 'resolvido', laudo: { explica: 'O Windows não falava com a placa <de som>.', resultado: 'O som voltou.', teste: { titulo: 'Tocar um som', antes: { passou: false, viu: 'Nada saiu' }, depois: { passou: true, viu: 'O som saiu' } } } };
+test('Laudo · preenche com o serviço, numera, guarda o que ele escreveu e nunca passa por cima', async () => {
+  B.gravar('tecnico', [reg]); await M.TOOLS.montador_mudar_loja({ contato: '(11) 90000-0000' }); let r = await T.tecnico_laudo({ registro: 'r1' });
+  assert.equal(r.dados.situacao, 'Resolvido'); assert.equal(r.dados.antes, 'O defeito apareceu. Nada saiu'); assert.equal(r.dados.depois, 'Funcionou. O som saiu'); assert.match(r.dados.causa, /corrompido\. O Windows/); assert.match(r.html, /&lt;de som&gt;/); assert.match(r.html, /<li>Trocar o driver de som/); assert.equal(r.numero, '');
+  const p = await T.tecnico_laudo_pdf({ registro: 'r1', dados: { ...r.dados, cliente: 'Ana / Souza', garantia: '90 dias', valor: 'R$ 120,00' } }); assert.equal(p.numero, '2026-0001'); assert.equal(p.nome, 'Laudo 2026-0001 - Ana Souza.pdf'); assert.match(pdfs[0], /Garantia do serviço: 90 dias/); assert.match(pdfs[0], /90000-0000/);
+  r = await T.tecnico_laudo({ registro: 'r1' }); assert.equal(r.dados.cliente, 'Ana / Souza'); assert.equal(r.numero, '2026-0001'); const q = await T.tecnico_laudo_pdf({ registro: 'r1', dados: r.dados, telegram: true }); assert.equal(q.numero, '2026-0001', 'o mesmo serviço mantém o número'); assert.match(q.nome, /\(2\)\.pdf$/); assert.equal(tel[0][2], 'application/pdf'); assert.ok(fs.existsSync(p.arquivo));
+  assert.match(r.mensagem, /\*Resolvido\*[\s\S]*• Trocar o driver[\s\S]*Teste depois do serviço: Funcionou/);
+});
+test('Laudo · sem teste não diz que testou; peça e serviço de bancada', async () => {
+  B.gravar('tecnico', [{ ...reg, id: 'r2', como: 'é peça', feito: [], laudo: { explica: 'x', peca: true, teste: null } }, { id: 'velho', quando: reg.quando, pc: 'PC', pedido: 'Lento', causa: 'Muitos programas', feito: ['Limpar'], como: 'em observação' }]);
+  let r = await T.tecnico_laudo({ registro: 'r2' }); assert.equal(r.dados.situacao, 'Precisa trocar peça'); assert.doesNotMatch(r.html, /<h2>Teste/); r = await T.tecnico_laudo({ registro: 'velho' }); assert.equal(r.dados.situacao, 'Em observação', 'serviço de antes desta versão também abre');
+  await assert.rejects(T.tecnico_laudo({ registro: 'nada' }), /não está mais/); await assert.rejects(T.tecnico_laudo_pdf({ dados: { cliente: 'Zé' } }), /Escreva o que/);
+  r = await T.tecnico_laudo({}); assert.equal(r.dados.garantia, '90 dias', 'lembra a garantia'); assert.equal(r.dados.cliente, ''); const p = await T.tecnico_laudo_pdf({ dados: { cliente: 'Zé', feito: 'Troca da tela' } }); assert.equal(p.numero, '2026-0002'); assert.equal((await T.tecnico_laudo({ registro: '' })).dados.feito, '');
+});

@@ -90,10 +90,10 @@ main{padding:14mm 18mm 34mm}h1{font-size:23pt;line-height:1.15;font-weight:600;m
 <table>${o.pecas.map(x => `<tr><td>${esc(x.parte)}</td><td>${esc(x.produto)}</td></tr>`).join('')}</table>${o.ja.length ? `<p class="n">Não inclui: ${esc(o.ja.join(', '))}.</p>` : ''}${p.inclui ? `<p class="n">${esc(p.inclui)}</p>` : ''}
 <div class="t"><span>Total</span><b>${esc(brl(o.cliente))}</b></div><p class="v">Válido até ${esc(o.ate)}, enquanto as peças tiverem estoque.</p></main></body></html>`;
 }
-async function paraPDF(html) {
+async function paraPDF(html, op = {}) {
   if (!electron || !electron.BrowserWindow) throw new Error('Criar PDF só funciona dentro do app.');
   const w = new electron.BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } }), tmp = path.join(require('os').tmpdir(), 'nova-orcamento-' + novoId() + '.html');
-  try { fs.writeFileSync(tmp, html); await w.loadFile(tmp); return await w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { marginType: 'none' } }); }
+  try { fs.writeFileSync(tmp, html); await w.loadFile(tmp); return await w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { marginType: 'none' }, ...op }); }
   finally { w.destroy(); try { fs.unlinkSync(tmp); } catch (_) {} }
 }
 // nunca escreve por cima: "Orçamento PC - Ana (2).pdf"
@@ -148,5 +148,7 @@ async function montador_orcamento({ id, montagem, pdf = false, telegram = false 
   if (telegram) { await dep.telegram(buf, base + '.pdf', 'application/pdf', o.texto.replace(/\*/g, '')); return { enviado: true }; }
   const dir = path.join(dep.docs(), 'NOVA Orçamentos'); fs.mkdirSync(dir, { recursive: true }); const f = arquivoLivre(dir, base); fs.writeFileSync(f, buf); dep.abrirArquivo(f); return { arquivo: f };
 }
+// nome da loja e contato valem para o orçamento e para o laudo do Técnico
+async function montador_mudar_loja({ contato } = {}) { const d = dados(); if (contato != null) d.config.contato = txt(contato, 80); gravar(d); return { contato: d.config.contato }; }
 async function montador_abrir({ id, novo } = {}) { const ok = require('./navegador').abrirMontador(id || '', novo); if (!ok) throw new Error('A tela Montar PC só abre no computador.'); return { aberto: true }; }
-module.exports = { TOOLS: { montador_abrir, montador_ver, montador_trocas, montador_novo, montador_mudar, montador_orcamento }, guardar, temVideo, _t: { conferir, contas, orcamento, folha, semCooler, formato, curto, dados, nomeCliente, setDep: o => { dep = { ...dep, ...o }; } } };
+module.exports = { TOOLS: { montador_abrir, montador_mudar_loja, montador_ver, montador_trocas, montador_novo, montador_mudar, montador_orcamento }, guardar, temVideo, paraPDF, arquivoLivre, dados, _t: { conferir, contas, orcamento, folha, semCooler, formato, curto, dados, nomeCliente, setDep: o => { dep = { ...dep, ...o }; } } };
