@@ -1,6 +1,7 @@
 // Aberto pelo Electron no Windows do gerador: o robô de verdade (notch.html + servidor) por cima de um fundo verde.
 // ROBO_MODO=antes repete o jeito velho (a janela mudando de tamanho) para comparar. Obedece a um arquivo de ordens.
 const { app, BrowserWindow, screen } = require('electron'), fs = require('fs'), path = require('path'), R = path.join(__dirname, '..', '..'), P = process.env.ROBO_PASTA;
+app.commandLine.appendSwitch('force-prefers-no-reduced-motion');   // o Windows do gerador vem com as animações desligadas
 app.setPath('userData', path.join(P, 'dados'));
 const diz = (n, o) => fs.writeFileSync(path.join(P, n), JSON.stringify(o ?? 1));
 process.on('uncaughtException', e => diz('erro', String(e.stack)));
