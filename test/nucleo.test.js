@@ -5372,7 +5372,7 @@ test('robô e folha da lista: trabalho de lista (início/fim), tamanho "nav" do 
   v = await N.TOOLS.navegador_ao_vivo({ imagem: false }); assert.ok(v.trabalho.fim); assert.equal(v.trabalho.lista, 'x');
   await assert.rejects(N.TOOLS.navegador_trabalho({ estado: '??' }));
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
-  assert.match(main, /dividirTela\(screen.getPrimaryDisplay\(\).workArea\).painel/); assert.match(main, /require\('\.\/navegador'\)\.setBase\(srv\.url\)/);
+  assert.match(main, /d = screen\.getPrimaryDisplay\(\);[^}]*dividirTela\(d\.workArea\)\.painel/); assert.match(main, /require\('\.\/navegador'\)\.setBase\(srv\.url\)/);
   const notch = fs.readFileSync(path.join(__dirname, '..', 'public', 'notch.html'), 'utf8');
   assert.ok(!/<script src="[^"]+">\s*[^<\s]/.test(notch), 'nada de código dentro de <script src>');
   assert.match(notch, /id="navView"/);
