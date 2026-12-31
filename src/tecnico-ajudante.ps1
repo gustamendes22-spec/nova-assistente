@@ -3,6 +3,7 @@
    Comando de investigacao passa pela conferencia SoLe (arvore do proprio PowerShell): se mudar qualquer coisa, e recusado aqui. #>
 param([string]$Admin = '', [string]$Voltar = '', [string]$Codigo = '', [int]$Pai = 0, [switch]$SemJanela)
 $ENDERECOS = @()   #ENDERECOS#
+$LOJA_NOME = ''   #NOME#
 # aberto por outro PowerShell, herdaria os modulos dele e perderia comandos basicos
 if ($PSVersionTable.PSVersion.Major -lt 6 -and $env:OS -eq 'Windows_NT') { $env:PSModulePath = "$env:ProgramFiles\WindowsPowerShell\Modules;$env:SystemRoot\system32\WindowsPowerShell\v1.0\Modules;" + [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine') }
 
@@ -73,8 +74,10 @@ $NUCLEO = {
     $m = New-Object Security.Cryptography.HMACSHA256(, [byte[]]$k[32..63]); $v = $m.ComputeHash([byte[]]($enc.GetBytes($rumo) + $iv + $c)); $dif = 0; for ($i = 0; $i -lt 32; $i++) { $dif = $dif -bor ($v[$i] -bxor $t[$i]) }; if ($dif) { throw 'pacote falso' }
     $a = [Security.Cryptography.Aes]::Create(); $a.Key = [byte[]]$k[0..31]; $a.IV = $iv; $enc.GetString($a.CreateDecryptor().TransformFinalBlock($c, 0, $c.Length))
   }
+  # na rede local, "ip:porta" direto; a distancia, o endereco inteiro da ponte (https), pelo proxy do Windows se houver
+  function Pede([string]$end, [string]$q) { $r = [Net.WebRequest]::Create($(if ($end -match '^https?://') { "$end/$q" } else { "http://$end/$q" })); if ($end -notmatch '^https://') { $r.Proxy = $null }; $r }
   function Posta([string]$end, [string]$corpo, [int]$seg) {
-    $r = [Net.WebRequest]::Create("http://$end/nova-tecnico"); $r.Method = 'POST'; $r.ContentType = 'application/json'; $r.Proxy = $null; $r.Timeout = $seg * 1000; $r.ReadWriteTimeout = $seg * 1000; $b = $enc.GetBytes($corpo); $r.ContentLength = $b.Length
+    $r = Pede $end 'nova-tecnico'; $r.Method = 'POST'; $r.ContentType = 'application/json'; $r.Timeout = $seg * 1000; $r.ReadWriteTimeout = $seg * 1000; $b = $enc.GetBytes($corpo); $r.ContentLength = $b.Length
     $o = $r.GetRequestStream(); $o.Write($b, 0, $b.Length); $o.Close(); $s = $r.GetResponse(); $l = New-Object IO.StreamReader($s.GetResponseStream(), $enc); $x = $l.ReadToEnd(); $l.Close(); $s.Close(); $x
   }
   function Fala($msg, [int]$seg = 35) {
@@ -266,14 +269,24 @@ function Guardar-Quedas { param([int]$Tipo = 7) if ($Tipo -notin 0, 1, 2, 3, 7) 
 function NovaTexto { begin { $l = New-Object Collections.ArrayList; $as = '' } process { $o = $_; $t = if ($null -eq $o) { $as } elseif ($o -is [string] -or $o -is [ValueType]) { 'texto' } elseif ($o.GetType().FullName -like '*Internal.Format*') { 'formato' } elseif ($o -is [Management.Automation.PSCustomObject]) { @($o.PSObject.Properties | ForEach-Object { $_.Name }) -join ',' } else { $o.GetType().FullName }
     if ($t -ne $as -and $l.Count) { $l | Out-String -Width 200 -Stream; $l.Clear() }; $as = $t; if ($t -eq 'texto') { "$o" } else { $null = $l.Add($o) } } end { if ($l.Count) { $l | Out-String -Width 200 -Stream } } }
 '@
+  # a distancia, trocar o driver da placa de rede derrubaria a conexao: so na loja
+  function MexeNaRede([string]$c) {
+    if ($c -notmatch '(?i)pnputil|PnpDevice|Trocar-Driver|devcon|\.inf\b|Instalar-Atualizacao') { return $false }
+    if ($c -match '(?i)Instalar-Atualizacao' -and $c -match '(?i)-Drivers' -and $c -match '(?i)\b(net|network|wi-?fi|wireless|wlan|lan|ethernet|bluetooth)\b') { return $true }
+    $n = @(Get-CimInstance Win32_PnPSignedDriver -Filter "DeviceClass='NET'" -ErrorAction SilentlyContinue); foreach ($x in $n) { foreach ($v in $x.DeviceID, $x.InfName) { if ($v -and $c.IndexOf("$v", [StringComparison]::OrdinalIgnoreCase) -ge 0 -and "$v" -notmatch '^(SWD|ROOT)\\') { return $true } } }
+    if ($c -match '(?i)-Class\w*\s+[''"]?Net\b') { return $true }
+    foreach ($a in [regex]::Matches($c, '(?i)[''"]?([a-z]:\\[^''"|;<>]*?\.inf|\$env:\w+\\[^''"|;<>]*?\.inf)')) { $p = $ExecutionContext.InvokeCommand.ExpandString($a.Groups[1].Value); foreach ($f in @(Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 60)) { if (Select-String -Path $f.FullName -Pattern '^\s*Class\s*=\s*"?Net"?\s*(;|$)' -Quiet) { return $true } } }
+    $false
+  }
   function Roda($m) {
+    if ($S.longe -and -not $m.so_leitura -and -not $m.base -and (MexeNaRede "$($m.comando)")) { return @{ t = 'fim'; id = $m.id; codigo = 1; saida = 'NAO FIZ: isto mexe no driver da placa de rede e derrubaria a conexao com este computador, que esta longe. So na loja.' } }
     $ruim = ''; if ($m.so_leitura) { $ruim = SoLe $m.comando; if ($ruim) { return @{ t = 'fim'; id = $m.id; recusado = $ruim; codigo = -1; saida = '' } } }
     $id = "$($m.id)" -replace '\W', ''; $ps = Join-Path $S.pasta "$id.ps1"; $sai = Join-Path $S.pasta "$id.out"; $err = Join-Path $S.pasta "$id.err"
     if ($m.telas) { $S.telas = $null; try { MarcaTela $m } catch { $S.erro = "$($_.Exception.Message)" } }; $modo = if ($m.so_leitura -or $m.base) { 'Continue' } else { 'Stop' }; $cmd = if ($m.base) { $BASE } else { "$($m.comando)" }
     $txt = "`$ErrorActionPreference='$modo'; `$ProgressPreference='SilentlyContinue'; `$env:NOVA_PASTA='$($S.pasta -replace "'", "''")'`ntry { [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false } catch {}; `$OutputEncoding = New-Object Text.UTF8Encoding `$false; [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072`n$(if ($cmd -match '-Som') { $SOM })`n$(if ($cmd -match '(Ver-Drivers|Trocar-Driver)') { $DRV })`n$(if ($cmd -match '(Procurar-Atualizacao|Instalar-Atualizacao|Achar-Impressora)') { $ATU })`n$(if ($cmd -match '-Quedas') { $QUE })`n$TEXTO`n$(if ($modo -eq 'Stop') { $AJUDAS })`n`$global:LASTEXITCODE = 0`ntry { & {`n$cmd`n} 2>&1 | NovaTexto } catch { 'ERRO: ' + `$_.Exception.Message; exit 1 }`nif (`$LASTEXITCODE) { exit `$LASTEXITCODE }`n"
     [IO.File]::WriteAllText($ps, $txt, (New-Object Text.UTF8Encoding $true)); $exe = (Get-Process -Id $PID).Path; if ($exe -notmatch '(powershell|pwsh)') { $exe = 'powershell.exe' }
     $o = @{ FilePath = $exe; PassThru = $true; RedirectStandardOutput = $sai; RedirectStandardError = $err; ArgumentList = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ps`"" }; if ($env:OS -eq 'Windows_NT') { $o.WindowStyle = 'Hidden' }
-    $p = Start-Process @o; $null = $p.Handle; $t0 = Get-Date; $lim = [Math]::Max(10, [int]$m.seg); $S.passo = "$($m.titulo)"; $ult = $t0; $parou = ''; $tr = $null; $cada = if ($m.telas) { 1 } else { 3 }
+    $p = Start-Process @o; $null = $p.Handle; $t0 = Get-Date; $lim = [Math]::Max(10, [int]$m.seg); $S.passo = "$($m.titulo)"; $ult = $t0; $parou = ''; $tr = $null; $cada = if ($m.telas) { if ($S.longe) { 2 } else { 1 } } elseif ($S.longe) { 6 } else { 3 }
     $le = { param($f) try { $fs = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite'); $sr = New-Object IO.StreamReader($fs, $enc); $q = $sr.ReadToEnd(); $sr.Close(); $q } catch { '' } }
     while (-not $p.HasExited) {
       Start-Sleep -Milliseconds 250; $ag = Get-Date
@@ -434,17 +447,26 @@ public static class NovaTela {
   function ChaveLoja([string]$k, [string]$sid) { $h = New-Object Security.Cryptography.HMACSHA512(, [Convert]::FromBase64String($k)); , $h.ComputeHash($enc.GetBytes('nova-tecnico-loja' + $sid)) }
 
   # ---------- o laco ----------
+  # a distancia: por que a ponte recusou, e quando parar de tentar (janela esquecida aberta gastaria a cota do dia)
+  function Motivo($e) { $x = $e.Exception; while ($x -and -not ($x -is [Net.WebException])) { $x = $x.InnerException }; $S.http = 0; if ($x -and $x.Response) { $S.http = [int]$x.Response.StatusCode; try { $x.Response.Close() } catch {} } }
+  function Desiste($desde) { $q = ((Get-Date) - $desde).TotalSeconds; if ($S.http -eq 429 -or ($S.http -eq 410 -and (-not $S.ligado -or $q -gt 60)) -or $q -gt 600) { $S.estado = 'acabou'; $S.tchau = $true; return $true }; $false }
+  # nada e lido nem executado antes de a pessoa clicar em Permitir nesta janela
+  function Permissao {
+    if ($env:NOVA_TESTE_PERMITE -and $S.semJanela) { $S.permitiu = $env:NOVA_TESTE_PERMITE }; $t0 = Get-Date; $ult = $t0; $S.estado = 'permitir'
+    while (-not $S.permitiu -and -not $S.sair) { Start-Sleep -Milliseconds 200; if (((Get-Date) - $ult).TotalSeconds -ge 25) { $ult = Get-Date; $r = Fala @{ t = 'espera' }; if ($r.t -eq 'adeus') { $S.sair = $true; $S.tchau = $true; $S.estado = 'acabou'; return } } }
+    if ($S.sair) { return }; if ($S.permitiu -ne 'sim') { $null = Fala @{ t = 'espera'; permitiu = $false }; $S.sair = $true; $S.tchau = $true; $S.estado = 'negou' }
+  }
   function Laco {
     $S.pasta = NovaPasta ($S.papel -eq 'a'); $adm = EhAdmin; $pend = $null; $falhas = 0; $semLoja = 0; $sumiu = Get-Date
     while (-not $S.sair) {
       if ($S.papel -eq 'a' -and $S.pai -and -not (Get-Process -Id $S.pai -ErrorAction SilentlyContinue)) { break }
       try {
-        if (-not $S.end) { $S.estado = 'procurando'; foreach ($e in @($S.ends)) { try { $r = [Net.WebRequest]::Create("http://$e/ping"); $r.Proxy = $null; $r.Timeout = 2500; $x = $r.GetResponse(); $x.Close(); $S.end = $e; break } catch {} }; if (-not $S.end) { $S.estado = 'sem_rede'; Start-Sleep 2; continue } }
+        if (-not $S.end) { $S.estado = 'procurando'; foreach ($e in @($S.ends)) { try { $r = Pede $e 'ping'; $r.Timeout = $(if ($S.longe) { 12000 } else { 2500 }); $x = $r.GetResponse(); $x.Close(); $S.end = $e; break } catch { if ($S.longe) { Motivo $_ } } }; if (-not $S.end) { $S.estado = 'sem_rede'; if ($S.longe) { if (Desiste $sumiu) { break }; $falhas++; Start-Sleep ([Math]::Min(15, 2 + $falhas * 2)) } else { Start-Sleep 2 }; continue } }
         $ola = @{ t = $(if ($S.ligado) { 'espera' } else { 'ola' }); admin = $adm; pc = [Environment]::MachineName; usuario = [Environment]::UserName; win = [Environment]::OSVersion.Version.ToString(); voltou = [bool]$S.voltou }
-        if ($S.resposta) { $ola.admin_resposta = $S.resposta; $S.resposta = '' }
+        if ($S.resposta) { $ola.admin_resposta = $S.resposta; $S.resposta = '' }; if ($S.longe -and $S.permitiu -eq 'sim') { $ola.permitiu = $true }
         $m = if ($pend) { Fala $pend } else { Fala $ola }; $pend = $null; $falhas = 0; $sumiu = Get-Date
         if (-not $m) { if ($S.loja -and -not $S.ligado) { $semLoja++; if ($semLoja -ge 3) { $S.loja = ''; $S.sid = $S.codSid; $S.k = $S.codK } } else { $S.estado = 'codigo' }; Start-Sleep -Milliseconds 1500; continue }
-        $S.ligado = $true; $S.voltou = $false; $S.estado = 'ligado'; $S.texto = "$($m.texto)"; $S.recolhe = [bool]$m.recolhe; if ($m.dono) { $S.dono = "$($m.dono)" }
+        $S.ligado = $true; $S.voltou = $false; if ($m.dono) { $S.dono = "$($m.dono)" }; if ($S.longe -and $S.permitiu -ne 'sim') { if ($m.t -eq 'adeus') { $S.sair = $true; $S.tchau = $true; $S.estado = 'acabou' } else { Permissao }; continue }; $S.estado = 'ligado'; $S.texto = "$($m.texto)"; $S.recolhe = [bool]$m.recolhe
         switch ($m.t) {
           'rodar' { $pend = Roda $m }
           'foto' { try { $pend = @{ t = 'fim'; id = $m.id; codigo = 0; foto = (Foto) } } catch { $pend = @{ t = 'fim'; id = $m.id; codigo = 1; saida = "$($_.Exception.Message)" } } }
@@ -453,33 +475,35 @@ public static class NovaTela {
           'confiar' { try { if ($m.cid) { GravaLoja $m.cid $m.chave } else { Remove-Item $LOJA -Force -ErrorAction SilentlyContinue }; $pend = @{ t = 'fim'; id = $m.id; codigo = 0 } } catch { $pend = @{ t = 'fim'; id = $m.id; codigo = 1; saida = "$($_.Exception.Message)" } } }
           'elevar' { $S.elevar = $true }
           'reiniciar' { $S.reiniciar = $true; $null = Fala @{ t = 'indo' }; $S.sair = $true }
-          'adeus' { $S.sair = $true; $S.tchau = $true }
+          'adeus' { $S.sair = $true; $S.tchau = $true; if ($S.papel -eq 'u' -and $S.longe) { $S.estado = 'acabou' } }
         }
       } catch {
         $falhas++; $S.erro = "$($_.Exception.Message)"; if ($S.papel -eq 'a' -and ((Get-Date) - $sumiu).TotalSeconds -gt 180) { break }
-        if ($S.ligado) { $S.estado = 'caiu' }; if ($falhas -ge 3) { $S.end = '' }; Start-Sleep 2
+        if ($S.ligado) { $S.estado = 'caiu' }; if ($falhas -ge 3) { $S.end = '' }; if ($S.longe) { Motivo $_; if (Desiste $sumiu) { break }; Start-Sleep ([Math]::Min(10, 1 + $falhas)) } else { Start-Sleep 2 }
       }
     }
     if ($S.ligado -and -not $S.tchau -and -not $S.reiniciar) { try { $null = Fala @{ t = 'tchau' } 4 } catch {} }
-    for ($i = 0; $i -lt 12 -and (Test-Path $S.pasta); $i++) { try { Remove-Item $S.pasta -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 400 } }; $S.acabou = $true
+    for ($i = 0; $i -lt 12 -and (Test-Path $S.pasta); $i++) { try { Remove-Item $S.pasta -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 400 } }; $S.fimEm = Get-Date; $S.acabou = $true
   }
 }
 
 # ---------- comeco ----------
-$S = [hashtable]::Synchronized(@{ ends = $ENDERECOS; end = ''; sid = ''; papel = 'u'; k = $null; n = 0; estado = 'procurando'; texto = ''; passo = ''; parar = $false; sair = $false; resposta = ''; pai = $Pai; ligado = $false; voltou = $false; dono = ''; erro = ''; telas = $null; itens = @{}; recolhe = $false; foiParaOCanto = $false; loja = ''; codSid = ''; codK = $null; gz = $null; gzNome = ''; pastaQuedas = '' })
+$S = [hashtable]::Synchronized(@{ ends = $ENDERECOS; end = ''; sid = ''; papel = 'u'; k = $null; n = 0; estado = 'procurando'; texto = ''; passo = ''; parar = $false; sair = $false; resposta = ''; pai = $Pai; ligado = $false; voltou = $false; dono = ''; erro = ''; telas = $null; itens = @{}; recolhe = $false; foiParaOCanto = $false; loja = ''; codSid = ''; codK = $null; gz = $null; gzNome = ''; pastaQuedas = ''; longe = $false; permitiu = ''; http = 0; semJanela = [bool]$SemJanela; arq = "$env:NOVA_ARQ"; loja_nome = $LOJA_NOME })
+$S.longe = [bool](@($S.ends) -match '^https?://')
 $AQUI = $MyInvocation.MyCommand.Path
 if ($Admin) {   # a copia com permissao de administrador: sem janela propria, quem mostra tudo e a janela principal; morre com ela
-  $p = $Admin.Split('|'); $S.papel = 'a'; $S.sid = $p[0]; $S.k = [Convert]::FromBase64String($p[1]); $S.ends = $p[2].Split(','); $S.ligado = $true; . $NUCLEO; Laco; exit
+  $p = $Admin.Split('|'); $S.papel = 'a'; $S.sid = $p[0]; $S.k = [Convert]::FromBase64String($p[1]); $S.ends = $p[2].Split(','); $S.ligado = $true; $S.longe = $p[2] -match '^https?://'; $S.permitiu = 'sim'; . $NUCLEO; Laco; exit
 }
 if ($Voltar) {   # depois de reiniciar: a conexao guardada (cifrada para este usuario do Windows) vale uma vez so
-  try { Add-Type -AssemblyName System.Security; $g = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($Voltar), $null, 'CurrentUser')) | ConvertFrom-Json; $S.sid = $g.sid; $S.k = [Convert]::FromBase64String($g.k); $S.ends = @($g.ends); $S.voltou = $true; $S.ligado = $true } catch { exit } finally { Remove-Item $Voltar -Force -ErrorAction SilentlyContinue }
+  try { Add-Type -AssemblyName System.Security; $g = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($Voltar), $null, 'CurrentUser')) | ConvertFrom-Json; $S.sid = $g.sid; $S.k = [Convert]::FromBase64String($g.k); $S.ends = @($g.ends); $S.longe = [bool](@($g.ends) -match '^https?://'); if ($S.longe) { $S.permitiu = 'sim'; $S.arq = "$($g.arq)"; $S.loja_nome = "$($g.nome)" }; $S.voltou = $true; $S.ligado = $true } catch { exit } finally { Remove-Item $Voltar -Force -ErrorAction SilentlyContinue }
 }
 . $NUCLEO
 if (-not $S.k) {
   $comCod = [bool]$Codigo
   $r = [Security.Cryptography.RandomNumberGenerator]::Create(); $b = New-Object byte[] 16; $r.GetBytes($b); $S.sid = ($b[0..7] | ForEach-Object { $_.ToString('x2') }) -join ''; $alf = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  if (-not $Codigo -and $S.longe) { $b2 = New-Object byte[] 12; $r.GetBytes($b2); $Codigo = (($b2 | ForEach-Object { $alf[$_ -band 31] }) -join '').Insert(8, '-').Insert(4, '-') }   # pela internet o codigo e maior
   if (-not $Codigo) { $Codigo = (($b[8..15] | ForEach-Object { $alf[$_ -band 31] }) -join '').Insert(4, '-') }; $S.k = Chaves $Codigo $S.sid
-  if (-not $comCod) { $g = LeLoja; if ($g -and $g.k) { $S.codSid = $S.sid; $S.codK = $S.k; $b = New-Object byte[] 8; $r.GetBytes($b); $S.sid = ($b | ForEach-Object { $_.ToString('x2') }) -join ''; $S.k = ChaveLoja $g.k $S.sid; $S.loja = "$($g.c)" } }
+  if (-not $comCod -and -not $S.longe) { $g = LeLoja; if ($g -and $g.k) { $S.codSid = $S.sid; $S.codK = $S.k; $b = New-Object byte[] 8; $r.GetBytes($b); $S.sid = ($b | ForEach-Object { $_.ToString('x2') }) -join ''; $S.k = ChaveLoja $g.k $S.sid; $S.loja = "$($g.c)" } }
 }
 if ($SemJanela) { $S.pastaQuedas = $env:NOVA_TESTE_QUEDAS; "CODIGO $Codigo"; Laco; exit }   # so para os testes automaticos
 
@@ -501,27 +525,40 @@ $bd = Bot 'Gravar diagnóstico' 20 275 190 $false {
   try { $pasta = if ($env:NOVA_ARQ) { Split-Path $env:NOVA_ARQ } else { [Environment]::GetFolderPath('Desktop') }; $S2 = $S; $x = & ([scriptblock]::Create($BASE)) | Out-String -Width 200; $n = Join-Path $pasta ('NOVA-diagnostico-' + (Get-Date -Format 'yyyyMMdd-HHmm') + '.json'); [IO.File]::WriteAllText($n, (ConvertTo-Json @{ nova_diagnostico = 1; pc = [Environment]::MachineName; usuario = [Environment]::UserName; base = $x }), (New-Object Text.UTF8Encoding $false)); $null = [Windows.Forms.MessageBox]::Show("Gravei em:`n$n`n`nLeve até o computador da NOVA e abra lá, no Técnico.", 'NOVA Técnico') } catch { $null = [Windows.Forms.MessageBox]::Show("Não consegui gravar: $($_.Exception.Message)", 'NOVA Técnico') }
   $bd.Enabled = $true; $bd.Text = 'Gravar diagnóstico' }
 $bs = Bot 'Desconectar' 290 275 120 $false { $f.Close() }
+$bsim = Bot 'Permitir' 20 275 150 $true { $S.permitiu = 'sim' }; $bnao = Bot 'Não permitir' 180 275 150 $false { $S.permitiu = 'nao' }; $bsim.Visible = $bnao.Visible = $false
+$quem = $(if ($S.loja_nome) { $S.loja_nome } else { 'loja' })
 $altura = $f.ClientSize.Height; $tm = New-Object Windows.Forms.Timer; $tm.Interval = 300
 $tm.Add_Tick({
   if ($S.elevar) { $S.elevar = $false; $l1.Text = 'O Windows vai pedir a sua permissão'; $l3.Text = 'Responda Sim para a NOVA poder fazer o que você autorizou.'; [Windows.Forms.Application]::DoEvents()
     try { $arg = $S.sid + '|' + [Convert]::ToBase64String($S.k) + '|' + ((@($S.end) + @($S.ends) | Where-Object { $_ } | Select-Object -Unique) -join ','); Start-Process (Get-Process -Id $PID).Path -Verb RunAs -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$AQUI`" -Admin `"$arg`" -Pai $PID"; $S.resposta = 'sim' } catch { $S.resposta = 'nao' } }
   $on = $S.ligado; $roda = [bool]$S.passo; $l2.Visible = -not $on; $bp.Visible = $roda; $bd.Visible = -not $on; $tx.Visible = $bt.Visible = ($S.estado -eq 'sem_rede')
-  if ($S.estado -eq 'sem_rede') { $l1.Text = 'Não achei a NOVA na rede'; $l2.Visible = $false; $l3.Text = 'Os dois computadores precisam estar na mesma rede, com a tela Técnico aberta na NOVA. Se souber o endereço, escreva aqui:' }
+  if ($S.longe) {   # atendimento pela internet: quem esta lendo esta janela e o cliente
+    $bd.Visible = $tx.Visible = $bt.Visible = $false; $ped = $S.estado -eq 'permitir' -and -not $S.permitiu; $bsim.Visible = $bnao.Visible = $ped; $bs.Visible = -not $ped; $alto = $ped -or $on -or $S.estado -in 'acabou', 'negou', 'sem_rede'; $l2.Visible = -not $alto
+    $l1.Size = New-Object Drawing.Size 390, $(if ($ped) { 48 } else { 26 }); if ($ped) { $l1.BringToFront() }; $l3.Location = New-Object Drawing.Point 20, $(if ($ped) { 110 } elseif ($alto) { 92 } else { 148 }); $l3.Size = New-Object Drawing.Size 390, $(if ($alto) { 162 } else { 100 })
+    if ($ped) { $l1.Text = "Deixar a $quem mexer neste computador?"; $l3.Text = "Vai poder: ver como o Windows está, mudar configurações, instalar programas e ver as janelas do conserto.`n`nNão vai poder: ver suas senhas, entrar em contas ou no banco.`n`nEsta janela fica sempre à vista. Fechou, acabou o acesso." }
+    elseif ($S.estado -eq 'negou') { $l1.Text = 'Você não permitiu'; $l3.Text = 'Nada foi lido nem mudado neste computador. Pode fechar.' }
+    elseif ($S.estado -eq 'acabou') { $l1.Text = $(if ($on) { 'O acesso acabou' } elseif ($S.http -eq 429) { 'O atendimento parou por hoje' } else { 'Este link não vale mais' }); $l3.Text = $(if ($on) { "A $quem não tem mais acesso, e o programa é apagado deste computador ao fechar." } else { "Fale com a $quem." }) }
+    elseif ($on) { $l1.Text = $(if ($S.estado -eq 'caiu' -or $S.estado -eq 'sem_rede') { 'A conexão caiu. Tentando de novo...' } else { "Conectado à $quem" }); $l3.Text = $(if ($S.estado -eq 'caiu' -or $S.estado -eq 'sem_rede') { 'Pode deixar aberto. Continua sozinho quando a internet voltar.' } elseif ($roda) { 'Agora: ' + $S.passo } elseif ($S.texto) { $S.texto } else { 'Esperando. Nada está sendo mudado.' }) }
+    elseif ($S.estado -eq 'sem_rede') { $l1.Text = $(if ($S.http -eq 503) { "A $quem não está atendendo agora" } else { 'Sem conexão com a ' + $quem }); $l3.Text = 'Confira a internet deste computador e deixe esta janela aberta. Tento de novo sozinho.' }
+    else { $l1.Text = "Passe este código para a $quem"; if ($l2.Font.Size -gt 25) { $l2.Font = Fonte 24 $true }; $l2.Text = $Codigo; $l3.Text = $(if ($S.estado -eq 'procurando') { 'Conectando...' } else { "Nada sai deste computador antes de a $quem digitar o código e você permitir." }) }
+  }
+  elseif ($S.estado -eq 'sem_rede') { $l1.Text = 'Não achei a NOVA na rede'; $l2.Visible = $false; $l3.Text = 'Os dois computadores precisam estar na mesma rede, com a tela Técnico aberta na NOVA. Se souber o endereço, escreva aqui:' }
   elseif (-not $on -and $S.loja) { $l1.Text = 'Conectando à NOVA da loja'; $l2.Visible = $false; $l3.Text = 'Este computador foi liberado antes. Não precisa de código.' }
   elseif (-not $on) { $l1.Text = 'Digite este código na NOVA'; $l2.Text = $Codigo; $l3.Text = $(if ($S.estado -eq 'procurando') { 'Procurando a NOVA na rede...' } else { 'Achei a NOVA. Nada sai deste computador antes de o código ser digitado lá.' }) }
   else { $l1.Text = $(if ($S.estado -eq 'caiu') { 'A conexão caiu. Tentando de novo...' } elseif ($S.dono) { 'Conectado ao computador de ' + $S.dono } else { 'Conectado à NOVA' }); $l3.Location = New-Object Drawing.Point 20, 92; $l3.Size = New-Object Drawing.Size 390, 170; $l3.Text = $(if ($roda) { 'Agora: ' + $S.passo } elseif ($S.texto) { $S.texto } else { 'Esperando. Nada está sendo mudado.' }) }
   if ([bool]$S.recolhe -ne $S.foiParaOCanto) { $S.foiParaOCanto = [bool]$S.recolhe; $f.TopMost = $true; $f.ClientSize = New-Object Drawing.Size $f.ClientSize.Width, $(if ($S.recolhe) { $topo.Height } else { $altura }); $topo.Font = Fonte $(if ($S.recolhe) { 10 } else { 13 }) $true; if (-not $S.recolhe) { $topo.Text = '   NOVA Técnico' }; $f.Location = $(if ($S.recolhe) { New-Object Drawing.Point $w.Left, ($w.Bottom - $f.Height) } else { New-Object Drawing.Point ($w.Right - $f.Width - 14), ($w.Bottom - $f.Height - 14) }) }
   if ($S.recolhe) { $topo.Text = '   NOVA: ' + $l3.Text }   # recolhida, vira so uma faixa no canto, para nao tapar o programa
-  if ($S.acabou) { $tm.Stop(); $f.Close() }
+  if ($S.acabou -and $S.longe -and $S.estado -in 'acabou', 'negou' -and ((Get-Date) - $S.fimEm).TotalSeconds -lt 60) { $bs.Text = 'Fechar'; $bs.Visible = $true } elseif ($S.acabou) { $tm.Stop(); $f.Close() }
 })
 $rs = [runspacefactory]::CreateRunspace(); $rs.Open(); $rs.SessionStateProxy.SetVariable('S', $S); $ps = [powershell]::Create(); $ps.Runspace = $rs; $null = $ps.AddScript($NUCLEO.ToString() + "`nLaco"); $null = $ps.BeginInvoke()
 $f.Add_Shown({ $tm.Start(); $f.Activate() }); $f.Add_FormClosing({ $S.sair = $true; $S.parar = $true }); [Windows.Forms.Application]::Run($f)
 $t0 = Get-Date; while (-not $S.acabou -and ((Get-Date) - $t0).TotalSeconds -lt 8) { Start-Sleep -Milliseconds 100 }
 if ($S.reiniciar) {
   Add-Type -AssemblyName System.Security; $d = Join-Path $env:LOCALAPPDATA 'NOVA-Tecnico'; $null = New-Item -ItemType Directory $d -Force; Copy-Item $AQUI (Join-Path $d 'NOVA-Tecnico.ps1') -Force
-  $g = ConvertTo-Json @{ sid = $S.sid; k = [Convert]::ToBase64String($S.k); ends = @(@($S.end) + @($S.ends) | Where-Object { $_ } | Select-Object -Unique) }; [IO.File]::WriteAllBytes((Join-Path $d 'volta.dat'), [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($g), $null, 'CurrentUser'))
+  $g = ConvertTo-Json @{ sid = $S.sid; k = [Convert]::ToBase64String($S.k); ends = @(@($S.end) + @($S.ends) | Where-Object { $_ } | Select-Object -Unique); arq = $S.arq; nome = $S.loja_nome }; [IO.File]::WriteAllBytes((Join-Path $d 'volta.dat'), [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($g), $null, 'CurrentUser'))
   $r1 = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'; if (-not (Test-Path $r1)) { $null = New-Item $r1 }
   Set-ItemProperty $r1 'NOVA-Tecnico' "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$d\NOVA-Tecnico.ps1`" -Voltar `"$d\volta.dat`""
   & shutdown.exe /r /t 15 /c 'NOVA Tecnico: reiniciando para terminar o que foi autorizado.'
 } else { Remove-Item (Join-Path $env:LOCALAPPDATA 'NOVA-Tecnico') -Recurse -Force -ErrorAction SilentlyContinue }
 if ((Split-Path $AQUI -Leaf) -match '^NOVA-Tecnico-(\d+|local)\.ps1$') { Remove-Item $AQUI -Force -ErrorAction SilentlyContinue }
+if ($S.longe -and $S.ligado -and -not $S.reiniciar -and $S.arq -and (Split-Path $S.arq -Leaf) -match '^NOVA-Tecnico( ?\(\d+\))?\.cmd$') { Remove-Item $S.arq -Force -ErrorAction SilentlyContinue }   # pela internet, o que a pessoa baixou some no fim

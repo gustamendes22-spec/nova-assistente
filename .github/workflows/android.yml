@@ -69,7 +69,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: node --test --test-force-exit test/tecnico.test.js
+      - run: node --test --test-force-exit test/tecnico.test.js test/tecnico-ponte.test.js
       - run: node --test --test-force-exit --test-name-pattern "Técnico" test/janelas-windows.test.js
         env: { NOVA_TESTE_REINICIO: '1', NOVA_TESTE_FOTO: '1', NOVA_TESTE_SOM: '1', NOVA_TESTE_QUEDA: '1' }
   robo:

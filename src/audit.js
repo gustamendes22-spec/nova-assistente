@@ -38,7 +38,7 @@ function registrar(nome, args, ok, erro, ctx) {
   if (nome === 'mensagens_decidir') args = { como: args?.como, caixa: args?.caixa, mensagens: args?.ids?.length };   // o texto da resposta não vai para o registro
   if (nome === 'whatsapp_escrever') args = { letras: String(args?.texto || '').length };   // o texto da mensagem não vai para o registro
   if (nome === 'voz_transcrever') args = { audio_kb: Math.round(String(args?.b64 || '').length * .75 / 1024) };   // o áudio não vai para o registro
-  if (nome === 'tecnico_conectar' || nome === 'tecnico_diagnostico') args = {};   // o código e os dados do outro computador não vão para o registro
+  if (/^tecnico_ponte_/.test(nome) || nome === 'tecnico_conectar' || nome === 'tecnico_diagnostico') args = {};   // o código e os dados do outro computador não vão para o registro
   if (nome === 'estudo_criar') args = { tema: args?.tema, prazo_semanas: args?.prazo_semanas, material: args?.anexo?.nome || args?.documento?.nome };
   if (nome === 'estudo_corrigir') args = { prova_id: args?.prova_id };
   if (nome === 'oficina_criar') args = { tipo: args?.tipo, projeto: args?.projeto, texto: args?.texto };
