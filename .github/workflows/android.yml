@@ -76,17 +76,17 @@ jobs:
     if: ${{ inputs.robo }}
     runs-on: windows-latest
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { tela: ['1024x768', '1920x1080'] } }
+    strategy: { fail-fast: false, matrix: { tela: ['1024x768', '1920x1080', 'todos'] } }
     permissions: { contents: read }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: $w,$h = '${{ matrix.tela }}'.Split('x'); Set-DisplayResolution -Width $w -Height $h -Force
+      - run: $w,$h = '${{ matrix.tela }}'.Split('x'); if ($h) { Set-DisplayResolution -Width $w -Height $h -Force }
         shell: pwsh
         continue-on-error: true
-      - run: node --test --test-force-exit test/robo-transicao.test.js
+      - run: node --test --test-force-exit --test-concurrency=1 "${{ matrix.tela == 'todos' && 'test/*.test.js' || 'test/robo-transicao.test.js' }}"
         env: { NOVA_ROBO_COMPARA: '1', NOVA_TESTE_FOTO: '1' }
   zona:
     if: ${{ inputs.zona && !inputs.emulador }}

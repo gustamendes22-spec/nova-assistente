@@ -9,10 +9,10 @@ const fracao = x => Math.min(1, Math.max(0, x != null && +x >= 0 ? +x : 0.5));  
 function lugar(estado, tela, x, painel) {
   estado = estadoDe(estado);
   if (estado === 'nav' && painel) return { estado, janela: { ...painel }, forma: { x: 0, y: 0, width: painel.width, height: painel.height } };
-  const f = fracao(x), cx = tela.x + f * tela.width, s = NOTCH[estado] || NOTCH.small, L = Math.min(NOTCH.big.w, tela.width);
+  const f = fracao(x), cx = tela.x + f * tela.width, s = NOTCH[estado] || NOTCH.small, L = Math.min(NOTCH.big.w, tela.width), w = Math.min(s.w, L);
   const preso = w => Math.round(Math.min(tela.x + tela.width - w, Math.max(tela.x, cx - w / 2)));
   const jx = preso(L);
-  return { estado, janela: { x: jx, y: tela.y, width: L, height: NOTCH.big.h }, forma: { x: preso(s.w) - jx, y: 0, width: Math.min(s.w, L), height: s.h } };
+  return { estado, janela: { x: jx, y: tela.y, width: L, height: NOTCH.big.h }, forma: { x: preso(w) - jx, y: 0, width: w, height: s.h } };
 }
 // arrastar: devolve a fração nova do centro, sem deixar a barrinha sair da tela
 function arrastar(estado, tela, x, dx) {
