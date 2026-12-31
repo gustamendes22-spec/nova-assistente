@@ -295,7 +295,7 @@ window.__segurarPainel = on => { segura = on; clearTimeout(enterT); if (!on && d
 // aberto pela resposta falada (sem o mouse em cima): fecha sozinho
 window.__abrirPainel = async ms => { if (big || navModo || pedModo) return; if (recolhido) recolher(false); await abrirPainel(); const f = () => { if (!big) return; if (document.body.matches(':hover')) return; document.body.dispatchEvent(new Event('mouseleave')); }; setTimeout(f, ms); };
 async function abrirPainel() {
-    big = true;
+    big = true; $('panel').style.animation = '';
     const compacto = modoRoboAgora() && !window.ROBO?.confirmacao && !window.ROBO?.alarme && !window.ROBO?.zonaPergunta;
     document.body.classList.toggle('compacto', compacto);
     txt('bPainel', compacto ? 'Painel' : 'Compacto');
@@ -319,8 +319,11 @@ document.body.addEventListener('mouseleave', () => {
   }, 400);
   else if (!big && navegador && !recolhido) leaveT = setTimeout(() => recolher(true), 1200);   // navegador na frente: volta a recolher
 });
+let virando = false;
 $('bPainel').onclick = async () => {
+  if (virando) return;
   const compacto = !document.body.classList.contains('compacto');
+  if (NovaCavalo.ligado && !matchMedia('(prefers-reduced-motion:reduce)').matches) return virar(compacto);
   if (compacto) window.ritmoRobo?.();
   document.body.classList.add('trocando'); setTimeout(() => document.body.classList.remove('trocando'), 250);
   if (!compacto) await tam('big');   // crescendo, a janela vai primeiro; encolhendo, por último
@@ -329,6 +332,27 @@ $('bPainel').onclick = async () => {
   if (compacto) await tam('comando');
   if (!compacto) refreshBig();
 };
+// tema do cavalo: o quadro cresce até virar o painel (a crina entra de lado) e o painel encolhe até virar o quadro.
+// troca = o que está escrito some; vira = o painel recortado na forma do quadro; anda = em movimento (robo-gota.css)
+async function virar(compacto) {
+  const C = document.body.classList, pausa = ms => new Promise(r => setTimeout(r, ms)), quadro = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  virando = true;
+  $('panel').style.animation = 'none';   // a animação de abrir, já terminada, seguraria a transparência; volta em abrirPainel
+  try {
+    C.add('troca');
+    if (!compacto) {
+      await Promise.all([tam('big'), pausa(110)]); if (!big) return;      // a janela cresce primeiro (transparente: não aparece)
+      C.add('vira'); C.remove('compacto'); txt('bPainel', 'Compacto'); await quadro(); if (!big) return;
+      C.add('anda'); void document.body.offsetWidth; C.remove('vira', 'troca'); await pausa(440);
+      if (big) refreshBig();
+    } else {
+      window.ritmoRobo?.(); await pausa(110); if (!big) return;
+      C.add('anda'); void document.body.offsetWidth; C.add('vira'); await pausa(330); if (!big) return;
+      C.add('trocando'); C.remove('anda', 'vira'); C.add('compacto'); txt('bPainel', 'Painel');
+      await tam('comando'); await quadro();
+    }
+  } finally { C.remove('troca', 'vira', 'anda', 'trocando'); virando = false; }
+}
 $('bRecolher').onclick = () => recolher(true);
 // arrastar a pílula para os lados (a posição fica salva); duplo clique volta ao centro
 let arrastando = false, ultX = 0, acum = 0, rafM = 0;

@@ -12,11 +12,11 @@ html.cavalo body.big{--gl:980px;--go:36px}
 html.cavalo body.big.compacto{--gl:648px;--go:28px}
 html.cavalo body.pedido{--gl:calc(100vw - 52px);--go:24px}
 html.cavalo body.big:is(.abrindo,.saindo){--gl:276px}
-html.cavalo .ombro{display:block;position:absolute;top:0;left:50%;width:var(--go);height:var(--go);background:#000;pointer-events:none}
-html.cavalo .ombro.e{transform:translateX(calc(var(--gl) / -2 - 100% + 1px));-webkit-mask:radial-gradient(circle at 0 100%,transparent calc(var(--go) - .6px),#000 calc(var(--go) + .2px))}
-html.cavalo .ombro.d{transform:translateX(calc(var(--gl) / 2 - 1px));-webkit-mask:radial-gradient(circle at 100% 100%,transparent calc(var(--go) - .6px),#000 calc(var(--go) + .2px))}
-html.cavalo body.big .ombro{transition:transform .36s cubic-bezier(.22,.9,.24,1),background-color .1s .06s}
-html.cavalo body.big.saindo .ombro{transition:transform .24s cubic-bezier(.4,0,.7,.2),background-color .08s .08s}
+html.cavalo .ombro{display:block;position:absolute;top:0;width:var(--go);height:var(--go);background:#000;pointer-events:none}
+html.cavalo .ombro.e{right:calc(50% + var(--gl) / 2 - 1px);-webkit-mask:radial-gradient(circle at 0 100%,transparent calc(var(--go) - .6px),#000 calc(var(--go) + .2px))}
+html.cavalo .ombro.d{left:calc(50% + var(--gl) / 2 - 1px);-webkit-mask:radial-gradient(circle at 100% 100%,transparent calc(var(--go) - .6px),#000 calc(var(--go) + .2px))}
+html.cavalo body.big .ombro{--m:.36s cubic-bezier(.22,.9,.24,1);transition:left var(--m),right var(--m),background-color .1s .06s}
+html.cavalo body.big.saindo .ombro{--m:.24s cubic-bezier(.4,0,.7,.2);transition:left var(--m),right var(--m),background-color .08s .08s}
 html.cavalo body.big:is(.abrindo,.trocando) .ombro{transition:none}
 html.cavalo body.big:not(.compacto,.abrindo,.saindo) .ombro.e{background:#fff}
 html.cavalo body:is(.mini,.nav) .ombro{display:none}
@@ -140,8 +140,34 @@ html.cavalo #bMic.on{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.or
 html.cavalo #bVerif{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6'/%3E%3Cpath d='M15 15l5 5'/%3E%3C/svg%3E")}
 html.cavalo #bVarre{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z'/%3E%3C/svg%3E")}
 
+/* do quadro para o painel e de volta (virar, em notch.html) */
+html.cavalo body.big #panel{transition:opacity .1s linear}
+html.cavalo body.big.troca #panel{opacity:0;pointer-events:none}
+html.cavalo body.big.anda:not(.vira) #panel{transition:opacity .22s .16s ease-out}
+html.cavalo body.big.vira:not(.compacto){--gl:648px;--go:28px}
+html.cavalo body.big.vira:not(.compacto) #pill{clip-path:inset(0 166px 448px 166px round 0 0 46px 46px)}
+html.cavalo body.big:is(.vira,.anda):not(.compacto) #pill{background:#000}
+html.cavalo body.big.vira:not(.compacto) #crina{transform:translateX(-404px)}
+html.cavalo body.big.vira:not(.compacto) .ombro.e{background:#000}
+html.cavalo body.big.vira:not(.compacto) :is(#face,.grid>.card:first-child){transform:translateX(-90px)}
+html.cavalo body.big:is(.vira,.trocando) :is(#pill,#crina,.ombro){transition:none}   /* os ombros andam por left/right, e não por transform, para sair no mesmo quadro que o recorte */
+html.cavalo body.big.anda #pill{transition:clip-path .4s cubic-bezier(.3,.75,.25,1)}
+html.cavalo body.big.anda :is(#crina,#face,.grid>.card:first-child){transition:transform .4s cubic-bezier(.3,.75,.25,1)}
+html.cavalo body.big.anda .ombro{--m:.4s cubic-bezier(.3,.75,.25,1);transition:left var(--m),right var(--m),width var(--m),height var(--m),background-color .1s .1s}
+html.cavalo body.big.anda.vira .ombro{--m:.3s cubic-bezier(.3,.75,.25,1)}
+html.cavalo body.big.anda.vira :is(#pill,#crina,#face,.grid>.card:first-child){transition-duration:.3s}
+
 /* pedido (passos e cartão) e pesquisa */
-html.cavalo body.pedido #pill{width:calc(100vw - 52px);border-radius:0 0 44px 44px}
+html.cavalo body.pedido #pill{animation:gotaPed .34s cubic-bezier(.22,.9,.24,1)}
+html.cavalo body.pedido .ombro.e{animation:gotaPedE .34s cubic-bezier(.22,.9,.24,1)}html.cavalo body.pedido .ombro.d{animation:gotaPedD .34s cubic-bezier(.22,.9,.24,1)}
+@keyframes gotaPed{from{clip-path:inset(0 calc(50% - 138px) calc(100% - 34px) calc(50% - 138px) round 0 0 17px 17px)}to{clip-path:inset(0 0 0 0 round 0 0 44px 44px)}}
+@keyframes gotaPedE{from{right:calc(50% + 137px)}}@keyframes gotaPedD{from{left:calc(50% + 137px)}}
+html.cavalo body.pedido.pedSai{--gl:276px}
+html.cavalo body.pedido.pedSai #pill{animation:none;transition:clip-path .2s cubic-bezier(.4,0,.7,.2);clip-path:inset(0 calc(50% - 138px) calc(100% - 34px) calc(50% - 138px) round 0 0 17px 17px)}
+html.cavalo body.pedido.pedSai .ombro{--m:.2s cubic-bezier(.4,0,.7,.2);animation:none;transition:left var(--m),right var(--m)}
+html.cavalo body.pedido.pedSai #pedView{opacity:0;transition:opacity .1s}
+@media (prefers-reduced-motion:reduce){html.cavalo body :is(#pill,.ombro,#pedView){animation:none!important;transition:none!important}}
+html.cavalo body.pedido #pill{width:calc(100vw - 52px);border-radius:0 0 44px 44px;clip-path:inset(0 0 0 0 round 0 0 44px 44px)}
 html.cavalo #pedView header{padding:14px 22px 8px 24px}html.cavalo #pedView header button{height:32px;padding:0 14px}html.cavalo #pill #pdFechar{width:32px;padding:0;background:none}html.cavalo #pill #pdFechar:hover{background:var(--cinza)}
 html.cavalo #pdCorpo{padding:2px 30px 14px}
 html.cavalo #pdPassos i{border-radius:50%}

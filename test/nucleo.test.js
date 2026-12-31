@@ -3680,7 +3680,7 @@ test('robô em gota: o formato novo é só aparência, cabe na janela e não mex
   const ler = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), css = ler('public/robo-gota.css').replace(/\/\*[\s\S]*?\*\//g, ''), html = ler('public/notch.html');
   assert.match(html, /robo-gota\.css" data-cavalo>/);   // sem isso o cavalo-cores.js tira as curvas
   // toda regra é só do tema do cavalo (fora esconder os enfeites nos outros temas)
-  const seletores = css.replace(/url\("[^"]*"\)/g, '').replace(/@keyframes[^{]+\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '').split('}').map(r => r.split('{')[0].trim()).filter(Boolean);
+  const seletores = css.replace(/url\("[^"]*"\)/g, '').replace(/@keyframes[^{]+\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '').replace(/@media[^{]+\{/g, '').split('}').map(r => r.split('{')[0].trim()).filter(Boolean);
   for (const s of seletores) assert.ok(s === '.ombro,#crina,.rt' || s.startsWith('html.cavalo'), 'regra fora do tema do cavalo: ' + s);
   // cada tamanho do robô, com as pontas curvas dos dois lados, cabe na janela que o main.js abre
   const N = nome => { const m = ler('src/main.js').match(new RegExp(nome + ': \\{ w: (\\d+), h: (\\d+) \\}')); return { w: +m[1], h: +m[2] }; };
@@ -3688,6 +3688,9 @@ test('robô em gota: o formato novo é só aparência, cabe na janela e não mex
   assert.ok(gl('html.cavalo body') <= N('small').w); assert.ok(gl('html.cavalo body.faixa:not(.big)') <= N('faixa').w);
   assert.ok(gl('html.cavalo body.big.compacto') <= N('comando').w); assert.ok(gl('html.cavalo body.big') <= N('big').w);
   for (const [sel, j] of [['body.big.compacto #pill', 'comando'], ['body.big:not(.compacto) #pill', 'big']]) { const m = css.match(new RegExp('html\\.cavalo ' + sel.replace(/[.()]/g, '\\$&') + '\\{width:(\\d+)px;height:(\\d+)px')); assert.ok(+m[1] < N(j).w && +m[2] <= N(j).h, sel); }
+  // do quadro para o painel não há corte: o painel começa recortado EXATAMENTE na forma do quadro
+  const q = css.match(/body\.big\.compacto #pill\{width:(\d+)px;height:(\d+)px;border-radius:0 0 (\d+)px/), pn = css.match(/body\.big:not\(\.compacto\) #pill\{width:(\d+)px;height:(\d+)px/);
+  const lado = (pn[1] - q[1]) / 2; assert.ok(css.includes(`body.big.vira:not(.compacto) #pill{clip-path:inset(0 ${lado}px ${pn[2] - q[2]}px ${lado}px round 0 0 ${q[3]}px ${q[3]}px)}`), 'recorte da troca');
   // nenhum botão ou campo do robô sumiu da página
   for (const id of ['bTalk', 'bPainel', 'bOpen', 'bClaude', 'bFoco', 'bDesfazer', 'bRecolher', 'micPill', 'micAsk', 'enviarPedido', 'atMais', 'atEdit', 'bMudo', 'bMic', 'vol', 'bVerif', 'bVarre', 'novaTarefa', 'novoTimer', 'bWater', 'bloco', 'zPergAbre', 'cfSim', 'cfNao', 'senhaRobo', 'bRosto']) { assert.ok(html.includes(`id="${id}"`), id); assert.ok(!new RegExp('#' + id + '\\{[^}]*display:none').test(css), id + ' escondido'); }
 });

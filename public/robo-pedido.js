@@ -31,7 +31,7 @@
     const novo = !pedModo; tamanho = estado; pedModo = true; clearTimeout(barraT); window.__pedTxt = ''; tamanhoB = ''; document.body.classList.remove('faixa');
     clearTimeout(enterT); clearTimeout(leaveT); clearTimeout(fechandoT); big = false; recolhido = false;
     await tam(estado); if (!pedModo || tamanho !== estado) return;
-    document.body.classList.remove('mini', 'compacto', 'big', 'saindo', 'abrindo');
+    document.body.classList.remove('mini', 'compacto', 'big', 'saindo', 'abrindo', 'pedSai');
     document.body.classList.add('pedido'); document.body.classList.toggle('cartao', estado === 'cartao');
     if (novo) {
       botaoLer();
@@ -43,8 +43,11 @@
   function sair(semTam) {
     clearTimeout(fimT); if (!pedModo) return;
     parar(); pedModo = false; tamanho = ''; aberto = ''; if (P?.aoVivo) vivoFechado = P.aoVivo; else fechado = idAtual;
-    document.body.classList.remove('pedido', 'cartao'); if (document.activeElement?.closest?.('#pedView')) document.activeElement.blur();
-    if (!semTam) { if (navegador) recolher(true); else tam('small'); }
+    if (document.activeElement?.closest?.('#pedView')) document.activeElement.blur();
+    const some = () => document.body.classList.remove('pedido', 'cartao', 'pedSai'), volta = () => { if (navegador) recolher(true); else tam('small'); };
+    if (semTam || !window.NovaCavalo?.ligado) { some(); if (!semTam) volta(); return; }
+    document.body.classList.add('pedSai');   // encolhe até a barrinha (robo-gota.css) e só então a janela diminui
+    setTimeout(() => { if (pedModo) return; some(); if (!navModo && !big && !window.__pedTxt) volta(); }, 210);
   }
 
   /* ---------- a barrinha: durante os passos o robô continua do tamanho dele e só conta o que está fazendo; clicar nela mostra os detalhes ---------- */
