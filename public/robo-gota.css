@@ -105,6 +105,7 @@ html.cavalo #clk{font:400 41px/1 var(--cav-tit);margin-bottom:9px}html.cavalo .g
 html.cavalo .hours{flex-direction:column;gap:1px;margin-top:10px}html.cavalo .hours div{text-align:left;color:#4a4a4a;font-size:12.5px}html.cavalo .hours div b{display:inline;margin-left:9px;color:#000;font-size:12.5px;font-weight:600}
 html.cavalo .card.music{grid-area:1/1/2/4;margin-left:52px;padding-right:28px}
 html.cavalo #cZona{grid-area:1/4/2/7}
+html.cavalo #cZona input.campo{flex:none;min-height:32px;box-sizing:border-box}html.cavalo #zonaAcoes input.campo{flex:1}
 html.cavalo #cSaude{grid-area:2/1/4/2;position:relative}html.cavalo #cSaude.aba-saude{padding-bottom:32px}
 html.cavalo .grid>.card:nth-child(2){grid-area:2/3/4/5!important}
 html.cavalo .grid>.card:nth-child(6){grid-area:2/6/3/7}
