@@ -273,7 +273,8 @@ function NovaTexto { begin { $l = New-Object Collections.ArrayList; $as = '' } p
   function MexeNaRede([string]$c) {
     if ($c -notmatch '(?i)pnputil|PnpDevice|Trocar-Driver|devcon|\.inf\b|Instalar-Atualizacao') { return $false }
     if ($c -match '(?i)Instalar-Atualizacao' -and $c -match '(?i)-Drivers' -and $c -match '(?i)\b(net|network|wi-?fi|wireless|wlan|lan|ethernet|bluetooth)\b') { return $true }
-    $n = @(Get-CimInstance Win32_PnPSignedDriver -Filter "DeviceClass='NET'" -ErrorAction SilentlyContinue); foreach ($x in $n) { foreach ($v in $x.DeviceID, $x.InfName) { if ($v -and $c.IndexOf("$v", [StringComparison]::OrdinalIgnoreCase) -ge 0 -and "$v" -notmatch '^(SWD|ROOT)\\') { return $true } } }
+    $n = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue }); foreach ($x in $n) { foreach ($v in $x.DeviceInstanceID, $x.InfPath) {   # pelo registro: na hora, e sem depender do WMI, que pode demorar minutos
+      if ($v -and $c.IndexOf("$v", [StringComparison]::OrdinalIgnoreCase) -ge 0 -and "$v" -notmatch '^(SWD|ROOT)\\') { return $true } } }
     if ($c -match '(?i)-Class\w*\s+[''"]?Net\b') { return $true }
     foreach ($a in [regex]::Matches($c, '(?i)[''"]?([a-z]:\\[^''"|;<>]*?\.inf|\$env:\w+\\[^''"|;<>]*?\.inf)')) { $p = $ExecutionContext.InvokeCommand.ExpandString($a.Groups[1].Value); foreach ($f in @(Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 60)) { if (Select-String -Path $f.FullName -Pattern '^\s*Class\s*=\s*"?Net"?\s*(;|$)' -Quiet) { return $true } } }
     $false
