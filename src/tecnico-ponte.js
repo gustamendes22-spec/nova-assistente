@@ -1,4 +1,4 @@
-/* NOVA — PONTE DO TÉCNICO: atender um computador fora da rede. A ponte é um Worker da Cloudflare na conta do Gustavo (repositório à parte, privado).
+/* NOVA — PONTE DO TÉCNICO: atender um computador fora da rede. A ponte é um programinha Node na hospedagem do Gustavo (repositório à parte, privado).
    A NOVA abre UMA conexão para fora (WebSocket) e recebe por ela os pedidos que o programinha do cliente faz na ponte; quem responde é o mesmo `receber` da rede local.
    O que passa por lá é o pacote já cifrado com o código da tela do cliente. A ponte não guarda nada, e sem link aberto a NOVA nem se conecta. */
 'use strict';
@@ -8,14 +8,14 @@ const dep = { programa: null, pacote: null, WS: null, oi: 30e3, espera: [1, 2, 4
 const cfg = () => { const c = tools.getConfig(); c.tecnico ||= {}; return c.tecnico.ponte ||= {}; }, chave = () => cofre().decifra(cfg().chave), links = new Map(), vivos = new Map();   // link → { ate, cliente, erros, abriu, chamou, preso }
 const st = { ws: null, on: false, indo: null, tenta: 0, erro: '', conta: null, teto: false, t: null, oiT: null, visto: 0, partes: new Map(), seq: 0 };
 const dormeAte = ms => new Promise(r => { const t = setTimeout(r, ms); t.unref?.(); });
-function endereco(u) { let x; try { x = new URL(/^\w+:\/\//.test(u) ? u : 'https://' + u); } catch (_) { x = null; } if (!x || x.username || !(x.protocol === 'https:' || x.protocol === 'http:' && x.hostname === '127.0.0.1')) throw new Error('Esse endereço não serve. Ele termina em workers.dev e aparece na página do Worker, na Cloudflare.'); return x.origin; }
+function endereco(u) { let x; try { x = new URL(/^\w+:\/\//.test(u) ? u : 'https://' + u); } catch (_) { x = null; } if (!x || x.username || !(x.protocol === 'https:' || x.protocol === 'http:' && x.hostname === '127.0.0.1')) throw new Error('Esse endereço não serve. Ele começa com https e aparece na página da ponte, na sua hospedagem.'); return x.origin; }
 const pronta = () => !!(cfg().url && chave()), assina = k => { const h = Date.now(), s = crypto.randomBytes(16).toString('hex'); return `v1.${h}.${s}.${crypto.createHmac('sha256', k).update(`nova-ponte|${h}|${s}`).digest('hex')}`; };
 function manda(o) { const w = st.ws; if (!w || w.readyState !== 1) return false; const s = JSON.stringify(o); if (s.length <= PEDACO) { w.send(s); return true; } const id = 'n' + ++st.seq, n = Math.ceil(s.length / PEDACO); for (let i = 0; i < n; i++) w.send(`P${id}|${i}|${n}|${s.slice(i * PEDACO, (i + 1) * PEDACO)}`); return true; }
 const contaLinks = () => manda({ t: 'links', l: [...links].filter(([, l]) => l.ate > Date.now()).map(([k, l]) => [k, l.ate]) });
 async function porque() {                                             // a conexão foi recusada: o endereço responde? a chave confere?
   let r; try { r = await fetch(cfg().url + '/nova', { signal: AbortSignal.timeout(10000) }); } catch (_) { return 'Não achei a ponte nesse endereço. Confira o endereço e a internet deste computador.'; }
-  const j = await r.json().catch(() => ({})); if (r.status === 429 || r.status >= 500) return 'A ponte está fora do ar agora. Pode ser o limite do dia na Cloudflare, que volta às 21h.'; if (j.erro === 'sem_chave') return 'A ponte está no ar, mas falta a chave nela. Na Cloudflare, crie o segredo CHAVE e cole a chave que eu gerei.';
-  return j.erro ? 'A ponte está no ar, mas a chave não confere. Copie a chave daqui de novo, cole no segredo CHAVE e veja se a hora deste computador está certa.' : 'Esse endereço responde, mas não é a ponte da NOVA.';
+  const j = await r.json().catch(() => ({})); if (r.status === 429 || r.status >= 500) return 'A ponte está fora do ar agora. Veja na sua hospedagem se ela está ligada.'; if (j.erro === 'sem_chave') return 'A ponte está no ar, mas falta a chave nela. Na sua hospedagem, crie a variável CHAVE, cole a chave que eu gerei e publique de novo.';
+  return j.erro ? 'A ponte está no ar, mas a chave não confere. Copie a chave daqui de novo, cole na variável CHAVE e veja se a hora deste computador está certa.' : 'Esse endereço responde, mas não é a ponte da NOVA.';
 }
 function ligar() {
   if (st.on) return Promise.resolve(); if (st.indo) return st.indo; if (!pronta()) return Promise.reject(new Error('Falta configurar a ponte.')); clearTimeout(st.t); st.t = null;

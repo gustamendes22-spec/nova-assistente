@@ -1,5 +1,5 @@
-// Imitação da ponte da Cloudflare (o Worker de verdade fica em outro repositório): mesmas rotas, mesma assinatura e mesmos recados, com o WebSocket feito à mão.
-// O teste de verdade contra o Worker roda igual, com NOVA_PONTE=<endereço> e NOVA_PONTE_CHAVE=<chave>.
+// Imitação da ponte (a de verdade fica no repositório privado nova-ponte): mesmas rotas, mesma assinatura e mesmos recados, com o WebSocket feito à mão.
+// O teste de verdade contra a de verdade roda igual, com NOVA_PONTE=<endereço> e NOVA_PONTE_CHAVE=<chave>.
 'use strict';
 const http = require('http'), crypto = require('crypto');
 module.exports = function ponte({ chave, teto = 1e9 }) {
