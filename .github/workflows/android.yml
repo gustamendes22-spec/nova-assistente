@@ -28,6 +28,10 @@ on:
         description: 'Só os testes do Técnico num Windows de verdade (com janela, reinício simulado e foto)'
         type: boolean
         default: false
+      robo:
+        description: 'Só o robô filmado num Windows de verdade (transição do quadro para o painel, antes e agora)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -68,6 +72,21 @@ jobs:
       - run: node --test --test-force-exit test/tecnico.test.js
       - run: node --test --test-force-exit --test-name-pattern "Técnico" test/janelas-windows.test.js
         env: { NOVA_TESTE_REINICIO: '1', NOVA_TESTE_FOTO: '1', NOVA_TESTE_SOM: '1', NOVA_TESTE_QUEDA: '1' }
+  robo:
+    if: ${{ inputs.robo }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        shell: pwsh
+        continue-on-error: true
+      - run: node --test --test-force-exit test/robo-transicao.test.js
+        env: { NOVA_ROBO_COMPARA: '1', NOVA_TESTE_FOTO: '1' }
   zona:
     if: ${{ inputs.zona && !inputs.emulador }}
     runs-on: ubuntu-latest
@@ -88,7 +107,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: vigia-da-vaga, path: android/zona/build/outputs/apk/entrega/*.apk }
   apk:
-    if: ${{ !inputs.emulador && !inputs.windows && !inputs.zona }}
+    if: ${{ !inputs.emulador && !inputs.windows && !inputs.robo && !inputs.zona }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -3682,8 +3682,8 @@ test('robô em gota: o formato novo é só aparência, cabe na janela e não mex
   // toda regra é só do tema do cavalo (fora esconder os enfeites nos outros temas)
   const seletores = css.replace(/url\("[^"]*"\)/g, '').replace(/@keyframes[^{]+\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '').replace(/@media[^{]+\{/g, '').split('}').map(r => r.split('{')[0].trim()).filter(Boolean);
   for (const s of seletores) assert.ok(s === '.ombro,#crina,.rt' || s.startsWith('html.cavalo'), 'regra fora do tema do cavalo: ' + s);
-  // cada tamanho do robô, com as pontas curvas dos dois lados, cabe na janela que o main.js abre
-  const N = nome => { const m = ler('src/main.js').match(new RegExp(nome + ': \\{ w: (\\d+), h: (\\d+) \\}')); return { w: +m[1], h: +m[2] }; };
+  // cada tamanho do robô, com as pontas curvas dos dois lados, cabe na forma que a janela mostra
+  const N = nome => { const m = ler('src/robo-janela.js').match(new RegExp(nome + ': \\{ w: (\\d+), h: (\\d+) \\}')); return { w: +m[1], h: +m[2] }; };
   const gl = (sel) => { const m = css.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{--gl:(\\d+)px(?:;--go:(\\d+)px)?')); return +m[1] + 2 * (+m[2] || 16); };
   assert.ok(gl('html.cavalo body') <= N('small').w); assert.ok(gl('html.cavalo body.faixa:not(.big)') <= N('faixa').w);
   assert.ok(gl('html.cavalo body.big.compacto') <= N('comando').w); assert.ok(gl('html.cavalo body.big') <= N('big').w);

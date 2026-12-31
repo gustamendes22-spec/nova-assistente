@@ -1,7 +1,7 @@
 /* Pedidos grandes do robô: passos sendo marcados e cartão de explicação (public/robo-pedido.js) */
 body.big.compacto #exemplos button { white-space:nowrap; }
 #pedView { display:none; }
-body.pedido #pill { width:calc(100vw - 12px); height:calc(100vh - 8px); padding:0; border-radius:0 0 22px 22px; background:var(--fundo); align-items:stretch; }
+body.pedido #pill { width:calc(100% - 12px); height:calc(100% - 8px); padding:0; border-radius:0 0 22px 22px; background:var(--fundo); align-items:stretch; }
 body.pedido #pill > .small, body.pedido #panel, body.pedido #navView { display:none!important; }
 body.pedido #pedView { display:flex; flex-direction:column; width:100%; min-height:0; box-sizing:border-box; animation:entra .28s cubic-bezier(.2,.8,.2,1) both; }
 #pedView header { display:flex; align-items:center; gap:7px; padding:11px 14px 9px 16px; }

@@ -55,31 +55,25 @@ function configurarPalmas(ligado) {
 }
 /* ---------------- entalhe no topo da tela ---------------- */
 // mini = alcinha recolhida (com o navegador na frente, para não cobrir as abas); small = pílula; big = painel aberto
-const NOTCH = { mini: { w: 90, h: 12 }, small: { w: 312, h: 40 }, faixa: { w: 546, h: 40 }, comando: { w: 708, h: 192 }, passos: { w: 604, h: 334 }, cartao: { w: 804, h: 564 }, big: { w: 1056, h: 640 } };   // com espaço para as pontas curvas (robo-gota.css)
-let notchEstado = 'small';
-function notchBounds(estado) {
-  const { screen } = require('electron');
-  if (estado === 'nav') return require('./navegador').dividirTela(screen.getPrimaryDisplay().workArea).painel;
-  const wa = screen.getPrimaryDisplay().bounds;
-  const s = NOTCH[estado === true ? 'big' : estado === false ? 'small' : estado] || NOTCH.small;
-  // posição escolhida arrastando (centro do entalhe, em fração da largura da tela)
-  const f = Math.min(1, Math.max(0, +tools.getConfig().entalheX >= 0 ? +tools.getConfig().entalheX : 0.5));
-  const cx = wa.x + f * wa.width;
-  const x = Math.round(Math.min(wa.x + wa.width - s.w, Math.max(wa.x, cx - s.w / 2)));
-  return { x, y: wa.y, width: s.w, height: s.h };
+const roboJanela = require('./robo-janela');
+let notchEstado = 'small', notchX = null;   // notchX: posição enquanto ele arrasta (só vai para a config quando solta)
+function notchLugar(estado) {
+  const { screen } = require('electron'), d = screen.getPrimaryDisplay();
+  return roboJanela.lugar(estado, d.bounds, notchX ?? tools.getConfig().entalheX, estado === 'nav' ? require('./navegador').dividirTela(d.workArea).painel : null);
 }
 function createNotch() {
   if (!srv || (notchWin && !notchWin.isDestroyed())) return;
   if (tools.getConfig().entalhe === false) return;
-  notchWin = new BrowserWindow({ ...notchBounds('small'), frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+  notchWin = new BrowserWindow({ ...notchLugar('small').janela, frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
     fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, focusable: true, show: false, backgroundColor: '#00000000',
     webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  notchSize('small');
   notchWin.setAlwaysOnTop(true, 'floating');
   notchWin.setVisibleOnAllWorkspaces(true);
   notchWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   notchWin.loadURL(srv.url + 'notch.html');
   notchWin.once('ready-to-show', () => { if (!notchHidden && !fsHidden) notchWin.showInactive(); });
-  notchWin.webContents.on('did-finish-load', () => { notchEstado = 'small'; const n = notchNav; notchNav = null; notchNavegador(n); });
+  notchWin.webContents.on('did-finish-load', () => { notchSize('small'); const n = notchNav; notchNav = null; notchNavegador(n); });
   notchWin.on('closed', () => { notchWin = null; });
 }
 
@@ -227,22 +221,17 @@ async function hudFecharAvisos() {
 function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) { hudWin.showInactive(); hudAplicar(false, 'mostrar'); } }
 function hudMouse(capturar, forcar) { if (hudWin && !hudWin.isDestroyed() && (!hudMain || forcar)) hudAplicar(!!capturar, forcar ? 'pagina' : 'pagina-sem-main'); }
 function notchSize(estado) {
-  if (estado === true) estado = 'big'; else if (estado === false) estado = 'small';
-  notchEstado = estado;
-  if (notchWin && !notchWin.isDestroyed()) notchWin.setBounds(notchBounds(estado));
+  notchEstado = roboJanela.estadoDe(estado);
+  if (notchWin && !notchWin.isDestroyed()) return roboJanela.aplicar(notchWin, notchLugar(notchEstado));   // a página põe o conteúdo neste lugar da janela
 }
 // arrastar o entalhe para os lados (dx em pixels desde o último movimento); "centro" volta para o meio
-let notchDrag = null;
 function notchMove(dx, fim, centro) {
   if (!notchWin || notchWin.isDestroyed()) return { ok: false };
-  const { screen } = require('electron'); const wa = screen.getPrimaryDisplay().bounds;
-  if (centro) { tools.getConfig().entalheX = 0.5; tools.saveConfig(); notchWin.setBounds(notchBounds(notchEstado)); return { ok: true, x: 0.5 }; }
-  const b = notchWin.getBounds();
-  const nx = Math.round(Math.min(wa.x + wa.width - b.width, Math.max(wa.x, b.x + dx)));
-  if (nx !== b.x) notchWin.setBounds({ ...b, x: nx });
-  const f = ((nx + b.width / 2) - wa.x) / wa.width;
-  if (fim) { tools.getConfig().entalheX = Math.round(f * 1000) / 1000; tools.saveConfig(); }
-  return { ok: true, x: f };
+  const { screen } = require('electron'), t = tools.getConfig();
+  const x = centro ? 0.5 : roboJanela.arrastar(notchEstado, screen.getPrimaryDisplay().bounds, notchX ?? t.entalheX, dx);
+  notchX = fim || centro ? null : x;
+  if (fim || centro) { t.entalheX = Math.round(x * 1000) / 1000; tools.saveConfig(); }
+  return { ok: true, x, caixa: roboJanela.aplicar(notchWin, notchLugar(notchEstado)) };
 }
 // com o navegador na frente, o entalhe vira uma alcinha fina (não atrapalha abrir abas); passar o mouse mostra de novo
 let notchNav = false;

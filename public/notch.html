@@ -271,7 +271,10 @@ const ST = { idle: 'Pronta', listening: 'Ouvindo…', thinking: 'Pensando…', s
 /* ---- abrir/fechar ao passar o mouse; recolher; arrastar ---- */
 // só abre se o mouse PARAR em cima (~0,3 s): passar por cima indo para as abas do navegador não abre
 let enterT = null, fechandoT = null, recolhido = false, navegador = false, arrastou = false, navModo = false, pedModo = false;   // navModo/pedModo: uma tela própria ocupa o entalhe
-const tam = estado => sys('entalhe_tamanho', { estado }).catch(() => {});
+// a janela é sempre do mesmo tamanho (src/robo-janela.js); o corpo da página ocupa só o pedaço dela que está à mostra
+const caixa = c => { if (!c) return; Object.assign(document.body.style, { position: 'absolute', overflow: 'visible', left: c.x + 'px', top: c.y + 'px', width: c.width + 'px', height: c.height + 'px' }); };
+const tam = estado => sys('entalhe_tamanho', { estado }).then(r => caixa(r && r.caixa)).catch(() => {});
+tam('small');
 function recolher(on) {   // on = alcinha fina
   recolhido = on; clearTimeout(enterT); clearTimeout(leaveT);
   if (on) { if (big) { big = false; document.body.classList.remove('big', 'saindo', 'abrindo'); } document.body.classList.add('mini'); tam('mini'); }
@@ -366,14 +369,14 @@ $('pill').addEventListener('pointermove', e => {
   const dx = e.screenX - ultX; if (!arrastando && Math.abs(dx) < 5) return;
   if (!arrastando) { arrastando = true; arrastou = true; clearTimeout(enterT); $('pill').classList.add('arrastando'); }
   acum += dx; ultX = e.screenX;
-  if (!rafM) rafM = requestAnimationFrame(() => { rafM = 0; const d = acum; acum = 0; if (d) sys('entalhe_mover', { dx: d }).catch(() => {}); });
+  if (!rafM) rafM = requestAnimationFrame(() => { rafM = 0; const d = acum; acum = 0; if (d) sys('entalhe_mover', { dx: d }).then(r => caixa(r && r.caixa)).catch(() => {}); });
 });
 $('pill').addEventListener('pointerup', e => {
   if (!$('pill').hasPointerCapture(e.pointerId)) return;
   $('pill').releasePointerCapture(e.pointerId); $('pill').classList.remove('arrastando');
-  if (arrastando) { arrastando = false; setTimeout(() => sys('entalhe_mover', { dx: acum, fim: true }).catch(() => {}), 40); acum = 0; }
+  if (arrastando) { arrastando = false; setTimeout(() => sys('entalhe_mover', { dx: acum, fim: true }).then(r => caixa(r && r.caixa)).catch(() => {}), 40); acum = 0; }
 });
-$('pill').addEventListener('dblclick', () => { if (!big && !navModo) sys('entalhe_mover', { centro: true }).catch(() => {}); });
+$('pill').addEventListener('dblclick', () => { if (!big && !navModo) sys('entalhe_mover', { centro: true }).then(r => caixa(r && r.caixa)).catch(() => {}); });
 
 let waking = 0;
 window.roboSys = sys;

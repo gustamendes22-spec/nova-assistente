@@ -3,14 +3,14 @@
    painel aberto (cavalo preto no branco e as curvas da crina entrando no preto). Camada por cima: só aparência; cada botão
    continua com o mesmo id e a mesma função. Os temas de antes (ouro, azul) não usam nada daqui.
    O <link> leva data-cavalo: sem isso o cavalo-cores.js tiraria as curvas.
-   --gl = largura do que aparece; os "ombros" (.ombro, as pontas curvas) andam por ela. Mudou a largura do #pill? Mude --gl e NOTCH (main.js). */
+   --gl = largura do que aparece; os "ombros" (.ombro, as pontas curvas) andam por ela. Mudou a largura do #pill? Mude --gl e NOTCH (src/robo-janela.js). */
 .ombro,#crina,.rt{display:none}
 html.cavalo .ic{display:none}html.cavalo .rt{display:inline}
 html.cavalo body{--gl:276px;--go:16px;--cinza:#262626;--ap:#a6a6a6}
 html.cavalo body.faixa:not(.big){--gl:510px}
 html.cavalo body.big{--gl:980px;--go:36px}
 html.cavalo body.big.compacto{--gl:648px;--go:28px}
-html.cavalo body.pedido{--gl:calc(100vw - 52px);--go:24px}
+html.cavalo body.pedido{--gl:calc(100% - 52px);--go:24px}
 html.cavalo body.big:is(.abrindo,.saindo){--gl:276px}
 html.cavalo .ombro{display:block;position:absolute;top:0;width:var(--go);height:var(--go);background:#000;pointer-events:none}
 html.cavalo .ombro.e{right:calc(50% + var(--gl) / 2 - 1px);-webkit-mask:radial-gradient(circle at 0 100%,transparent calc(var(--go) - .6px),#000 calc(var(--go) + .2px))}
@@ -167,7 +167,7 @@ html.cavalo body.pedido.pedSai #pill{animation:none;transition:clip-path .2s cub
 html.cavalo body.pedido.pedSai .ombro{--m:.2s cubic-bezier(.4,0,.7,.2);animation:none;transition:left var(--m),right var(--m)}
 html.cavalo body.pedido.pedSai #pedView{opacity:0;transition:opacity .1s}
 @media (prefers-reduced-motion:reduce){html.cavalo body :is(#pill,.ombro,#pedView){animation:none!important;transition:none!important}}
-html.cavalo body.pedido #pill{width:calc(100vw - 52px);border-radius:0 0 44px 44px;clip-path:inset(0 0 0 0 round 0 0 44px 44px)}
+html.cavalo body.pedido #pill{width:calc(100% - 52px);border-radius:0 0 44px 44px;clip-path:inset(0 0 0 0 round 0 0 44px 44px)}
 html.cavalo #pedView header{padding:14px 22px 8px 24px}html.cavalo #pedView header button{height:32px;padding:0 14px}html.cavalo #pill #pdFechar{width:32px;padding:0;background:none}html.cavalo #pill #pdFechar:hover{background:var(--cinza)}
 html.cavalo #pdCorpo{padding:2px 30px 14px}
 html.cavalo #pdPassos i{border-radius:50%}
