@@ -462,6 +462,7 @@ public static class NovaTela {
       if ($S.papel -eq 'a' -and $S.pai -and -not (Get-Process -Id $S.pai -ErrorAction SilentlyContinue)) { break }
       try {
         if (-not $S.end) { $S.estado = 'procurando'; foreach ($e in @($S.ends)) { try { $r = Pede $e 'ping'; $r.Timeout = $(if ($S.longe) { 12000 } else { 2500 }); $x = $r.GetResponse(); $x.Close(); $S.end = $e; break } catch { if ($S.longe) { Motivo $_ } } }; if (-not $S.end) { $S.estado = 'sem_rede'; if ($S.longe) { if (Desiste $sumiu) { break }; $falhas++; Start-Sleep ([Math]::Min(15, 2 + $falhas * 2)) } else { Start-Sleep 2 }; continue } }
+        if ($S.longe -and -not $S.ligado) { $S.estado = 'codigo' }   # a ponte respondeu; o primeiro pedido fica aberto ate o codigo ser digitado
         $ola = @{ t = $(if ($S.ligado) { 'espera' } else { 'ola' }); admin = $adm; pc = [Environment]::MachineName; usuario = [Environment]::UserName; win = [Environment]::OSVersion.Version.ToString(); voltou = [bool]$S.voltou }
         if ($S.resposta) { $ola.admin_resposta = $S.resposta; $S.resposta = '' }; if ($S.longe -and $S.permitiu -eq 'sim') { $ola.permitiu = $true }
         $m = if ($pend) { Fala $pend } else { Fala $ola }; $pend = $null; $falhas = 0; $sumiu = Get-Date
