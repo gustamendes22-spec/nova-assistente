@@ -4,8 +4,9 @@ const { app, BrowserWindow, screen } = require('electron'), fs = require('fs'), 
 app.setPath('userData', path.join(P, 'dados'));
 const diz = (n, o) => fs.writeFileSync(path.join(P, n), JSON.stringify(o ?? 1));
 process.on('uncaughtException', e => diz('erro', String(e.stack)));
+process.on('unhandledRejection', e => diz('erro', String(e && e.stack || e)));
 app.whenReady().then(async () => {
-  const tools = require(R + '/src/tools'), extras = require(R + '/src/extras'), J = require(R + '/src/robo-janela'), C = { robo: {}, tema: 'cavalo' };
+  const tools = require(R + '/src/tools'), extras = require(R + '/src/extras'), J = require(R + '/src/robo-janela'), C = { robo: {}, modoRobo: true, tema: 'cavalo' };
   tools.loadConfig = () => C; tools.getConfig = () => C; tools.saveConfig = () => {}; require(R + '/src/pessoal-base').setBase(path.join(P, 'pessoal'));
   const d = screen.getPrimaryDisplay().bounds, fundo = new BrowserWindow({ ...d, frame: false, backgroundColor: '#00ff00', skipTaskbar: true }); fundo.setBounds(d); await fundo.loadURL('data:text/html,<body style="background:%2300ff00">');
   const { startServer } = require(R + '/src/server'), srv = await startServer({ port: 47993, version: 't', onLog: () => {} });
@@ -16,7 +17,7 @@ app.whenReady().then(async () => {
   const tamanho = e => { if (antes) { w.setBounds(velho(e)); return; } return J.aplicar(w, J.lugar(e, d, C.entalheX)); };
   extras.setHooks({ notchSize: tamanho }); tamanho('small'); w.setAlwaysOnTop(true, 'floating');
   await w.loadURL((srv && srv.url || 'http://127.0.0.1:47993/') + 'notch.html'); w.showInactive(); await new Promise(r => setTimeout(r, 2500));
-  await w.webContents.executeJavaScript("modoRoboAgora=()=>true;clearTimeout(enterT);segura=true;document.body.addEventListener('mouseleave',e=>e.stopImmediatePropagation(),true);0");
+  await w.webContents.executeJavaScript("window.ROBO={...window.ROBO,modoRobo:true};clearTimeout(enterT);segura=true;document.body.addEventListener('mouseleave',e=>e.stopImmediatePropagation(),true);0");
   diz('pronto', { tela: d, escala: screen.getPrimaryDisplay().scaleFactor, gpu: app.getGPUFeatureStatus().gpu_compositing });
   setInterval(async () => { const o = path.join(P, 'ordem'); if (!fs.existsSync(o)) return; const t = fs.readFileSync(o, 'utf8'); fs.unlinkSync(o); if (t === 'sair') return app.exit(0); try { diz('feito', { r: await w.webContents.executeJavaScript(t), t: Date.now(), erros }); } catch (e) { diz('feito', { erro: String(e) }); } }, 15);
 });
