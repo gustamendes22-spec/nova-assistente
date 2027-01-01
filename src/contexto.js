@@ -173,6 +173,7 @@ async function contexto_vivo({ pedido = '' } = {}) {
   const L = [];
   const agora = new Date();
   try { const w = require('./activity').ultimaForaDaNova(); if (w && w.janela && w.janela !== '(privado)') L.push(`Antes de falar com a NOVA ele estava em: ${w.programa} — "${w.janela}"${w.ha_min ? ` (há ${w.ha_min} min)` : ''}.`); } catch (_) {}
+  try { const s = await require('./situacao').texto(); if (s) L.push(s); } catch (_) {}
   try {
     const lem = (cfg().lembretes || []).filter(l => l.at > Date.now() && new Date(l.at).toDateString() === agora.toDateString()).sort((a, b) => a.at - b.at).slice(0, 4);
     if (lem.length) L.push('Lembretes de hoje: ' + lem.map(l => `${hhmm(new Date(l.at))} ${l.texto}`).join('; ') + '.');
@@ -188,7 +189,7 @@ async function contexto_vivo({ pedido = '' } = {}) {
   if (rec.length) L.push('Já fez algo parecido antes (use como ponto de partida, sem repetir os erros):\n' + rec.map(r => '- ' + receitaTexto(r)).join('\n'));
   const evitar = [...new Set(receitasPara(pedido, 6).flatMap(r => r.problemas))].filter(p => !rec.some(r => r.problemas.includes(p))).slice(0, 4);
   if (evitar.length) L.push('Em vezes anteriores deu problema (evite): ' + evitar.join('; ') + '.');
-  return { texto: L.join('\n').slice(0, 2200), receitas: rec.length };
+  return { texto: L.join('\n').slice(0, 4400), receitas: rec.length };
 }
 // agenda (calendário .ics): busca no máximo a cada 30 min, em segundo plano, para não atrasar a resposta
 let ctxAgenda = { dia: '', txt: '', t: 0 };

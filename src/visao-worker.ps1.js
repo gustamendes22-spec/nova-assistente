@@ -249,6 +249,19 @@ function Focar($m) {
   Frente $j.hwnd
   return @{ feito=$true }
 }
+# abas do navegador: anda pela moldura da janela e nunca entra na página (Document), que pode ser enorme
+function Abas($h) {
+  $todos = [System.Windows.Automation.Condition]::TrueCondition; $fila = New-Object System.Collections.Queue; $fila.Enqueue((Raiz $h)); $l = @(); $n = 0
+  while ($fila.Count -and $n -lt 900) { $e = $fila.Dequeue(); $n++
+    foreach ($f in $e.FindAll([System.Windows.Automation.TreeScope]::Children, $todos)) { $c = $f.Current.ControlType; if ($c -eq $CT::Document) { continue }; if ($c -eq $CT::TabItem) { if ($f.Current.Name) { $l += $f } } else { $fila.Enqueue($f) } } }
+  return ,$l
+}
+function AbaIr($h, $nome) {
+  foreach ($a in (Abas $h)) { if ($a.Current.Name -ne $nome) { continue }; $p = $null
+    if ($a.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { try { $p.Select(); return @{ feito = $true } } catch {} }
+    if ($a.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke(); return @{ feito = $true } } }
+  return @{ feito = $false }
+}
 function Deslizar($h,$x,$y,$frames=12) {
   $a=Cursor
   $u=$a.x; $v=$a.y; $u0=$u; $v0=$v
@@ -463,6 +476,8 @@ while ($true) {
       'teclas' { Teclas $m.hwnd $m.teclas }
       'cursor' { Cursor }
       'janelas' { Janelas }
+      'abas' { @{ abas = @((Abas $m.hwnd) | ForEach-Object { $_.Current.Name }) } }
+      'aba_ir' { AbaIr $m.hwnd $m.nome }
       'focar' { Focar $m }
       'ping' { @{ ok = $true } }
       default { throw "Comando desconhecido: $($m.cmd)" }

@@ -210,6 +210,10 @@ const FERRAMENTAS = [
   D('desfazer_ultima', 'Desfaz a última ação que dá para voltar atrás (lembrete, tarefa, anotação, lançamento, arquivo movido…). Diga o que foi desfeito.'),
   D('melhorias_ver', 'Mostra o relatório de melhorias de hoje (sugestões de correções e automações que você mesma fez).'),
   D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir. Para a Vitrine GSM ou criar um anúncio da loja: tela vitrine.', { tela: S('vitrine ou ideias (opcional)') }),
+  D('janela_ir', 'Vai para uma janela ou aba do navegador que JÁ está aberta ("volta pro Claude", "vai pra aba do Gmail"). Se não estiver aberta, abre.', { nome: S('programa ou site') }, ['nome']),
+  D('janela_voltar', 'Volta para a janela ou aba em que ele estava antes ("volta", "volta para onde eu estava").'),
+  D('janela_minimizar', 'Minimiza a janela da frente, a que ele disser ou todas.', { nome: S('programa ou site (vazio = a da frente)'), tudo: { type: 'BOOLEAN' } }),
+  D('situacao_ver', 'O que está na frente agora, o que estava antes, as janelas abertas e os últimos pedidos dele. Use quando ele disser "isso", "aquele", "de novo" ou perguntar o que estava fazendo.'),
   D('espaco_abrir', 'Abre um ESPAÇO DE TRABALHO guardado: monta as janelas dele ("modo anúncio", "abre o espaço atendimento").', { nome: S('nome do espaço') }, ['nome']),
   D('automacao_abrir', 'Abre a tela Automação: criar uma REGRA ("quando eu abrir o Corel, abre a pasta Artes") ou fazer algo com os arquivos de uma pasta (diminuir fotos, juntar PDFs, renomear). Mande o pedido em texto; ele confere na tela.', { aba: S('regras, espacos ou comandos'), texto: S('o pedido com as palavras dele') }),
   D('ideia_guardar', 'Guarda uma IDEIA dele na tela Ideias (título curto e o texto). Só quando ele disser que é uma ideia; recado comum é nota.', { titulo: S('título curto'), descricao: S('a ideia inteira, com as palavras dele') }, ['titulo']),
@@ -300,7 +304,7 @@ const PERMITIDAS = new Set(FERRAMENTAS.map(f => f.name));
    • só ler/consultar: livre;  • mexer na tela/tarefas no PC: não pelo robô (ninguém está no PC para confirmar);
    • o resto (lembretes, música, programas, anotações, zona azul…): pede o PIN do Telegram, se ele definiu um. */
 const SO_LEITURA_REMOTO = new Set(['listar_lembretes', 'zona_azul_status', 'musica_atual', 'listar_notas', 'listar_tarefas', 'status_pc', 'noticias', 'cotacao', 'buscar_na_web', 'memoria_buscar', 'tarefa_status', 'objetivos_listar', 'melhorias_ver']);
-const TELA_REMOTO = /^(whatsapp_escrever$|operador_iniciar$|controle_lista$|fazer_passos$|explicar$|pesquisar_visivel$|pesquisar_fundo$|tela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
+const TELA_REMOTO = /^(whatsapp_escrever$|operador_iniciar$|controle_lista$|fazer_passos$|explicar$|pesquisar_visivel$|pesquisar_fundo$|tela_|janela_|tarefa_autonoma$|tarefa_continuar$|tarefa_retomar_agora$)/;
 let remoto = false, pinPendente = null;
 const ROTULO = { fazer_lista: 'montar uma lista', criar_lembrete: 'criar um lembrete', cancelar_lembrete: 'cancelar um lembrete', zona_azul_estacionei: 'ligar a vigia da zona azul', zona_azul_sai: 'desligar a vigia da zona azul', zona_azul_renovar: 'renovar a vigia da zona azul', zona_azul_tiquete: 'marcar o tíquete da zona azul', controlar_midia: 'controlar a música', robo_volume: 'mexer no volume', spotify_tocar: 'tocar no Spotify', abrir_programa: 'abrir um programa no PC', abrir_site: 'abrir um site no PC', robo_atalho_abrir: 'abrir um atalho no PC', anotar: 'fazer uma anotação', criar_tarefa: 'criar uma tarefa', memoria_salvar: 'salvar na memória', robo_agua: 'marcar água', claude_janela: 'abrir o Claude no PC', gpt_janela: 'abrir o ChatGPT no PC', objetivo_marco: 'marcar um objetivo', foco_iniciar: 'ligar o modo foco', foco_parar: 'desligar o modo foco', desfazer_ultima: 'desfazer a última ação', abrir_nova: 'abrir a NOVA completa', tarefa_pausar: 'pausar a tarefa', tarefa_cancelar: 'cancelar a tarefa' };
 async function robo_executar({ nome, args, fala } = {}) {   // fala: veio do ao vivo (para não repetir o que já foi feito no meio da frase)
@@ -327,10 +331,10 @@ async function robo_executar({ nome, args, fala } = {}) {   // fala: veio do ao 
 }
 const agoraTxt = () => { const d = new Date(); return `${d.toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} (local ${hoje()}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')})`; };
 async function robo_contexto({ live } = {}) {
-  const r = R(); let mem = '';
+  const r = R(); let mem = '', sit = ''; try { if (!remoto) sit = await require('./situacao').texto({ janelas: !live }); } catch (_) {}
   try { const m = await tools.runTool('memoria_listar', {}); const l = (m.memorias || m.itens || []).slice(0, 25).map(x => x.texto || x).filter(x => typeof x === 'string'); if (l.length) mem = ' O que você sabe sobre ele: ' + l.join(' • ').slice(0, 1800); } catch (_) {}
   let zona = ''; try { const z = require('./zonaazul').resumo(); if (z) zona = ` Zona azul: ${z.soTiquete ? 'tíquete vence às ' + z.tiquete : 'vigia ligada' + (z.placa ? ' para ' + z.placa : '')}.`; } catch (_) {}
-  return { texto: `Você é a ${r.nome || 'Nova'}, assistente pessoal${r.usuario ? ' do ' + r.usuario : ''}, agora no modo ROBÔ (o entalhe no topo da tela do PC), com a NOVA completa fechada. ` +
+  return { texto: (sit ? sit + '\n\n' : '') + `Você é a ${r.nome || 'Nova'}, assistente pessoal${r.usuario ? ' do ' + r.usuario : ''}, agora no modo ROBÔ (o entalhe no topo da tela do PC), com a NOVA completa fechada. ` +
     `Responda em português do Brasil, curto e natural${live ? ' para ouvir' : ''} (1 a 3 frases; sem listas nem markdown). ` +
     `Agora: ${agoraTxt()}. Cidade: ${r.cidade || 'São Paulo'}.${zona}${mem} ` +
     `Criar playlists ou planilhas, organizar a agenda e pedidos começando por Operador usam só operador_iniciar com a frase toda. Nunca diga que já acabou antes da revisão. ` +
@@ -484,7 +488,7 @@ async function robo_perguntar({ texto, origem = 'robo' } = {}) {
     : /429/.test(erro) ? 'As IAs grátis chegaram no limite agora. Tenta de novo em um minuto.' : /conex/.test(erro) ? 'Estou sem internet agora.' : 'Não consegui responder agora. Tenta de novo?';
   histRobo.push({ role: 'user', content: texto }, { role: 'assistant', content: resposta }); while (histRobo.length > 20) histRobo.shift();
   const naoFez = /NOVA completa|não consegui|não está disponível|não tenho|não posso|sem chave|não apareceu/i.test(resposta);
-  if (origem === 'robo') { const zap = mem.feitas.some(x => x.nome === 'whatsapp_escrever'); require('./robo-tarefas').anotarIA({ pedido: texto, fez: mem.feitas.map(x => x.nome + ' ' + JSON.stringify(x.args).slice(0, 160)).join('; '), acoes: zap ? ['mensagem'] : mem.feitas.map(x => x.nome) }); if (naoFez && !zap) require('./robo-conferir').anotar({ pedido: texto, tipo: 'falhou', detalhe: resposta }); }
+  if (origem === 'robo') { const zap = mem.feitas.some(x => x.nome === 'whatsapp_escrever'); require('./robo-tarefas').anotarIA({ pedido: texto, fez: mem.feitas.map(x => x.nome + ' ' + JSON.stringify(x.args).slice(0, 160)).join('; '), resposta: 'respondeu: ' + resposta.slice(0, 120), acoes: zap ? ['mensagem'] : mem.feitas.map(x => x.nome) }); if (naoFez && !zap) require('./robo-conferir').anotar({ pedido: texto, tipo: 'falhou', detalhe: resposta }); }
   // para o relatório de melhorias: o que ele pediu ao robô hoje e se o robô não conseguiu
   try { const r = R(); if (!r.pedidos || r.pedidos.d !== hoje()) r.pedidos = { d: hoje(), l: [] };
     r.pedidos.l.push({ h: new Date().toTimeString().slice(0, 5), origem, pedido: texto.slice(0, 160), nao_fez: naoFez });

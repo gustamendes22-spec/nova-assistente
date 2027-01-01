@@ -282,4 +282,4 @@ function routineForPhrase(text) { const n = norm(text).replace(/[?.!,]/g, ''); r
 async function rotina_por_frase({ texto }) { const r = routineForPhrase(texto); return r ? { rotina: r } : { rotina: null }; }
 
 const TOOLS = { atividade_resumo, atividade_buscar, atividade_agora, atividade_pausar, atividade_retomar, atividade_config, atividade_apagar, rotinas_analisar, sugestao_vista, rotina_criar, rotinas_listar, rotina_apagar, rotina_ativar, rotina_executar, rotina_por_frase };
-module.exports = { musicaRecente, ultimaForaDaNova, TOOLS, start, stop, noteTool, record, setFire, setDir, analyze, summarize, SAFE, _t: { checkRoutines, onFirstActivity, dayKey, trechos, resolveDia2 } };
+module.exports = { privada: isExcluded, musicaRecente, ultimaForaDaNova, TOOLS, start, stop, noteTool, record, setFire, setDir, analyze, summarize, SAFE, _t: { checkRoutines, onFirstActivity, dayKey, trechos, resolveDia2 } };

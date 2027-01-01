@@ -52,7 +52,7 @@ function comandos() {
 }
 
 /* ---------- barra rápida ---------- */
-function barra() { const b = S.barra; if (!b) return '<p class="dim">Abrindo…</p>'; const n = b.atalhos.find(x => x.k === b.atalho).n; return `<h1>${b.ligada ? `Aperte ${esc(n)} em qualquer programa` : 'A barra rápida está desligada'}</h1><p>Digite o começo do nome de um programa, arquivo, pasta, site, espaço ou comando. Também faz conta (129,90 x 3) e cria lembrete (lembra de ligar amanhã às 9h). Não usa IA, a não ser que você escolha “Perguntar à NOVA”.</p>
+function barra() { const b = S.barra; if (!b) return '<p class="dim">Abrindo…</p>'; const n = b.atalhos.find(x => x.k === b.atalho).n; return `<h1>${b.ligada ? `Aperte ${esc(n)} em qualquer programa` : 'A barra rápida está desligada'}</h1><p>Digite o começo do nome de um programa, arquivo, pasta, site, espaço ou comando. Para falar em vez de digitar, aperte o atalho de novo. Também faz conta (129,90 x 3) e cria lembrete (lembra de ligar amanhã às 9h). Não usa IA, a não ser que você escolha “Perguntar à NOVA”.</p>
   ${b.livre ? '' : `<p class="erro">Outro programa já usa ${esc(n)}. Escolha outro atalho.</p>`}<div class="escolhe" role="radiogroup" aria-label="Atalho"><h2>Atalho</h2>${b.atalhos.map(a => `<label><input type="radio" name="at" value="${a.k}" ${a.k === b.atalho ? 'checked' : ''}><span>${esc(a.n)}</span>${a.k === 'Control+Space' ? '<small>No Excel ele continua escolhendo a coluna</small>' : a.k === 'Alt+Space' ? '<small>No Windows, abre o menu da janela</small>' : ''}</label>`).join('')}</div><div class="fila">${bt('ligaB', b.ligada ? 'Desligar a barra' : 'Ligar a barra', b.ligada ? '' : 'b')}${bt('esqueceB', 'Esquecer o que eu mais uso')}</div>`; }
 
 /* ---------- desenhar e ouvir ---------- */

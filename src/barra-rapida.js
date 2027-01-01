@@ -40,7 +40,7 @@ function reler(max = 180e3) {
 /* ---------- conta e lembrete ---------- */
 // "129,90 x 3", "1.299,90 / 12", "15% de 200", "(10+5)*2". Só contas: qualquer letra fora de "x" e "de" devolve null.
 function conta(txt) {
-  let s = limpo(txt).replace(/^quanto e |^=/, '').replace(/r\$/g, '').replace(/\?$/, '').replace(/(\d)\s*[x×]\s*(?=[\d(])/g, '$1*').replace(/÷/g, '/').replace(/%\s*(?:de)\s*/g, '%*').replace(/\s/g, '');
+  let s = limpo(txt).replace(/^quanto e |^=/, '').replace(/r\$/g, '').replace(/\?$/, '').replace(/(\d)\s*[x×]\s*(?=[\d(])/g, '$1*').replace(/÷| dividido por /g, '/').replace(/ vezes /g, '*').replace(/ mais /g, '+').replace(/ menos /g, '-').replace(/ por cento/g, '%').replace(/%\s*(?:de)\s*/g, '%*').replace(/\s/g, '');
   if (!/^[\d.,+\-*/()%]+$/.test(s) || !/\d[%)]*[+\-*/]/.test(s)) return null;
   const P = s.match(/\d[\d.,]*|[+\-*/()%]/g); let i = 0;
   const num = t => { if (/,/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ''); if (!/^\d+(\.\d+)?$/.test(t)) throw 0; return +t; };
@@ -68,7 +68,8 @@ function usar(i) { if (!/^(abrir|site|programa|tela|windows|espaco|comando|ensin
 // usado muito e há pouco vale mais; em 30 dias sem usar, vale a metade
 const peso = u => u ? u.n * Math.pow(.5, (Date.now() - u.t) / 2592e6) : 0;
 // 0 começa igual, 1 uma palavra começa, 2 as iniciais, 3 está no meio, 4 todas as palavras soltas, 9 nada
-function nota(nome, f) { const a = limpo(nome); if (a.startsWith(f)) return 0; const p = a.split(/[\s._\-()]+/).filter(Boolean); if (p.some(x => x.startsWith(f)) || a.includes(' ' + f)) return 1; if (f.length > 1 && p.map(x => x[0]).join('').startsWith(f)) return 2; if (f.length > 1 && a.includes(f)) return 3; const q = f.split(' '); return q.length > 1 && q.every(w => a.includes(w)) ? 4 : 9; }
+function nota(nome, f) { const a = limpo(nome); if (a.startsWith(f)) return 0; if (f.length > 3 && a.replace(/[\s-]/g, '').startsWith(f.replace(/[\s-]/g, ''))) return 0;   // "corel draw" é o CorelDRAW
+  const p = a.split(/[\s._\-()]+/).filter(Boolean); if (p.some(x => x.startsWith(f)) || a.includes(' ' + f)) return 1; if (f.length > 1 && p.map(x => x[0]).join('').startsWith(f)) return 2; if (f.length > 1 && a.includes(f)) return 3; const q = f.split(' '); return q.length > 1 && q.every(w => a.includes(w)) ? 4 : 9; }
 const tenta = (m, f) => { try { return f(require(m)) || []; } catch (_) { return []; } };
 async function fixos() {
   const k = tools.knownFolders(), L = [], poe = (nome, tipo, acao, alvo, mais = '') => L.push({ nome, tipo, acao, alvo, mais: limpo(mais) });
@@ -83,9 +84,13 @@ async function fixos() {
 const SITE = /^(?:https?:\/\/)?(?:[\w-]+\.)+(?:com|br|net|org|io|dev|app|ai|gov|edu|me|tv)(?:\/\S*)?$/i;
 let ultimos = new Map(), nId = 0;
 const devolve = l => { ultimos = new Map(); return l.map(i => { const id = 'b' + ++nId; ultimos.set(id, i); return { id, nome: i.nome, tipo: i.tipo, ...(i.onde ? { onde: i.onde } : {}) }; }); };
-async function barra_buscar({ texto = '' } = {}) {
+// o que ajuda quem transcreve a escrever certo: os programas dele, os que mais usa primeiro
+async function dicas() { const d = dados(), u = Object.values(d.usos).sort((a, b) => peso(b) - peso(a)).map(x => x.i.nome), p = (await tools.programas()).map(a => a.Name).filter(n => n.length < 28 && !/uninstall|desinstalar|readme|help|ajuda/i.test(n)); return 'Abre o ' + [...new Set([...u.slice(0, 15), ...p])].join(', ').slice(0, 560) + '.'; }
+// falado: sem "abre o", sem ponto no fim, e com erro pequeno de transcrição ("espotifai", "fotoshop")
+const daFala = t => String(t).replace(/^(?:(?:ei|oi|ok|nova|por favor)[, ]+)+/i, '').replace(/^(?:(?:eu )?(?:quero|queria)(?: que (?:voc[êe] )?)?|pode)\s+/i, '').replace(/^(?:abr[aei]r?|inici[ae]|entr[ae] n?[oa]?|mostra|procura|acha|vai (?:no|na|para o|pro))\s+(?:(?:o|a|os|as|no|na|um|uma)\s+)?(?:(?:programa|aplicativo|app|arquivo|site|pasta (?:de |do |da )?)\s*)?/i, '').replace(/[.!?,\s]+$/, '').trim();
+async function barra_buscar({ texto = '', voz = false } = {}) {
   if (travada()) throw new Error('A NOVA está bloqueada.');
-  const q = String(texto).trim().slice(0, 300), f = limpo(q).replace(/^(?:abr[ea]|abrir|ir para)\s+(?:[oa]s?\s+)?/, ''); reler().catch(() => {}); const d = dados(), L = await fixos();
+  const dito = String(texto).trim().slice(0, 300), q = voz && !conta(dito) && !lembrete(dito) ? daFala(dito) || dito : dito, f = limpo(q).replace(/^(?:abr[ea]|abrir|ir para)\s+(?:[oa]s?\s+)?/, ''); reler().catch(() => {}); const d = dados(), L = await fixos();
   if (!f) {
     const u = Object.values(d.usos).sort((a, b) => peso(b) - peso(a)).map(x => x.i).filter(i => !/^(espaco|comando|ensinada|programa)$/.test(i.acao) || L.some(x => x.acao === i.acao && x.alvo === i.alvo)).slice(0, 6), tem = new Set(u.map(chave));
     for (const n of ['WhatsApp', 'Google Chrome', 'Spotify', 'Excel', 'Agenda', 'Downloads', 'Automação']) { if (u.length >= 5) break; const i = L.find(x => limpo(x.nome) === limpo(n)) || (L.find(x => x.acao === 'programa' && limpo(x.nome).startsWith(limpo(n)))); if (i && !tem.has(chave(i))) { u.push(i); tem.add(chave(i)); } }
@@ -101,10 +106,13 @@ async function barra_buscar({ texto = '' } = {}) {
     for (const a of indice.lista) { const p = nota(a.n, f); if (p < 9 && (f.length > 1 || p === 0)) { const i = { nome: a.n, tipo: a.d ? 'Pasta' : 'Arquivo', acao: 'abrir', alvo: a.p, onde: path.basename(path.dirname(a.p)) }; P.push({ i, p, u: peso(d.usos[chave(i)]), k: a.d ? 1 : path.dirname(a.p) === dw ? 2 : 3 }); } }
     // o que ele usa sobe um degrau; depois programa e tela antes de arquivo; depois o nome mais curto
     P.sort((a, b) => (a.p - Math.min(2.5, a.u)) - (b.p - Math.min(2.5, b.u)) || b.u - a.u || Math.min(1, a.k) - Math.min(1, b.k) || a.i.nome.length - b.i.nome.length || a.k - b.k || a.i.nome.localeCompare(b.i.nome));
+    if (voz && !P.some(x => x.p < 3)) for (const i of L) { const s = tools._notaPrograma(limpo(i.nome), f); if (s >= 30 && !P.some(x => x.i === i)) P.unshift({ i, p: 2, u: 0, k: 0 }); }
     const vi = new Set(); for (const x of P) { if (r.length >= 6) break; const k = chave(x.i); if (vi.has(k)) continue; vi.add(k); r.push(x.i); }
   }
-  r.push({ nome: 'Perguntar à NOVA: ' + q, tipo: 'Usa IA', acao: 'perguntar', alvo: q });
-  return { titulo: r.length > 1 ? 'Encontrei' : lendo && !indice.quando ? 'Ainda estou lendo as suas pastas' : 'Não achei no computador', itens: devolve(r) };
+  r.push({ nome: 'Perguntar à NOVA: ' + q, tipo: 'Usa IA', acao: 'perguntar', alvo: voz ? dito : q });
+  // falou o nome certo de algo que só abre: a tela abre sozinha depois de um instante. Mais de um igual, ou algo que muda o PC, espera ele
+  const s0 = r[0], certo = voz && !c && !l && /^(?:programa|site|tela|espaco)$/.test(s0.acao) && nota(s0.nome.replace(/^Espaço /, ''), f) === 0 && !r.slice(1).some(x => x.acao === s0.acao && nota(x.nome, f) === 0);
+  return { ...(voz ? { entendi: q, sozinho: certo } : {}), titulo: r.length > 1 ? 'Encontrei' : lendo && !indice.quando ? 'Ainda estou lendo as suas pastas' : 'Não achei no computador', itens: devolve(r) };
 }
 
 /* ---------- fazer ---------- */
@@ -152,4 +160,4 @@ async function barra_config({ ligada, atalho } = {}) {
   let livre = true; if (hooks.atalho) livre = hooks.atalho(); if (!livre && atalho !== undefined) { cfg().barraRapida = antes; hooks.atalho(); throw new Error(`Outro programa já usa ${ATALHOS[atalho]}. Escolha outro.`); }
   tools.saveConfig(); return { ...C(), livre, atalhos: Object.entries(ATALHOS).map(([k, n]) => ({ k, n })) };
 }
-module.exports = { setHooks, reler, bloquear, config: C, nomeAtalho: () => ATALHOS[C().atalho], TELAS, TOOLS: { barra_buscar, barra_fazer, barra_config, barra_falhou, barra_esquecer }, _t: { conta, lembrete, nota, limpo, zerar: () => { indice = { lista: [], quando: 0 }; ultimos.clear(); } } };
+module.exports = { dicas, setHooks, reler, bloquear, config: C, nomeAtalho: () => ATALHOS[C().atalho], TELAS, TOOLS: { barra_buscar, barra_fazer, barra_config, barra_falhou, barra_esquecer }, _t: { conta, lembrete, nota, limpo, zerar: () => { indice = { lista: [], quando: 0 }; ultimos.clear(); } } };

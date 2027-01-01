@@ -240,7 +240,7 @@ function barraCriar() {
 }
 const barraFechar = () => { if (!barraWin || barraWin.isDestroyed()) return; if (process.platform === 'win32') barraWin.minimize(); barraWin.hide(); };   // minimizar antes: só assim o Windows devolve a frente ao programa em que ele estava
 function barraAbrir() {
-  if (barraWin && !barraWin.isDestroyed() && barraWin.isVisible()) return barraFechar();   // o mesmo atalho fecha
+  if (barraWin && !barraWin.isDestroyed() && barraWin.isVisible()) return barraWin.webContents.executeJavaScript('window.__barraFala && window.__barraFala()', true).catch(() => {});   // o mesmo atalho, com ela aberta: falar
   if (require('./security').isLocked()) return openUI();
   barraCriar(); const vai = () => { if (!barraWin || barraWin.isDestroyed()) return; if (barraWin.isMinimized()) barraWin.restore(); barraWin.setBounds(barraLugar(430)); barraWin.show(); barraWin.focus(); barraWin.webContents.focus(); barraWin.webContents.executeJavaScript('window.__barraAbre && window.__barraAbre()', true).catch(() => {}); };
   if (barraPronta) vai(); else barraWin.webContents.once('did-finish-load', vai);
@@ -309,14 +309,15 @@ while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$f
   [uint32]$fp=0; [void][NovaFs]::GetWindowThreadProcessId($h,[ref]$fp); if($fp -ne $ultPid){ $ultPid=$fp; $ultNome=''; try{ $ultNome=(Get-Process -Id $fp -ErrorAction Stop).ProcessName }catch{} }
   $br = (-not $nv) -and ($ultNome -match '^(chrome|msedge|firefox|brave|opera|opera_gx|vivaldi|arc|zen|librewolf|waterfox)$')
   $w=[NovaFs]::GetSystemMetrics(0); $hh=[NovaFs]::GetSystemMetrics(1); $mx=[NovaFs]::IsZoomed($h); $cb=New-Object System.Text.StringBuilder 128; [void][NovaFs]::GetClassName($h,$cb,128); $cls=$cb.ToString(); $sh=($cls -match '^(Progman|WorkerW|Shell_TrayWnd|Shell_SecondaryTrayWnd)$'); if(-not $nv -and -not $mx -and -not $sh -and $r.L -le 0 -and $r.T -le 0 -and $r.Ri -ge $w -and $r.B -ge $hh){ $fs=$true } }
+ $tb=''; if($h -ne [IntPtr]::Zero){ $t3=New-Object System.Text.StringBuilder 300; [void][NovaFs]::GetWindowText($h,$t3,300); $tb=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($t3.ToString())) }
  $st= if($fs){'FS'}elseif($nv){'NV'}elseif($br){'BR'}else{'NO'}; [uint32]$fp2=0; if($h -ne [IntPtr]::Zero){ [void][NovaFs]::GetWindowThreadProcessId($h,[ref]$fp2) }
- "$st|$([int64]$h)|$fp2|$cls|$($r.L),$($r.T),$($r.Ri),$($r.B)|$mx|$ultNome"; Start-Sleep -Milliseconds 700 }`;
+ "$st|$([int64]$h)|$fp2|$cls|$($r.L),$($r.T),$($r.Ri),$($r.B)|$mx|$ultNome|$tb"; Start-Sleep -Milliseconds 700 }`;
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
   let buf = '';
   child.stdout.on('data', d => {
     buf += d; const lines = buf.split(/\r?\n/); buf = lines.pop();
     const last = lines.filter(Boolean).pop(); if (!last) return;
-    const [st, hwnd, dpid, cls, ret, mx, proc] = last.trim().split('|'), fs2 = st === 'FS', nv = st === 'NV';
+    const [st, hwnd, dpid, cls, ret, mx, proc, tb] = last.trim().split('|'), fs2 = st === 'FS', nv = st === 'NV';
     hudDiag.janela_da_frente = { estado: st, classe: cls, retangulo: ret, maximizada: mx, processo: proc };
     // janela da frente (para os avisos do HUD ficarem só no programa em que foram pedidos). As janelas da própria NOVA
     // (entalhe, avisos) não contam: clicar nelas não esconde nada
@@ -325,7 +326,7 @@ while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$f
       fgHwnd = fgNovo;
       if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.executeJavaScript(`window.__primeiroPlano && window.__primeiroPlano(${JSON.stringify(fgHwnd)})`, false).catch(() => {});
     }
-    if (+dpid !== process.pid) barraFrente(proc);
+    if (+dpid !== process.pid) { barraFrente(proc); if (!nv && !/^(Shell_|Progman|WorkerW|XamlExplorerHostIsland|Windows\.UI\.Core)/.test(cls)) try { require('./situacao').passou({ hwnd, programa: proc, titulo: Buffer.from(tb || '', 'base64').toString('utf8') }); } catch (_) {} }
     destaque.conferir(fgNovo, ret);
     notchNavegador(st === 'BR');
     // a tela principal da NOVA já mostra o status: o entalhe some enquanto ela está na frente

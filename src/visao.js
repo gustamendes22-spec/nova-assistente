@@ -234,7 +234,7 @@ async function tela_foto_marcada() {
 }
 // "o que está acontecendo na tela?", "tem erro?", "o download terminou?"
 async function tela_entender({ pergunta = 'O que está acontecendo nesta janela? Há algum erro ou aviso?' } = {}) {
-  const l = await ler({});
+  const l = await ler({}); if (proibida(l.janela)) return { resposta: 'Essa janela é de banco ou de senha: eu não olho.', janela: '' };
   const r = resumo(l);
   let k = ''; try { k = require('./cofre').chave('gemini') || ''; } catch (_) {}
   const texto = `Pergunta do usuário sobre a tela: ${pergunta}\nJanela: ${r.janela}\nElementos (numerados): ${r.itens.slice(0, 120).join(' | ')}\nTextos visíveis: ${r.textos.join(' | ')}\nResponda em português, curto (até 4 frases), só com o que dá para ver.`;
@@ -304,4 +304,6 @@ const aprenderUI={
     await require('./tools').TOOLS.abrir_programa({nome:j.descricao||j.programa});
   }
 };
-module.exports = { whatsUI, spotifyUI,aprenderUI,janelas,focar,terminal,proibida, _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, lerDestaque, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };
+// abas do navegador: só os nomes, e ir para uma delas (a página em si não é lida)
+const abas = async hwnd => arr((await chamar('abas', { hwnd }, 8000)).abas).map(String), irAba = async (hwnd, nome) => !!(await chamar('aba_ir', { hwnd, nome }, 8000)).feito;
+module.exports = { abas, irAba, whatsUI, spotifyUI,aprenderUI,janelas,focar,terminal,proibida, _risco: { riscoClique, riscoDigitar, riscoTeclas, contextoPerigo, setUltimo: u => { ultimo = u; } }, TOOLS, ler, lerDestaque, resumo, item, cursor, fotoMarcada, parar, setChamar, marcar, _t: { riscoClique, riscoDigitar, riscoTeclas, proibida, get ultimo() { return ultimo; } } };

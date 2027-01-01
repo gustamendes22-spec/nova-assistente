@@ -2,12 +2,13 @@
 <html lang="pt-BR"><head>
 <meta charset="utf-8"><title>NOVA barra</title>
 <link rel="stylesheet" href="barra.css">
+<script defer src="nova-mic.js"></script>
 <script defer src="barra.js"></script>
 </head><body>
 <main>
-<label class="campo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13M15.5 15.5L21 21"/></svg><input id="q" role="combobox" aria-expanded="true" aria-controls="lista" aria-label="O que você quer abrir ou fazer?" placeholder="O que você quer abrir ou fazer?" autocomplete="off" spellcheck="false" maxlength="300"></label>
+<label class="campo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13M15.5 15.5L21 21"/></svg><input id="q" role="combobox" aria-expanded="true" aria-controls="lista" aria-label="O que você quer abrir ou fazer?" placeholder="O que você quer abrir ou fazer?" autocomplete="off" spellcheck="false" maxlength="300"><button type="button" id="mic" aria-pressed="false" aria-label="Falar" title="Falar (aperte o atalho de novo)"><canvas></canvas></button></label>
 <p id="titulo" aria-live="polite"></p>
 <div id="lista" role="listbox" aria-label="Resultados"></div>
-<p id="pe">Setas para escolher, Enter para abrir, Esc para fechar</p>
+<p id="pe">Setas para escolher, Enter para abrir, o atalho de novo para falar</p>
 </main>
 </body></html>

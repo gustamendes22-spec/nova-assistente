@@ -21,7 +21,7 @@ Object.assign(tools.TOOLS, require('./tecnico-laudo').TOOLS);
 Object.assign(tools.TOOLS, require('./robo-conferir').TOOLS);
 Object.assign(tools.TOOLS, require('./esperando').TOOLS);
 Object.assign(tools.TOOLS, require('./tecnico').TOOLS);
-Object.assign(tools.TOOLS, require('./aviso-robo').TOOLS, require('./barra-rapida').TOOLS, require('./espacos').TOOLS, require('./comandos').TOOLS, require('./regras').TOOLS, require('./automacao').TOOLS);
+Object.assign(tools.TOOLS, require('./aviso-robo').TOOLS, require('./barra-rapida').TOOLS, require('./espacos').TOOLS, require('./comandos').TOOLS, require('./regras').TOOLS, require('./automacao').TOOLS, require('./situacao').TOOLS);
 tools.TOOLS.gsm_consultar = require('./gsm-direto').gsm_consultar;
 Object.assign(tools.TOOLS, require('./modelagem3d').TOOLS, require('./cotacao-itens').TOOLS);
 const atividadeIA = require('./ai-activity');
