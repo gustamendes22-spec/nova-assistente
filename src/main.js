@@ -218,6 +218,39 @@ async function hudFecharAvisos() {
   const n2 = await avisoLimpar();
   return { fechados: n + n2 };
 }
+/* barra rápida (src/barra-rapida.js): janela preta por cima de tudo, aberta pelo atalho e fechada ao sair dela */
+let barraWin = null, barraPronta = false, barraAtalho = '', barraFora = false;
+const barraLugar = h => { const { screen } = require('electron'), wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, w = Math.min(760, wa.width - 40); return { x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + wa.height * .17), width: w, height: Math.max(85, Math.min(Math.round(h || 430), Math.round(wa.height * .78))) }; };
+function barraCriar() {
+  if (barraWin && !barraWin.isDestroyed()) return barraWin;
+  barraPronta = false;
+  barraWin = new BrowserWindow({ ...barraLugar(), frame: false, transparent: false, backgroundColor: '#000000', resizable: false, movable: true, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, show: false, focusable: true, icon: ICON,
+    title: 'NOVA barra', webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  barraWin.setAlwaysOnTop(true, 'screen-saver');
+  barraWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  barraWin.on('page-title-updated', (e, t) => {   // a página avisa pelo título: "h:<altura>" ou "fecha"
+    e.preventDefault(); if (!barraWin || barraWin.isDestroyed()) return; const m = /^h:(\d+)/.exec(t);
+    if (m) { const a = barraWin.getBounds(), b = barraLugar(+m[1]); if (a.height !== b.height) barraWin.setBounds({ x: a.x, y: a.y, width: a.width, height: b.height }); } else if (/^fecha/.test(t)) barraWin.hide();
+  });
+  barraWin.webContents.on('did-finish-load', () => { barraPronta = true; });
+  barraWin.on('blur', () => { if (barraWin && !barraWin.isDestroyed()) barraWin.hide(); });
+  barraWin.on('closed', () => { barraWin = null; barraPronta = false; });
+  barraWin.loadURL(srv.url + 'barra.html');
+  return barraWin;
+}
+function barraAbrir() {
+  if (barraWin && !barraWin.isDestroyed() && barraWin.isVisible()) return barraWin.hide();   // o mesmo atalho fecha
+  if (require('./security').isLocked()) return openUI();
+  barraCriar(); const vai = () => { if (!barraWin || barraWin.isDestroyed()) return; barraWin.setBounds(barraLugar(barraWin.getBounds().height)); barraWin.show(); barraWin.focus(); barraWin.webContents.focus(); barraWin.webContents.executeJavaScript('window.__barraAbre && window.__barraAbre()', true).catch(() => {}); };
+  if (barraPronta) vai(); else barraWin.webContents.once('did-finish-load', vai);
+}
+// liga o atalho escolhido; no Excel ele fica com o Excel (Ctrl + Espaço escolhe a coluna lá). Devolve false se outro programa já usa
+function barraLigar() {
+  const c = require('./barra-rapida').config(); if (barraAtalho) { globalShortcut.unregister(barraAtalho); barraAtalho = ''; } if (!c.ligada) return true;
+  if (barraFora && c.atalho === 'Control+Space') return true;
+  let ok = false; try { ok = globalShortcut.register(c.atalho, barraAbrir); } catch (_) {} if (ok) barraAtalho = c.atalho; return ok;
+}
+function barraFrente(proc) { const f = /^excel$/i.test(String(proc || '').trim()); if (f !== barraFora) { barraFora = f; barraLigar(); } }
 function hudShow() { if (!hudWin || hudWin.isDestroyed()) createHud(); else if (!fsHidden && !hudWin.isVisible()) { hudWin.showInactive(); hudAplicar(false, 'mostrar'); } }
 function hudMouse(capturar, forcar) { if (hudWin && !hudWin.isDestroyed() && (!hudMain || forcar)) hudAplicar(!!capturar, forcar ? 'pagina' : 'pagina-sem-main'); }
 function notchSize(estado) {
@@ -291,6 +324,7 @@ while($true){ $h=[NovaFs]::GetForegroundWindow(); $r=New-Object NovaFs+R; $fs=$f
       fgHwnd = fgNovo;
       if (hudWin && !hudWin.isDestroyed()) hudWin.webContents.executeJavaScript(`window.__primeiroPlano && window.__primeiroPlano(${JSON.stringify(fgHwnd)})`, false).catch(() => {});
     }
+    if (+dpid !== process.pid) barraFrente(proc);
     destaque.conferir(fgNovo, ret);
     notchNavegador(st === 'BR');
     // a tela principal da NOVA já mostra o status: o entalhe some enquanto ela está na frente
@@ -594,6 +628,13 @@ app.whenReady().then(async () => {
   tools.TOOLS.tela_destacar = destaque.destacar;
   tools.TOOLS.tela_limpar_destaque = destaque.limpar;
   extras.setHooks({ aviso, avisoFechar, avisoLista, foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, notchVez, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir, palmas: configurarPalmas });
+  // barra rápida: Ctrl + Espaço por cima de qualquer programa
+  const barraRapida = require('./barra-rapida');
+  const noRobo = t => { if (!notchWin) createNotch(); notchWin.webContents.executeJavaScript(`window.__pedirRobo && window.__pedirRobo(${JSON.stringify(String(t))})`, true).catch(() => {}); };
+  barraRapida.setHooks({ pedir: noRobo, copiar: t => { const el = require('electron'); el.clipboard.writeText(String(t)); try { require('./robo-extras').marcarCopiaNova(String(t)); } catch (_) {} }, atalho: barraLigar });
+  require('./aviso-robo').setHooks({ mudou: () => { if (notchWin && !notchWin.isDestroyed()) notchWin.webContents.executeJavaScript('window.roboEstado && roboEstado()', false).catch(() => {}); } });
+  if (!barraLigar()) setTimeout(() => notify('NOVA', `Outro programa já usa ${barraRapida.nomeAtalho()}, então a barra rápida não abre por ele. Troque o atalho em Automação.`), 15000);
+  setTimeout(() => { try { barraCriar(); barraRapida.reler(); } catch (_) {} }, 9000);   // pronta antes do primeiro uso
   // v1.7: diário de atividade + rotinas; Telegram
   const activity = require('./activity');
   activity.setFire((r, motivo) => extras.TOOLS.ui_comando({ cmd: 'rotina', dados: { ...r, motivo } }));

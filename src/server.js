@@ -21,6 +21,7 @@ Object.assign(tools.TOOLS, require('./tecnico-laudo').TOOLS);
 Object.assign(tools.TOOLS, require('./robo-conferir').TOOLS);
 Object.assign(tools.TOOLS, require('./esperando').TOOLS);
 Object.assign(tools.TOOLS, require('./tecnico').TOOLS);
+Object.assign(tools.TOOLS, require('./aviso-robo').TOOLS, require('./barra-rapida').TOOLS);
 tools.TOOLS.gsm_consultar = require('./gsm-direto').gsm_consultar;
 Object.assign(tools.TOOLS, require('./modelagem3d').TOOLS, require('./cotacao-itens').TOOLS);
 const atividadeIA = require('./ai-activity');
@@ -72,7 +73,7 @@ function startServer({ port, onLog = () => {}, version = '' }) {
             // Central de Controle: a tela diz de qual conversa/especialista veio o pedido (__exec); só serve para atribuir as chamadas às IAs
             const a = j.args && typeof j.args === 'object' ? j.args : {}; const ex = a.__exec; if ('__exec' in a) delete a.__exec;
             result = await atividadeIA.contexto({ exec: atividadeIA.execValida(ex), tool: j.name }, () => tools.runTool(j.name, j.args)); try { require('./activity').noteTool(j.name, j.args); } catch (_) {} audit.registrar(j.name, j.args, true); }
-          if (!/^(navegador_ao_vivo|pesquisa_lista_status|pedido_estado|pedido_falando|vitrine_site_estado|tecnico_(inicio|estado|tela|laudo$)|estudo_(inicio|ver|prova_ver)|oficina_(inicio|github_repos|memoria_ver|sessao_novidades|ver|previa_estado|entrega|prototipo|chat_ver|chat_imagem)|eventos|seg_status|ui_\w+|entalhe_\w+|musica_atual|robo_estado|robo_monitor|melhorias_ver|palmas_estado|palmas_sensor|cotacao_resultado)$/.test(name)) onLog(`ok ${name}`);
+          if (!/^(barra_buscar|navegador_ao_vivo|pesquisa_lista_status|pedido_estado|pedido_falando|vitrine_site_estado|tecnico_(inicio|estado|tela|laudo$)|estudo_(inicio|ver|prova_ver)|oficina_(inicio|github_repos|memoria_ver|sessao_novidades|ver|previa_estado|entrega|prototipo|chat_ver|chat_imagem)|eventos|seg_status|ui_\w+|entalhe_\w+|musica_atual|robo_estado|robo_monitor|melhorias_ver|palmas_estado|palmas_sensor|cotacao_resultado)$/.test(name)) onLog(`ok ${name}`);
           res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ result }));
         } catch (e) {
           onLog(`erro ${name}: ${e.message}`);

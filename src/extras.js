@@ -64,6 +64,7 @@ async function ui_comando({ cmd, dados }) {
   }
   if (cmd === 'vitrine' && !require('./security').isLocked()) { enfileirar(cmd, null, false); hooks.openUI?.(); return { ok: true }; }   // a Vitrine é uma tela da NOVA completa: abre a janela já nela
   if (cmd === 'ideias' && !require('./security').isLocked()) { enfileirar(cmd, { id: String(dados?.id || '').slice(0, 20), nova: !!dados?.nova }, false); hooks.openUI?.(); return { ok: true }; }
+  if ((cmd === 'tela' || cmd === 'automacao') && !require('./security').isLocked()) { enfileirar(cmd, { id: String(dados?.id || '').slice(0, 20), aba: String(dados?.aba || '').slice(0, 12), item: String(dados?.item || '').slice(0, 20), comando: String(dados?.comando || '').slice(0, 60), texto: String(dados?.texto || '').slice(0, 600) }, false); hooks.openUI?.(); return { ok: true }; }   // barra rápida e robô: abre a NOVA já na tela pedida
   if (cmd === 'abrir_nova') { hooks.openUI && hooks.openUI(); return { ok: true }; }
   // modo robô: com a NOVA completa fechada, o robô resolve sozinho e ela só abre quando ele clicar em "Abrir NOVA"
   if (!brainAlive() && require('./robo').modoRobo()) return comandoNoRobo(String(cmd), dados || {});

@@ -299,7 +299,7 @@ window.__segurarPainel = on => { segura = on; clearTimeout(enterT); if (!on && d
 window.__abrirPainel = async ms => { if (big || navModo || pedModo) return; if (recolhido) recolher(false); await abrirPainel(); const f = () => { if (!big) return; if (document.body.matches(':hover')) return; document.body.dispatchEvent(new Event('mouseleave')); }; setTimeout(f, ms); };
 async function abrirPainel() {
     big = true; $('panel').style.animation = '';
-    const compacto = modoRoboAgora() && !window.ROBO?.confirmacao && !window.ROBO?.alarme && !window.ROBO?.zonaPergunta;
+    const compacto = modoRoboAgora() && !window.ROBO?.confirmacao && !window.ROBO?.alarme && !window.ROBO?.zonaPergunta && !window.ROBO?.recado?.botoes?.length;
     document.body.classList.toggle('compacto', compacto);
     txt('bPainel', compacto ? 'Painel' : 'Compacto');
     if (compacto) window.ritmoRobo?.();
@@ -428,6 +428,7 @@ async function pollState() {
     : RB && RB.confirmacao ? '❓ ' + RB.confirmacao.texto
     : window.__pedTxt ? window.__pedTxt
     : RB && RB.zonaPergunta && !(LV && LV.on) ? '🚗 ' + RB.zonaPergunta.texto
+    : RB && RB.recado && !(LV && LV.on) ? RB.recado.texto
     : RB && RB.extras && RB.extras.foco && !on ? (window.__focoTxt || '🍅 Foco')
     : TF && TF.status === 'executando' ? `🤖 ${Math.min(TF.etapa + 1, TF.etapas.length)}/${TF.etapas.length} · ${STF ? STF.texto : ''}`
     : TF && TF.status === 'aguardando' ? '❓ ' + (TF.pergunta || 'A tarefa precisa de você')

@@ -292,7 +292,7 @@
   setInterval(() => roboMelhorias(), 60000); setTimeout(roboMelhorias, 2000);
 
   /* ---------- modo foco, área de transferência, pausa e desfazer ---------- */
-  let zonaVista = '', focoFim = 0, eventoVisto = 0, aviso = null;   // aviso local: { texto, botoes:[{r, f, pri}] } (desfazer / tradução)
+  let zonaVista = '', recadoVisto = 0, focoFim = 0, eventoVisto = 0, aviso = null;   // aviso local: { texto, botoes:[{r, f, pri}] } (desfazer / tradução)
   const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const apito = (f = 660, n = 2) => { for (let i = 0; i < n; i++) setTimeout(() => { try { const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = f + i * 220; g.gain.setValueAtTime(.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(.22, c.currentTime + .02); g.gain.exponentialRampToValueAtTime(.0001, c.currentTime + .3); o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + .35); setTimeout(() => c.close(), 500); } catch (_) {} }, i * 260); };
   function desenharExtras() {
@@ -310,6 +310,9 @@
     const zp = R.zonaPergunta, bz = zp && (k => () => sys('zona_azul_responder', { id: zp.id, resposta: k }).then(r => { window.__roboResposta = r.resposta; }));
     if (zp && zp.id !== zonaVista) { zonaVista = zp.id; apito(587, 2); if (big && document.body.classList.contains('compacto')) $('bPainel').click(); }
     if (!a && zp) a = { texto: '🚗 ' + zp.texto, botoes: [...zp.botoes.map(b => ({ r: b.r, pri: b.pri, f: bz(b.k) })), { r: '✕', f: bz('x') }] };
+    const rc = R.recado, brc = k => () => sys('robo_recado_botao', { id: rc.id, k }).then(r => { if (r.resposta) window.__roboResposta = r.resposta; });
+    if (rc && rc.id !== recadoVisto) { recadoVisto = rc.id; if (rc.pergunta) { apito(587, 2); if (big && document.body.classList.contains('compacto')) $('bPainel').click(); } }
+    if (!a && rc) a = { texto: rc.texto, botoes: [...rc.botoes.map(b => ({ r: b.r, pri: b.pri, f: brc(b.k) })), { r: '✕', f: brc('x') }] };
     if (!a && X.pausa) a = { texto: X.pausa.texto, botoes: [{ r: '✓ Pausei', pri: 1, f: () => sys('pausa_ok', {}) }, { r: 'Depois (15 min)', f: () => sys('pausa_adiar', { minutos: 15 }) }] };
     if (!a && X.sugestao) a = { texto: X.sugestao.texto, botoes: [...X.sugestao.acoes.map(x => ({ r: x.rotulo, pri: 1, f: () => acaoPrancheta(x.id) })), { r: '✕', f: () => sys('prancheta_acao', { acao: 'fechar' }) }] };
     const k = a ? a.texto + '|' + a.botoes.map(b => b.r).join() : '';

@@ -49,6 +49,7 @@ async function robo_estado() {
     agua: a.n, aguaMeta: r.aguaMeta || 8, lembretes, atalhos: r.atalhos, bloco: r.bloco,
     zona, placa: (cfg().zonaAzul || {}).placa || '', zonaCarros: (() => { try { return require('./zonaazul').carrosTela(); } catch (_) { return []; } })(),
     zonaPergunta: (() => { try { return require('./zona-perguntar').estado(); } catch (_) { return null; } })(),
+    recado: (() => { try { return require('./aviso-robo').estado(); } catch (_) { return null; } })(),
     alarme: ultimoAlarme && agora - ultimoAlarme.quando < 90000 ? ultimoAlarme : null,
     bloqueada: (() => { try { return require('./security').isLocked(); } catch (_) { return false; } })(),
     temIA: { groq: !!chaveDe('groq'), gemini: !!chaveDe('gemini') },

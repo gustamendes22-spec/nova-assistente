@@ -774,5 +774,5 @@ async function runTool(name, args) {
   return r;
 }
 
-module.exports = { cerebroOuvindo, _corrigeUsuario: corrigeUsuario, _notaPrograma: notaPrograma, _programasTeste: (list, lancar) => { appsCache = { at: Date.now(), list, teste: !!list }; if (lancar) lancarApp = lancar; }, realOf, runTool, loadConfig, saveConfig, avisoConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
+module.exports = { programas: getStartApps, cerebroOuvindo, _corrigeUsuario: corrigeUsuario, _notaPrograma: notaPrograma, _programasTeste: (list, lancar) => { appsCache = { at: Date.now(), list, teste: !!list }; if (lancar) lancarApp = lancar; }, realOf, runTool, loadConfig, saveConfig, avisoConfig, addAllowedRoot, knownFolders, resolvePath, checkAllowed, getConfig: () => config, TOOLS,
   setHooks, pushEvent, startScheduler, mdToHtml, parseWingetTable };
