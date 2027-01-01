@@ -20,14 +20,15 @@
   /* ---------- tela ---------- */
   const relogio = () => { $('hora').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
   relogio(); setInterval(relogio, 5000);
-  let estado = 'idle';
+  let estado = 'idle', ditando = null;
   const ROTULO = { idle: 'Toque no núcleo para falar', listening: 'Ouvindo', thinking: 'Pensando', speaking: 'Falando' };
-  function setEstado(s, rotulo) { estado = s; window.nucleoEstado && window.nucleoEstado(s); $('estado').textContent = rotulo || ROTULO[s] || ''; if (s !== 'listening' && s !== 'speaking') window.__vozNivel = 0; $('mic').classList.toggle('on', s === 'listening'); }
+  function setEstado(s, rotulo) { estado = s; window.nucleoEstado && window.nucleoEstado(s); $('estado').textContent = rotulo || ROTULO[s] || ''; if (window.Gota && !ditando) window.Gota.fase(s, rotulo || (s === 'idle' ? '' : ROTULO[s])); if (s !== 'listening' && s !== 'speaking') window.__vozNivel = 0; $('mic').classList.toggle('on', s === 'listening'); }
   const chatSalvo = ls.get('chat', []);
   function addMsg(texto, quem, salvar = true) {
     if (!texto) return;
-    const d = document.createElement('div'); d.className = 'msg ' + quem; d.textContent = texto; $('chat').appendChild(d);
-    if (window.__iniciou) document.body.classList.add('conversa'); $('chat').scrollTop = $('chat').scrollHeight;
+    const d = document.createElement('div'); d.className = 'msg ' + quem + (String(texto).length > 140 || !salvar ? ' longa' : ''); d.textContent = texto;
+    if (window.Gota) window.Gota.antes(quem);   // a conversa anterior sai da frente (continua em Tudo, Conversa)
+    $('chat').appendChild(d); if (window.__iniciou && window.Gota) window.Gota.abrir(); $('chat').scrollTop = $('chat').scrollHeight;
     if (quem === 'ela') $('fala').textContent = texto;
     if (salvar) { chatSalvo.push({ t: texto, q: quem }); while (chatSalvo.length > 80) chatSalvo.shift(); ls.set('chat', chatSalvo); }
     return d;
@@ -254,7 +255,7 @@
   }
   async function pensar(texto) {
     const g = temChave('groq'), ge = temChave('gemini');
-    if (!g && !ge) return 'Ainda não tenho as chaves das IAs. Abra o menu, Ajustes, e cole a chave do Groq ou do Gemini.';
+    if (!g && !ge) return 'Ainda não tenho as chaves das IAs. Abra Tudo, Ajustes, Inteligência, e cole a chave do Groq ou do Gemini.';
     const web = PRECISA_WEB.test(texto) && ge;
     const fG = g && (() => groq(texto)), fGe = ge && (() => gemini(texto, false));
     const ordem = web ? [() => gemini(texto, true), fG, fGe] : cfg.ia === 'gemini' ? [fGe, fG] : [fG, fGe];
@@ -270,18 +271,19 @@
     const ms = antes.flatMap(x => [['user', x.p], ['assistant', x.r]]).concat([['user', p]]);
     if (temChave('gemini')) { for (const m of [cfg.modeloGemini || 'gemini-3.8-flash', 'gemini-flash-latest']) { const r = await nativo('gemini', `models/${m}:generateContent`, { systemInstruction: { parts: [{ text: sis }] }, contents: ms.map(([q, t]) => ({ role: q === 'user' ? 'user' : 'model', parts: [{ text: t }] })), generationConfig: { temperature: .4, maxOutputTokens: 1500 } }).catch(() => ({ status: 0 })); if (r.status === 200) { try { const t = JSON.parse(r.texto).candidates[0].content.parts.map(x => x.text || '').join('').trim(); if (t) return t; } catch (_) {} } if (r.status !== 404) break; } }
     if (temChave('groq')) { const r = await nativo('groq', 'chat/completions', { model: cfg.modeloGroq || GROQ[0], temperature: .4, max_tokens: 1500, messages: [{ role: 'system', content: sis }, ...ms.map(([role, content]) => ({ role, content }))], ...(/gpt-oss/.test(cfg.modeloGroq || GROQ[0]) ? { reasoning_effort: 'low' } : {}) }).catch(() => ({ status: 0 })); if (r.status === 200) { try { const t = String(JSON.parse(r.texto).choices[0].message.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim(); if (t) return t; } catch (_) {} } if (r.status === 429) return 'A IA grátis chegou no limite agora. Tente de novo em um minuto.'; }
-    return temChave('gemini') || temChave('groq') ? 'Não consegui responder agora. Confira a internet e pergunte de novo.' : 'Faltam as chaves das IAs. Abra o menu, Ajustes, e cole a do Groq ou a do Gemini.';
+    return temChave('gemini') || temChave('groq') ? 'Não consegui responder agora. Confira a internet e pergunte de novo.' : 'Faltam as chaves das IAs. Abra Tudo, Ajustes, Inteligência, e cole a do Groq ou a do Gemini.';
   }
   const limpar = t => String(t).replace(/\*\*|__|`|#+\s?/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/^\s*[-•]\s+/gm, '').replace(/\s+/g, ' ').trim();
 
   /* ---------- voz ---------- */
   let silencios = 0, falando = false, ouvirDepois = false, pendente = null, vozAtiva = false;
   // ditado de uma tela (ideias): a fala vira texto no campo, não vira pedido
-  let ditando = null; const fimDitado = (t, e) => { const f = ditando; ditando = null; window.__vozNivel = 0; setEstado('idle'); f(t, e); };
+  const fimDitado = (t, e) => { const f = ditando; window.__vozNivel = 0; setEstado('idle'); ditando = null; f(t, e); };
   function ditar(f) { if (!N || ditando || estado !== 'idle' || window.Live && window.Live.on) return false; ditando = f; ouvir(); return true; }
   const pararDitado = () => { try { N && N.pararOuvir(); } catch (_) {} };
   window.__novaVoz = (ev, dado) => {
     if (window.Live && window.Live.on) return;
+    if (ignora) return;   // ele cancelou: o que o Android ainda mandar desta fala não vira pedido
     if (ditando && ev === 'ouviu') { const t = String(dado || '').trim(); return fimDitado(t, t ? '' : 'Não ouvi nada.'); }
     if (ditando && ev === 'erro') return fimDitado('', +dado === 9 ? 'Permita o microfone nas configurações do Android.' : 'Não ouvi nada. Fale mais perto.');
     if (ev === 'pronto') { setEstado('listening'); $('ouvido').textContent = ''; }
@@ -292,16 +294,16 @@
       window.__vozNivel = 0;
       if ((+dado === 6 || +dado === 7) && (cfg.continuo || ouvirAinda) && ++silencios < 2) return setTimeout(ouvir, 300);
       silencios = 0; ouvirAinda = false;
-      setEstado('idle', +dado === 9 ? 'Permita o microfone nas configurações do Android' : +dado === 6 || +dado === 7 ? 'Não ouvi. Toque para falar' : 'Toque no núcleo para falar');
+      setEstado('idle', +dado === 9 ? 'Permita o microfone nas configurações do Android' : +dado === 6 || +dado === 7 ? 'Não ouvi. Toque para falar' : 'Não consegui ouvir agora. Tente de novo');
     }
   };
-  let ouvirAinda = false;
+  let ouvirAinda = false, ignora = false;
   window.__novaFala = (ev, dado) => {
     if (ev === 'inicio') { falando = true; setEstado('speaking'); }
     else if (ev === 'fim' || ev === 'erro') { falando = false; setEstado('idle'); const ja = ouvirDepois; ouvirDepois = false; ouvirAinda = ja; if ((cfg.continuo || ja) && ev === 'fim') setTimeout(ouvir, 350); }
   };
   setInterval(() => { if (falando) window.__vozNivel = .35 + Math.abs(Math.sin(Date.now() / 140)) * .45 * Math.random(); }, 90);
-  function ouvir() { if (!N) return; try { N.calar(); } catch (_) {} N.ouvir(); }
+  function ouvir() { if (!N) return; ignora = false; try { N.calar(); } catch (_) {} N.ouvir(); }
   function falar(t) { if (N) N.falar(t); else setEstado('idle'); }
   function responder(t, comVoz) { addMsg(t, 'ela'); if (comVoz) falar(t); else setEstado('idle'); }
   function perguntar(t, p, comVoz) { pendente = p; if (comVoz) ouvirDepois = true; responder(t, comVoz); }
@@ -365,7 +367,7 @@
     }
     if (S()) {
       if (/^(nova )?(sincroniza|sincronizar|sincroniza com o (pc|computador|notebook)|atualiza (a agenda|os dados)|puxa (a agenda|os dados) do (pc|computador|notebook))$/.test(t)) {
-        if (!S().pareado()) return 'Ainda não estou pareada com o PC. No PC, abra Configurar e toque em Celular; aqui, em Ajustes, em Sincronizar com o PC.';
+        if (!S().pareado()) return 'Ainda não estou pareada com o PC. No PC, abra Configurar e toque em Celular; aqui, em Ajustes, em Ligar com o PC.';
         S().agora().then(r => responder(r.ok ? `Pronto, sincronizei com o PC${r.enviados ? ` e mandei ${r.enviados} mudança${r.enviados > 1 ? 's' : ''}` : ''}.` : 'Não consegui falar com o PC: ' + r.erro + '.', comVoz));
         return '';
       }
@@ -392,7 +394,7 @@
     if (N && N.navegar) {
       let r; try { r = acao(texto, comVoz); } catch (e) { r = 'Não consegui fazer isso agora.'; }
       if (r === null) return;
-      if (r !== undefined) { lembrar('user', texto); if (r) { lembrar('assistant', r); return responder(r, comVoz); } return setEstado('idle'); }
+      if (r !== undefined) { lembrar('user', texto); if (r) { lembrar('assistant', r); return responder(r, comVoz); } setEstado('idle'); return window.Gota && window.Gota.fechar(900); }
     }
     setEstado('thinking');
     if (!clima) await atualizarClima();
@@ -421,14 +423,17 @@
     if (estado === 'speaking') { try { N && N.calar(); } catch (_) {} return setEstado('idle'); }
     if (estado === 'listening') { try { N && N.pararOuvir(); } catch (_) {} return; }
     if (estado === 'thinking') return;
-    silencios = 0; ouvir();
+    silencios = 0; if (window.Gota) window.Gota.fase('listening', 'Um instante'); ouvir();
   }
+  // os botões da gota: parar (de ouvir, de falar ou o ao vivo), e sim/não quando ela perguntou se liga
+  function pararTudo() { ouvirDepois = ouvirAinda = false; if (window.Live && window.Live.on) return window.Live.parar(); if (estado === 'speaking') { falando = false; try { N && N.calar(); } catch (_) {} setEstado('idle'); } else if (estado !== 'thinking') { ignora = true; silencios = 0; try { N && N.pararOuvir(); } catch (_) {} setEstado('idle'); } }
+  function decidir(t) { pararTudo(); tratar(t, true); }
   $('orbBox').addEventListener('click', clicarNucleo);
   $('mic').addEventListener('click', clicarNucleo);
   const enviarTxt = () => { const v = $('txt').value.trim(); if (!v) return; $('txt').value = ''; vozAtiva = false; tratar(v, true); };
   $('enviar').addEventListener('click', enviarTxt);
   $('txt').addEventListener('keydown', e => { if (e.key === 'Enter') enviarTxt(); });
-  $('bCarro').addEventListener('click', () => { if (window.Telas) window.Telas.ir('conversa'); modoCarro(!cfg.carro); }); $('bCarroSai').addEventListener('click', () => modoCarro(false));
+  $('bCarro').addEventListener('click', () => { if (window.Gota) window.Gota.fechar(); if (window.Telas) window.Telas.ir('conversa'); modoCarro(!cfg.carro); }); $('bCarroSai').addEventListener('click', () => modoCarro(false));
   function pintarContinuo() { const b = $('continuo'); b.classList.toggle('on', !!cfg.continuo); b.textContent = 'Conversa contínua: ' + (cfg.continuo ? 'on' : 'off'); }
   $('continuo').addEventListener('click', () => { cfg.continuo = !cfg.continuo; ls.set('continuo', cfg.continuo); pintarContinuo(); });
 
@@ -485,7 +490,7 @@
   document.querySelectorAll('[data-salvar]').forEach(b => b.addEventListener('click', () => {
     const p = b.dataset.salvar, inp = p === 'groq' ? $('kGroq') : $('kGemini'), v = inp.value.trim();
     inp.value = '';   // a chave sai da tela na hora
-    if (!v || !N) return; N.salvarChave(p, v); pintarChaves();
+    if (!v || !N) return; N.salvarChave(p, v); pintarChaves(); if (window.Inicio) window.Inicio.pintar();
   }));
   document.querySelectorAll('[data-apagar]').forEach(b => b.addEventListener('click', () => { if (N) N.apagarChave(b.dataset.apagar); pintarChaves(); }));
   if (N && N.fixaLigar) { $('lFixa').hidden = false; $('cFixa').checked = N.fixa(); $('cFixa').addEventListener('change', e => N.fixaLigar(e.target.checked)); }
@@ -501,7 +506,7 @@
   }
   $('cfgOk').addEventListener('click', () => { lerCampos(); salvarCfg(); pintarContinuo(); $('cfg').classList.remove('on'); });
   // voltar do Android fecha o configurar (e a agenda)
-  window.__novaVoltar = () => { if ($('cfg').classList.contains('on')) { $('cfgOk').click(); return true; } return window.Pecas ? window.Pecas.voltar() : false; };
+  window.__novaVoltar = () => { if (window.Gota && window.Gota.aberta()) { window.Gota.fechar(); return true; } if ($('cfg').classList.contains('on')) { $('cfgOk').click(); return true; } return window.Pecas ? window.Pecas.voltar() : false; };
 
   window.__novaPermissao = (qual, ok) => {
     if (ok === 'sim' && pendente && qual === 'ligar') { ouvirDepois = true; responder('Permissão dada. Quer que eu ligue agora? Diga sim.', true); }
@@ -510,7 +515,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && $('cfg').classList.contains('on')) pintarAlertas(); });
 
   // para o modo Live e para os testes
-  window.NOVA = { ditar, pararDitado, explicar, cfg, ls, guardarChat, sistema, TOOLS, GROQ_TOOLS, oai, TOOL_LIVE_EXTRA, executar, addMsg, setEstado, falar, responder, tratar, pensar, nativo, esperar, temChave, hist, lembrar, pintarListas, get estado() { return estado; } };
+  window.NOVA = { ditar, pararDitado, explicar, cfg, ls, guardarChat, sistema, TOOLS, GROQ_TOOLS, oai, TOOL_LIVE_EXTRA, executar, addMsg, setEstado, falar, responder, tratar, pensar, nativo, esperar, temChave, hist, lembrar, pintarListas, get estado() { return estado; }, get pergunta() { return !!pendente; }, get ditando() { return !!ditando; }, falarAgora: clicarNucleo, pararTudo, decidir };
   // widget, bloco rápido e assistente do Android: abrir já ouvindo ou na agenda
   window.__novaAcao = a => {
     if (a === 'agenda') { $('cfg').classList.remove('on'); if (S()) S().abrir('agenda'); return; }
@@ -521,5 +526,4 @@
   pintarContinuo();
   modoCarro(cfg.carro);
   setEstado('idle');
-  if (!temChave('groq') && !temChave('gemini')) { addMsg('Abra o menu, Ajustes, e cole a chave do Groq (grátis) para começar.', 'sis', false); document.body.classList.add('conversa'); }
 })();

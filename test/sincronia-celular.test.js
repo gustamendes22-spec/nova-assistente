@@ -22,3 +22,14 @@ test('Celular: tudo o que o app carrega existe, e o que ele copia do PC está ig
   const lf = f => fs.readFileSync(f, 'utf8').replace(/\r/g, ''); for (const f of ['nova-mic.js', 'agenda-frase.js', 'cavalo-luz-pequeno.svg']) assert.equal(lf(path.join(W, f)), lf(path.join(R, 'public', f)), f + ': rode node android/gerar-nucleo.js');
   const ids = new Set([...h.matchAll(/id="([\w-]+)"/g)].map(m => m[1])); for (const f of ['nova.js', 'live.js', 'pecas.js']) for (const m of lf(path.join(W, f)).matchAll(/\$\('([\w-]+)'\)/g)) assert.ok(ids.has(m[1]), f + ' usa #' + m[1]);
 });
+test('Celular: a gota, "Tudo" e os Ajustes em grupos têm tudo o que já existia', () => {
+  const W = path.join(__dirname, '..', 'android/app/src/main/assets/www'), lf = f => fs.readFileSync(path.join(W, f), 'utf8').replace(/\r/g, ''), h = lf('index.html'), p = lf('pecas.js'), n = lf('nova.js');
+  const ids = [...h.matchAll(/id="([\w-]+)"/g)].map(m => m[1]); assert.equal(new Set(ids).size, ids.length, 'id repetido');
+  const gota = h.slice(h.indexOf('<div id="gota">'), h.indexOf('<section class="tela"')); for (const x of ['mic', 'txt', 'enviar', 'chat', 'ouvido', 'menu', 'mEstudo', 'mIdeias', 'mZona', 'mNucleo', 'mConversa', 'bCarro', 'bCfg', 'mSinc', 'gSim', 'gNao', 'gPara', 'gFecha']) assert.ok(gota.includes(`id="${x}"`), x);
+  const cfg = h.slice(h.indexOf('<div id="cfg">')); for (const g of ['voce', 'pc', 'ia', 'voz', 'carro', 'avisos', 'mem']) assert.ok(cfg.includes(`<details class="gr" id="g-${g}">`), g);
+  for (const x of ['cNome', 'cPcEnd', 'cPcCod', 'sincParear', 'kGroq', 'kGemini', 'cVoz', 'cVozLive', 'cGps', 'cCasa', 'cMusica', 'cLembChamada', 'cTelegram', 'cFixa', 'testeChamada', 'listaLemb', 'listaMem', 'limparChat', 'versao']) assert.ok(cfg.includes(`id="${x}"`), x); assert.equal((cfg.match(/data-ajuste=/g) || []).length, 6);
+  assert.ok(h.indexOf('cel.css') < h.indexOf('celular.css'), 'a base vem antes'); for (const k of ['nuvem', 'veu', 'eclipse']) assert.ok(fs.existsSync(path.join(W, `nucleo-${k}.jpg`)), k);
+  assert.match(n, /if \(ignora\) return;/, 'cancelar não pode virar pedido'); assert.match(p, /if \(!vivo\(\)\) Gota\.fechar\(\)/, 'toque fora não derruba o ao vivo');
+  // o Vigia da Vaga copia só a base: a interface da gota não pode ir para lá
+  assert.ok(!/#gota|celular\.css/.test(lf('cel.css')) && !fs.readFileSync(path.join(__dirname, '..', 'android/gerar-zona.js'), 'utf8').includes('celular.css'));
+});

@@ -61,7 +61,7 @@
   setInterval(() => { if (document.hidden || (T.atual !== 'zona' && T.atual !== 'conversa')) return; ler(); tudo(); }, 1000); document.addEventListener('visibilitychange', () => { if (!document.hidden) { ler(); tudo(); } });
   // widget e notificação abrem aqui; a chamada atendida também, e ela fala o aviso como sempre
   const acao = window.__novaAcao; window.__novaAcao = a => { if (a !== 'zona') return acao(a); $('cfg').classList.remove('on'); if (window.Leitor) window.Leitor.fechar(); T.ir('zona'); };
-  const alerta = window.__novaAlerta; window.__novaAlerta = (t, u, o) => { ler(); if (o === 'zona' && aberto() && !(window.Live && window.Live.on)) window.__novaAcao('zona'); alerta(t, u, o); };
+  const alerta = window.__novaAlerta; window.__novaAlerta = (t, u, o) => { ler(); if (o === 'zona' && aberto() && !(window.Live && window.Live.on)) { window.__novaAcao('zona'); if (window.Gota) window.Gota.quieta = true; } alerta(t, u, o); };
 
   /* ---------- por voz ---------- */
   const acha = q => { const t = sem(q); return !t ? [] : /\b(os dois|as duas|todos|ambos|os carros)\b/.test(t) ? E.carros : E.carros.filter(c => (c.apelido && (t.includes(sem(c.apelido)) || sem(c.apelido).includes(t))) || so(t).includes(so(c.placa))); };

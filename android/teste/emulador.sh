@@ -19,7 +19,7 @@ curl -s "$C?avisar=ABC-1D23&min=1500" > /dev/null                               
 
 adb shell am start -W -n $P/.ZonaLogin > /dev/null; sleep 4; foto login; for i in $(seq 1 30); do estado | grep -q 'entrou&quot;:true' && break; sleep 1; done
 estado | grep -q 'entrou&quot;:true'; certo $? "percebeu sozinha que ele entrou no site"; curl -s "$C?auto=0" > /dev/null
-adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 5; adb shell am start -W -n $P/.VerWidget > /dev/null; sleep 2; foto widget; adb shell am start-foreground-service -n $P/.Vigia -a nova.zona.ESTACIONEI --es placa ABC-1D23 > /dev/null
+adb shell am start -W -n $P/.MainActivity > /dev/null; sleep 5; foto inicio; adb shell input tap 540 2230; sleep 3; foto gota; adb shell input keyevent 4; sleep 1; adb shell am start -W -n $P/.VerWidget > /dev/null; sleep 2; foto widget; adb shell am start-foreground-service -n $P/.Vigia -a nova.zona.ESTACIONEI --es placa ABC-1D23 > /dev/null
 espera 0 60 "zona: conferida"; certo $? "primeira conferência"; [ "$(conta 'evento LIGA')" = 0 ]; certo $? "aviso antigo não tocou"
 adb shell am start -W -n $P/.MainActivity --es nova_acao zona > /dev/null; sleep 4; foto vigiando
 adb shell cmd statusbar expand-notifications; sleep 2; foto cortina; adb shell cmd statusbar collapse; sleep 1; adb shell input keyevent 3; sleep 1; adb shell input keyevent 223; sleep 2; adb shell dumpsys battery unplug; adb shell dumpsys deviceidle force-idle | tail -1

@@ -5,59 +5,74 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>NOVA</title>
 <link rel="stylesheet" href="cel.css">
+<link rel="stylesheet" href="celular.css">
 </head>
 <body>
 <div id="app">
   <div id="topo">
     <div id="marca"><img src="cavalo-luz-pequeno.svg" alt=""><span>NOVA</span></div>
-    <button class="bt" id="bLive">Ao vivo</button>
+    <button id="bLive">Ao vivo</button>
     <button class="bt soCarro" id="bCarroSai">Sair do carro</button>
-    <button class="so" id="bMenu" aria-label="Menu" data-ico="menu"></button>
+    <button class="so" id="bNuc" aria-label="Trocar o núcleo" data-ico="nucleo"></button>
   </div>
   <div id="meio">
     <div id="orbCol"><div id="orbBox"><canvas id="orb" width="420" height="420"></canvas></div></div>
     <div id="conv">
       <div class="soCarro" id="hora">--:--</div>
-      <div id="estado">Toque no núcleo para falar</div>
-      <div id="ouvido"></div>
+      <div class="soCarro" id="estado">Toque no núcleo para falar</div>
       <div id="zonaIni"></div>
       <div id="hoje"></div>
-      <div id="chat"></div>
       <div class="soCarro" id="fala"></div>
       <button class="bt soCarro" id="continuo">Conversa contínua: off</button>
-      <div id="barra">
-        <input id="txt" type="text" placeholder="Escreva ou fale" autocomplete="off" enterkeyhint="send">
-        <button id="enviar" aria-label="Enviar" data-ico="envia"></button>
-        <button id="mic" aria-label="Falar"><canvas id="micT"></canvas></button>
-      </div>
     </div>
   </div>
-  <nav id="abas" aria-label="Telas"><button data-ir="conversa" data-ico="conversa" aria-current="true">Início</button><button data-ir="agenda" data-ico="agenda" id="bAgenda">Agenda</button><button data-ir="estudo" data-ico="estudo">Estudo</button><button data-ir="compras" data-ico="compras">Compras</button><button data-ir="ideias" data-ico="ideias">Ideias</button></nav>
+</div>
+<nav id="abas" aria-label="Telas"><button data-ir="conversa" data-ico="inicio" aria-current="true">Início</button><button data-ir="agenda" data-ico="agenda" id="bAgenda">Agenda</button><button data-ir="compras" data-ico="compras">Compras</button><button id="bMenu" data-ico="menu">Tudo</button></nav>
+<button id="veu" aria-label="Fechar" tabindex="-1"></button>
+<svg id="ombros" viewBox="0 0 124 84" aria-hidden="true"><path d="M0 84C17 84 20 73 20 60L20 44 104 44 104 60C104 73 107 84 124 84Z"/></svg>
+<div id="gota">
+  <button id="mic" aria-label="Falar"><canvas id="micT"></canvas></button>
+  <div id="gIn">
+    <div id="gConv">
+      <p id="gFase"><canvas id="micG" aria-hidden="true"></canvas><span id="gTxt" role="status"></span></p>
+      <div id="ouvido"></div>
+      <div id="chat" aria-live="polite"></div>
+      <div id="gBts"><button class="bt vez" id="gSim">Sim</button><button class="bt" id="gNao">Não</button><button class="bt vez" id="gFala">Falar</button><button class="bt" id="gPara">Parar</button><button class="bt" id="gEscreve">Prefiro escrever</button><button class="bt" id="gFecha">Fechar</button></div>
+      <div id="barra">
+        <input id="txt" type="text" placeholder="Ou escreva" aria-label="Escrever para a NOVA" autocomplete="off" enterkeyhint="send">
+        <button id="enviar" aria-label="Enviar" data-ico="envia"></button>
+      </div>
+    </div>
+    <div id="menu">
+      <button id="mEstudo"><b>Estudo</b><small id="vEstudo"></small></button><button id="mIdeias"><b>Ideias</b><small id="vIdeias"></small></button><button id="mZona" hidden><b>Zona azul</b><small id="vZona"></small></button><button id="mNucleo"><b>Núcleo</b><small id="vNucleo"></small></button><button id="mConversa"><b>Conversa</b><small id="vConversa"></small></button><button id="bCarro"><b>Modo carro</b></button><button id="bCfg"><b>Ajustes</b><small id="vCfg"></small></button>
+      <div id="mPe"><span id="vSinc"></span><button id="mSinc">Sincronizar</button></div>
+    </div>
+  </div>
 </div>
 <section class="tela" id="estudo" aria-label="Estudo"></section>
 <section class="tela" id="compras" aria-label="Compras"></section>
 <section class="tela" id="ideias" aria-label="Ideias"></section>
 <section class="tela" id="zona" aria-label="Zona azul"></section>
+<section id="nucleo" aria-label="Núcleo"></section>
 <section id="leitor" aria-label="Aula"></section>
-<div id="menu"><div><button id="mConversa">Ver a conversa</button><button id="mZona" hidden>Zona azul</button><button id="mSinc">Sincronizar com o PC</button><button id="mNucleo" aria-expanded="false">Núcleo</button><div id="mNucs" role="group" aria-label="Desenho do núcleo" hidden></div><button id="bCarro">Modo carro</button><button id="bCfg">Ajustes</button></div></div>
 <div id="aviso" aria-live="polite"></div>
 
 <div id="cfg">
   <h2><span>Ajustes</span><button class="forte" id="cfgOk">Pronto</button></h2>
 
-  <h3>Você e a NOVA</h3>
+  <details class="gr" id="g-voce"><summary><span><b>Você</b><small id="v-voce"></small></span></summary><div>
   <label>Nome do assistente</label><input id="cAssist" type="text">
   <label>Como ela deve te chamar</label><input id="cNome" type="text">
   <label>Cidade (para o clima)</label><input id="cCidade" type="text">
-
-  <h3>Sincronizar com o PC</h3>
+  </div></details>
+  <details class="gr" id="g-pc"><summary><span><b>Ligar com o PC</b><small id="v-pc"></small></span></summary><div>
   <div class="dica">Agenda e prazos, lembretes, memória, notas, tarefas, estudo, compras e ideias iguais aos da NOVA do PC. No PC: Configurar, Celular → Gerar código. Os dois precisam estar no mesmo Wi-Fi para sincronizar; fora de casa, ela usa a última cópia e manda o que você mudou quando voltar.</div>
   <label>Endereço do PC (aparece na tela do PC)</label><input id="cPcEnd" type="text" placeholder="ex.: 192.168.0.15" inputmode="url" autocomplete="off">
   <label>Código de pareamento</label><input id="cPcCod" type="text" placeholder="ABCD-EFGH-JK23" autocomplete="off" autocapitalize="characters">
   <div class="linha" style="margin-top:8px"><button class="forte" id="sincParear">Parear e sincronizar</button><button id="sincDesparear">Desparear</button></div>
   <div class="dica" id="stSinc"></div>
-
-  <h3>Inteligência</h3>
+  </div></details>
+  <details class="gr" id="g-ia"><summary><span><b>Inteligência</b><small id="v-ia"></small></span></summary><div>
   <div class="dica">As chaves ficam cifradas no cofre do celular (Android Keystore). Depois de salvas, nem esta tela as vê de novo.</div>
   <label>Chave do Groq (grátis) <span id="stGroq"></span></label>
   <div class="linha"><input id="kGroq" type="password" placeholder="gsk_..." autocomplete="off"><button data-salvar="groq">Salvar</button><button data-apagar="groq">Apagar</button></div>
@@ -66,8 +81,8 @@
   <label>IA principal</label><select id="cIa"><option value="groq">Groq (rápido, mais cota grátis)</option><option value="gemini">Gemini</option></select>
   <label>Modelo do Gemini</label><input id="cModGemini" type="text" placeholder="gemini-3.8-flash (automático se vazio)">
   <label>Modelo do Groq</label><input id="cModGroq" type="text" placeholder="automático (tenta vários)">
-
-  <h3>Voz</h3>
+  </div></details>
+  <details class="gr" id="g-voz"><summary><span><b>Voz</b><small id="v-voz"></small></span></summary><div>
   <label>Voz da NOVA (modo normal)</label>
   <div class="linha"><select id="cVoz"></select><button id="vozOuvir">Ouvir</button></div>
   <div class="linha" style="margin-top:8px"><span style="font-size:13px;width:80px">Tom</span><input id="cTom" type="range" min="0.7" max="1.4" step="0.05" style="flex:1"><span id="vTom" style="width:40px;font-size:13px"></span></div>
@@ -76,15 +91,16 @@
   <label>Voz do modo Live (a mesma do PC é a Kore)</label>
   <select id="cVozLive"><option>Kore</option><option>Aoede</option><option>Leda</option><option>Zephyr</option><option>Puck</option><option>Charon</option><option>Fenrir</option><option>Orus</option></select>
   <label class="chave"><input id="cContinuo" type="checkbox">Conversa contínua (volta a ouvir depois de responder)</label>
-
-  <h3>Carro, música e ligações</h3>
+  </div></details>
+  <button class="gr" id="cNucleo"><span><b>Núcleo</b><small id="v-nuc"></small></span></button>
+  <details class="gr" id="g-carro"><summary><span><b>Carro e música</b><small id="v-carro"></small></span></summary><div>
   <label>GPS preferido</label><select id="cGps"><option value="waze">Waze</option><option value="maps">Google Maps</option></select>
   <label>Endereço de casa ("me leva para casa")</label><input id="cCasa" type="text">
   <label>Endereço do trabalho ("me leva pro trabalho")</label><input id="cTrab" type="text">
   <label>App de música</label><select id="cMusica"><option value="spotify">Spotify</option><option value="ytmusic">YouTube Music</option></select>
   <div class="dica">Ligações sempre pedem a sua confirmação antes ("Ligar para Fulano? Diga sim").</div>
-
-  <h3>Lembretes e chamadas</h3>
+  </div></details>
+  <details class="gr" id="g-avisos"><summary><span><b>Avisos e chamadas</b><small id="v-avisos"></small></span></summary><div>
   <label class="chave"><input id="cLembChamada" type="checkbox">Lembretes tocam como chamada da NOVA</label>
   <label class="chave"><input id="cAtenderLive" type="checkbox">Ao atender, falar pelo modo Live (se não der, usa a voz normal)</label>
   <label class="chave"><input id="cTelegram" type="checkbox">Avisos da NOVA do PC pelo Telegram viram chamada (zona azul e agenda)</label>
@@ -102,13 +118,13 @@
   <div class="dica">No Xiaomi: em "Início automático" ligue a NOVA, e em Bateria escolha "Sem restrições". Sem isso o sistema fecha o app: a chamada não toca e a notificação fixa some.</div>
   <div style="margin-top:10px"><button class="forte" id="testeChamada">Testar chamada (toca em 10 s)</button></div>
   <label>Lembretes marcados</label><div id="listaLemb"></div>
-
-  <h3>Memória</h3>
+  </div></details>
+  <details class="gr" id="g-mem"><summary><span><b>Memória e conversa</b><small id="v-mem"></small></span></summary><div>
   <div class="dica">O que ela sabe sobre você ("lembra que eu…"). Pareada com o PC, é a mesma memória da NOVA do PC (sem o diário e sem as memórias privadas).</div>
   <div id="listaMem"></div>
 
-  <h3>Conversa</h3>
   <button id="limparChat">Apagar o histórico da conversa</button>
+  </div></details>
   <div class="dica" id="versao"></div>
 </div>
 

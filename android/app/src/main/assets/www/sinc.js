@@ -224,20 +224,22 @@
 
   /* ---------- tela da Agenda ---------- */
   const tela = document.createElement('div'); tela.id = 'agenda';
-  tela.innerHTML = `<div class="agTopo"><h1>Agenda</h1><span id="agStatus"></span><button id="agSync" class="so" aria-label="Sincronizar">${I.sinc}</button></div>
+  tela.innerHTML = `<div class="agTopo"><h1 id="agTit">Agenda</h1><button id="agSync" class="so" aria-label="Sincronizar">${I.sinc}</button></div><span id="agStatus"></span>
     <div class="agAbas" id="agAbas"></div><div id="agCorpo"></div>`;
   document.body.appendChild(tela);
   const ABAS = [['agenda', 'Agenda'], ['prazos', 'Prazos'], ['tarefas', 'Tarefas'], ['notas', 'Notas'], ['lembretes', 'Lembretes'], ['memoria', 'Memória']];
-  let aba = 'agenda';
+  let aba = 'agenda', diaSel = '', mudaHora = '';   // dia escolhido na faixa (vazio = hoje); compromisso com a hora aberta para mudar
   $('agAbas').innerHTML = ABAS.map(([k, r]) => `<button data-aba="${k}">${r}</button>`).join('');
   $('agAbas').addEventListener('click', e => { const b = e.target.closest('[data-aba]'); if (b) { aba = b.dataset.aba; pintar(); } });
   $('agSync').addEventListener('click', async () => { $('agSync').classList.add('gira'); const r = await agora(); $('agSync').classList.remove('gira'); if (!r.ok) pintar(); });
   const aberta = () => tela.classList.contains('on');
   function abrir(qual) { window.Telas.ir('agenda', qual); }
   function fechar() { window.Telas.ir('conversa'); }
-  window.Telas.registrar('agenda', { abrir(qual) { if (qual) aba = qual; tela.classList.add('on'); pintar(); if (pareado()) agora().catch(() => {}); }, fechar() { tela.classList.remove('on'); } });
+  window.Telas.registrar('agenda', { abrir(qual) { if (qual) aba = qual; diaSel = mudaHora = ''; tela.classList.add('on'); pintar(); if (pareado()) agora().catch(() => {}); }, fechar() { tela.classList.remove('on'); } });
   const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
   const rotDia = d => { const h = hojeTxt(); if (d === h) return 'Hoje'; if (d === maisDias(h, 1)) return 'Amanhã'; if (d === maisDias(h, -1)) return 'Ontem'; const x = new Date(d + 'T12:00'); return `${DIAS[x.getDay()]}, ${pad(x.getDate())}/${pad(x.getMonth() + 1)}`; };
+  const diaInteiro = d => { const t = new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace('-feira', ''); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const minu = h => +h.slice(0, 2) * 60 + +h.slice(3, 5), emQuanto = (h, agora) => { const n = minu(h) - minu(agora); return n <= 0 ? 'Agora' : n < 60 ? `Daqui a ${n} min` : `Daqui a ${Math.floor(n / 60)} h${n % 60 ? ' ' + n % 60 : ''}`; };
   function status() {
     const ult = ls.get('pcUltimo', ''), nf = fila.length;
     if (!pareado()) return `<span class="nao">não pareado com o PC</span>${nf ? ` · ${nf} mudança(s) esperando` : ''}`;
@@ -253,18 +255,18 @@
     if (!aberta()) return;
     $('agStatus').innerHTML = status();
     tela.querySelectorAll('[data-aba]').forEach(b => b.classList.toggle('on', b.dataset.aba === aba));
-    let h = '';
+    let h = ''; $('agTit').textContent = aba === 'agenda' ? diaInteiro(diaSel || hojeTxt()) : ABAS.find(a => a[0] === aba)[1];
     if (aba === 'agenda') {
-      h += `<form class="agNovo frase" data-novo="frase"><input id="agFrase" name="frase" placeholder="dentista terça às 9h" autocomplete="off" enterkeyhint="done"><button aria-label="Marcar">${I.mais}</button><p id="agEntendi"></p></form>
-        <div class="sem">${[0, 1, 2, 3, 4, 5, 6].map(n => { const d = maisDias(hojeTxt(), n), q = doDia(d).filter(c => !c.feito).length, x = new Date(d + 'T12:00'); return `<button data-pula="${d}" class="${n ? '' : 'on'}"><small>${n ? DIAS[x.getDay()] : 'hoje'}</small><b>${x.getDate()}</b><i>${q ? '<u></u>'.repeat(Math.min(q, 4)) : ''}</i></button>`; }).join('')}</div>`;
-      const de = hojeTxt(), l = dados.compromissos.filter(c => c.data >= de && !c.cancelado).sort((a, b) => (a.data + (a.hora || '')).localeCompare(b.data + (b.hora || '')));
-      let ult = '';
-      for (const c of l.slice(0, 120)) {
-        if (c.data !== ult) { ult = c.data; h += `<div class="agDia" id="d${c.data}">${rotDia(c.data)}</div>`; }
-        const sub = [c.local, c.origem === 'google' ? 'Google Agenda' : '', c.pendente ? 'esperando o PC' : ''].filter(Boolean).join(' · ');
-        h += linha(`<span class="agHora">${c.hora ? esc(c.hora) : 'dia todo'}</span> ${esc(c.titulo)}`, esc(sub), c.origem === 'google' || String(c.id).startsWith('tmp:') ? '' : bt(c.feito ? 'desfazerComp' : 'feitoComp', c.id + '|' + c.data, c.feito ? 'Desfazer' : I.ok) + bt('apagarComp', c.id, I.lixo), c.feito ? 'feito' : '');
-      }
-      if (!l.length) h += `<div class="agVazio">Nada marcado. ${pareado() ? '' : 'Pareie com o PC em Ajustes para ver a agenda de lá.'}</div>`;
+const hj = hojeTxt(), sel = diaSel && diaSel >= hj ? diaSel : hj, L = dados.compromissos.filter(c => c.data >= sel && !c.cancelado).sort((a, b) => (a.data + (a.hora || '')).localeCompare(b.data + (b.hora || ''))), doSel = L.filter(c => c.data === sel), depois = L.filter(c => c.data > sel), x = new Date(), hm = `${pad(x.getHours())}:${pad(x.getMinutes())}`;
+      h += `<div class="sem">${[0, 1, 2, 3, 4, 5, 6].map(n => { const d = maisDias(hj, n), q = doDia(d).filter(c => !c.feito).length, y = new Date(d + 'T12:00'); return `<button data-pula="${d}" aria-pressed="${d === sel}" class="${d === sel ? 'on' : ''}"><small>${n ? DIAS[y.getDay()] : 'hoje'}</small><b>${y.getDate()}</b><i>${q ? '<u></u>'.repeat(Math.min(q, 4)) : ''}</i></button>`; }).join('')}</div>`;
+      const meu = c => c.origem !== 'google' && !String(c.id).startsWith('tmp:'), sub = c => [c.local, c.origem === 'google' ? 'Google Agenda' : '', c.pendente ? 'esperando o PC' : ''].filter(Boolean).join(', ');
+      const item = c => linha(`<span class="agHora">${c.hora ? esc(c.hora) : 'dia todo'}</span> ${esc(c.titulo)}`, esc(sub(c)), meu(c) ? bt(c.feito ? 'desfazerComp' : 'feitoComp', c.id + '|' + c.data, c.feito ? 'Desfazer' : I.ok) + bt('apagarComp', c.id, I.lixo) : '', c.feito ? 'feito' : '');
+      // o próximo de hoje vai na folha branca, com o que dá para fazer com ele
+      const vez = sel === hj ? doSel.find(c => c.hora && !c.feito && (c.hora_fim || c.hora) >= hm) : null;
+      if (vez) h += `<section class="agAgora"><p>${emQuanto(vez.hora, hm)}</p><h2>${esc(vez.hora)} ${esc(vez.titulo)}</h2>${sub(vez) ? `<p>${esc(sub(vez))}</p>` : ''}${!meu(vez) ? '' : mudaHora === vez.id ? `<form data-novo="hora" data-id="${esc(vez.id)}"><input type="time" name="hora" value="${esc(vez.hora)}" required aria-label="Nova hora"><button class="bt vez">Salvar</button></form>` : `<div><button class="bt vez" data-ac="feitoComp" data-id="${esc(vez.id + '|' + vez.data)}">Já fiz</button>${vez.repetir && vez.repetir !== 'nenhum' ? '' : `<button class="bt" data-ac="mudaHora" data-id="${esc(vez.id)}">Mudar a hora</button>`}<button class="so" data-ac="apagarComp" data-id="${esc(vez.id)}" aria-label="Apagar">${I.lixo}</button></div>`}</section>`;
+      h += doSel.filter(c => c !== vez).map(item).join(''); if (!doSel.length) h += `<div class="agVazio">${pareado() || L.length ? 'Nada marcado neste dia.' : 'Nada marcado. Ligue com a NOVA do PC, em Ajustes, para ver a agenda de lá.'}</div>`;
+      h += `<label class="agMarca" for="agFrase">Marcar do seu jeito</label><form class="agNovo frase" data-novo="frase"><input id="agFrase" name="frase" placeholder="dentista terça às 9h" autocomplete="off" enterkeyhint="done"><button aria-label="Marcar">${I.mais}</button><p id="agEntendi"></p></form>`;
+      let ult = ''; if (depois.length) h += '<h3>Depois</h3>'; for (const c of depois.slice(0, 120)) { if (c.data !== ult) { ult = c.data; h += `<div class="agDia">${rotDia(c.data)}</div>`; } h += item(c); }
     } else if (aba === 'prazos') {
       h += `<form class="agNovo" data-novo="prazo"><input name="titulo" placeholder="Novo prazo" required><input name="data" type="date" required><button aria-label="Incluir">${I.mais}</button></form>`;
       const ord = { atrasado: 0, hoje: 1, urgente: 2, semana: 3, folga: 4, concluido: 5 };
@@ -290,7 +292,8 @@
       for (const m of l) h += linha(esc(m.t), esc(m.sub || ''), bt('apagarMem', m.t, I.lixo));
       if (!l.length) h += '<div class="agVazio">Vazia.</div>';
     }
-    const fr = $('agFrase') && $('agFrase').value, foco = document.activeElement === $('agFrase'); $('agCorpo').innerHTML = h; if (fr && $('agFrase')) { $('agFrase').value = fr; if (foco) $('agFrase').focus(); }
+    if (mudaHora && document.activeElement && document.activeElement.name === 'hora' && $('agCorpo').contains(document.activeElement) && $('agCorpo').__aba === aba) return;   // não tira o relógio da mão dele no meio da sincronia
+    $('agCorpo').__aba = aba; const fr = $('agFrase') && $('agFrase').value, foco = document.activeElement === $('agFrase'); $('agCorpo').innerHTML = h; if ($('agFrase') && (fr || foco)) { $('agFrase').value = fr || ''; if (foco) $('agFrase').focus({ preventScroll: true }); }
   }
   // "dentista terça às 9h": o mesmo leitor da agenda do PC, sem IA; mostra o que entendeu antes de marcar
   function entender(t) {
@@ -298,12 +301,13 @@
     return { ...q, data, ruim, resumo: [q.prazo ? 'prazo até ' + rotDia(data).toLowerCase() : rotDia(data).toLowerCase(), q.hora ? `às ${q.hora}${q.hora_fim ? ' até ' + q.hora_fim : ''}` : q.prazo ? '' : 'dia todo', REP[q.repetir] || ''].filter(Boolean).join(', ') };
   }
   $('agCorpo').addEventListener('input', e => { if (e.target.id !== 'agFrase') return; const q = entender(e.target.value); $('agEntendi').textContent = q ? q.ruim || `${q.titulo || '…'}: ${q.resumo}` : ''; });
-  $('agCorpo').addEventListener('click', e => { const p = e.target.closest('[data-pula]'); if (!p) return; const x = $('d' + p.dataset.pula); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); else aviso(rotDia(p.dataset.pula) + ': nada marcado.'); });
+  $('agCorpo').addEventListener('click', e => { const p = e.target.closest('[data-pula]'); if (!p) return; diaSel = p.dataset.pula; mudaHora = ''; pintar(); });
   $('agCorpo').addEventListener('submit', e => {
     e.preventDefault(); const f = e.target, v = n => (f.elements[n] ? f.elements[n].value.trim() : '');
     const tipo = f.dataset.novo; let r;
     if (tipo === 'frase') { const q = entender(v('frase')); if (!q) return; if (!q.titulo) return aviso('Diga também o que é.'); if (q.ruim) return aviso(q.ruim); f.reset();
       r = q.prazo ? executar('criar_prazo', { titulo: q.titulo, data: q.data }) : (op('compromissos', 'criar', null, { titulo: q.titulo.slice(0, 160), data: q.data, ...(q.hora ? { hora: q.hora } : { dia_todo: true }), ...(q.hora_fim ? { hora_fim: q.hora_fim } : {}), ...(q.repetir ? { repetir: q.repetir } : {}), ...(q.categoria ? { categoria: q.categoria } : {}) }), { ok: true }); if (r.ok !== false) aviso(`${q.titulo}: ${q.resumo}.`); }
+    else if (tipo === 'hora') { const c = dados.compromissos.find(x => x.id === f.dataset.id), n = lerHora(v('hora')); mudaHora = ''; if (c && n && n !== c.hora) { const d = { hora: n }; if (c.hora_fim) { const m = Math.min(1439, minu(n) + Math.max(0, minu(c.hora_fim) - minu(c.hora))); d.hora_fim = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; } op('compromissos', 'editar', c.id, d); aviso(`${c.titulo}: mudei para as ${n}.`); } else pintar(); }
     else if (tipo === 'compromisso') r = executar('criar_compromisso', { titulo: v('titulo'), data: v('data'), hora: v('hora') });
     else if (tipo === 'prazo') r = executar('criar_prazo', { titulo: v('titulo'), data: v('data') });
     else if (tipo === 'tarefa') r = executar('criar_tarefa', { texto: v('texto') });
@@ -316,6 +320,7 @@
     const [cid, cdata] = id.split('|');
     switch (b.dataset.ac) {
       case 'feitoComp': op('compromissos', 'concluir', cid, { data: cdata }); break;
+      case 'mudaHora': mudaHora = id; pintar(); { const i = $('agCorpo').querySelector('[name=hora]'); if (i) i.focus(); } break;
       case 'desfazerComp': op('compromissos', 'concluir', cid, { data: cdata, desfazer: true }); break;
       case 'apagarComp': { const c = dados.compromissos.find(x => x.id === id); if (confirm(`Apagar "${c ? c.titulo : 'compromisso'}"${c && c.repetir && c.repetir !== 'nenhum' ? ' (todas as repetições)' : ''}?`)) op('compromissos', 'apagar', id); break; }
       case 'feitoPrazo': op('prazos', 'concluir', id); break;
