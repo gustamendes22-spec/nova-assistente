@@ -83,6 +83,7 @@
     if (/\b(gastos?|lancamentos?|despesas?)\b/.test(t)) mais(/\b(apag\w*|exclu\w*|corrig\w*|errei|errad\w*)\b/, 'financa_apagar', 'financa_listar');
     mais(/\b(dolar|euro|libra|peso argentino|bitcoin|cambio|cotacao d[oa])\b/, 'cotacao');
     mais(/\b(cancel\w*|adi(a|ar|e)|remarc\w*|transfer\w*|passa|muda)\b.*\b(dentista|medic[oa]|consulta|exame|reuniao|visita|aula|academia|almoco|jantar|segunda|terca|quarta|quinta|sexta|sabado|domingo|amanha|dia \d{1,2})\b/, 'agenda_apagar', 'agenda_atualizar', 'agenda_ver', 'agenda_proximos');
+    mais(/\bquando eu\b|\bregras?\b|\bsempre que\b|\bespacos? de trabalho\b|\b(diminu\w*|junt\w*|renome\w*|compact\w*|convert\w*)\b.*\b(fotos?|imagens|pdfs?|arquivos?)\b/, 'automacao_abrir');
     mais(/\bvenc(e|em|er|imento|eu)\b.*\b(dia|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b/, 'prazo_criar', 'prazo_listar');
     mais(/\b(apag\w*|exclu\w*|delet\w*|joga|jogue|remov\w*)\b.*(\b(arquivos?|pastas?|fotos?|imagens?|documentos?|pdfs?|planilhas?|videos?|lixeira|prints?)\b|\.[a-z0-9]{2,5}\b)/, 'enviar_para_lixeira', 'buscar_arquivos', 'listar_pasta');
     mais(/\b(processador|cpu|gpu|placa de video|cooler|bateria|esquent\w*|quente|lento|travando)\b/, 'status_pc', 'notebook_saude');

@@ -210,6 +210,8 @@ const FERRAMENTAS = [
   D('desfazer_ultima', 'Desfaz a última ação que dá para voltar atrás (lembrete, tarefa, anotação, lançamento, arquivo movido…). Diga o que foi desfeito.'),
   D('melhorias_ver', 'Mostra o relatório de melhorias de hoje (sugestões de correções e automações que você mesma fez).'),
   D('abrir_nova', 'Abre a NOVA completa (a janela grande) — só se ele pedir. Para a Vitrine GSM ou criar um anúncio da loja: tela vitrine.', { tela: S('vitrine ou ideias (opcional)') }),
+  D('espaco_abrir', 'Abre um ESPAÇO DE TRABALHO guardado: monta as janelas dele ("modo anúncio", "abre o espaço atendimento").', { nome: S('nome do espaço') }, ['nome']),
+  D('automacao_abrir', 'Abre a tela Automação: criar uma REGRA ("quando eu abrir o Corel, abre a pasta Artes") ou fazer algo com os arquivos de uma pasta (diminuir fotos, juntar PDFs, renomear). Mande o pedido em texto; ele confere na tela.', { aba: S('regras, espacos ou comandos'), texto: S('o pedido com as palavras dele') }),
   D('ideia_guardar', 'Guarda uma IDEIA dele na tela Ideias (título curto e o texto). Só quando ele disser que é uma ideia; recado comum é nota.', { titulo: S('título curto'), descricao: S('a ideia inteira, com as palavras dele') }, ['titulo']),
   D('pesquisar_fundo', 'USE quando ele pede para PESQUISAR ou descobrir algo que pede ler sites ("pesquisa se vale a pena X", "pesquisa sobre Y", "qual o melhor Z, pesquisa aí"). Abre vários sites à vista, cruza o que eles dizem e entrega um resumo com as fontes, lido em voz alta. Para um fato rápido (cotação, horário, placar) use buscar_na_web.', { assunto: S('o que ele quer saber, com os detalhes que ele disse') }, ['assunto']),
   D('pesquisar_visivel', 'Só ABRE uma busca simples no navegador visível da NOVA, sem ler nada ("pesquisa X no Google"). Para reunir opções, preços ou montar um PC, use fazer_lista.', { termos: S('termos da busca') }, ['termos']),
@@ -452,6 +454,8 @@ async function robo_perguntar({ texto, origem = 'robo' } = {}) {
   // "guarda uma ideia: …": o que vem depois é o texto dela, nunca um pedido (nem playlist, nem site)
   if (origem === 'robo' && require('../public/pedidos-simples').ideia(texto)) { const r = require('./robo-tarefas').tentar(texto); if (r) return r; }
   { const r = require('./vitrine-postar').falar(texto); if (r) return { resposta: r }; }
+  // "modo anúncio", "guarda essa tela como…", "quando eu abrir o Corel, …"
+  if (origem === 'robo' && !require('../public/pedidos-simples').ideia(texto)) { const r = await require('./automacao').falar(texto); if (r) return r; }
   // vários passos numa frase, tocar no YouTube, "meu site" e explicações: o maestro do robô (src/robo-tarefas.js)
   if (origem === 'robo' && !require('../public/pedidos-simples').ideia(texto)) {
     if(require('./operador').intent(texto))return tools.runTool('operador_iniciar',{pedido:texto});
