@@ -238,11 +238,11 @@ function barraCriar() {
   barraWin.loadURL(srv.url + 'barra.html');
   return barraWin;
 }
-const barraFechar = () => { if (!barraWin || barraWin.isDestroyed()) return; barraWin.blur(); barraWin.hide(); };   // blur antes: a frente volta para o programa em que ele estava
+const barraFechar = () => { if (!barraWin || barraWin.isDestroyed()) return; if (process.platform === 'win32') barraWin.minimize(); barraWin.hide(); };   // minimizar antes: só assim o Windows devolve a frente ao programa em que ele estava
 function barraAbrir() {
   if (barraWin && !barraWin.isDestroyed() && barraWin.isVisible()) return barraFechar();   // o mesmo atalho fecha
   if (require('./security').isLocked()) return openUI();
-  barraCriar(); const vai = () => { if (!barraWin || barraWin.isDestroyed()) return; barraWin.setBounds(barraLugar(barraWin.getBounds().height)); barraWin.show(); barraWin.focus(); barraWin.webContents.focus(); barraWin.webContents.executeJavaScript('window.__barraAbre && window.__barraAbre()', true).catch(() => {}); };
+  barraCriar(); const vai = () => { if (!barraWin || barraWin.isDestroyed()) return; if (barraWin.isMinimized()) barraWin.restore(); barraWin.setBounds(barraLugar(430)); barraWin.show(); barraWin.focus(); barraWin.webContents.focus(); barraWin.webContents.executeJavaScript('window.__barraAbre && window.__barraAbre()', true).catch(() => {}); };
   if (barraPronta) vai(); else barraWin.webContents.once('did-finish-load', vai);
 }
 // liga o atalho escolhido; no Excel ele fica com o Excel (Ctrl + Espaço escolhe a coluna lá). Devolve false se outro programa já usa
