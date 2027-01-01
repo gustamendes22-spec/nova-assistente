@@ -230,7 +230,7 @@ function barraCriar() {
   barraWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   barraWin.on('page-title-updated', (e, t) => {   // a página avisa pelo título: "h:<altura>" ou "fecha"
     e.preventDefault(); if (!barraWin || barraWin.isDestroyed()) return; const m = /^h:(\d+)/.exec(t);
-    if (m) { const a = barraWin.getBounds(), b = barraLugar(+m[1]); if (a.height !== b.height) barraWin.setBounds({ x: a.x, y: a.y, width: a.width, height: b.height }); } else if (/^fecha/.test(t)) barraWin.hide();
+    if (m) { const a = barraWin.getBounds(), b = barraLugar(+m[1]); if (a.height !== b.height) barraWin.setBounds({ x: a.x, y: a.y, width: a.width, height: b.height }); } else if (/^fecha/.test(t)) barraFechar();
   });
   barraWin.webContents.on('did-finish-load', () => { barraPronta = true; });
   barraWin.on('blur', () => { if (barraWin && !barraWin.isDestroyed()) barraWin.hide(); });
@@ -238,8 +238,9 @@ function barraCriar() {
   barraWin.loadURL(srv.url + 'barra.html');
   return barraWin;
 }
+const barraFechar = () => { if (!barraWin || barraWin.isDestroyed()) return; barraWin.blur(); barraWin.hide(); };   // blur antes: a frente volta para o programa em que ele estava
 function barraAbrir() {
-  if (barraWin && !barraWin.isDestroyed() && barraWin.isVisible()) return barraWin.hide();   // o mesmo atalho fecha
+  if (barraWin && !barraWin.isDestroyed() && barraWin.isVisible()) return barraFechar();   // o mesmo atalho fecha
   if (require('./security').isLocked()) return openUI();
   barraCriar(); const vai = () => { if (!barraWin || barraWin.isDestroyed()) return; barraWin.setBounds(barraLugar(barraWin.getBounds().height)); barraWin.show(); barraWin.focus(); barraWin.webContents.focus(); barraWin.webContents.executeJavaScript('window.__barraAbre && window.__barraAbre()', true).catch(() => {}); };
   if (barraPronta) vai(); else barraWin.webContents.once('did-finish-load', vai);
