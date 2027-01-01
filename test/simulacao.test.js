@@ -88,6 +88,17 @@ test('Spotify · "minha playlist de rock" é a playlist dele, mesmo pedida como 
     assert.equal(await toca({ busca: 'AC/DC' }), 'spotify:track:F'); assert.equal(await toca({ busca: 'playlist de samba' }), 'spotify:playlist:OUTRO'); await assert.rejects(toca({ busca: 'minha playlist de samba' }), /Não achei uma playlist sua/);
   } finally { global.fetch = g; delete c.spotify; }
 });
+test('Spotify · acabou de abrir e ainda responde "Not found": espera e toca', async () => {
+  const S = require('../src/spotify'), c = tools.getConfig(), g = global.fetch; c.spotify = { client_id: 'x', refresh: 'r', access: 'a', exp: Date.now() + 9e6 }; let n = 0;
+  global.fetch = async (u, o = {}) => { u = String(u); let j = {}, st = 200; if (/me\/playlists/.test(u)) j = { items: [{ name: 'Nu metal', uri: 'spotify:playlist:NU' }] }; else if (/devices/.test(u)) j = { devices: [{ id: 'pc' + n, name: 'PC' }] }; else if (/player\/play/.test(u) && ++n === 1) { st = 404; j = { error: { status: 404, message: 'Not found.' } }; }
+    else if (/player\/play/.test(u)) assert.match(u, /pc1/, 'procura o aparelho de novo'); return { ok: st < 400, status: st, headers: { get: () => null }, json: async () => j, text: async () => JSON.stringify(j) }; };
+  try { const r = await S.TOOLS.spotify_tocar({ busca: 'a playlist de NU metal' }); assert.equal(r.tocando, 'Nu metal'); assert.equal(n, 2); } finally { global.fetch = g; delete c.spotify; }
+});
+test('Ao vivo · a frase inteira fica no registro, mesmo sem ser entendida; ideia não', async () => {
+  const A = require('../src/audit'), o = A.registrar, L = []; A.registrar = (...a) => L.push(a);
+  const F = require('../src/robo-tarefas').TOOLS.pedido_falando; try { await F({ fala: 'reg1', texto: 'e aquela coisa' }); assert.equal(L.length, 0, 'só no fim'); await F({ fala: 'reg1', texto: 'e aquela coisa de ontem', fim: true }); await F({ fala: 'reg1', texto: 'e aquela coisa de ontem', fim: true }); } finally { A.registrar = o; }
+  assert.equal(L.length, 1); assert.equal(L[0][0], 'robo_ao_vivo'); assert.match(L[0][1].texto, /coisa de ontem/); assert.match(fs.readFileSync(path.join(__dirname, '../src/audit.js'), 'utf8'), /nome === 'robo_ao_vivo'\) && require/);
+});
 test('Vitrine e clima · reconhece o pedido e não confunde com outra coisa', () => {
   const P = require('../public/pedidos-simples'), E = require('../src/robo-tarefas')._t.entender;
   for (const t of ['abre a vitrine', 'Vitrine do sistema, para fazer anuncios', 'abrir vitrine gsm', 'cria um anúncio do notebook Dell i5', 'nova, abra a vitrine!']) assert.ok(P.vitrine(t), t);

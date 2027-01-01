@@ -30,7 +30,7 @@ function registrar(nome, args, ok, erro, ctx) {
   if (!nome || QUIET.test(nome)) return;
   if (nome === 'operador_iniciar') { args={};ctx=null; }
   if (/^tecnico_laudo/.test(nome)) args = {};   // nome do cliente e o texto do laudo não vão para o registro
-  if (nome === 'robo_perguntar' && require('../public/pedidos-simples').ideia(args?.texto)) args = { texto: 'uma ideia' };
+  if ((nome === 'robo_perguntar' || nome === 'robo_ao_vivo') && require('../public/pedidos-simples').ideia(args?.texto)) args = { texto: 'uma ideia' };
   if (/^ideia_(guardar|conversar)$/.test(nome)) args = { id: args?.id };   // o texto da ideia não vai para o registro
   if (nome === 'vitrine_config_ler') args = { modelo: args?.modelo, imagens: args?.fotos?.length };
   if (nome === "vitrine_gsm_gerar") args = { modelo: args?.modelo, quantidade: args?.fotos?.length };

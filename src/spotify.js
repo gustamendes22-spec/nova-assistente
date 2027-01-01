@@ -289,15 +289,17 @@ async function tocar({ o_que = 'musica', busca = '', posicao = 1, aleatorio }) {
   if (!c.refresh) return playInApp(o_que, busca);
   const t = await findTarget(o_que, busca, dele);
   try {
-    const dev = await ensureDevice();
+    let dev = await ensureDevice();
     if (aleatorio !== undefined) await api('PUT', `/me/player/shuffle?state=${!!aleatorio}&device_id=${dev.id}`).catch(() => {});
     const pos = Math.max(0, (posicao | 0) - 1);
     const body = t.context ? { context_uri: t.context, offset: { position: pos } } : { uris: t.uris, offset: { position: Math.min(pos, Math.max(0, t.uris.length - 1)) } };
-    try { await api('PUT', `/me/player/play?device_id=${dev.id}`, body); }
-    catch (e) { if (t.context && pos) { delete body.offset; await api('PUT', `/me/player/play?device_id=${dev.id}`, body); } else throw e; }
+    const play = async () => { try { await api('PUT', `/me/player/play?device_id=${dev.id}`, body); }
+      catch (e) { if (t.context && pos && e.code !== 404) { delete body.offset; await api('PUT', `/me/player/play?device_id=${dev.id}`, body); } else throw e; } };
+    // o Spotify que acabou de abrir já aparece na lista, mas ainda responde "Not found": espera e tenta de novo
+    for (let i = 0; ; i++) { try { await play(); break; } catch (e) { if (e.code !== 404 || i >= 3) throw e; await sleep(1500); dev = await ensureDevice(); } }
     return { tocando: t.nome, dispositivo: dev.name, posicao: pos + 1 };
   } catch (e) {
-    if (e.code === 'PREMIUM_REQUIRED' || e.code === 'NO_ACTIVE_DEVICE') { await openUri(t.abrir); const r = await clickPlay(t.nome); return r.ok ? { tocando: t.nome, via: 'aplicativo' } : { abriu_no_app: t.nome, precisa_clique: true, aviso: 'Abri no app do Spotify, mas ainda não dei play.', detalhe: r.saida }; }
+    if (e.code === 'PREMIUM_REQUIRED' || e.code === 'NO_ACTIVE_DEVICE' || e.code === 404) { await openUri(t.abrir); const r = await clickPlay(t.nome); return r.ok ? { tocando: t.nome, via: 'aplicativo' } : { abriu_no_app: t.nome, precisa_clique: true, aviso: 'Abri no app do Spotify, mas ainda não dei play.', detalhe: r.saida }; }
     throw e;
   }
 }

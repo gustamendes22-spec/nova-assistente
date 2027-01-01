@@ -592,7 +592,13 @@ function comecarFala(texto, passos, resto = '') {
   }
   const j = comecar(texto, passos, resto); j.fala = F.id; return j;
 }
-async function pedido_falando({ fala, texto, pausa, fim } = {}) {
+// a frase inteira do ao vivo fica no registro, entendida ou não (igual ao pedido escrito): sem isto não dá para saber depois o que ele falou e ela não entendeu
+async function pedido_falando(a = {}) {
+  const r = await falando(a);
+  try { const t = String(a.texto || '').trim(); if (a.fim && t && !r.ignorado && !r.bloqueada) require('./audit').registrar('robo_ao_vivo', { texto: t.slice(0, 200), feito: (r.feitos || []).slice(0, 6), sobrou: r.resto || undefined }, true); } catch (_) {}
+  return r;
+}
+async function falando({ fala, texto, pausa, fim } = {}) {
   try { if (require('./security').isLocked()) return { bloqueada: true }; } catch (_) {}
   fala = String(fala || ''); if (!fala) throw new Error('Falta a fala.');
   if (!F || F.id !== fala) F = { id: fala, chaves: new Set(), feitos: [], resto: '', fechada: false, tratado: false };
