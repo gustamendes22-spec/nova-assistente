@@ -34,6 +34,9 @@ public class NJ {
   [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int c);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  // a da frente passa a vez para a de baixo (6); as outras só descem (7)
+  public static void Min(IntPtr h) { ShowWindowAsync(h, GetForegroundWindow() == h ? 6 : 7); }
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
   [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern bool GetVolumeInformation(string r, StringBuilder n, int nn, out uint serie, out uint a, out uint b, StringBuilder f, int fn);
@@ -123,7 +126,7 @@ while ($null -ne ($linha = [Console]::In.ReadLine())) {
       'lista' { Lista ([bool]$m.pastas) }
       'vigiar' { @{ programas = @(Programas); discos = (Discos) } }
       'por' { Por $m.janelas }
-      'minimizar' { foreach ($n in @($m.hwnds)) { [void][NJ]::ShowWindowAsync([IntPtr][int64]$n, 7) }; @{ ok = $true } }
+      'minimizar' { foreach ($n in @($m.hwnds)) { [NJ]::Min([IntPtr][int64]$n) }; @{ ok = $true } }
       'fechar_pasta' { $n = 0; foreach ($k in (Pastas).GetEnumerator()) { if ($k.Value -eq $m.pasta -and -not (@($m.menos) -contains [int64]$k.Key)) { [NJ]::Fechar([IntPtr][int64]$k.Key); $n++ } }; @{ n = $n } }
       default { throw 'comando desconhecido' }
     }
