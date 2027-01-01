@@ -1,0 +1,36 @@
+// Espaços de trabalho: guarda a tela, abre o que falta, põe no lugar, minimiza o resto, volta, e se ajusta quando falta um monitor.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), os = require('os'), path = require('path');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-espacos-')), E = require('../src/espacos'), T = E.TOOLS, X = E._t, A = require('../src/aviso-robo');
+require('../src/pessoal-base').setBase(TMP); test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+const M1 = { dev: 'D1', prim: true, x: 0, y: 0, w: 1920, h: 1040 }, M2 = { dev: 'D2', prim: false, x: 1920, y: 0, w: 2560, h: 1400 };
+const J = (hwnd, programa, titulo, x, y, w, h, o = {}) => ({ hwnd, programa, titulo, desc: programa, exe: '', classe: '', x, y, w, h, estado: 'normal', mon: x >= 1920 ? 'D2' : 'D1', ...o });
+// um Windows de mentira: obedece por/minimizar e abre janelas um pouco depois de pedidas
+function mundo(janelas, mons = [M1, M2]) {
+  const m = { janelas, mons, abrir: {}, lancados: [], presas: [] }; X.dep.espera = async () => { for (const f of m.fila.splice(0)) f(); }; m.fila = []; X.dep.passo = 1; X.dep.prazo = 300;
+  X.dep.jan = { lista: async () => ({ janelas: structuredClone(m.janelas), monitores: m.mons }), minimizar: async hs => hs.forEach(h => { m.janelas.find(j => j.hwnd === h).estado = 'min'; }), por: async l => { const nao = []; for (const p of l) { const j = m.janelas.find(x => x.hwnd === p.hwnd); if (m.presas.includes(p.hwnd)) { nao.push(p.hwnd); continue; } Object.assign(j, p, { mon: p.x >= 1920 ? 'D2' : 'D1' }); } return nao; } };
+  X.dep.lancar = async g => { m.lancados.push(g.nome); const f = m.abrir[g.nome]; if (!f) throw Error('não achei'); f(); }; X.zerar(); A._t.zerar(); return m;
+}
+const onde = (m, h) => { const j = m.janelas.find(x => x.hwnd === h); return [j.x, j.y, j.w, j.h, j.estado]; };
+test('Espaços · guarda, bagunça, abre de novo com o que faltava e volta como estava', async () => {
+  const m = mundo([J(1, 'CorelDRW', 'Banner', 1920, 0, 1600, 1400), J(2, 'explorer', 'Artes', 3520, 0, 960, 700, { pasta: 'C:\\Artes' }), J(3, 'Spotify', 'Música', 0, 0, 960, 1040), J(4, 'msedge', 'NOVA — Assistente de voz', 0, 0, 1920, 1040, { estado: 'max' }), J(5, 'chrome', 'abas', 10, 10, 500, 500, { estado: 'min' })]);
+  const g = await T.espaco_guardar({ nome: 'modo anúncio' }); assert.deepEqual([g.nome, g.janelas, g.fala], ['Anúncio', ['CorelDRW', 'Pasta Artes', 'Spotify'], 'modo anúncio']); assert.equal((await T.espacos_ver()).mudou, false);
+  // bagunça: fechou o Corel e a pasta, abriu outra pasta e o Chrome
+  m.janelas = [J(5, 'chrome', 'abas', 10, 10, 500, 500), J(3, 'Spotify', 'Outra música', 300, 300, 400, 400), J(9, 'explorer', 'Downloads', 50, 50, 600, 400, { pasta: 'C:\\Downloads' })]; assert.equal((await T.espacos_ver()).mudou, true); X.zerar(); const era = structuredClone(m.janelas);
+  m.abrir = { CorelDRW: () => { m.janelas.push(J(20, 'CorelDRW', 'Carregando', 0, 0, 400, 200)); m.fila.push(() => m.fila.push(() => { m.janelas = m.janelas.filter(j => j.hwnd !== 20); m.janelas.push(J(21, 'CorelDRW', 'Sem título', 40, 40, 900, 600)); })); }, 'Pasta Artes': () => m.janelas.push(J(22, 'explorer', 'Artes', 0, 0, 500, 500, { pasta: 'c:\\artes' })) };
+  const r = await T.espaco_abrir({ nome: 'anuncio' }); assert.deepEqual(r.nao_abriu, []); assert.deepEqual(onde(m, 21), [1920, 0, 1600, 1400, 'normal'], 'a de verdade, não a de carregamento'); assert.deepEqual(onde(m, 22), [3520, 0, 960, 700, 'normal']); assert.deepEqual(onde(m, 3), [0, 0, 960, 1040, 'normal']); assert.equal(onde(m, 5)[4], 'min'); assert.equal(onde(m, 9)[4], 'min', 'a pasta Downloads não serve no lugar da Artes'); assert.equal(m.janelas.length, 5, 'não fechou nada');
+  const e = A.estado(); assert.equal(e.botoes[0].r, 'Voltar como estava'); assert.match((await A.TOOLS.robo_recado_botao({ id: e.id, k: 0 })).resposta, /Voltei/); for (const j of era) assert.deepEqual(onde(m, j.hwnd), [j.x, j.y, j.w, j.h, j.estado]); assert.equal(onde(m, 21)[4], 'min'); assert.equal((await T.espaco_voltar()).ok, false);
+});
+test('Espaços · sem o monitor de fora, junta tudo na tela que sobrou; quando volta, espalha', async () => {
+  const js = [J(1, 'a', 'a', 1920, 0, 2560, 1400, { estado: 'max' }), J(2, 'b', 'b', 0, 0, 960, 1040), J(3, 'c', 'c', 960, 0, 960, 500)], m = mundo(js); await T.espaco_guardar({ nome: 'Dois' }); X.zerar(); m.mons = [M1];
+  const r = await T.espaco_abrir({ nome: 'Dois' }); assert.match(r.resposta, /Falta um monitor/); assert.deepEqual(onde(m, 1), [0, 0, 1152, 1040, 'normal']); assert.deepEqual(onde(m, 2), [1152, 0, 768, 520, 'normal']); assert.deepEqual(onde(m, 3), [1152, 520, 768, 520, 'normal']); assert.equal((await T.espacos_ver()).mudou, false); m.mons = [M1, M2]; await T.espaco_abrir({ nome: 'Dois' }); assert.deepEqual(onde(m, 2), [0, 0, 960, 1040, 'normal']); assert.equal(onde(m, 1)[4], 'max');
+  const outro = X.lugares({ janelas: [{ mon: 'D1', prim: true, x: .5, y: 0, w: .5, h: 1, estado: 'normal' }] }, [{ dev: 'D7', prim: true, x: 0, y: 0, w: 1000, h: 800 }]); assert.equal(outro.adaptou, false); assert.deepEqual(outro.l[0], { x: 500, y: 0, w: 500, h: 800, estado: 'normal' }, 'outro monitor principal: a mesma proporção');
+  const seis = X.lugares({ janelas: Array.from({ length: 6 }, (_, i) => ({ mon: i ? 'D1' : 'D2', prim: !!i, x: 0, y: 0, w: .5, h: .5, estado: 'normal' })) }, [M1]); assert.equal(seis.l.filter(l => l.estado === 'min').length, 2);
+});
+test('Espaços · diz o que não abriu e o que o Windows não deixou mover; duas janelas do mesmo programa ficam cada uma no seu lugar', async () => {
+  const m = mundo([J(1, 'chrome', 'Loja', 0, 0, 900, 1040), J(2, 'chrome', 'Banco', 900, 0, 900, 1040), J(3, 'x', 'x', 0, 0, 300, 300), J(4, 'admin', 'admin', 5, 5, 300, 300)]); await T.espaco_guardar({ nome: 'Loja' }); X.zerar(); m.janelas = [J(2, 'chrome', 'Banco', 0, 0, 500, 500), J(1, 'chrome', 'Loja', 50, 0, 500, 500), J(4, 'admin', 'admin', 99, 99, 300, 300)]; m.presas = [4];
+  const r = await T.espaco_abrir({ nome: 'loja' }); assert.deepEqual(r.nao_abriu, ['x']); assert.match(r.resposta, /Não abriu: x\. O Windows não me deixa mover: admin/); assert.equal(onde(m, 1)[0], 0); assert.equal(onde(m, 2)[0], 900);
+});
+test('Espaços · nome repetido troca, escolhe quais janelas, renomeia, apaga e desfaz', async () => {
+  const m = mundo([J(1, 'a', 'a', 0, 0, 300, 300), J(2, 'b', 'b', 0, 0, 300, 300)]), n = (await T.espacos_ver()).lista.length; const a = await T.espaco_guardar({ nome: 'estudo', so: [2] }); assert.deepEqual(a.janelas, ['b']); assert.equal(a.fala, 'espaço estudo', 'modo estudo já é da NOVA'); assert.ok((await T.espaco_guardar({ nome: 'Estudo' })).trocou); assert.equal((await T.espacos_ver()).lista.length, n + 1);
+  await assert.rejects(T.espaco_renomear({ id: a.id, nome: 'loja' }), /Já existe/); await T.espaco_renomear({ id: a.id, nome: 'Aula' }); assert.ok(E.nomes().includes('Aula')); await T.espaco_apagar({ id: a.id }); assert.ok(!E.nomes().includes('Aula')); await T.espaco_apagar_volta(); assert.ok(E.nomes().includes('Aula')); await assert.rejects(T.espaco_abrir({ nome: 'nada' }), /Não tenho/); m.janelas = []; await assert.rejects(T.espaco_guardar({ nome: 'z' }), /nenhuma janela/); await assert.rejects(T.espaco_guardar({ nome: ' ' }), /nome/);
+});

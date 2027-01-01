@@ -169,4 +169,4 @@ async function desfazer_listar() {
   const agora = Date.now();
   return { itens: P().filter(x => agora - x.t < 24 * 3600e3).slice(-15).reverse().map(x => ({ id: x.id, o_que: x.d, quando: new Date(x.t).toTimeString().slice(0, 5) })) };
 }
-module.exports = { antes, depois, TOOLS: { desfazer_ultima, desfazer_listar }, _t: { inverso, setRestaurar: f => { restaurar = f; } } };
+module.exports = { restaurar: l => restaurar(l), antes, depois, TOOLS: { desfazer_ultima, desfazer_listar }, _t: { inverso, setRestaurar: f => { restaurar = f; } } };
