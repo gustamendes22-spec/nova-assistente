@@ -257,7 +257,7 @@ function Abas($h) {
   return ,$l
 }
 function AbaIr($h, $nome) {
-  foreach ($a in (Abas $h)) { if ($a.Current.Name -ne $nome) { continue }; $p = $null
+  foreach ($a in (Abas $h)) { $t = [string]$a.Current.Name; if ($t -ne $nome -and -not $t.StartsWith($nome + ' - ') -and -not $t.StartsWith($nome + ' – ')) { continue }; $p = $null
     if ($a.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { try { $p.Select(); return @{ feito = $true } } catch {} }
     if ($a.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke(); return @{ feito = $true } } }
   return @{ feito = $false }

@@ -8,6 +8,9 @@ const NAV = /^(?:chrome|msedge|firefox|opera|brave|vivaldi|arc)$/i, NOMENAV = /^
 const PRETTY = { msedge: 'Edge', chrome: 'Chrome', firefox: 'Firefox', explorer: 'Pasta', winword: 'Word', excel: 'Excel', whatsapp: 'WhatsApp', 'whatsapp root': 'WhatsApp', coreldrw: 'CorelDRAW', code: 'VS Code', applicationframehost: '' };
 // "(3) Vídeo - YouTube - Google Chrome e mais 4 páginas" → ["Vídeo", "YouTube"]
 const partes = (t, prog) => { const l = String(t || '').replace(/[\u200b\u200e]/g, '').replace(/^\(\d+\+?\)\s*/, '').replace(/ e mais \d+ p[áa]ginas?/i, '').split(/\s+[-–—|·]\s+/).map(x => x.trim()).filter(Boolean); while (NAV.test(prog || '') && l.length > 1 && NOMENAV.test(nrm(l.at(-1)))) l.pop(); return NAV.test(prog || '') && l.length === 1 && NOMENAV.test(nrm(l[0])) ? [] : l; };
+// o nome da aba no Chrome e no Edge traz enfeites: uso de memória, grupo, som, aba dormindo
+const limpaAba = t => { let a = String(t || ''), b; do { b = a; a = a.replace(/\s[-–—]\s(?:(?:memory usage|uso d[ea] mem[óo]ria|high memory usage|alto uso d[ea] mem[óo]ria)\b.*|[\d.,]+\s?[KMG]B|(?:part of|parte d[eo]|pertence a[o]?)\b.{0,40}\b(?:group|grupo)\b.*|(?:audio playing|audio muted|reproduzindo [áa]udio|[áa]udio (?:sendo )?reproduzi(?:do|ndo)|[áa]udio (?:desativado|silenciado)|inactive tab|guia inativa|aba inativa|sleeping|em suspens[ãa]o|pinned|fixad[ao]))\s*$/i, ''); } while (a !== b); return a.trim(); };
+const abasDe = async h => [...new Set((await dep.abas(h)).map(limpaAba).filter(Boolean))];
 const limpo = (t, prog) => partes(t, prog).join(' - ');
 
 /* ---------- o caminho das janelas (src/main.js avisa a cada troca) ---------- */
@@ -28,7 +31,7 @@ function nota(q, titulo, programa) { const l = partes(titulo, programa).map(nrm)
 const quando = h => { const i = trilha.findLastIndex(x => x.hwnd === String(h)); return i; };
 async function achar(nome) {
   const q = nrm(nome), J = await dep.janelas(); let L = J.map(j => ({ j, n: nota(q, j.titulo, j.programa), r: quando(j.hwnd) })).filter(x => x.n).sort((a, b) => b.n - a.n || b.r - a.r); if (L.length && L[0].n === 3) return L[0];
-  for (const j of J.filter(x => NAV.test(x.programa)).sort((a, b) => quando(b.hwnd) - quando(a.hwnd)).slice(0, 5)) { let A = []; try { A = await dep.abas(j.hwnd); } catch (_) {} for (const a of A) { const n = nota(q, a, j.programa); if (n) L.push({ j, aba: a, n: n - .1, r: quando(j.hwnd) }); } }
+  for (const j of J.filter(x => NAV.test(x.programa)).sort((a, b) => quando(b.hwnd) - quando(a.hwnd)).slice(0, 5)) { let A = []; try { A = await abasDe(j.hwnd); } catch (_) {} for (const a of A) { const n = nota(q, a, j.programa); if (n) L.push({ j, aba: a, n: n - .1, r: quando(j.hwnd) }); } }
   return L.sort((a, b) => b.n - a.n || b.r - a.r)[0] || null;
 }
 async function mostrar(x) { await dep.focar(x.j); if (x.aba && !await dep.irAba(x.j.hwnd, x.aba)) throw new Error('A aba não está mais aberta.'); }
@@ -43,7 +46,7 @@ async function voltar() {
   for (const a of trilha.slice(0, -1).reverse()) {
     const j = J.find(y => String(y.hwnd) === a.hwnd); if (!j) continue;
     if (atual && a.hwnd === atual.hwnd || nrm(limpo(j.titulo, j.programa)) !== nrm(a.titulo)) {   // a mesma janela com outro título: no navegador, é outra aba
-      if (!NAV.test(j.programa)) { if (atual && a.hwnd === atual.hwnd) continue; } else { if (!abas.has(a.hwnd)) { let l = []; try { l = await dep.abas(j.hwnd); } catch (_) {} abas.set(a.hwnd, l); } const aba = abas.get(a.hwnd).find(t => nrm(limpo(t, j.programa)) === nrm(a.titulo)); if (!aba) { if (atual && a.hwnd === atual.hwnd) continue; } else { const x = { j, aba }; await mostrar(x); return { foi: bonito(x) }; } }
+      if (!NAV.test(j.programa)) { if (atual && a.hwnd === atual.hwnd) continue; } else { if (!abas.has(a.hwnd)) { let l = []; try { l = await abasDe(j.hwnd); } catch (_) {} abas.set(a.hwnd, l); } const aba = abas.get(a.hwnd).find(t => nrm(limpo(t, j.programa)) === nrm(a.titulo)); if (!aba) { if (atual && a.hwnd === atual.hwnd) continue; } else { const x = { j, aba }; await mostrar(x); return { foi: bonito(x) }; } }
     }
     await mostrar({ j }); return { foi: bonito({ j }) };
   }
