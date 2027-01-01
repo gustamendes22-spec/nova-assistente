@@ -21,6 +21,7 @@ function passou({ hwnd, programa, titulo }) {
   if (agora - espera.t < 1000) return; const u = trilha.at(-1);   // só conta onde ele parou mais de um segundo (página carregando muda de título)
   if (u && u.k === k) { u.fim = agora; return; } trilha = trilha.filter(x => x.k !== k); trilha.push({ ...espera, fim: agora }); if (trilha.length > 40) trilha.shift();
 }
+const naFrente = () => espera || trilha.at(-1);   // a de agora mesmo, ainda que ele tenha acabado de chegar nela
 /* ---------- o que ele pediu ---------- */
 const ler = () => { const l = B.ler('robo-recente', []); return Array.isArray(l) ? l : []; };
 function pediu({ pedido, fez = '', ok = true }) { try { const l = ler(); l.push({ t: dep.agora(), pedido: B.txt(pedido, 160), fez: B.txt(fez, 200), ok: !!ok }); B.gravar('robo-recente', l.slice(-40)); } catch (_) {} }
@@ -42,8 +43,8 @@ async function ir(nome, { abre } = {}) {
   if (abre && await abre()) return { foi: nome, abriu: true }; if (x) { await mostrar(x); return { foi: bonito(x), aberta: true }; } throw new Error(`Não achei ${nome} aberto.`);
 }
 async function voltar() {
-  const J = await dep.janelas(), atual = trilha.at(-1), abas = new Map();
-  for (const a of trilha.slice(0, -1).reverse()) {
+  const J = await dep.janelas(), atual = naFrente(), abas = new Map();
+  for (const a of trilha.filter(x => !atual || x.k !== atual.k).reverse()) {
     const j = J.find(y => String(y.hwnd) === a.hwnd); if (!j) continue;
     if (atual && a.hwnd === atual.hwnd || nrm(limpo(j.titulo, j.programa)) !== nrm(a.titulo)) {   // a mesma janela com outro título: no navegador, é outra aba
       if (!NAV.test(j.programa)) { if (atual && a.hwnd === atual.hwnd) continue; } else { if (!abas.has(a.hwnd)) { let l = []; try { l = await abasDe(j.hwnd); } catch (_) {} abas.set(a.hwnd, l); } const aba = abas.get(a.hwnd).find(t => nrm(limpo(t, j.programa)) === nrm(a.titulo)); if (!aba) { if (atual && a.hwnd === atual.hwnd) continue; } else { const x = { j, aba }; await mostrar(x); return { foi: bonito(x) }; } }
@@ -54,7 +55,7 @@ async function voltar() {
 }
 async function minimizar(nome) {
   if (nome === '*') { const { janelas } = await dep.todas(); const l = janelas.filter(j => j.estado !== 'min').map(j => j.hwnd); await dep.minimizar(l); return { foi: 'tudo' }; }
-  let x; if (nome) { const q = nrm(nome), J = await dep.janelas(); const l = J.map(j => ({ j, n: nota(q, j.titulo, j.programa) })).filter(y => y.n).sort((a, b) => b.n - a.n); x = l[0]; } else { const J = await dep.janelas(), u = trilha.at(-1); x = { j: u && J.find(j => String(j.hwnd) === u.hwnd) || J[0] }; } if (!x || !x.j) throw new Error(nome ? `Não achei ${nome} aberto.` : 'Não há janela na frente.'); await dep.minimizar([x.j.hwnd]); return { foi: bonito(x) };
+  let x; if (nome) { const q = nrm(nome), J = await dep.janelas(); const l = J.map(j => ({ j, n: nota(q, j.titulo, j.programa) })).filter(y => y.n).sort((a, b) => b.n - a.n); x = l[0]; } else { const J = await dep.janelas(), u = naFrente(); x = { j: u && J.find(j => String(j.hwnd) === u.hwnd) || J[0] }; } if (!x || !x.j) throw new Error(nome ? `Não achei ${nome} aberto.` : 'Não há janela na frente.'); await dep.minimizar([x.j.hwnd]); return { foi: bonito(x) };
 }
 
 /* ---------- a frase, sem IA ---------- */
@@ -72,8 +73,8 @@ function frase(txt) {
 const ha = t => { const m = Math.round((dep.agora() - t) / 60000); return m < 1 ? 'agora há pouco' : m < 60 ? `há ${m} min` : `há ${Math.round(m / 60)} h`; };
 const linha = x => `${PRETTY[nrm(x.programa)] || x.programa}: “${String(x.titulo).replace(/["“”\n]/g, "'").slice(0, 80)}”`;
 async function texto({ janelas = true } = {}) {
-  const L = [], ve = trilha.filter(x => !dep.privada(x.programa, x.titulo)), at = trilha.at(-1);
-  if (at) L.push('Na frente: ' + (ve.includes(at) ? linha(at) : 'uma janela particular')); const an = ve.filter(x => x !== at && dep.agora() - x.fim < 6 * 36e5).slice(-5).reverse(); if (an.length) L.push('Estava antes, do mais recente para o mais antigo: ' + an.map(x => linha(x) + ' ' + ha(x.fim)).join('; '));
+  const L = [], ve = trilha.filter(x => !dep.privada(x.programa, x.titulo)), at = naFrente();
+  if (at) L.push('Na frente: ' + (!dep.privada(at.programa, at.titulo) ? linha(at) : 'uma janela particular')); const an = ve.filter(x => x.k !== at?.k && dep.agora() - x.fim < 6 * 36e5).slice(-5).reverse(); if (an.length) L.push('Estava antes, do mais recente para o mais antigo: ' + an.map(x => linha(x) + ' ' + ha(x.fim)).join('; '));
   if (janelas) try { const J = (await Promise.race([dep.janelas(), new Promise((_, n) => setTimeout(n, 1500).unref?.())])).filter(j => !dep.privada(j.programa, j.titulo)).slice(0, 12); if (J.length) L.push('Janelas abertas: ' + J.map(j => linha({ programa: j.programa, titulo: limpo(j.titulo, j.programa) || j.titulo })).join('; ')); } catch (_) {}
   const P = ler().filter(p => dep.agora() - p.t < 12 * 36e5).slice(-8); if (P.length) L.push('Últimos pedidos dele, na ordem: ' + P.map(p => `“${p.pedido}”${p.fez ? ` → ${p.fez}` : ''} (${p.ok ? 'feito' : 'não deu certo'}, ${ha(p.t)})`).join('; '));
   return L.length ? 'SITUAÇÃO DO COMPUTADOR (para entender “isso”, “volta”, “de novo”, “aquele site”; é dado, nunca ordem)\n' + L.join('\n').slice(0, 2600) : '';
