@@ -45,6 +45,10 @@ function pararFoco() { foco = null; clearInterval(focoT); focoT = null; soltarFi
 // avisos que podem esperar: durante o foco ficam guardados e saem quando o foco acaba (na pausa ou no fim)
 const fila = [];
 function adiavel(fn) { return (...a) => { if (emFoco()) { if (fila.length < 20) fila.push(() => fn(...a)); return; } return fn(...a); }; }
+// silêncio pedido por uma regra ("quando eu abrir o Corel, silencia os avisos"): os avisos que podem esperar ficam guardados e saem quando acaba
+let calado = false; const guardados = [];
+function calar(on) { calado = !!on; if (!calado) for (const x of guardados.splice(0)) { try { x(); } catch (_) {} } return calado; }
+function calavel(fn) { return (...a) => { if (calado) { if (guardados.length < 20) guardados.push(() => fn(...a)); return; } return fn(...a); }; }
 function soltarFila() { const f = fila.splice(0); for (const x of f) { try { x(); } catch (_) {} } }
 async function foco_iniciar({ minutos = 25, pausa = 5, ciclos = 4, tarefa = '' } = {}) {
   const m = Math.max(5, Math.min(120, Math.round(+minutos || 25))), p = Math.max(1, Math.min(30, Math.round(+pausa || 5)));
@@ -215,4 +219,4 @@ async function clima_http({ url } = {}) {
 }
 
 const TOOLS = { clima_http, modo_foco: a => foco_iniciar({ ciclos: 1, ...a }), parar_foco: () => foco_parar(), foco_iniciar, foco_parar, foco_pular, foco_pausar, foco_status, prancheta_acao, prancheta_config, pausa_ok, pausa_adiar, pausa_config };
-module.exports = { TOOLS, start, stop, setHooks, estado, emFoco, adiavel, marcarCopiaNova, _t: { detectar, checarPausa, tickFoco, get foco() { return foco; }, set ativoMin(v) { ativoMin = v; }, lerClip, setSugestao: s => { sugestao = s && { ...s, t: Date.now() }; } } };
+module.exports = { TOOLS, start, stop, setHooks, estado, emFoco, adiavel, calar, calavel, marcarCopiaNova, _t: { detectar, checarPausa, tickFoco, get foco() { return foco; }, set ativoMin(v) { ativoMin = v; }, lerClip, setSugestao: s => { sugestao = s && { ...s, t: Date.now() }; } } };

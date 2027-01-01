@@ -520,6 +520,11 @@ async function openUI() {
   fallbackWin.loadURL(srv.url);
 }
 
+// a janela do Windows para escolher uma pasta, por cima da tela da NOVA (que é do navegador)
+async function escolherPasta() {
+  const pai = new BrowserWindow({ width: 1, height: 1, center: true, frame: false, transparent: true, skipTaskbar: true, alwaysOnTop: true, show: false }); pai.setOpacity(0); pai.show(); pai.focus();
+  try { const r = await dialog.showOpenDialog(pai, { title: 'Escolha a pasta', buttonLabel: 'Usar esta pasta', properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? '' : r.filePaths[0]; } finally { pai.destroy(); }
+}
 async function chooseFolder() {
   const r = await dialog.showOpenDialog({ title: 'Liberar uma pasta para a NOVA', properties: ['openDirectory'] });
   if (!r.canceled && r.filePaths[0]) {
@@ -628,11 +633,17 @@ app.whenReady().then(async () => {
   tools.TOOLS.tela_destacar = destaque.destacar;
   tools.TOOLS.tela_limpar_destaque = destaque.limpar;
   extras.setHooks({ aviso, avisoFechar, avisoLista, foreground: () => fgHwnd, openUI, wakeBrain, hideBrain, fullBrain, notchSize, notchMove, notchShow, notchVez, hudShow, hudMouse, hudDiagnostico, hudFecharAvisos, isFullscreen: () => fsHidden, roboOuvir, palmas: configurarPalmas });
+  const { calavel } = require('./robo-extras');   // avisos que uma regra pode segurar
   // barra rápida: Ctrl + Espaço por cima de qualquer programa
   const barraRapida = require('./barra-rapida');
   const noRobo = t => { if (!notchWin) createNotch(); notchWin.webContents.executeJavaScript(`window.__pedirRobo && window.__pedirRobo(${JSON.stringify(String(t))})`, true).catch(() => {}); };
   barraRapida.setHooks({ pedir: noRobo, copiar: t => { const el = require('electron'); el.clipboard.writeText(String(t)); try { require('./robo-extras').marcarCopiaNova(String(t)); } catch (_) {} }, atalho: barraLigar });
   require('./aviso-robo').setHooks({ mudou: () => { if (notchWin && !notchWin.isDestroyed()) notchWin.webContents.executeJavaScript('window.roboEstado && roboEstado()', false).catch(() => {}); } });
+  // regras, espaços de trabalho e comandos (tela Automação)
+  require('./espacos').setHooks({ openUI });
+  require('./comandos').setHooks({ escolher: escolherPasta });
+  const regras = require('./regras'); regras.setHooks({ ocioso: () => { try { return require('electron').powerMonitor.getSystemIdleTime(); } catch (_) { return 0; } }, cheia: () => fsHidden }); regras.start();
+  app.on('will-quit', () => { try { regras.stop(); require('./imagens').fechar(); } catch (_) {} });
   if (!barraLigar()) setTimeout(() => notify('NOVA', `Outro programa já usa ${barraRapida.nomeAtalho()}, então a barra rápida não abre por ele. Troque o atalho em Automação.`), 15000);
   setTimeout(() => { try { barraCriar(); barraRapida.reler(); } catch (_) {} }, 9000);   // pronta antes do primeiro uso
   // v1.7: diário de atividade + rotinas; Telegram
@@ -648,12 +659,12 @@ app.whenReady().then(async () => {
   try { require('./sistema-etapas').aoIniciar(); } catch (_) {}
   // vigias: e-mail (somente leitura, pela conexão do Gmail que já existe) e páginas da internet
   const vigias = require('./vigias');
-  vigias.setHooks({ hud: it => extras.TOOLS.hud_popup(it), emailListar: a => require('./email').TOOLS.email_listar(a) });
+  vigias.setHooks({ hud: calavel(it => extras.TOOLS.hud_popup(it)), emailListar: a => require('./email').TOOLS.email_listar(a) });
   vigias.start();
   try { const cb = require('./clipboard'), el = require('electron'); cb.setHooks({ hud: it => extras.TOOLS.hud_popup(it), lerClipboard: () => ({ texto: el.clipboard.readText(), formatos: el.clipboard.availableFormats() }), escrever: t => el.clipboard.writeText(String(t)), marcarCopia: t => require('./robo-extras').marcarCopiaNova(t) }); } catch (_) {}
   try { require('./tecnico').setHooks({ hud: it => extras.TOOLS.hud_popup(it), telegram: t => telegram.send(t) }); } catch (_) {}
   try { require('./vitrine-postar').setHooks({ hud: it => extras.TOOLS.hud_popup(it) }); } catch (_) {}
-  try { const pr = require('./precos'); pr.setHooks({ hud: it => extras.TOOLS.hud_popup(it) }); pr.start(); } catch (_) {}
+  try { const pr = require('./precos'); pr.setHooks({ hud: calavel(it => extras.TOOLS.hud_popup(it)) }); pr.start(); } catch (_) {}
   // zona azul (eFácil): só enquanto ele está estacionado; login feito por ele numa janela própria
   const zona = require('./zonaazul'), portal = require('./zonaportal');
   zona.setHooks({ alertaRobo, lerPortal: portal.lerPortal, abrirPortal: portal.abrirPortal, prepararEmissao: portal.prepararEmissao, emitir: portal.emitir, hud: it => extras.TOOLS.hud_popup(it), notify, telegram: t => telegram.send(t), telegramFoto: (png, cap) => telegram.sendPhoto(png, cap) });
@@ -663,7 +674,7 @@ app.whenReady().then(async () => {
   const zp = require('./zona-perguntar');
   zp.setHooks({ telegram: { enviar: telegram.enviarBotoes, editar: telegram.editarBotoes }, mudou: () => { if (notchWin && !notchWin.isDestroyed()) notchWin.webContents.executeJavaScript('window.roboEstado && roboEstado()', false).catch(() => {}); } });
   telegram.aoBotao('z:', zp.botao); telegram.interceptar(t => zp.porTexto(t)); zp.start();
-  try { const com = require('./comunicacoes'); com.setHooks({ hud: it => extras.TOOLS.hud_popup(it) }); com.start(); } catch (e) { console.error('comunicacoes', e.message); }
+  try { const com = require('./comunicacoes'); com.setHooks({ hud: calavel(it => extras.TOOLS.hud_popup(it)) }); com.start(); } catch (e) { console.error('comunicacoes', e.message); }
   // hábitos (cutucadas) e agenda (aviso 15 min antes)
   const vida = require('./vida');
   vida.setHooks({ hud: it => extras.TOOLS.hud_popup(it), telegram: t => telegram.send(t) });
@@ -674,7 +685,7 @@ app.whenReady().then(async () => {
   const melhorias = require('./melhorias');
   // foco/Pomodoro, área de transferência e pausa: no robô; avisos que podem esperar ficam guardados durante o foco
   const roboExtras = require('./robo-extras');
-  melhorias.setHooks({ notify: roboExtras.adiavel(notify), telegram: t => telegram.send(t) });
+  melhorias.setHooks({ notify: calavel(roboExtras.adiavel(notify)), telegram: t => telegram.send(t) });
   melhorias.start();
   // tarefas autônomas: Ctrl+Alt+P pausa na hora; uma tarefa interrompida por reinício fica pausada
   const autonomia = require('./autonomia');
@@ -686,7 +697,7 @@ app.whenReady().then(async () => {
   autonomia.aoIniciar();
   // modo estudo: lembrete à noite e o painel do estudo (na NOVA completa)
   const estudo = require('./estudo');
-  estudo.setHooks({ notify: roboExtras.adiavel(notify), hud: it => extras.TOOLS.hud_popup(it).catch(() => {}) });
+  estudo.setHooks({ notify: calavel(roboExtras.adiavel(notify)), hud: it => extras.TOOLS.hud_popup(it).catch(() => {}) });
   estudo.start();
   require('./doc-leitor').setHooks({ hud: it => extras.TOOLS.hud_popup(it).catch(() => {}) });
   roboExtras.setHooks({ notify, isFullscreen: () => fsHidden, mudou: cutucarRobo });
