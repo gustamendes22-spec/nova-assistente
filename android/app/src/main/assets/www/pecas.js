@@ -13,6 +13,11 @@
   document.body.dataset.tela = 'conversa';
 
   const menu = on => $('menu').classList.toggle('on', on); $('bMenu').addEventListener('click', () => menu(true)); $('menu').addEventListener('click', () => menu(false));
+  // desenho do núcleo (Nuvem, Véu, Eclipse): os mesmos do PC; abre ali no menu, um toque troca
+  const nuc = window.novaNucleo, listaNuc = on => { $('mNucs').hidden = !on; $('mNucleo').setAttribute('aria-expanded', on); if (on) $('mNucs').innerHTML = nuc.lista().map(n => `<button data-nuc="${n.id}" aria-pressed="${n.id === nuc.atual}">${n.nome}</button>`).join(''); };
+  $('mNucleo').hidden = !nuc || !window.__nucleoNuvem; $('bMenu').addEventListener('click', () => listaNuc(false));
+  $('mNucleo').addEventListener('click', e => { e.stopPropagation(); listaNuc($('mNucs').hidden); });
+  $('mNucs').addEventListener('click', e => { const b = e.target.closest('[data-nuc]'); if (!b) return; Telas.ir('conversa'); try { nuc.trocar(b.dataset.nuc); } catch (x) { aviso(x.message); } });
   $('mSinc').addEventListener('click', async () => { if (!window.Sinc) return; if (!Sinc.pareado()) return $('bCfg').click(); aviso('Sincronizando com o PC…'); const r = await Sinc.agora(); aviso(r.ok ? 'Tudo igual ao PC.' : 'Não consegui: ' + r.erro + '.'); });
   $('mConversa').addEventListener('click', () => { Telas.ir('conversa'); document.body.classList.add('conversa'); $('chat').scrollTop = 1e9; });
   let tA = 0; const aviso = window.aviso = t => { $('aviso').textContent = t; $('aviso').classList.add('on'); clearTimeout(tA); tA = setTimeout(() => $('aviso').classList.remove('on'), 4200); };

@@ -319,6 +319,7 @@
       if (/^(nao|cancela|cancelar|deixa|esquece|negativo)\b/.test(t)) return 'Tudo bem, não liguei.';
     }
     { const r = window.Ideias && window.Ideias.falar(texto); if (r) return r; }
+    { const n = window.NOVA_NUCLEOS && window.__nucleoNuvem && window.NOVA_NUCLEOS.pedido(texto); if (n) { try { return `Pronto, núcleo ${window.novaNucleo.trocar(n).nucleo}.`; } catch (e) { return e.message; } } }
     if (/^(pausa|pausar|pare a musica|para a musica|para de tocar|silencio)\b/.test(t)) { N.midia('pausar'); return 'Pausei.'; }
     if (/^(proxima|pula|pular|passa|avanca)( musica| faixa)?$/.test(t) || /^(proxima musica|passa a musica|pula essa)/.test(t)) { N.midia('proxima'); return ''; }
     if (/^(volta|voltar|anterior)( a)?( musica| faixa)?( anterior)?$/.test(t) || /^musica anterior/.test(t)) { N.midia('anterior'); return ''; }

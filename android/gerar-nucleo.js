@@ -59,6 +59,11 @@ troca("const vozAlvo = st === 'speaking' ?", "const vozAlvo = (window.__vozNivel
 troca("Math.max(0, .55 + .45 * Math.sin(tt * 9.1) * Math.sin(tt * 2.3) + .25 * Math.sin(tt * 17.7)) : 0;", "Math.max(0, .55 + .45 * Math.sin(tt * 9.1) * Math.sin(tt * 2.3) + .25 * Math.sin(tt * 17.7));");
 const nuvem = `/* GERADO por android/gerar-nucleo.js a partir de public/nova-nucleo.js — não edite aqui. */\n` + nv;
 fs.writeFileSync(path.join(saida, 'nuvem.js'), nuvem);
+// os outros desenhos (Véu, Eclipse): a mesma fórmula do PC, com menos pontos para a placa do celular
+let ds = fs.readFileSync(path.join(raiz, 'public/nova-nucleo-desenhos.js'), 'utf8').replace(/\r/g, ''), trocados = 0;
+ds = ds.replace(/\bn: (\d{5})\b/g, (_, n) => { trocados++; return 'n: ' + Math.round(n * 24 / 34); });
+if (trocados !== 3) throw new Error('nova-nucleo-desenhos.js mudou');
+fs.writeFileSync(path.join(saida, 'nucleos.js'), '/* GERADO por android/gerar-nucleo.js a partir de public/nova-nucleo-desenhos.js — não edite aqui. */\n' + ds);
 console.log('nuvem gerada:', nuvem.length, 'bytes');
 
 // ---------- o que é igual ao PC: marca, letras, microfone, leitor da agenda e o texto das aulas ----------

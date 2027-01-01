@@ -3953,7 +3953,7 @@ test('celular: widget, bloco rápido e assistente declarados; núcleo e sincroni
   // o resto do app continua só com HTTPS; a sincronia fala por socket, já cifrada
   assert.match(fs.readFileSync(path.join(A, 'res/xml/rede.xml'), 'utf8'), /cleartextTrafficPermitted="false"/);
   const html = fs.readFileSync(path.join(A, 'assets/www/index.html'), 'utf8');
-  const ordem = ['nucleo.js', 'nuvem.js', 'nova.js', 'sinc.js', 'live.js'].map(s => html.indexOf(`src="${s}"`));
+  const ordem = ['nucleo.js', 'nucleos.js', 'nuvem.js', 'nova.js', 'sinc.js', 'live.js'].map(s => html.indexOf(`src="${s}"`));
   assert.ok(ordem.every((x, i) => x > 0 && (i === 0 || x > ordem[i - 1])), 'ordem dos scripts');
   for (const f of ['nova.js', 'sinc.js', 'nuvem.js']) new Function(fs.readFileSync(path.join(A, 'assets/www', f), 'utf8'));
   // o gerador continua achando os trechos do PC (falharia se o desenho do PC mudar)
@@ -6058,4 +6058,16 @@ test('Vitrine GSM ajusta a limpeza de bordas pelo produto e permite zerar o efei
   assert.equal(edgeWidth(produto.map(([x,y])=>[x+500,y+250]),40),3.2);
   assert.equal(edgeWidth(produto,100),8);
   assert.ok(edgeWidth([[0,0],[20,0],[20,10],[0,10]],100)<0.5);
+});
+
+test('celular: os três desenhos do núcleo (Nuvem, Véu, Eclipse) são os do PC, com menos pontos, no menu e por voz', () => {
+  const fs = require('fs'), path = require('path'), W = path.join(__dirname, '../android/app/src/main/assets/www'), lf = f => fs.readFileSync(f, 'utf8').replace(/\r/g, '');
+  const cel = {}; new Function('window', 'module', lf(path.join(W, 'nucleos.js')))(cel, undefined);
+  const pc = require('../public/nova-nucleo-desenhos'), C = cel.NOVA_NUCLEOS;
+  assert.deepEqual(C.DESENHOS.map(d => [d.id, d.nome, d.glsl]), pc.DESENHOS.map(d => [d.id, d.nome, d.glsl]), 'rode node android/gerar-nucleo.js');
+  C.DESENHOS.forEach((d, i) => assert.ok(d.n < pc.DESENHOS[i].n && d.n > 20000, d.id));
+  assert.equal(C.pedido('troca o núcleo para o véu'), 'veu');
+  const html = lf(path.join(W, 'index.html')), nova = lf(path.join(W, 'nova.js'));
+  assert.ok(html.indexOf('src="nucleos.js"') > 0 && html.indexOf('src="nucleos.js"') < html.indexOf('src="nuvem.js"'), 'a lista vem antes do desenho');
+  assert.match(html, /id="mNucleo"/); assert.match(nova, /NOVA_NUCLEOS\.pedido\(texto\)/);
 });
