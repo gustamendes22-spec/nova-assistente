@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOVA · Reparo de placa</title>
+<link rel="stylesheet" href="oficina.css">
+<link rel="stylesheet" href="placa.css">
+<script defer src="placa-ler.js"></script>
+<script defer src="placa-roteiro.js"></script>
+<script defer src="placa-voz.js"></script>
+<script defer src="placa-mapa.js"></script>
+<script defer src="nova-mic.js"></script>
+<script defer src="placa.js"></script>
+</head><body>
+<header class="alto" id="topo"></header>
+<main id="casa" hidden></main>
+<main id="mesa" hidden>
+  <div class="vistas"><section class="vmapa" aria-label="Mapa da placa"><canvas id="mapa" role="img" aria-label="Mapa da placa. Arraste para mover, toque numa peça."></canvas><p class="dica" id="dica"></p><div class="bts" id="btMapa"></div></section>
+  <section class="vesq" aria-label="Esquema elétrico"><header id="cabEsq"></header><div id="esq"></div></section></div>
+  <aside id="lado"></aside>
+</main>
+<section id="papo" aria-label="Conversar sobre o defeito" hidden></section>
+<section id="voz" aria-label="Mãos livres" hidden></section>
+<input type="file" id="arq" hidden aria-hidden="true" tabindex="-1" multiple>
+<div id="aviso" aria-live="polite"></div>
+</body></html>
